@@ -618,6 +618,38 @@ describe('connection loss, offline state and reconnect', () => {
     act(() => harness.root.unmount())
   })
 
+  test('a survey end from the desktop leaves the survey step and clears its view', async () => {
+    const { harness, transports } = await mountConnected()
+    const { app } = harness
+    const transport = transports[0]
+    act(() => {
+      transport.deliverMessage(
+        makeMessage('s-40', 'remote_view', {
+          surveyId: 'srv_1',
+          revision: 1,
+          view: 'listen',
+          actions: ['apply'],
+          data: { title: 'Listen', side: 'a', labels: { a: 'Before', b: 'After' } },
+        }),
+      )
+    })
+    await settle()
+    expect(app.remoteView?.view).toBe('listen')
+    act(() => {
+      transport.deliverMessage(
+        makeMessage('s-41', 'survey_ended', {
+          surveyId: 'srv_1',
+          reason: 'desktop_ended',
+        }),
+      )
+    })
+    await settle()
+    expect(app.remoteView).toBeNull()
+    expect(app.surveyView).toBe('ended')
+    expect(app.guidance).toBeNull()
+    act(() => harness.root.unmount())
+  })
+
   test('the screen stays awake only while a sweep is recorded', async () => {
     const { harness, transports } = await mountConnected()
     const { app } = harness

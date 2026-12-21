@@ -2,7 +2,7 @@ use super::{PhoneCommand, RemoteServer, ServerError};
 use crate::store::{format_unix_ms, now_unix_ms};
 use nf_remote_proto::{
     CaptureRequest, Message, MessageBody, MicStreamRequest, PositionUpdate, RemoteView,
-    SampleEncoding, StreamPurpose,
+    SampleEncoding, StreamPurpose, SurveyEndReason,
 };
 use std::sync::atomic::Ordering;
 
@@ -70,6 +70,37 @@ impl RemoteServer {
             max_seconds,
         });
         Ok(stream_no)
+    }
+
+    /// End `survey_id` on every joined phone: send each one `survey_ended`
+    /// with `reason`, clear its joined state and stream, clear the published
+    /// view and live position, and stop advertising a survey once they leave.
+    pub fn end_survey(&self, survey_id: &str, reason: SurveyEndReason) {
+        if self
+            .inner
+            .remote_view_tx
+            .borrow()
+            .as_ref()
+            .is_some_and(|view| view.survey_id == survey_id)
+        {
+            self.clear_remote_view();
+        }
+        if self
+            .inner
+            .position_tx
+            .borrow()
+            .as_ref()
+            .is_some_and(|position| position.survey_id == survey_id)
+        {
+            self.clear_position();
+        }
+        let _ = self.inner.stream_tx.send(PhoneCommand::EndSurvey {
+            survey_id: survey_id.to_string(),
+            reason,
+        });
+        if self.joined_phones() == 0 {
+            self.update_advertisement(self.inner.pairing.is_armed(), false);
+        }
     }
 
     /// Stop a mic stream the desktop asked for. The backend hears

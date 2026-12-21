@@ -175,8 +175,12 @@ pub fn remote_survey_resume(
 pub fn remote_survey_stop(app: AppHandle) -> Result<RemoteSurveyStatus, RemoteError> {
     let manager = manager(&app)?;
     manager.stop_tracking();
+    let survey_id = manager.surveys.snapshot().map(|survey| survey.survey_id);
     if let Some(server) = manager.current() {
         server.clear_remote_view();
+        if let Some(survey_id) = survey_id.as_deref() {
+            server.end_survey(survey_id, SurveyEndReason::DesktopEnded);
+        }
     }
     manager.surveys.stop(SurveyEndReason::DesktopEnded)?;
     survey_status_for(&manager, &app)

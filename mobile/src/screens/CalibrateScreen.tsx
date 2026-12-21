@@ -203,9 +203,9 @@ export function CalibrateScreen() {
         </View>
         <Card style={{ alignItems: 'center', gap: 10, paddingVertical: 28 }}>
           <StatusMark glyph="✓" color={theme.signal.live} ink={theme.color.live} />
-          <SectionTitle>The survey finished on your desktop.</SectionTitle>
+          <SectionTitle>The measurement ended on the desktop.</SectionTitle>
           <Body muted style={{ textAlign: 'center' }}>
-            Your captured points are safe. You can close this and return to Home.
+            Continue on the desktop. Done returns to Home.
           </Body>
           <Button
             label="Done"

@@ -5,7 +5,7 @@ use super::{
 use crate::backend::BackendError;
 use nf_remote_proto::{
     Capability, ErrorCode, MessageBody, MicStreamRequest, MicStreamStop, PositionUpdate,
-    RemoteAction, RemoteView, SampleEncoding,
+    RemoteAction, RemoteView, SampleEncoding, SurveyEnded,
 };
 use serde_json::json;
 use std::time::Instant;
@@ -141,6 +141,22 @@ impl RemoteServer {
                     }),
                 )
                 .await
+            }
+            PhoneCommand::EndSurvey { survey_id, reason } => {
+                let joined = connection
+                    .joined_status()
+                    .is_some_and(|status| status.survey_id == survey_id);
+                if !joined {
+                    return Ok(());
+                }
+                self.send_message(
+                    websocket,
+                    MessageBody::SurveyEnded(SurveyEnded { survey_id, reason }),
+                )
+                .await?;
+                self.leave_joined_survey(connection, "ended");
+                self.publish_state();
+                Ok(())
             }
         }
     }

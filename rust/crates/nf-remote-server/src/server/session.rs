@@ -1,7 +1,7 @@
 use super::CAPTURE_CHUNKS_PER_SEC;
 use crate::live::{LiveConnections, LiveGuard};
 use crate::rate::{SlidingWindow, TokenBucket};
-use nf_remote_proto::{Capability, CaptureRequest, StreamPurpose, SurveyStatus};
+use nf_remote_proto::{Capability, CaptureRequest, StreamPurpose, SurveyEndReason, SurveyStatus};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -33,6 +33,11 @@ pub(crate) enum PhoneCommand {
     Stop {
         survey_id: String,
         stream_no: u32,
+    },
+    /// End the survey on every joined phone (`survey_ended`).
+    EndSurvey {
+        survey_id: String,
+        reason: SurveyEndReason,
     },
 }
 

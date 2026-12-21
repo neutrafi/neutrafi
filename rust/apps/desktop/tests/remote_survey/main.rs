@@ -49,3 +49,5 @@ mod capture_flow;
 mod join_rules;
 
 mod rejoin;
+
+mod end_survey;
