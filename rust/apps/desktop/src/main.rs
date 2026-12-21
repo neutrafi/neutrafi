@@ -47,6 +47,9 @@ mod volume_control;
 mod window_chrome;
 #[cfg(target_os = "windows")]
 mod window_edge;
+#[cfg(any(target_os = "windows", test))]
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+mod windows_audio;
 mod wired_tracking;
 
 use correction_commands::CorrectionControl;
@@ -82,7 +85,7 @@ pub(crate) use eq_commands::{
 };
 
 mod audio_commands;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) use audio_commands::stop_on_exit;
 pub(crate) use audio_commands::{
     audio_status, audio_status_for, live_tap_running, restart_audio, start_audio, stop_audio,
@@ -106,6 +109,8 @@ fn main() {
     nf_measure::install_platform(&nf_audio_macos::PLATFORM);
     #[cfg(target_os = "linux")]
     nf_measure::install_platform(&nf_audio_linux::measurement::PLATFORM);
+    #[cfg(target_os = "windows")]
+    nf_measure::install_platform(&nf_audio_windows::measurement::PLATFORM);
     let args = cli::filter_platform_args(std::env::args_os().collect());
     if cli::is_gui_invocation(&args) {
         // Only the app writes the log file; CLI commands report to the terminal.
@@ -261,6 +266,8 @@ fn run_gui(hidden: bool) {
             if let Err(error) = tray::install(app) {
                 tracing::warn!("Neutrafi tray icon is unavailable: {error}");
             }
+            #[cfg(target_os = "windows")]
+            windows_audio::install(app.handle());
             if let Err(error) = osd::install(app) {
                 tracing::warn!("Neutrafi volume display is unavailable: {error}");
             }
@@ -375,6 +382,7 @@ fn run_gui(hidden: bool) {
             host_commands::host_open_system_settings,
             host_commands::host_open_url,
             host_commands::host_plugin_status,
+            host_commands::effect_setup,
             diagnostics_commands::diagnostics_devices,
             diagnostics_commands::diagnostics_play_sweep,
             diagnostics_commands::diagnostics_stop_audio,
@@ -466,7 +474,7 @@ fn run_gui(hidden: bool) {
             // `run` exits the process without returning, so flush the log here.
             if matches!(event, tauri::RunEvent::Exit) {
                 // The default output goes back before the process ends.
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", target_os = "windows"))]
                 stop_on_exit(app);
                 if let Ok(control) = app.state::<AppState>().correction.lock() {
                     control.flush_saved();

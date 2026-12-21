@@ -335,6 +335,7 @@ impl CheckControl {
     }
 
     /// The override as plain params for the live chain; none while idle.
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
     pub fn live_params(&self) -> Option<CheckParams> {
         self.settings.is_active().then(|| CheckParams {
             curve: self.compiled.source.clone(),
@@ -365,8 +366,7 @@ impl CheckControl {
 
     /// Attach to a new live session and return its audio-thread side. An
     /// override set while stopped is compiled at the session rate.
-    // macOS live sessions call this; the unit tests drive it on every platform.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    // Live sessions call this; the unit tests drive it on every platform.
     pub fn attach(&mut self, sample_rate: u32, live_rate: Arc<AtomicU32>) -> Consumer<CheckPacket> {
         self.session_rate = sample_rate;
         self.live_rate = Some(live_rate);
@@ -380,8 +380,7 @@ impl CheckControl {
     }
 
     /// The session stopped: the override ends with it.
-    // macOS live sessions call this; the unit tests drive it on every platform.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    // Live sessions call this; the unit tests drive it on every platform.
     pub fn detach(&mut self) {
         self.producer = None;
         self.live_rate = None;
@@ -441,7 +440,9 @@ fn with_check<T>(
         .correction
         .lock()
         .map_err(|_| CommandError::internal("correction state lock poisoned"))?;
-    action(&mut control.check)
+    let result = action(&mut control.check);
+    control.publish_live_params();
+    result
 }
 
 #[tauri::command]
@@ -482,6 +483,7 @@ pub fn end(app: &AppHandle) {
     let Some(snapshot) = control.check.end() else {
         return;
     };
+    control.publish_live_params();
     drop(control);
     let _ = app.emit(CHECK_EVENT, &snapshot);
     let _ = app.emit(CHECK_ENDED_EVENT, ());

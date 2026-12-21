@@ -106,6 +106,7 @@
     "allow-host-open-system-settings",
     "allow-host-open-url",
     "allow-host-plugin-status",
+    "allow-effect-setup",
     "allow-diagnostics-devices",
     "allow-diagnostics-play-sweep",
     "allow-diagnostics-stop-audio",

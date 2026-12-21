@@ -5,9 +5,11 @@
 //! Nothing here touches audio or profiles. Each command reports what the OS
 //! actually says and returns `unknown`/`unsupported` rather than guessing.
 
-use crate::CommandError;
+use crate::{AppHandle, CommandError};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "windows")]
+use tauri::Manager;
 
 /// Public source repository; defined once in `nf-profile`.
 use nf_profile::SOURCE_URL;
@@ -33,11 +35,12 @@ pub struct HostPermissions {
     pub platform: String,
     /// True when `host_open_system_settings` can open a privacy pane here.
     pub can_open_settings: bool,
-    /// Live correction: macOS 14.2 or newer, or a PipeWire server on Linux.
+    /// Live correction: macOS 14.2 or newer, PipeWire on Linux, or the Windows effect.
     pub live_correction: bool,
-    /// Room measurement: macOS 14.2 or newer, or a PipeWire server on Linux.
-    /// Windows gets it in a later task.
+    /// Room measurement: the platforms with an installed measurement backend.
     pub room_measurement: bool,
+    /// Whether Neutrafi can step out of the audio path when Correction is off.
+    pub bit_perfect: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -179,7 +182,12 @@ pub fn host_permissions() -> HostPermissions {
         nf_measure::permission_status().as_str().to_string(),
         "unknown".to_string(),
     );
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    let (microphone, system_audio) = (
+        nf_measure::permission_status().as_str().to_string(),
+        "unsupported".to_string(),
+    );
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let (microphone, system_audio) = ("unsupported".to_string(), "unsupported".to_string());
     HostPermissions {
         microphone,
@@ -188,10 +196,11 @@ pub fn host_permissions() -> HostPermissions {
         can_open_settings: cfg!(any(target_os = "macos", windows)),
         live_correction: live_correction_supported(),
         room_measurement: room_measurement_supported(),
+        bit_perfect: cfg!(any(target_os = "macos", target_os = "linux")),
     }
 }
 
-#[cfg_attr(target_os = "linux", allow(dead_code))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn version_at_least(version: &str, major: u32, minor: u32) -> bool {
     let mut parts = version.trim().split('.');
     let parsed_major = parts.next().and_then(|part| part.parse::<u32>().ok());
@@ -206,7 +215,7 @@ fn version_at_least(version: &str, major: u32, minor: u32) -> bool {
     }
 }
 
-#[cfg_attr(target_os = "linux", allow(dead_code))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn macos_version() -> Option<String> {
     if cfg!(target_os = "macos") {
         std::process::Command::new("/usr/bin/sw_vers")
@@ -234,7 +243,11 @@ pub(crate) fn live_correction_supported() -> bool {
         PIPEWIRE.store(available, std::sync::atomic::Ordering::Relaxed);
         available
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
+    {
+        true
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
         static SUPPORTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         *SUPPORTED.get_or_init(|| {
@@ -243,14 +256,14 @@ pub(crate) fn live_correction_supported() -> bool {
     }
 }
 
-/// Room measurement runs on the platforms with a measurement backend installed.
-/// Windows keeps saying it is unavailable until its backend is wired.
+/// Room measurement runs on the platforms with a measurement backend installed
+/// and live correction available (the Windows measurement suspends it).
 pub(crate) fn room_measurement_supported() -> bool {
     room_measurement_supported_for(platform_name(), live_correction_supported())
 }
 
 fn room_measurement_supported_for(platform: &str, live_correction: bool) -> bool {
-    matches!(platform, "macos" | "linux") && live_correction
+    matches!(platform, "macos" | "linux" | "windows") && live_correction
 }
 
 /// Deep link target for an OS privacy pane. `None` means "not supported here".
@@ -342,6 +355,186 @@ pub fn host_plugin_status() -> PluginStatus {
     }
 }
 
+/// Explain and run the elevated Windows effect setup from the tray.
+pub(crate) fn prompt_effect_setup(app: &AppHandle, output_id: &str, output_name: &str) {
+    let app = app.clone();
+    let id = output_id.to_string();
+    let name = output_name.to_string();
+    use tauri_plugin_dialog::DialogExt;
+    let dialog_app = app.clone();
+    let title_name = name.clone();
+    app.dialog()
+        .message(format!(
+            "Windows will ask for an administrator and sound stops for a moment while Neutrafi sets up the effect on {title_name}."
+        ))
+        .title(format!("Set up correction on {title_name}?"))
+        .kind(tauri_plugin_dialog::MessageDialogKind::Info)
+        .buttons(
+            tauri_plugin_dialog::MessageDialogButtons::OkCancelCustom(
+                "Set up".to_string(),
+                "Cancel".to_string(),
+            ),
+        )
+        .show(move |confirmed| {
+            if !confirmed {
+                return;
+            }
+            let app = dialog_app.clone();
+            let id = id.clone();
+            let name = name.clone();
+            tauri::async_runtime::spawn(async move {
+                match effect_setup(app.clone(), id).await {
+                    Ok(()) => {
+                        app.dialog()
+                            .message(format!("Correction is set up on {name}."))
+                            .title("Set up complete")
+                            .kind(tauri_plugin_dialog::MessageDialogKind::Info)
+                            .buttons(tauri_plugin_dialog::MessageDialogButtons::Ok)
+                            .show(|_| {});
+                    }
+                    Err(error) => {
+                        app.dialog()
+                            .message(error.message)
+                            .title("Set up failed")
+                            .kind(tauri_plugin_dialog::MessageDialogKind::Warning)
+                            .buttons(tauri_plugin_dialog::MessageDialogButtons::Ok)
+                            .show(|_| {});
+                    }
+                }
+            });
+        });
+}
+
+/// Explain and set up the Windows effect for one render output. Windows asks
+/// for an administrator; the wait happens off the UI thread.
+#[tauri::command]
+pub async fn effect_setup(app: AppHandle, output_id: String) -> Result<(), CommandError> {
+    if nf_audio_windows::ids::render_guid(&output_id).is_none() {
+        return Err(CommandError::new(
+            "effect.invalid_output",
+            "That is not a render output ID.",
+        ));
+    }
+    let run_app = app.clone();
+    let id = output_id.clone();
+    tauri::async_runtime::spawn_blocking(move || run_effect_setup(&run_app, &id))
+        .await
+        .map_err(|error| CommandError::internal(format!("setup worker failed: {error}")))??;
+    after_effect_setup(&app).await;
+    Ok(())
+}
+
+#[cfg(windows)]
+fn run_effect_setup(_app: &AppHandle, output_id: &str) -> Result<(), CommandError> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject, INFINITE};
+    use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
+    use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
+
+    let exe = std::env::current_exe()
+        .map_err(|error| CommandError::new("effect.setup_failed", error.to_string()))?;
+    let exe_wide: Vec<u16> = exe.as_os_str().encode_wide().chain([0]).collect();
+    // The id already passed `render_guid`; quotes keep the command unambiguous.
+    let parameters = format!("effect setup --output \"{output_id}\"");
+    let params_wide: Vec<u16> = parameters.encode_utf16().chain([0]).collect();
+    let verb: Vec<u16> = "runas".encode_utf16().chain([0]).collect();
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: u32::try_from(std::mem::size_of::<SHELLEXECUTEINFOW>()).unwrap_or(0),
+        fMask: SEE_MASK_NOCLOSEPROCESS,
+        hwnd: windows::Win32::Foundation::HWND::default(),
+        lpVerb: PCWSTR(verb.as_ptr()),
+        lpFile: PCWSTR(exe_wide.as_ptr()),
+        lpParameters: PCWSTR(params_wide.as_ptr()),
+        nShow: SW_HIDE.0,
+        ..Default::default()
+    };
+    // SAFETY: `info` is a live SHELLEXECUTEINFOW with NUL-terminated strings that outlive the call.
+    let started = unsafe { ShellExecuteExW(&mut info) };
+    if let Err(error) = started {
+        let raw = error.code().0 as u32;
+        if raw == 0x8007_04C7 || raw == 1223 {
+            return Err(CommandError::new(
+                "effect.setup_cancelled",
+                "Setup was cancelled. Nothing changed.",
+            ));
+        }
+        return Err(CommandError::new(
+            "effect.setup_failed",
+            format!("Windows could not start the setup: {error}"),
+        ));
+    }
+    if info.hProcess.is_invalid() {
+        return Err(CommandError::new(
+            "effect.setup_failed",
+            "Windows did not start the setup process.",
+        ));
+    }
+    // SAFETY: `hProcess` is a live process handle from ShellExecuteExW.
+    unsafe { WaitForSingleObject(info.hProcess, INFINITE) };
+    let mut code = 0_u32;
+    // SAFETY: `hProcess` is live and `code` is a writable u32.
+    let read = unsafe { GetExitCodeProcess(info.hProcess, &raw mut code) };
+    // SAFETY: the handle came from ShellExecuteExW and is closed once here.
+    let _ = unsafe { CloseHandle(info.hProcess) };
+    if let Err(error) = read {
+        return Err(CommandError::new(
+            "effect.setup_failed",
+            format!("Windows could not read the setup result: {error}"),
+        ));
+    }
+    if code == 0 {
+        Ok(())
+    } else {
+        Err(CommandError::new(
+            "effect.setup_failed",
+            format!(
+                "Windows effect setup failed (exit code {code}). See C:\\ProgramData\\Neutrafi\\effect\\logs\\setup.log."
+            ),
+        ))
+    }
+}
+
+#[cfg(not(windows))]
+fn run_effect_setup(_app: &AppHandle, _output_id: &str) -> Result<(), CommandError> {
+    Err(CommandError::new(
+        "effect.unsupported",
+        "The Windows effect can only be set up on Windows.",
+    ))
+}
+
+/// Refresh the session and status after setup finished, and start correction
+/// when Correction is on and no session is running.
+async fn after_effect_setup(app: &AppHandle) {
+    #[cfg(windows)]
+    {
+        let state = app.state::<crate::AppState>();
+        let enabled = state
+            .correction
+            .lock()
+            .map(|control| control.is_enabled())
+            .unwrap_or(false);
+        let running = state
+            .live
+            .lock()
+            .map(|live| live.is_some())
+            .unwrap_or(false);
+        if running {
+            crate::windows_audio::on_device_event(app);
+        } else if enabled {
+            let _ = crate::start_audio(app.clone(), app.state()).await;
+        } else {
+            let _ = tauri::Emitter::emit(app, crate::tray::AUDIO_EVENT, ());
+            crate::tray::refresh(app);
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -427,11 +620,12 @@ mod tests {
     }
 
     #[test]
-    fn room_measurement_is_off_on_windows_even_if_live_correction_is_on() {
-        assert!(!room_measurement_supported_for("windows", true));
+    fn room_measurement_needs_live_correction_on_every_platform() {
+        assert!(room_measurement_supported_for("windows", true));
         assert!(room_measurement_supported_for("macos", true));
         assert!(room_measurement_supported_for("linux", true));
         assert!(!room_measurement_supported_for("linux", false));
+        assert!(!room_measurement_supported_for("windows", false));
     }
 
     #[test]

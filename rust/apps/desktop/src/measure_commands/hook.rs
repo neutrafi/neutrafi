@@ -4,9 +4,7 @@ use super::dto::{
 };
 use super::job::{clear_active, measure_error};
 use super::rates::RatesInUse;
-use crate::app_state::AppState;
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-use crate::app_state::LiveSession;
+use crate::app_state::{AppState, LiveSession};
 use crate::capture_store::{CaptureStoreError, NewCapture};
 use crate::correction_commands::CorrectionControl;
 use crate::CommandError;
@@ -128,14 +126,27 @@ impl DesktopLiveTapHook {
         };
     }
 
-    /// No live engine here yet, so nothing runs that could stop.
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    /// The session stays: its effect only passes sound through for the sweep.
+    #[cfg(target_os = "windows")]
     fn stop_live(&self) -> Result<(), MeasureError> {
+        let state = self.app.state::<AppState>();
+        let mut params = state.live_params();
+        params.process = false;
+        crate::windows_audio::publish_live(params);
+        if let Ok(live) = state.live.lock() {
+            if let Some(session) = live.as_ref() {
+                // Wait until the effect's state file confirms the switch, at most 1 s.
+                session.wait_processing(false, Duration::from_secs(1));
+            }
+        };
         Ok(())
     }
 
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    fn restart(&self) {}
+    #[cfg(target_os = "windows")]
+    fn restart(&self) {
+        let state = self.app.state::<AppState>();
+        crate::windows_audio::publish_live(state.live_params());
+    }
 }
 
 /// Why a check sweep would not hear the saved Correction, if it would not.
@@ -166,7 +177,6 @@ pub(crate) fn build_hook(
 ) -> Result<Arc<dyn LiveTapHook>, CommandError> {
     // A session that died is stopped for a sweep too: left in place, a device
     // change would start it again while the sweep plays.
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
     let (present, running, faulted) = {
         let state = app.state::<AppState>();
         let live = state
@@ -180,8 +190,6 @@ pub(crate) fn build_hook(
             session.is_some_and(LiveSession::faulted),
         )
     };
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    let (present, running, faulted) = (false, false, false);
     if !suspend {
         let state = app.state::<AppState>();
         let correction = state

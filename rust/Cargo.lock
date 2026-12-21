@@ -3024,6 +3024,7 @@ dependencies = [
  "nf-room",
  "nf-target",
  "nf-test-support",
+ "nf-windows-effect",
  "notify",
  "reqwest",
  "rustls",

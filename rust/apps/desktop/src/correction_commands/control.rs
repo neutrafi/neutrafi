@@ -115,8 +115,6 @@ impl Default for CorrectionControl {
 
 impl CorrectionControl {
     /// Shared bypass flag read by the audio thread.
-    // macOS and Linux live sessions call this; the unit tests drive it on every platform.
-    #[cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
     pub fn bypassed_flag(&self) -> Arc<AtomicBool> {
         Arc::clone(&self.bypassed)
     }
@@ -124,7 +122,6 @@ impl CorrectionControl {
     /// Processing latency of the active correction bank in samples: 0 without
     /// speaker delay or with Correction off, the fixed windowed-sinc bulk
     /// latency with a delay.
-    #[cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
     pub fn latency_samples(&self) -> usize {
         if self.is_enabled() {
             self.bank.latency_samples()
@@ -190,8 +187,8 @@ impl CorrectionControl {
     }
 
     /// Everything the live chain plays, as plain params the engine rebuilds
-    /// the chain from. Nothing calls it in production yet.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// the chain from.
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
     pub fn live_params(&self) -> nf_live::LiveParams {
         let played = self.played();
         nf_live::LiveParams {
@@ -341,7 +338,7 @@ impl CorrectionControl {
 
     /// Call once the live session has started: picks up the rate the audio
     /// thread settled on and republishes bank, EQ and headroom at it.
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     pub fn refresh_after_start(&mut self) {
         self.sync_live_rate();
         self.refresh_headroom();
@@ -380,6 +377,14 @@ impl CorrectionControl {
             });
             drop(retired);
         }
+        self.publish_live_params();
+    }
+
+    /// Hands the latest plain settings to the Windows settings writer. On
+    /// other platforms the chain publishes directly and this does nothing.
+    pub(crate) fn publish_live_params(&self) {
+        #[cfg(target_os = "windows")]
+        crate::windows_audio::publish_live(self.live_params());
     }
 
     /// Offline self-test of the bypass crossfade on the live stage code.
@@ -543,6 +548,7 @@ impl CorrectionControl {
             self.compare.store(compare, Ordering::Relaxed);
         }
         self.bypassed.store(held, Ordering::Release);
+        self.publish_live_params();
         self.snapshot()
     }
 
@@ -604,8 +610,7 @@ impl CorrectionControl {
     ///
     /// This creates the triple buffer and keeps the producer on the control
     /// side. The returned consumer belongs to the live processor.
-    // macOS and Linux live sessions call this; the unit tests drive it on every platform.
-    #[cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
+    // Live sessions call this; the unit tests drive it on every platform.
     pub fn prepare_session(&mut self, sample_rate: u32) -> Result<CorrectionRuntime, String> {
         self.sample_rate = sample_rate;
         self.live_rate.store(0, Ordering::Release);
@@ -645,8 +650,7 @@ impl CorrectionControl {
 
     /// Drop the audio-thread handoff when the session stops. Any Check
     /// override ends with the session.
-    // macOS and Linux live sessions call this; the unit tests drive it on every platform.
-    #[cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
+    // Live sessions call this; the unit tests drive it on every platform.
     pub fn clear_session(&mut self) {
         self.producer = None;
         self.eq_producer = None;
@@ -659,5 +663,6 @@ impl CorrectionControl {
         if let Some(producer) = self.producer.as_mut() {
             producer.write(self.bank);
         }
+        self.publish_live_params();
     }
 }

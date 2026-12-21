@@ -67,6 +67,13 @@ pub(super) fn on_menu(app: &AppHandle, id: &str) {
     let Some(action) = parse_action(id) else {
         return;
     };
+    let setup_output = app.try_state::<Tray>().and_then(|tray| {
+        tray.last
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .as_ref()
+            .and_then(|state| state.effect_setup_output.clone())
+    });
     // A native check item flips its own tick on click. Rebuild from the real
     // state so a refused action does not leave a wrong tick behind.
     if let Some(tray) = app.try_state::<Tray>() {
@@ -133,6 +140,11 @@ pub(super) fn on_menu(app: &AppHandle, id: &str) {
                 crate::host_commands::host_open_system_settings("accessibility".to_string())
             {
                 report(app, "Couldn't open Accessibility settings.", &error.message);
+            }
+        }
+        Action::SetUp => {
+            if let Some(output) = setup_output {
+                crate::host_commands::prompt_effect_setup(app, &output.id, &output.name);
             }
         }
     }

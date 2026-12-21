@@ -123,17 +123,11 @@ pub async fn diagnostics_app_exclusion(
     state: State<'_, AppState>,
     identifier: Option<String>,
 ) -> Result<AppExclusionCheck, CommandError> {
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
     let live_tap_running = state
         .live
         .lock()
         .map(|live| live.is_some())
         .unwrap_or(false);
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    let live_tap_running = {
-        let _ = &state;
-        false
-    };
     #[cfg(target_os = "macos")]
     let excluded_in_live_tap = identifier.as_ref().is_some_and(|id| {
         nf_audio_macos::excluded_bundles()

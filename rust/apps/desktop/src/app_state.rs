@@ -12,6 +12,9 @@ pub(crate) type LiveSession = nf_audio_macos::MacAudioSession;
 /// The platform's live session: the PipeWire takeover of the default output.
 #[cfg(target_os = "linux")]
 pub(crate) type LiveSession = nf_audio_linux::LinuxAudioSession;
+/// The platform's live session: settings, lock and state file for the Windows effect.
+#[cfg(target_os = "windows")]
+pub(crate) type LiveSession = crate::windows_audio::WindowsLiveSession;
 
 pub(crate) struct AppState {
     /// Owns the correction, the EQ and the main switch. Shared with the remote backend and the plugin IPC endpoint so phone,
@@ -19,7 +22,7 @@ pub(crate) struct AppState {
     pub(crate) correction: Arc<Mutex<CorrectionControl>>,
     /// Live survey IRs kept on the desktop side; only handles cross IPC.
     pub(crate) captures: Arc<capture_store::CaptureStore>,
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     pub(super) live: Mutex<Option<LiveSession>>,
 }
 
@@ -28,7 +31,7 @@ impl Default for AppState {
         Self {
             correction: Arc::new(Mutex::new(CorrectionControl::default())),
             captures: Arc::new(capture_store::CaptureStore::new()),
-            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
             live: Mutex::new(None),
         }
     }
@@ -37,8 +40,7 @@ impl Default for AppState {
 impl AppState {
     /// The live chain as plain params, for the engine that rebuilds it. Reading
     /// a poisoned lock is safe here: nothing is written.
-    // No production caller until the Windows engine task; tests call it.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
     pub fn live_params(&self) -> nf_live::LiveParams {
         self.correction
             .lock()

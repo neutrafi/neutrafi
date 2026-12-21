@@ -63,6 +63,30 @@ pub(super) async fn gather(app: &AppHandle) -> TrayState {
             state.bypassed = snapshot.bypassed;
         }
         state.processing = crate::live_tap_running(&app_state);
+        if let Ok(audio) = crate::audio_status_for(&app_state) {
+            state.faulted = audio.correction_faulted;
+            state.live = if cfg!(target_os = "windows") {
+                match audio.effect_state.as_deref() {
+                    Some(code) => code == "live",
+                    None => false,
+                }
+            } else {
+                state.processing
+            };
+            if matches!(
+                audio.effect_state.as_deref(),
+                Some("not_set_up" | "not_installed")
+            ) {
+                if let Some(id) = audio.setup_output_id.clone() {
+                    let name = audio
+                        .setup_output_name
+                        .clone()
+                        .unwrap_or_else(|| "this output".to_string());
+                    state.effect_setup_message = Some(audio.message.clone());
+                    state.effect_setup_output = Some(Choice { id, name });
+                }
+            }
+        }
     }
     state.clipping = clip::clipped();
     {

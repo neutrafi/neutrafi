@@ -3,25 +3,19 @@ use super::Manager;
 use super::{AppHandle, AppState, AudioStatus, CommandError, State};
 #[cfg(target_os = "macos")]
 use crate::app_state::LiveEqProcessor;
-#[cfg(any(target_os = "macos", target_os = "linux"))]
 use crate::app_state::LiveSession;
-#[cfg(any(target_os = "macos", target_os = "linux"))]
 use crate::tray;
-#[cfg(any(target_os = "macos", target_os = "linux"))]
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// One start at a time. Turning Correction on while Neutrafi is out of the
 /// audio path starts audio twice: from the switch and from `bit_perfect`. The
 /// slower start would fail and detach the running session from its controls.
-#[cfg(any(target_os = "macos", target_os = "linux"))]
 static STARTING: tauri::async_runtime::Mutex<()> = tauri::async_runtime::Mutex::const_new(());
 
 /// The output an automatic restart failed on. The outer `Option` is empty
 /// when nothing waits for a retry; the inner one when no output was in use.
-#[cfg(any(target_os = "macos", target_os = "linux"))]
 static RETRY_AFTER: Mutex<Option<Option<String>>> = Mutex::new(None);
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn retry_after() -> MutexGuard<'static, Option<Option<String>>> {
     RETRY_AFTER.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -84,27 +78,15 @@ pub(crate) fn follow_output(app: &AppHandle) {
     }
 }
 
-/// Plain reason where live system audio cannot run. The UI has the same text.
-#[cfg_attr(any(target_os = "macos", target_os = "linux"), allow(dead_code))]
-const LIVE_CORRECTION_UNAVAILABLE: &str =
-    "Live correction needs macOS 14.2 or newer, or PipeWire on Linux.";
-
-/// True while the live system-audio tap runs. Software volume reaches the output only then.
+/// True while the live system-audio path runs. Software volume reaches the
+/// output only then (not on Windows, where the device keeps its own volume).
 pub(crate) fn live_tap_running(state: &AppState) -> bool {
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    {
-        state
-            .live
-            .lock()
-            .ok()
-            .and_then(|live| live.as_ref().map(|session| session.is_running()))
-            .unwrap_or(false)
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    {
-        let _ = state;
-        false
-    }
+    state
+        .live
+        .lock()
+        .ok()
+        .and_then(|live| live.as_ref().map(|session| session.is_running()))
+        .unwrap_or(false)
 }
 
 /// Starts the macOS tap session around the live chain.
@@ -127,8 +109,16 @@ pub(crate) fn start_session(
     crate::linux_audio::start_session(app, runtime)
 }
 
-/// The status message for a live session. Linux names any bitstream that
-/// bypasses the correction, because it is not corrected.
+/// Starts the Windows session: settings file, lock and state watcher.
+#[cfg(target_os = "windows")]
+pub(crate) fn start_session(
+    app: &AppHandle,
+    runtime: crate::correction_commands::CorrectionRuntime,
+) -> Result<LiveSession, String> {
+    crate::windows_audio::start_session(app, runtime)
+}
+
+/// The status message for a live session. macOS notes degraded app taps.
 #[cfg(target_os = "macos")]
 fn live_message(_info: &nf_audio_macos::LiveInfo) -> String {
     if nf_audio_macos::app_taps_degraded() {
@@ -153,7 +143,12 @@ fn live_message(info: &nf_audio_linux::LiveInfo) -> String {
     }
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+/// The status message for a Windows session.
+#[cfg(target_os = "windows")]
+fn live_message(info: &crate::windows_audio::LiveInfo) -> String {
+    crate::windows_audio::live_message(info)
+}
+
 pub(super) fn live_audio_status(state: &AppState) -> Result<AudioStatus, CommandError> {
     let correction_latency_samples = state
         .correction
@@ -174,27 +169,69 @@ pub(super) fn live_audio_status(state: &AppState) -> Result<AudioStatus, Command
             } else {
                 0.0
             };
+            let message = live_message(&info);
+            #[cfg(target_os = "windows")]
+            let (effect_state, setup_output_id, setup_output_name) = {
+                let state = info.state.code().to_string();
+                let (id, name) = match info.state.setup_target() {
+                    Some((id, name)) => (Some(id.to_string()), Some(name.to_string())),
+                    None => (None, None),
+                };
+                (Some(state), id, name)
+            };
+            #[cfg(not(target_os = "windows"))]
+            let (effect_state, setup_output_id, setup_output_name) = (None, None, None);
             Ok(AudioStatus {
                 running: session.is_running(),
                 sample_rate: info.sample_rate,
                 buffer_frames: info.buffer_frames,
                 latency_samples,
                 latency_ms,
-                message: live_message(&info),
+                message,
                 correction_faulted: session.faulted(),
                 stepped_aside: crate::bit_perfect::stepped_aside(),
+                effect_state,
+                setup_output_id,
+                setup_output_name,
             })
         }
-        None => Ok(AudioStatus {
-            running: false,
-            sample_rate: 0.0,
-            buffer_frames: 0,
-            latency_samples: 0,
-            latency_ms: 0.0,
-            message: "Preview only — start system audio to apply EQ to playback.".to_string(),
-            correction_faulted: false,
-            stepped_aside: crate::bit_perfect::stepped_aside(),
-        }),
+        None => {
+            #[cfg(target_os = "windows")]
+            {
+                let idle = crate::windows_audio::idle_state();
+                let (id, name) = match idle.setup_target() {
+                    Some((id, name)) => (Some(id.to_string()), Some(name.to_string())),
+                    None => (None, None),
+                };
+                Ok(AudioStatus {
+                    running: false,
+                    sample_rate: 0.0,
+                    buffer_frames: 0,
+                    latency_samples: 0,
+                    latency_ms: 0.0,
+                    message: idle.message(),
+                    correction_faulted: false,
+                    stepped_aside: crate::bit_perfect::stepped_aside(),
+                    effect_state: Some(idle.code().to_string()),
+                    setup_output_id: id,
+                    setup_output_name: name,
+                })
+            }
+            #[cfg(not(target_os = "windows"))]
+            Ok(AudioStatus {
+                running: false,
+                sample_rate: 0.0,
+                buffer_frames: 0,
+                latency_samples: 0,
+                latency_ms: 0.0,
+                message: "Preview only — start system audio to apply EQ to playback.".to_string(),
+                correction_faulted: false,
+                stepped_aside: crate::bit_perfect::stepped_aside(),
+                effect_state: None,
+                setup_output_id: None,
+                setup_output_name: None,
+            })
+        }
     }
 }
 
@@ -203,84 +240,74 @@ pub(crate) async fn start_audio(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<AudioStatus, CommandError> {
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    {
-        let _one_at_a_time = STARTING.lock().await;
-        if crate::bit_perfect::blocks_start(&app) {
-            return Err(CommandError::new(
-                "audio.stepped_aside",
-                "Neutrafi is out of the audio path while Correction is off. Turn Correction on to start system audio.",
-            ));
-        }
-        let ended = {
-            let mut live = state
-                .live
-                .lock()
-                .map_err(|_| CommandError::internal("live audio lock poisoned"))?;
-            if live.as_ref().is_some_and(LiveSession::is_running) {
-                drop(live);
-                return live_audio_status(state.inner());
-            }
-            live.take()
-        };
-        // A session that ended by itself, such as after a PipeWire restart,
-        // still holds the engine.
-        drop(ended);
-        let probe = tauri::async_runtime::spawn_blocking(LiveSession::probe)
-            .await
-            .map_err(|error| CommandError::internal(format!("audio worker failed: {error}")))?
-            .map_err(|error| CommandError::new("audio.start", format!("{error}")))?;
-        let sample_rate = probe.sample_rate.round() as u32;
-        let runtime = {
-            let mut control = state
-                .correction
-                .lock()
-                .map_err(|_| CommandError::internal("correction state lock poisoned"))?;
-            control
-                .prepare_session(sample_rate)
-                .map_err(|message| CommandError::new("audio.start", message))?
-        };
-        // Tell the chain which controls the output owns before audio flows.
-        let sync_app = app.clone();
-        let _ = tauri::async_runtime::spawn_blocking(move || {
-            crate::volume_control::emit_current(&sync_app, None)
-        })
-        .await;
-        let start_app = app.clone();
-        let started =
-            tauri::async_runtime::spawn_blocking(move || start_session(&start_app, runtime))
-                .await
-                .map_err(|error| CommandError::internal(format!("audio worker failed: {error}")))?;
-        let session = match started {
-            Ok(session) => session,
-            Err(message) => {
-                if let Ok(mut control) = state.correction.lock() {
-                    control.clear_session();
-                }
-                return Err(CommandError::new("audio.start", message));
-            }
-        };
-        // The audio device may have settled on a rate other than the probe's;
-        // have the control side rebuild bank, EQ and headroom at the live rate.
-        if let Ok(mut control) = state.correction.lock() {
-            control.refresh_after_start();
-        }
-        *state
+    let _one_at_a_time = STARTING.lock().await;
+    if crate::bit_perfect::blocks_start(&app) {
+        return Err(CommandError::new(
+            "audio.stepped_aside",
+            "Neutrafi is out of the audio path while Correction is off. Turn Correction on to start system audio.",
+        ));
+    }
+    let ended = {
+        let mut live = state
             .live
             .lock()
-            .map_err(|_| CommandError::internal("live audio lock poisoned"))? = Some(session);
-        *retry_after() = None;
-        tray::audio_changed(&app);
-        live_audio_status(state.inner())
+            .map_err(|_| CommandError::internal("live audio lock poisoned"))?;
+        // The Windows session follows the output itself, so it never ends early.
+        let serves = |session: &LiveSession| cfg!(target_os = "windows") || session.is_running();
+        if live.as_ref().is_some_and(serves) {
+            drop(live);
+            return live_audio_status(state.inner());
+        }
+        live.take()
+    };
+    // A session that ended by itself, such as after a PipeWire restart,
+    // still holds the engine.
+    drop(ended);
+    let probe = tauri::async_runtime::spawn_blocking(LiveSession::probe)
+        .await
+        .map_err(|error| CommandError::internal(format!("audio worker failed: {error}")))?
+        .map_err(|error| CommandError::new("audio.start", error.to_string()))?;
+    let sample_rate = probe.sample_rate.round() as u32;
+    let runtime = {
+        let mut control = state
+            .correction
+            .lock()
+            .map_err(|_| CommandError::internal("correction state lock poisoned"))?;
+        control
+            .prepare_session(sample_rate)
+            .map_err(|message| CommandError::new("audio.start", message))?
+    };
+    // Tell the chain which controls the output owns before audio flows.
+    let sync_app = app.clone();
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        crate::volume_control::emit_current(&sync_app, None)
+    })
+    .await;
+    let start_app = app.clone();
+    let started = tauri::async_runtime::spawn_blocking(move || start_session(&start_app, runtime))
+        .await
+        .map_err(|error| CommandError::internal(format!("audio worker failed: {error}")))?;
+    let session = match started {
+        Ok(session) => session,
+        Err(message) => {
+            if let Ok(mut control) = state.correction.lock() {
+                control.clear_session();
+            }
+            return Err(CommandError::new("audio.start", message));
+        }
+    };
+    // The audio device may have settled on a rate other than the probe's;
+    // have the control side rebuild bank, EQ and headroom at the live rate.
+    if let Ok(mut control) = state.correction.lock() {
+        control.refresh_after_start();
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    {
-        let _ = (app, state);
-        Err(CommandError::new(
-            "audio.unsupported",
-            LIVE_CORRECTION_UNAVAILABLE,
-        ))
-    }
+    *state
+        .live
+        .lock()
+        .map_err(|_| CommandError::internal("live audio lock poisoned"))? = Some(session);
+    *retry_after() = None;
+    tray::audio_changed(&app);
+    live_audio_status(state.inner())
 }
 
 #[tauri::command]
@@ -288,33 +315,22 @@ pub(crate) fn stop_audio(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<AudioStatus, CommandError> {
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    *retry_after() = None;
+    if let Some(session) = state
+        .live
+        .lock()
+        .map_err(|_| CommandError::internal("live audio lock poisoned"))?
+        .take()
     {
-        *retry_after() = None;
-        if let Some(session) = state
-            .live
-            .lock()
-            .map_err(|_| CommandError::internal("live audio lock poisoned"))?
-            .take()
-        {
-            session.stop();
-            #[cfg(target_os = "linux")]
-            crate::linux_audio::session_ended();
-            tray::audio_changed(&app);
-        }
-        if let Ok(mut control) = state.correction.lock() {
-            control.clear_session();
-        }
-        live_audio_status(state.inner())
+        session.stop();
+        #[cfg(target_os = "linux")]
+        crate::linux_audio::session_ended();
+        tray::audio_changed(&app);
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    {
-        let _ = (app, state);
-        Err(CommandError::new(
-            "audio.unsupported",
-            LIVE_CORRECTION_UNAVAILABLE,
-        ))
+    if let Ok(mut control) = state.correction.lock() {
+        control.clear_session();
     }
+    live_audio_status(state.inner())
 }
 
 /// Stops a running Linux session when the app quits, so the default output
@@ -329,62 +345,40 @@ pub(crate) fn stop_on_exit(app: &AppHandle) {
     }
 }
 
+/// Stops a running Windows session when the app quits, releasing the lock.
+#[cfg(target_os = "windows")]
+pub(crate) fn stop_on_exit(app: &AppHandle) {
+    crate::windows_audio::stop_on_exit(app);
+}
+
 #[tauri::command]
 pub(super) async fn restart_audio(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<AudioStatus, CommandError> {
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    if let Some(session) = state
+        .live
+        .lock()
+        .map_err(|_| CommandError::internal("live audio lock poisoned"))?
+        .take()
     {
-        if let Some(session) = state
-            .live
-            .lock()
-            .map_err(|_| CommandError::internal("live audio lock poisoned"))?
-            .take()
-        {
-            session.stop();
-            #[cfg(target_os = "linux")]
-            crate::linux_audio::session_ended();
-        }
-        if let Ok(mut control) = state.correction.lock() {
-            control.clear_session();
-        }
-        let started = start_audio(app.clone(), state).await;
-        if started.is_err() {
-            // The old session is gone: the windows and the tray must say so.
-            tray::audio_changed(&app);
-        }
-        started
+        session.stop();
+        #[cfg(target_os = "linux")]
+        crate::linux_audio::session_ended();
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    {
-        let _ = (app, state);
-        Err(CommandError::new(
-            "audio.unsupported",
-            LIVE_CORRECTION_UNAVAILABLE,
-        ))
+    if let Ok(mut control) = state.correction.lock() {
+        control.clear_session();
     }
+    let started = start_audio(app.clone(), state).await;
+    if started.is_err() {
+        // The old session is gone: the windows and the tray must say so.
+        tray::audio_changed(&app);
+    }
+    started
 }
 
 pub(crate) fn audio_status_for(state: &AppState) -> Result<AudioStatus, CommandError> {
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    {
-        live_audio_status(state)
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    {
-        let _ = state;
-        Ok(AudioStatus {
-            running: false,
-            sample_rate: 0.0,
-            buffer_frames: 0,
-            latency_samples: 0,
-            latency_ms: 0.0,
-            message: LIVE_CORRECTION_UNAVAILABLE.to_string(),
-            correction_faulted: false,
-            stepped_aside: false,
-        })
-    }
+    live_audio_status(state)
 }
 
 #[tauri::command]

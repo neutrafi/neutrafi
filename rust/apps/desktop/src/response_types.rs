@@ -34,4 +34,13 @@ pub(crate) struct AudioStatus {
     pub(super) correction_faulted: bool,
     /// Bit-perfect when Correction is off: Neutrafi is out of the audio path.
     pub(super) stepped_aside: bool,
+    /// Windows: what the effect is doing (`ready`, `live`, `refused`, `fault`,
+    /// `not_loaded`, `not_set_up`, `not_installed`, `stopped`, `no_output`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) effect_state: Option<String>,
+    /// Windows: output the Set up button acts on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) setup_output_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) setup_output_name: Option<String>,
 }

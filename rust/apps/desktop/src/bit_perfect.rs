@@ -36,8 +36,6 @@ pub(crate) fn stepped_aside() -> bool {
     STEPPED_ASIDE.load(Ordering::Acquire)
 }
 
-// Only the macOS and Linux `start_audio` call this.
-#[cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
 /// Whether `start_audio` must refuse. Reads the setting and Correction now, not
 /// the flag `sync` sets later, so a Correction switch-on never races its own start.
 pub(crate) fn blocks_start(app: &AppHandle) -> bool {

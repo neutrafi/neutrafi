@@ -18,6 +18,7 @@
     "allow-correction-set-bypass",
     "allow-get-correction",
     "allow-host-permissions",
+    "allow-effect-setup",
     "allow-log-ui-error",
     "allow-outputs-device-format",
     "allow-outputs-select-device",
