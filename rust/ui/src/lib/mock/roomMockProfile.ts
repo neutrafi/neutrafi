@@ -14,6 +14,7 @@ import type {
   RoomSaveResult,
   RoomTargetSpec,
 } from '../roomApi'
+import { mockState } from './mockState'
 import { browserAnalysis, nextId } from './roomMockAnalysis'
 import { deviationFor } from './roomMockDesign'
 
@@ -99,6 +100,10 @@ export async function mockSaveProfile(input: RoomSaveInput): Promise<RoomSaveRes
       output: replaced.output,
       correction: { ...next.correction, savedTargets: replaced.correction.savedTargets },
     } as Profile
+    const versions = mockState.mockProfileVersions.get(replaced.id) ?? {}
+    versions.previous = replaced
+    delete versions.refined
+    mockState.mockProfileVersions.set(replaced.id, versions)
   }
   const saved = await api.profileSave(profile)
   const activate = input.activate !== false
@@ -248,6 +253,32 @@ export function browserRedesign(profileId: string, roomTarget: RoomTargetSpec): 
     roomTarget,
     correctLevel: false,
   }
+}
+
+export async function mockRestoreProfile(
+  profileId: string,
+  version: string,
+): Promise<Profile> {
+  if (version !== 'previous' && version !== 'refined') {
+    throw new ApiError({
+      code: 'room.restore.version',
+      message: `unknown saved profile version \`${version}\``,
+    })
+  }
+  const slot = mockState.mockProfileVersions.get(profileId)
+  const target = version === 'previous' ? slot?.previous : slot?.refined
+  if (!slot || !target) {
+    throw new ApiError({
+      code: 'room.restore.missing',
+      message: `there is no saved earlier filter for profile \`${profileId}\``,
+    })
+  }
+  const current = await api.profileGet(profileId)
+  const restored = await api.profileSave(structuredClone(target))
+  slot[version === 'previous' ? 'refined' : 'previous'] = current
+  delete slot[version]
+  await api.profileActivate(profileId)
+  return restored
 }
 
 export async function mockApplyTarget(

@@ -51,6 +51,7 @@ const APP_COMMANDS: &[&str] = &[
     "room_save_profile",
     "room_redesign",
     "room_apply_target",
+    "room_restore_profile",
     "room_mic_import",
     "room_phone_transfer",
     "room_target_catalog",

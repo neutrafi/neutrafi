@@ -21,6 +21,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
   profileList: vi.fn(),
   profileActivate: vi.fn(),
+  restoreProfileVersion: vi.fn(),
   getCorrection: vi.fn(),
   setCorrection: vi.fn(),
 }))
@@ -82,6 +83,9 @@ describe('ApplyStep', () => {
     vi.mocked(api.profileActivate)
       .mockReset()
       .mockResolvedValue({} as never)
+    vi.mocked(api.restoreProfileVersion)
+      .mockReset()
+      .mockResolvedValue({} as never)
     vi.mocked(api.getCorrection).mockReset().mockResolvedValue(correctionSnapshot())
     vi.mocked(api.setCorrection).mockReset().mockResolvedValue(correctionSnapshot())
   })
@@ -130,6 +134,45 @@ describe('ApplyStep', () => {
     expect(screen.getByRole('radio', { name: /Keep previous filter/ })).toHaveAttribute(
       'aria-checked',
       'true',
+    )
+  })
+
+  it('restores the previous document when a refine measures worse', async () => {
+    vi.mocked(api.profileList).mockResolvedValue({
+      profiles: [],
+      activeId: 'room-new',
+    })
+    renderStep({
+      savedProfile,
+      verification: worseVerification,
+      refine: { profileId: 'room-new', kept: 5 },
+    })
+    await waitFor(() =>
+      expect(api.restoreProfileVersion).toHaveBeenCalledWith('room-new', 'previous'),
+    )
+    expect(api.setCorrection).not.toHaveBeenCalledWith(expect.objectContaining({ enabled: false }))
+    expect(api.profileActivate).not.toHaveBeenCalled()
+  })
+
+  it('switches a refine back to the refined filter when Use new filter is chosen', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.profileList).mockResolvedValue({
+      profiles: [],
+      activeId: 'room-new',
+    })
+    renderStep({
+      savedProfile,
+      verification: worseVerification,
+      refine: { profileId: 'room-new', kept: 5 },
+    })
+    await waitFor(() =>
+      expect(api.restoreProfileVersion).toHaveBeenCalledWith('room-new', 'previous'),
+    )
+
+    await user.click(screen.getByRole('radio', { name: 'Use new filter' }))
+
+    await waitFor(() =>
+      expect(api.restoreProfileVersion).toHaveBeenCalledWith('room-new', 'refined'),
     )
   })
 

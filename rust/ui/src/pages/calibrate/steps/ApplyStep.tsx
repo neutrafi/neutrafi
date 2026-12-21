@@ -14,7 +14,13 @@ import {
 } from '@/lib/survey'
 import { applyPhase, seatOutcome, type ApplyPhase } from '@/lib/applyOutcome'
 import { strengthName, targetName } from '@/lib/filterSummary'
-import { getCorrection, profileActivate, profileList, setCorrection } from '@/lib/api'
+import {
+  getCorrection,
+  profileActivate,
+  profileList,
+  restoreProfileVersion,
+  setCorrection,
+} from '@/lib/api'
 import { remoteFollows, type RemoteViewSpec } from '@/lib/remoteView'
 import { usePublishRemoteView, useRemoteActions } from '@/hooks/useRemoteView'
 import {
@@ -62,21 +68,39 @@ export function ApplyStep({ state, engine, onRefine }: StepProps & { onRefine?: 
     void engine.saveAndVerify()
   }, [engine, state.accepted, state.busy, state.design, state.savedProfile])
 
+  // A refine saved over the same profile id, so bringing the old filter back
+  // needs the profile's kept previous document, not a switch to another id.
+  const restoredPrevious = useRef<VerificationResult | null>(null)
+  const refineId = state.refine?.profileId ?? null
+
   // A re-run verification gets its own verdict and its own choice.
   const worsePick: WorsePick | null =
     worseChoice && worseChoice.verification === state.verification ? worseChoice.pick : null
 
   const chooseWorse = (pick: WorsePick) => {
     setWorseChoice({ verification: state.verification, pick })
-    const savedId = state.savedProfile?.profileId ?? null
+    const savedId = state.savedProfile?.profileId ?? refineId
     if (pick === 'use') {
-      if (savedId) void profileActivate(savedId).catch(() => undefined)
+      if (!savedId) return
+      if (savedId && restoredPrevious.current === state.verification) {
+        void restoreProfileVersion(savedId, 'refined').catch(() => undefined)
+      } else {
+        void profileActivate(savedId).catch(() => undefined)
+      }
+      return
+    }
+    if (refineId && savedId) {
+      restoredPrevious.current = state.verification
+      void restoreProfileVersion(savedId, 'previous').catch(() => undefined)
       return
     }
     void (previousActive.current ?? Promise.resolve(null)).then(async (previousId) => {
       try {
         if (previousId && previousId !== savedId) {
           await profileActivate(previousId)
+        } else if (previousId && savedId) {
+          restoredPrevious.current = state.verification
+          await restoreProfileVersion(savedId, 'previous')
         } else {
           const snapshot = await getCorrection()
           await setCorrection({ ...snapshot.settings, enabled: false })

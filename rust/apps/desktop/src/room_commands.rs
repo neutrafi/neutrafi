@@ -71,6 +71,7 @@ mod export;
 mod mic;
 mod persist;
 mod redesign;
+mod restore;
 mod save;
 mod spectrum;
 mod target;
@@ -162,6 +163,12 @@ use redesign::load_design_input;
 use redesign::redesign_blocking;
 pub use redesign::room_apply_target;
 pub use redesign::room_redesign;
+use restore::backup_previous_profile;
+pub use restore::__cmd__room_restore_profile;
+pub use restore::__tauri_command_name_room_restore_profile;
+#[cfg(test)]
+use restore::restore_profile_blocking;
+pub use restore::room_restore_profile;
 #[cfg(test)]
 use redesign::room_ref_of;
 use redesign::write_design_input;

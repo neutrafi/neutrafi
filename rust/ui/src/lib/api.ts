@@ -105,6 +105,12 @@ export const profileDelete = (id: string): Promise<ProfileList> =>
 export const profileActivate = (id: string): Promise<Profile> =>
   call<Profile>('profile_activate', { id })
 
+/** Restore the saved earlier or refined filter of a room profile and activate it. */
+export const restoreProfileVersion = (
+  profileId: string,
+  version: 'previous' | 'refined',
+): Promise<Profile> => call<Profile>('room_restore_profile', { profileId, version })
+
 /** Write a stored profile to a file chosen in the Save panel. */
 export const profileExport = (id: string, path: string): Promise<void> =>
   call<void>('profile_export', { id, path })

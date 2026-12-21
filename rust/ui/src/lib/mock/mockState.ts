@@ -32,6 +32,7 @@ export interface MockState {
   mockLinkExpired: boolean
   mockPhoneCaptureRun: number
   mockProfileFiles: Map<string, string>
+  mockProfileVersions: Map<string, { previous?: Profile; refined?: Profile }>
   mockEqLibrary: EqLibraryEntry[]
   mockEqId: number
   mockConfig: UserConfig | null
@@ -58,6 +59,7 @@ export const mockState: MockState = {
   mockLinkExpired: false,
   mockPhoneCaptureRun: 0,
   mockProfileFiles: new Map<string, string>(),
+  mockProfileVersions: new Map(),
   mockEqLibrary: [],
   mockEqId: 0,
   mockConfig: null,

@@ -61,6 +61,7 @@
     "allow-room-save-profile",
     "allow-room-redesign",
     "allow-room-apply-target",
+    "allow-room-restore-profile",
     "allow-room-mic-import",
     "allow-room-phone-transfer",
     "allow-room-target-catalog",

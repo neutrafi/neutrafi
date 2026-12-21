@@ -81,6 +81,9 @@ pub(super) fn save_room_profile_blocking(
     };
     let created_at = utc_timestamp(unix_seconds());
     let room_dir = app_data.join("room").join(&id);
+    if let Some(previous) = &replaced {
+        backup_previous_profile(&app_data, &id, previous)?;
+    }
     let ir_dir = room_dir.join("ir");
     fs::create_dir_all(&ir_dir).map_err(|error| io_error("create room directory", error))?;
     let (mic_ref, calibration_applied) = build_mic_ref(&room_dir, request.mic)?;

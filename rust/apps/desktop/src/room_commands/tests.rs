@@ -13,6 +13,7 @@ mod export;
 mod import;
 mod mic_edges;
 mod persist_files;
+mod restore;
 mod save_errors;
 mod saving;
 mod spectrum;
