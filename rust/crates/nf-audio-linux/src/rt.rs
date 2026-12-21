@@ -3,6 +3,7 @@
 //! REALTIME_AUDIO.md: no allocation, lock, log, print or panic on the data
 //! thread, except the panic path that `catch_unwind` already guards.
 
+use crate::dropouts;
 use crate::StereoProcessor;
 use pipewire::stream::Stream;
 use pipewire::sys::pw_stream;
@@ -108,6 +109,9 @@ impl Render {
     /// or when `faulted` is already set, the input passes through unchanged.
     pub fn render(&mut self, faulted: &AtomicBool, input: &[u8], output: &mut [u8]) {
         let frames = output.len() / BYTES_PER_FRAME;
+        if input.len() < frames * BYTES_PER_FRAME {
+            dropouts::note_underrun();
+        }
         let mut start = 0;
         while start < frames {
             let n = (frames - start).min(MAX_FRAMES);
@@ -131,6 +135,7 @@ impl Render {
                     Ok(()) => write_f32le(&self.output[..samples], dst),
                     Err(_) => {
                         faulted.store(true, Ordering::Relaxed);
+                        dropouts::note_panic();
                         write_f32le(&self.input[..samples], dst);
                     }
                 }

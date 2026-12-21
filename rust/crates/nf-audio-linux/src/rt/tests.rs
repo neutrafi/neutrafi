@@ -151,6 +151,25 @@ fn normal_block_does_not_allocate() {
 }
 
 #[test]
+fn short_or_empty_input_counts_underruns_and_a_panic_counts() {
+    let mut render = Render::new(Box::new(Scale(1.0)), 48_000.0);
+    let faulted = AtomicBool::new(false);
+    let full = vec![0_u8; 16];
+    let mut output = vec![0_u8; 16];
+    let before = crate::dropout_snapshot();
+    render.render(&faulted, &full, &mut output);
+    render.render(&faulted, &[], &mut output);
+    let after = crate::dropout_snapshot();
+    assert!(after.underruns > before.underruns);
+
+    let mut panicking = Render::new(Box::new(Panics), 48_000.0);
+    panicking.render(&faulted, &full, &mut output);
+    let after_panic = crate::dropout_snapshot();
+    assert!(after_panic.panics > after.panics);
+    assert_eq!(after_panic.overloads, 0);
+}
+
+#[test]
 fn callback_flag_follows_the_guard_and_restores_on_drop() {
     std::thread::spawn(|| {
         assert!(!in_audio_callback());

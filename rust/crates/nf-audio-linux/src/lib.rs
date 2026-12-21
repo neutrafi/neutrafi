@@ -7,6 +7,7 @@
 #![cfg(target_os = "linux")]
 
 mod conn;
+mod dropouts;
 mod engine;
 mod format;
 mod graph;
@@ -17,6 +18,7 @@ mod session;
 mod streams;
 mod volume;
 
+pub use dropouts::{dropout_snapshot, DropoutCounts};
 pub use rt::in_audio_callback;
 pub use session::{available, restore_after_crash, LinuxAudioSession, SessionOptions};
 pub use volume::SinkVolume;
