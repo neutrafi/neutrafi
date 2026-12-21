@@ -175,11 +175,11 @@ impl CaptureStore {
     /// Restore a wizard draft's recordings, including the phone recordings of
     /// the survey linked to it.
     ///
-    /// Desktop recordings are stored under the draft id. The phone survey saved
-    /// for the same draft keeps its recordings under its own `srv_` id; each one
-    /// is copied under the draft as `draft/p<n>/both` (see
-    /// [`survey_link::draft_point_id`]), so analysis resolves it with the draft's
-    /// handles and it is never counted twice.
+    /// Desktop and phone recordings are stored under the draft id. Earlier
+    /// phone surveys kept recordings under their own `srv_` id; each is copied
+    /// under the draft as `draft/p<n>/both` (see [`survey_link::draft_point_id`]),
+    /// so analysis resolves it with the draft's handles and it is never counted
+    /// twice.
     ///
     /// Where a position has both a phone recording and desktop channel
     /// recordings, the newest wins: the phone recording when it was accepted

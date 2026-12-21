@@ -762,6 +762,11 @@ report `capture_result.accepted: false` style local failure, or wait for
 After this the phone stops capture, leaves the survey UI and shows a plain
 message. It does not delete already-stored pairing material.
 
+When the desktop finishes, cancels or discards a survey, the server sends
+`survey_ended` to every joined phone. It clears each connection's joined state
+and open mic stream (as on disconnect), clears the pending `remote_view` and
+live position, and stops advertising `survey = 1`.
+
 #### `remote_view`
 
 Since v1.3; only when `remote_actions` is in the session's capabilities.
@@ -974,7 +979,9 @@ optional `resume` object inside `auth_ok`:
 | `active` | `true` when the desktop has the survey loaded, so `survey_join` succeeds now. |
 
 The field is additive. Phones that ignore it keep working, and desktops omit it
-when there is nothing to resume. While a survey is resumed, `survey_join` is
+when there is nothing to resume. On resume the desktop reloads the recordings
+stored for the linked draft, maps them to the phone positions and reports the
+restored positions in `capturedPointIds`. While a survey is resumed, `survey_join` is
 accepted only from a phone that was paired to it; other phones receive
 `permission_denied` with the reason. Links expire 30 days after their last
 change, and a link is refused when the desktop certificate pin has changed.
