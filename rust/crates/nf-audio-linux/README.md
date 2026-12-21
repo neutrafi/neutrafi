@@ -267,8 +267,7 @@ never ran.
 
 `measurement` is the Linux backend of `nf-measure`. It exports
 `measurement::PLATFORM`, which the desktop installs with
-`nf_measure::install_platform` once at startup. The desktop does not install it
-yet; that is a separate change.
+`nf_measure::install_platform` once at startup.
 
 - **Inputs.** Every PipeWire `Audio/Source` node, except monitors and Neutrafi's
   own nodes. `uid` is `node.name`, `name` is `node.description`. Channels come

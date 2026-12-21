@@ -217,8 +217,10 @@ CARGO_HOME=/tmp/nf-cargo cargo run -p nf-audio-macos --example live_eq
 **Gate:** macOS must grant **System Audio Recording**, and Core Audio can wait
 for the first tapped frame when the system is idle. Start playback before
 pressing Start. The shim is transitional; the migration plan replaces it with
-`objc2-core-audio` once the DSP/UI slice is stable. The Windows/Linux
-`nf-graph` engine remains the next backend milestone, not part of this slice.
+`objc2-core-audio` once the DSP/UI slice is stable. On Linux,
+`crates/nf-audio-linux` runs the live engine on PipeWire and supplies the room
+measurement backend; see its README. The Windows `nf-graph` engine remains the
+next backend milestone, not part of this slice.
 
 ## Verification
 

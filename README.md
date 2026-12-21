@@ -27,11 +27,11 @@ Neutrafi is an open-source, system-wide EQ with room and headphone correction. A
 | **Monitor Correction plugin** | Loads the desktop Profile inside a DAW as CLAP, with VST3 and AUv2 wrappers on macOS | `nf-plugin`, `rust/plugin-wrapper` |
 | **Phone as mic** | Expo / React Native companion pairing over the local network with pinned TLS (`neutrafi.remote` v1) | `mobile/`, `nf-remote-proto` |
 
-The live system-audio path currently uses a macOS 14.2+ Core Audio tap (`nf-audio-macos`). Neutrafi has no account, telemetry or cloud dependency. Playback audio is processed in memory and never uploaded; room measurement recordings stay on disk until you clear them.
+The live system-audio path uses a macOS 14.2+ Core Audio tap (`nf-audio-macos`) on macOS and PipeWire (`nf-audio-linux`) on Linux. Neutrafi has no account, telemetry or cloud dependency. Playback audio is processed in memory and never uploaded; room measurement recordings stay on disk until you clear them.
 
 ## Quick start
 
-See [BUILDING.md](BUILDING.md) for full prerequisites (current stable Rust, Node 22+, npm, and Xcode or Command Line Tools on macOS 14.2+).
+See [BUILDING.md](BUILDING.md) for full prerequisites (current stable Rust, Node 22+, npm, Xcode or Command Line Tools on macOS 14.2+, and PipeWire on Linux for live audio).
 
 ```sh
 cd rust
@@ -47,7 +47,7 @@ cd ui && npm ci && npm run tauri:dev
 
 ## Support development
 
-Neutrafi is free, open-source software maintained independently. If you would like to fund ongoing work, please consider sponsoring via [GitHub Sponsors (`Kallz02`)](https://github.com/sponsors/Kallz02). Sponsorship helps cover Apple Developer notarization, test hardware and measurement microphones, and Windows/Linux system-audio work.
+Neutrafi is free, open-source software maintained independently. If you would like to fund ongoing work, please consider sponsoring via [GitHub Sponsors (`Kallz02`)](https://github.com/sponsors/Kallz02). Sponsorship helps cover Apple Developer notarization, test hardware and measurement microphones, and Windows system-audio work and Linux hardware testing.
 
 ## License
 
