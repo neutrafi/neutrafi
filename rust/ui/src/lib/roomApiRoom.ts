@@ -23,20 +23,16 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
   return btoa(binary)
 }
 
-export let lastImportedAnalysis: RoomAnalysis | null = null
-
 /** Import a WAV/REW file. Bytes go to the backend; the browser mock reads the same bytes. */
 export async function roomImportIrFile(file: File): Promise<RoomAnalysis> {
   const kind = /\.wav$/i.test(file.name) ? 'wav' : 'rew'
   const bytes = arrayBufferToBase64(await file.arrayBuffer())
-  const analysis = await call<RoomAnalysis>('room_import_ir', {
+  return call<RoomAnalysis>('room_import_ir', {
     path: null,
     bytes,
     kind,
     name: file.name,
   })
-  lastImportedAnalysis = analysis
-  return analysis
 }
 
 /** Simulate one of the synthetic shoebox presets. */
@@ -51,13 +47,11 @@ export async function roomAnalyzeCaptures(input: RoomAnalyzeInput): Promise<Room
       message: 'No measurement captures were provided.',
     })
   }
-  const analysis = await call<RoomAnalysis>('room_analyze_captures', {
+  return call<RoomAnalysis>('room_analyze_captures', {
     surveyId: input.surveyId,
     handles: input.handles,
     purpose: input.purpose,
   })
-  lastImportedAnalysis = analysis
-  return analysis
 }
 
 /** Design an IIR correction from a cached analysis or explicit magnitude points. */

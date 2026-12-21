@@ -1,4 +1,4 @@
-import { isTauri } from './api'
+import { ApiError, isTauri } from './api'
 import { deleteSurvey, restoreSurvey } from './capturePersistence'
 import { measurementClient } from './measureApi'
 import { testLevelDbfs } from './levelPrompts'
@@ -22,7 +22,6 @@ import {
   verifyPosition,
 } from './roomApiSurvey'
 import {
-  lastImportedAnalysis,
   roomAnalyzeCaptures,
   roomMicImport,
   roomSaveProfile,
@@ -78,19 +77,26 @@ export function createSurveyEngine(options: SurveyEngineOptions = {}): SurveyEng
       return importedMicFrom(summary, fileName)
     },
     async analyze(draft, captures) {
-      if (captures.length > 0) {
-        const analysis = await roomAnalyzeCaptures({
-          surveyId: draft.id,
-          handles: captures.map((capture) => capture.handle),
+      if (captures.length === 0) {
+        throw new ApiError({
+          code: 'room.analyze.empty',
+          message: 'No recordings for this survey. Measure the seat again.',
         })
-        return { analysis: adaptAnalysis(analysis, draft) }
       }
-      const analysis = lastImportedAnalysis ?? (await roomSimulate('medium-room'))
+      const analysis = await roomAnalyzeCaptures({
+        surveyId: draft.id,
+        handles: captures.map((capture) => capture.handle),
+      })
       return { analysis: adaptAnalysis(analysis, draft) }
     },
     async design(draft, analysis) {
-      const room = analysis.room ?? (await roomSimulate('medium-room'))
-      const design = await designForRoom(room, draft)
+      if (!analysis.room) {
+        throw new ApiError({
+          code: 'room.design.no_analysis',
+          message: 'No measured analysis to design from. Measure the seat again.',
+        })
+      }
+      const design = await designForRoom(analysis.room, draft)
       return adaptDesign(design, draft)
     },
     async demo(draft) {
