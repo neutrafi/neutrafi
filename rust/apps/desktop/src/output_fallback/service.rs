@@ -133,8 +133,25 @@ pub fn note_user_unmute(device_id: &str) {
     let Ok(mut state) = lock.try_lock() else {
         return;
     };
-    if state.muted_by_us.as_deref() == Some(device_id) {
-        state.muted_by_us = None;
+    note_volume_state(&mut state, Some(device_id), false, "hardware");
+}
+
+/// An observed active-output state forgets a silence mute only when the output
+/// is now unmuted. Neutrafi's own mute event keeps the state muted, so it does
+/// not forget the mute it owns.
+pub(super) fn note_volume_state(
+    state: &mut WatcherState,
+    device_id: Option<&str>,
+    muted: bool,
+    path: &str,
+) {
+    if muted || path == "software" {
+        return;
+    }
+    if let Some(id) = device_id {
+        if state.muted_by_us.as_deref() == Some(id) {
+            state.muted_by_us = None;
+        }
     }
 }
 
@@ -168,21 +185,26 @@ pub fn survey_running() -> bool {
 
 /// Watch device events: coalesce bursts for immediate UI refresh, act only
 /// after the list stayed quiet for `stable_window`, and poll slowly while a
-/// measurement defers the decision.
+/// measurement defers the decision. A `Volume` event runs `on_volume` at once:
+/// it does not drain, restart the stable window or reconcile.
 pub fn watch_loop(
     receiver: &Receiver<DeviceEvent>,
     stable_window: impl Fn() -> Duration,
     mut on_event: impl FnMut(DeviceEvent),
+    mut on_volume: impl FnMut(),
     mut reconcile: impl FnMut() -> bool,
     mut survey_active: impl FnMut() -> bool,
     mut should_stop: impl FnMut() -> bool,
 ) {
     let mut deferred = false;
+    let mut pending: Option<DeviceEvent> = None;
     loop {
         if should_stop() {
             return;
         }
-        let first = if deferred {
+        let first = if let Some(event) = pending.take() {
+            Some(event)
+        } else if deferred {
             match receiver.recv_timeout(Duration::from_millis(250)) {
                 Ok(event) => Some(event),
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
@@ -202,8 +224,12 @@ pub fn watch_loop(
         let Some(first) = first else {
             continue;
         };
+        if first == DeviceEvent::Volume {
+            handle_volume(receiver, &mut on_volume, &mut pending);
+            continue;
+        }
         let mut latest = first;
-        drain_quiet(receiver, &mut latest);
+        drain_quiet(receiver, &mut latest, &mut pending, &mut on_volume);
         on_event(latest);
         let mut last_event = Instant::now();
         loop {
@@ -214,23 +240,64 @@ pub fn watch_loop(
             if remaining.is_zero() {
                 break;
             }
-            match receiver.recv_timeout(remaining) {
-                Ok(event) => {
+            let received = if let Some(event) = pending.take() {
+                Some(event)
+            } else {
+                match receiver.recv_timeout(remaining) {
+                    Ok(event) => Some(event),
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None,
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+                }
+            };
+            match received {
+                None => break,
+                Some(DeviceEvent::Volume) => handle_volume(receiver, &mut on_volume, &mut pending),
+                Some(event) => {
                     latest = event;
-                    drain_quiet(receiver, &mut latest);
+                    drain_quiet(receiver, &mut latest, &mut pending, &mut on_volume);
                     on_event(latest);
                     last_event = Instant::now();
                 }
-                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => break,
-                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
             }
         }
         deferred = reconcile();
     }
 }
 
-pub(super) fn drain_quiet(receiver: &Receiver<DeviceEvent>, latest: &mut DeviceEvent) {
-    while let Ok(next) = receiver.recv_timeout(Duration::from_millis(120)) {
-        *latest = next;
+/// Handle one `Volume` event and drop queued `Volume` duplicates, keeping the
+/// first other event for the loop to process normally.
+fn handle_volume(
+    receiver: &Receiver<DeviceEvent>,
+    on_volume: &mut impl FnMut(),
+    pending: &mut Option<DeviceEvent>,
+) {
+    on_volume();
+    loop {
+        match receiver.try_recv() {
+            Ok(DeviceEvent::Volume) => {}
+            Ok(event) => {
+                *pending = Some(event);
+                return;
+            }
+            Err(_) => return,
+        }
+    }
+}
+
+pub(super) fn drain_quiet(
+    receiver: &Receiver<DeviceEvent>,
+    latest: &mut DeviceEvent,
+    pending: &mut Option<DeviceEvent>,
+    on_volume: &mut impl FnMut(),
+) {
+    loop {
+        match receiver.recv_timeout(Duration::from_millis(120)) {
+            Ok(DeviceEvent::Volume) => {
+                handle_volume(receiver, on_volume, pending);
+                return;
+            }
+            Ok(next) => *latest = next,
+            Err(_) => return,
+        }
     }
 }

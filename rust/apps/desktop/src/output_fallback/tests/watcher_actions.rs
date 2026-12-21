@@ -196,6 +196,84 @@ fn releasing_a_mute_only_touches_a_mute_neutrafi_owns_and_can_write() {
 }
 
 #[test]
+fn an_own_mute_event_keeps_silence_ownership_and_an_outside_unmute_ends_it() {
+    use crate::correction_commands::CorrectionControl;
+    use crate::output_fallback::note_volume_state;
+    use std::sync::mpsc::channel;
+
+    let mut a = sample_output("dev-a", "Desk A");
+    a.is_default_output = true;
+    let mut b = sample_output("dev-b", "Desk B");
+    b.mute = Some(DeviceMute {
+        muted: false,
+        writable: true,
+    });
+    let fake = FakeBackend::with_devices(vec![a, b]);
+    let service = DeviceService::new(Box::new(fake.clone()));
+    let preferences = prefs(FallbackPolicy::Silence);
+    let mut state = WatcherState {
+        baseline: observe(&service),
+        ..WatcherState::default()
+    };
+    fake.remove_device("dev-a");
+    fake.set_default_output("dev-b").unwrap();
+    let mut driver = FakeDriver::default();
+    reconcile_state(&mut state, &service, &preferences, false, &mut driver);
+    assert_eq!(state.muted_by_us.as_deref(), Some("dev-b"));
+    assert!(fake.get_mute("dev-b").unwrap().unwrap().muted);
+
+    let monitor = fake.monitor().expect("monitor");
+    let state = Arc::new(Mutex::new(state));
+    let correction = Arc::new(Mutex::new(CorrectionControl::default()));
+    let (seen_tx, seen_rx) = channel();
+    let stop = Arc::new(AtomicBool::new(false));
+    let thread_state = Arc::clone(&state);
+    let thread_correction = Arc::clone(&correction);
+    let thread_fake = fake.clone();
+    let thread_stop = Arc::clone(&stop);
+    let thread = std::thread::spawn(move || {
+        crate::output_fallback::watch_loop(
+            &monitor.receiver,
+            || Duration::from_millis(20),
+            |_| {},
+            move || {
+                let change = crate::volume_control::current(&thread_fake, &thread_correction);
+                let device = thread_fake.default_output_uid().ok().flatten();
+                let mut state = thread_state.lock().unwrap();
+                note_volume_state(&mut state, device.as_deref(), change.muted, &change.path);
+                let _ = seen_tx.send(());
+            },
+            || false,
+            || false,
+            move || thread_stop.load(Ordering::SeqCst),
+        );
+    });
+
+    // Neutrafi's own mute causes a Volume event while the output stays muted:
+    // the silence mute is still Neutrafi's.
+    fake.emit(DeviceEvent::Volume);
+    seen_rx
+        .recv_timeout(Duration::from_secs(1))
+        .expect("own mute event processed");
+    assert_eq!(state.lock().unwrap().muted_by_us.as_deref(), Some("dev-b"));
+
+    // The user unmutes outside Neutrafi: the event clears ownership.
+    fake.set_mute("dev-b", false).unwrap();
+    fake.emit(DeviceEvent::Volume);
+    seen_rx
+        .recv_timeout(Duration::from_secs(1))
+        .expect("outside unmute event processed");
+    assert_eq!(
+        state.lock().unwrap().muted_by_us,
+        None,
+        "an outside unmute must be noticed"
+    );
+    stop.store(true, Ordering::SeqCst);
+    fake.emit(DeviceEvent::Volume);
+    thread.join().expect("watcher thread");
+}
+
+#[test]
 fn an_owned_mute_on_an_output_that_cannot_be_read_is_kept_for_later() {
     let fake = FakeBackend::with_devices(vec![sample_output("dev-a", "Desk A")]);
     let service = DeviceService::new(Box::new(fake));

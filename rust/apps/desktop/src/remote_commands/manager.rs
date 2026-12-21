@@ -456,6 +456,7 @@ pub(crate) async fn start_server(
                 tracing::warn!("could not save the software volume: {}", error.message);
             }
         }
+        crate::volume_control::remember_broadcast(change);
         let _ = volume_app.emit(VOLUME_EVENT, change);
     });
     let backend = Arc::new(DesktopRemoteBackend::new(

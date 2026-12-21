@@ -19,6 +19,9 @@ use std::sync::{Mutex, MutexGuard};
 use tauri::{AppHandle, Emitter, Manager};
 
 pub const VOLUME_EVENT: &str = "volume://changed";
+/// The last state broadcast as `volume://changed`, so watcher refreshes do
+/// not echo a change already sent.
+static LAST: Mutex<Option<VolumeChange>> = Mutex::new(None);
 /// One volume-key press: 2 %, finer than macOS's 1/16 at the user's request.
 // Volume keys run only on macOS and Windows; the unit tests read these on Linux.
 #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
@@ -270,7 +273,34 @@ pub fn emit_current(app: &AppHandle, pending: Option<(&str, f32)>) {
     emit(app, &change);
 }
 
+/// Whether `next` differs from the last state broadcast.
+fn state_changed(last: Option<&VolumeChange>, next: &VolumeChange) -> bool {
+    last != Some(next)
+}
+
+/// Remember a state sent as `volume://changed`.
+pub(crate) fn remember_broadcast(change: &VolumeChange) {
+    let mut last = LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    *last = Some(change.clone());
+}
+
+/// Broadcast the active output's state when it differs from the last one sent.
+/// The watcher calls this, so an event caused by a knob drag does not echo.
+pub(crate) fn emit_current_from_watcher(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let backend = crate::device_commands::service().backend();
+    let change = current(backend, &state.correction);
+    let changed = {
+        let last = LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        state_changed(last.as_ref(), &change)
+    };
+    if changed {
+        emit(app, &change);
+    }
+}
+
 fn emit(app: &AppHandle, change: &VolumeChange) {
+    remember_broadcast(change);
     // A user unmuting the active output forgets a Neutrafi silence mute.
     if !change.muted && change.path != "software" {
         let backend = crate::device_commands::service().backend();
@@ -591,6 +621,39 @@ mod tests {
     fn refusal_text_names_the_app_and_the_amplifier() {
         assert!(NO_VOLUME_WHILE_ASIDE.contains("out of the audio path"));
         assert!(NO_VOLUME_WHILE_ASIDE.ends_with("Use the app's volume or your amplifier."));
+    }
+
+    #[test]
+    fn watcher_emit_skips_a_state_equal_to_the_last_broadcast() {
+        let base = VolumeChange {
+            level: 0.5,
+            muted: false,
+            path: "usb".to_string(),
+            device_name: Some("Desk Speakers".to_string()),
+        };
+        assert!(state_changed(None, &base));
+        assert!(!state_changed(Some(&base), &base.clone()));
+        let changes = [
+            VolumeChange {
+                level: 0.52,
+                ..base.clone()
+            },
+            VolumeChange {
+                muted: true,
+                ..base.clone()
+            },
+            VolumeChange {
+                path: "hardware".to_string(),
+                ..base.clone()
+            },
+            VolumeChange {
+                device_name: Some("Built-in Output".to_string()),
+                ..base.clone()
+            },
+        ];
+        for next in changes {
+            assert!(state_changed(Some(&base), &next), "{next:?}");
+        }
     }
 
     #[test]
