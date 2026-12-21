@@ -380,8 +380,18 @@ fn emit(app: &AppHandle, change: &VolumeChange) {
     }
     // Night follows the volume the listener hears. `try_lock` because a caller
     // may still hold the correction lock; the next change catches up.
-    if let Ok(mut control) = app.state::<AppState>().correction.try_lock() {
-        control.set_night_volume(change.level);
+    let night = app
+        .state::<AppState>()
+        .correction
+        .try_lock()
+        .ok()
+        .and_then(|mut control| {
+            control
+                .set_night_volume(change.level)
+                .then(|| control.snapshot())
+        });
+    if let Some(snapshot) = night {
+        crate::correction_commands::emit_correction(app, &snapshot);
     }
     if let Err(error) = app.emit(VOLUME_EVENT, change) {
         tracing::warn!("volume event emit failed: {error}");
