@@ -445,12 +445,19 @@ fn split_number_and_unit(token: &str) -> Result<(f32, Option<String>), String> {
     Ok((value, if unit.is_empty() { None } else { Some(unit) }))
 }
 
+/// The value and an optional `dB`, written together or apart. Anything after
+/// them is an error, so a line with two commands run together is not half read.
 fn parse_leading_number(rest: &str) -> Result<f32, String> {
-    let token = rest.split_whitespace().next().ok_or("missing value")?;
+    let mut tokens = rest.split_whitespace();
+    let token = tokens.next().ok_or("missing value")?;
     let (value, unit) = split_number_and_unit(token)?;
-    match unit.as_deref() {
-        None | Some("db") => Ok(value),
-        Some(other) => Err(format!("unsupported unit `{other}`")),
+    let unit = unit.or_else(|| tokens.next().map(str::to_ascii_lowercase));
+    if let Some(other) = unit.as_deref().filter(|unit| *unit != "db") {
+        return Err(format!("unsupported unit `{other}`"));
+    }
+    match tokens.next() {
+        Some(extra) => Err(format!("unexpected `{extra}` after the value")),
+        None => Ok(value),
     }
 }
 

@@ -82,6 +82,19 @@ fn bad_preamp_values_name_the_line() {
 
     let (_, message) = line_error(parse_report("Preamp:\n"));
     assert_eq!(message, "invalid Preamp: missing value");
+
+    // Two lines run together: the filter must not vanish behind a valid preamp.
+    let (_, message) = line_error(parse_report(
+        "Preamp: 0 dBFilter 1: ON PK Fc 1000 Hz Gain -12 dB Q 1\n",
+    ));
+    assert_eq!(message, "invalid Preamp: unsupported unit `dbfilter`");
+    let (_, message) = line_error(parse_report("Preamp: -3 dB extra\n"));
+    assert_eq!(
+        message,
+        "invalid Preamp: unexpected `extra` after the value"
+    );
+    let report = parse_report("Preamp: -3.5 dB\nPreamp: -1dB\nPreamp: 2\n").expect("report");
+    assert_eq!(report.eq.preamp_db, -2.5);
 }
 
 #[test]
