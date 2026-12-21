@@ -29,6 +29,8 @@ fader = "fader"
 midrange = "midrange"
 dbfs = "dbfs"
 lufs = "lufs"
+# Intel High Definition Audio, as Linux names the hardware.
+hda = "hda"
 
 [default.extend-identifiers]
 # Workspace crates and local package names.
