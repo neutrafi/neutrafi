@@ -222,6 +222,20 @@ export function surveyRemoteView(
     }
     case STEP_INDEX.levels: {
       const level = state.level
+      if (level === null) {
+        return {
+          view: 'levels',
+          actions: ['retry'],
+          data: {
+            title: 'Set your levels',
+            prompt: 'Not checked yet',
+            body: 'Run the level check on the desktop to see the microphone level.',
+            ...(state.levelLive !== null
+              ? { meter: { levelDb: state.levelLive, tone: 'warn' } }
+              : {}),
+          },
+        }
+      }
       const tone = level.state === 'good' ? 'good' : level.state === 'clipping' ? 'bad' : 'warn'
       return {
         view: 'levels',

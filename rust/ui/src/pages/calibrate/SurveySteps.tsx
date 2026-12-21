@@ -212,7 +212,7 @@ export function stepContext(state: SurveyState): string {
     case STEP_INDEX.levels:
       return state.busy === 'level'
         ? `Checking · ${Math.round(state.progress)}%`
-        : state.level.state
+        : (state.level?.state ?? 'Not checked yet')
     case STEP_INDEX.area:
       return `${SURVEY_AREAS[state.draft.area].label} · up to ${spotProgress(state).planned} spots`
     case STEP_INDEX.measure: {

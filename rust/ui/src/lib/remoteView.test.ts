@@ -84,6 +84,13 @@ describe('surveyRemoteView', () => {
     expect(surveyRemoteView(measured, null, null)?.actions).toEqual([])
   })
 
+  it('shows the levels as not checked before a reading', () => {
+    const view = surveyRemoteView(stateAt(STEP_INDEX.levels), null, null)
+    expect(view?.view).toBe('levels')
+    expect(view?.data.prompt).toBe('Not checked yet')
+    expect(view?.data.meter).toBeUndefined()
+  })
+
   it('offers tap capture without live locating and Stop here after the minimum', () => {
     const early = surveyRemoteView(withCaptured(stateAt(STEP_INDEX.measure), 2), null, null)
     expect(early?.actions).toEqual(['start_capture', 'skip'])

@@ -1,7 +1,7 @@
 import { SURVEY_STEPS } from './types'
 import type { SurveyChannel, SurveyState } from './types'
 import { STEP_INDEX, resumeStepIndex } from './flow'
-import { LEVEL_READINGS, createDraft } from './draft'
+import { createDraft } from './draft'
 import { createInitialState, pointChannelDone, requiredChannels } from './selectors'
 import { type ActionGroup, type ActionOf, withDraft } from './reducerShared'
 
@@ -10,7 +10,6 @@ function startSurvey(): SurveyState {
   return {
     ...createInitialState(createDraft({ step: 'setup' })),
     status: 'active',
-    level: LEVEL_READINGS.good,
   }
 }
 

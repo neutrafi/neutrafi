@@ -5,7 +5,6 @@ import type { RoomAnalysis } from '@/lib/roomApi'
 import { SURVEY_STEPS } from './types'
 import type { SurveyChannel, SurveyDraft, SurveyPoint, SurveyState } from './types'
 import {
-  LEVEL_READINGS,
   MAX_SPOTS,
   MIN_POINTS,
   MIN_SPOTS,
@@ -60,7 +59,8 @@ export function createInitialState(draft: SurveyDraft = createDraft()): SurveySt
     stepIndex: 0,
     busy: null,
     progress: 0,
-    level: LEVEL_READINGS.good,
+    level: null,
+    levelAccepted: false,
     phone: 'closed',
     phoneCode: '482 917',
     draft,
@@ -151,14 +151,17 @@ export function continueHint(state: SurveyState, measurementAvailable = true): s
     case 'setup':
       return setupHint(state, measurementAvailable) ?? micHint(state)
     case 'levels': {
-      // Continue once the level is accepted: a good result, or the user kept
-      // going on a noisy room, which marks the reading with the canned good
-      // one. A loud seat (over 85 dB SPL) is not accepted until a re-test
-      // comes back comfortable.
-      const splDb = seatSplDb(state.level, micSensitivityDb(state.draft, loadMicLibrary()))
+      // Continue once a measured level is good or the user chose to keep
+      // going/skip. A loud seat (over 85 dB SPL) still needs a comfortable re-test.
+      const level = state.level
       const accepted =
-        state.level === LEVEL_READINGS.good ||
-        afterTest(state.level, micGainKind(state.draft, state.inputs), splDb) === 'good'
+        state.levelAccepted === true ||
+        (level !== null &&
+          afterTest(
+            level,
+            micGainKind(state.draft, state.inputs),
+            seatSplDb(level, micSensitivityDb(state.draft, loadMicLibrary())),
+          ) === 'good')
       return accepted ? null : 'Get a good level before continuing.'
     }
     case 'speakers':

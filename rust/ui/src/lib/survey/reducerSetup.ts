@@ -1,4 +1,4 @@
-import { LEVEL_READINGS, makePoints } from './draft'
+import { makePoints } from './draft'
 import type { SurveyState } from './types'
 import { capturedPoints } from './selectors'
 import { type ActionGroup, type ActionOf, withDraft } from './reducerShared'
@@ -76,13 +76,14 @@ function testChirps(state: SurveyState): SurveyState {
 }
 
 function setLevel(state: SurveyState, action: ActionOf<'setLevel'>): SurveyState {
-  return { ...state, level: LEVEL_READINGS[action.level], levelLive: null, error: null }
+  return { ...state, levelAccepted: action.level === 'good', levelLive: null, error: null }
 }
 
 function levelReading(state: SurveyState, action: ActionOf<'levelReading'>): SurveyState {
   return {
     ...state,
     level: action.reading,
+    levelAccepted: false,
     levelLowered: false,
     levelLive: null,
     busy: null,
@@ -106,7 +107,7 @@ function lowerTestLevel(state: SurveyState, action: ActionOf<'lowerTestLevel'>):
 }
 
 function levelDone(state: SurveyState): SurveyState {
-  return { ...state, level: LEVEL_READINGS.good, busy: null, progress: 100 }
+  return { ...state, level: null, levelAccepted: true, busy: null, progress: 100 }
 }
 
 export const setupActions: ActionGroup<

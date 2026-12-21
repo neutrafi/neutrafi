@@ -170,7 +170,18 @@ export function LevelStep({ state, engine }: StepProps) {
   const [scenario, setScenario] = useState<LevelState>('good')
   const sensitivity = useMemo(() => micSensitivityDb(state.draft, loadMicLibrary()), [state.draft])
   const live = state.levelLive !== null
-  const reading = live ? { ...state.level, levelDb: state.levelLive as number } : state.level
+  const reading: LevelReading | null =
+    state.level === null
+      ? null
+      : live
+        ? { ...state.level, levelDb: state.levelLive as number }
+        : state.level
+  const meterLabel =
+    state.levelLive !== null
+      ? `${state.levelLive.toFixed(0)} dBFS`
+      : reading !== null
+        ? `${reading.levelDb.toFixed(0)} dBFS`
+        : 'Not checked yet'
 
   const runTest = async () => {
     setFailed(false)
@@ -181,6 +192,10 @@ export function LevelStep({ state, engine }: StepProps) {
       return
     }
     const done = next.level
+    if (done === null) {
+      setFailed(true)
+      return
+    }
     const splDb = seatSplDb(done, sensitivity)
     setResult({ id: afterTest(done, kind, splDb, next.levelLowered), reading: done, splDb })
     setPrompt('result')
@@ -294,7 +309,7 @@ export function LevelStep({ state, engine }: StepProps) {
                     </p>
                   )}
                   <div className="mt-4">
-                    <MeterLabel label="Mic level" value={`${reading.levelDb.toFixed(0)} dBFS`} />
+                    <MeterLabel label="Mic level" value={meterLabel} />
                     <LevelMeter reading={reading} busy={busy} />
                   </div>
                 </div>
@@ -304,7 +319,7 @@ export function LevelStep({ state, engine }: StepProps) {
                   <MeterLabel label="Progress" value={`${Math.round(state.progress)}%`} />
                   <ProgressBar value={state.progress} label="Level check" />
                   <div className="mt-4">
-                    <MeterLabel label="Mic level" value={`${reading.levelDb.toFixed(0)} dBFS`} />
+                    <MeterLabel label="Mic level" value={meterLabel} />
                     <LevelMeter reading={reading} busy={busy} />
                   </div>
                   <Hint>The test plays at a fixed level.</Hint>

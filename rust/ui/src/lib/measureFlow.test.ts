@@ -77,7 +77,10 @@ function captureFor(point: SurveyPoint, channel: SurveyChannel): SurveyCapture {
 
 function baseState(engine: ReturnType<typeof createMockSurveyEngine>) {
   engine.startSurvey()
-  for (let step = 0; step < 4; step += 1) engine.next()
+  for (let step = 0; step < 4; step += 1) {
+    if (engine.getState().stepIndex === STEP_INDEX.levels) engine.setLevelState('good')
+    engine.next()
+  }
   return engine.getState()
 }
 
@@ -229,13 +232,13 @@ describe('live measurement wizard flow', () => {
     expect(engine.getState().stepIndex).toBe(STEP_INDEX.levels)
     await engine.checkLevel()
     let state = engine.getState()
-    expect(state.level.state).toBe('too-quiet')
+    expect(state.level?.state).toBe('too-quiet')
     expect(state.busy).toBeNull()
     expect(canContinue(state)).toBe(false)
     mode = 'good'
     await engine.checkLevel()
     state = engine.getState()
-    expect(state.level.state).toBe('good')
+    expect(state.level?.state).toBe('good')
     expect(canContinue(state)).toBe(true)
     engine.dispose()
   })
@@ -418,7 +421,11 @@ describe('live measurement wizard flow', () => {
     const engine = createMockSurveyEngine({ persist: false, providers })
     engine.startSurvey()
     engine.setSetup({ channelMode: 'both' })
-    for (let step = 0; step < 4; step += 1) engine.next()
+    engine.next()
+    engine.next()
+    engine.setLevelState('good')
+    engine.next()
+    engine.next()
     await engine.capturePoint()
     expect(channels).toEqual(['both'])
     const state = engine.getState()

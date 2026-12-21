@@ -2,6 +2,7 @@ import { createDemoDraft } from '../survey/draft'
 import { createSurveyEngineCore } from '../survey/engine'
 import type { SurveyEngine, SurveyEngineOptions, SurveyProviders } from '../survey'
 import { buildAnalysis, buildDesign, buildVerification } from './curves'
+import { LEVEL_READINGS } from './levels'
 
 /**
  * The survey engine with deterministic mock providers for analysis, design,
@@ -23,6 +24,7 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
       const analysis = buildAnalysis(demoDraft)
       return { draft: demoDraft, analysis, design: buildDesign(demoDraft, analysis) }
     },
+    levelCheck: async () => ({ ...LEVEL_READINGS.good }),
   }
   return createSurveyEngineCore({
     ...options,

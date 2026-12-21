@@ -503,7 +503,10 @@ export interface SurveyState {
   stepIndex: number
   busy: SurveyBusy
   progress: number
-  level: LevelReading
+  /** The last measured level reading; null before a real check has run. */
+  level: LevelReading | null
+  /** True when the person chose to keep going on a noisy level or skip the check. */
+  levelAccepted?: boolean
   phone: PhoneState
   phoneCode: string
   draft: SurveyDraft

@@ -55,6 +55,7 @@ describe('survey state machine', () => {
     expect(state.status).toBe('active')
     expect(state.stepIndex).toBe(STEP_INDEX.setup)
     expect(capturedPoints(state)).toHaveLength(0)
+    expect(state.level).toBeNull()
   })
 
   it('blocks Setup until name, input, output and timing are valid', () => {
@@ -86,7 +87,13 @@ describe('survey state machine', () => {
   })
 
   it('captures suggested spots, changes the suggestion and stops at 5', () => {
-    let state = apply(started(), { type: 'next' }, { type: 'next' }, { type: 'next' })
+    let state = apply(
+      started(),
+      { type: 'next' },
+      { type: 'next' },
+      { type: 'setLevel', level: 'good' },
+      { type: 'next' },
+    )
     expect(state.stepIndex).toBe(STEP_INDEX.area)
     const first = suggestedPoint(state)
     expect(first?.label).toBe('1')
@@ -119,7 +126,9 @@ describe('survey state machine', () => {
   it('offers Continue when the analysis reports settled results, and stops at the cap', () => {
     let state = apply(
       started(),
-      ...Array<SurveyAction>(4).fill({ type: 'next' }),
+      ...Array<SurveyAction>(2).fill({ type: 'next' }),
+      { type: 'setLevel', level: 'good' },
+      ...Array<SurveyAction>(2).fill({ type: 'next' }),
       ...Array<SurveyAction>(5).fill({ type: 'captureDone' }),
     )
     const analysis = buildAnalysis(state.draft)
@@ -163,7 +172,9 @@ describe('survey state machine', () => {
   it('analyses, designs, saves and verifies end to end', () => {
     let state = apply(
       started(),
-      ...Array<SurveyAction>(4).fill({ type: 'next' }),
+      ...Array<SurveyAction>(2).fill({ type: 'next' }),
+      { type: 'setLevel', level: 'good' },
+      ...Array<SurveyAction>(2).fill({ type: 'next' }),
       ...Array<SurveyAction>(5).fill({ type: 'captureDone' }),
       { type: 'finishEarly' },
     )
@@ -216,7 +227,9 @@ describe('survey state machine', () => {
   it('keeps at least three active spots', () => {
     let state = apply(
       started(),
-      ...Array<SurveyAction>(4).fill({ type: 'next' }),
+      ...Array<SurveyAction>(2).fill({ type: 'next' }),
+      { type: 'setLevel', level: 'good' },
+      ...Array<SurveyAction>(2).fill({ type: 'next' }),
       ...Array<SurveyAction>(3).fill({ type: 'captureDone' }),
     )
     expect(activePoints(state)).toHaveLength(3)
@@ -337,7 +350,7 @@ describe('mock survey engine', () => {
       const levelPromise = engine.checkLevel()
       await vi.advanceTimersByTimeAsync(40)
       await levelPromise
-      expect(engine.getState().level.state).toBe('good')
+      expect(engine.getState().level?.state).toBe('good')
       expect(engine.getState().busy).toBeNull()
 
       for (let index = 0; index < 3; index += 1) engine.next()

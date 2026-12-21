@@ -30,10 +30,33 @@ export function LevelMeter({
   busy = false,
   className,
 }: {
-  reading: LevelReading
+  reading: LevelReading | null
   busy?: boolean
   className?: string
 }) {
+  if (reading === null) {
+    return (
+      <div className={cn('flex flex-col gap-3', className)}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="nf-eyebrow">Input level</span>
+          <span className="nf-badge !text-[11px]" data-testid="level-state">
+            Not checked yet
+          </span>
+        </div>
+        <div
+          className="nf-meter-track h-2.5"
+          role="meter"
+          aria-label="Measurement input level"
+          aria-valuemin={-60}
+          aria-valuemax={0}
+          aria-valuetext="Not checked yet"
+        />
+        <p className="text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
+          Run the level check to see the input level.
+        </p>
+      </div>
+    )
+  }
   const tone = TONE[reading.state]
   const Icon = tone.icon
   const level = levelPercent(reading.levelDb)

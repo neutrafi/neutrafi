@@ -1,4 +1,4 @@
-import { MOCK_INPUT_DEVICES } from '@/lib/mock'
+import { LEVEL_READINGS, MOCK_INPUT_DEVICES } from '@/lib/mock'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -6,7 +6,6 @@ import { LevelStep } from './LevelStep'
 import { MIC_LIBRARY_KEY, type MicLibrary } from '@/lib/micLibrary'
 
 import {
-  LEVEL_READINGS,
   createDraft,
   createInitialState,
   type LevelReading,
@@ -153,6 +152,18 @@ describe('LevelStep prompts', () => {
         'Set the mic gain on your interface so the meter stays green while the test plays.',
       ),
     ).not.toBeInTheDocument()
+  })
+
+  it('shows no reading before a level check has run', async () => {
+    const user = userEvent.setup()
+    harness({ uid: 'mock-volt-2' })
+    await user.click(screen.getByTestId('level-next'))
+    expect(screen.getByTestId('level-state')).toHaveTextContent('Not checked yet')
+    expect(screen.getByRole('meter', { name: 'Measurement input level' })).toHaveAttribute(
+      'aria-valuetext',
+      'Not checked yet',
+    )
+    expect(screen.queryByText(/-18\.2/)).toBeNull()
   })
 
   it('shows the gain prompt for an interface mic before the test', async () => {
