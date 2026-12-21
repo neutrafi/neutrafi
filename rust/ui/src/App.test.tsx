@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
@@ -117,6 +117,43 @@ describe('App', () => {
     expect(screen.getByRole('dialog', { name: 'Save target changes?' })).toBeInTheDocument()
     expect(screen.getByTestId('profile-chip')).toHaveTextContent('Flat')
     save.mockRestore()
+  })
+
+  it('keeps unsaved Target edits when the profile list refreshes', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await editFlatTarget(user)
+    expect(screen.getByTestId('target-state-chip')).toHaveTextContent('Auditioning')
+
+    const refresh = vi.spyOn(api, 'correctionApplyProfile')
+    refresh.mockClear()
+    act(() => {
+      window.dispatchEvent(new Event('neutrafi:profiles-changed'))
+    })
+    await waitFor(() => expect(refresh).toHaveBeenCalled())
+    expect(screen.getByTestId('target-state-chip')).toHaveTextContent('Auditioning')
+    refresh.mockRestore()
+  })
+
+  it('saves Target edits onto a profile renamed while they were unsaved', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await editFlatTarget(user)
+    const list = await api.profileList()
+    const flat = await api.profileGet(list.activeId ?? '')
+    await api.profileSave({ ...flat, name: 'Desk flat' })
+    act(() => {
+      window.dispatchEvent(new Event('neutrafi:profiles-changed'))
+    })
+    await waitFor(() => expect(screen.getByTestId('profile-chip')).toHaveTextContent('Desk flat'))
+
+    await user.click(screen.getByRole('button', { name: 'Save to profile' }))
+    await waitFor(async () => {
+      const saved = await api.profileGet(flat.id)
+      expect(saved.name).toBe('Desk flat')
+      expect(saved.eq.target.preset).toBe('flat')
+    })
+    expect(screen.getByTestId('target-state-chip')).toHaveTextContent('Saved')
   })
 
   it('only shows Correction on while the system-audio path runs', async () => {

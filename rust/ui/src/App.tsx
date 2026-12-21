@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppearanceProvider } from '@/components/AppearanceProvider'
 import { AppShell } from '@/components/AppShell'
 import { CrashReportBanner } from '@/components/CrashReportBanner'
@@ -88,6 +88,14 @@ function MainWindow() {
   const [targetValues, setTargetValues] = useState<TargetValues>(DEFAULT_TARGET_VALUES)
   const [targetDirty, setTargetDirty] = useState(false)
   const [profilesRevision, setProfilesRevision] = useState(0)
+  const activeProfileRef = useRef<Profile | null>(null)
+  const targetDirtyRef = useRef(false)
+  useEffect(() => {
+    activeProfileRef.current = activeProfile
+  }, [activeProfile])
+  useEffect(() => {
+    targetDirtyRef.current = targetDirty
+  }, [targetDirty])
   const targetPoints = useTargetCurve(targetValues)
   const {
     snapshot: correctionSnapshot,
@@ -141,7 +149,13 @@ function MainWindow() {
         if (!id) return
         const profile = await api.profileGet(id)
         if (cancelled) return
-        applyProfile(profile)
+        if (activeProfileRef.current?.id === id && targetDirtyRef.current) {
+          // Keep the unsaved Target edits, but take the refreshed profile document
+          // so saving the Target writes onto any rename made elsewhere.
+          setActiveProfile(profile)
+        } else {
+          applyProfile(profile)
+        }
         await applyCorrectionProfile(id)
       } catch (error) {
         if (!cancelled) setProfileError(errorMessage(error))
