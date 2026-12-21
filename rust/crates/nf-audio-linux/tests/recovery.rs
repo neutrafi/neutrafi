@@ -9,10 +9,44 @@ mod common;
 use common::client;
 use common::pipe;
 use common::session::{await_graph, options, settled_peak, wait_for_sinks, WAIT};
-use nf_audio_linux::LinuxAudioSession;
+use nf_audio_linux::{restore_after_crash, LinuxAudioSession, SessionOptions};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+/// Kills the child engine process when the test leaves, including on panic.
+struct ChildGuard(Child);
+
+impl Drop for ChildGuard {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// Helper test that runs the engine in a child process so the parent can kill
+/// it without a clean stop. Run normally, it has nothing to do.
+#[test]
+fn crash_engine_child() {
+    let Some(ready) = std::env::var_os("NF_CRASH_READY") else {
+        return;
+    };
+    let restore_file = std::env::var_os("NF_CRASH_RESTORE").expect("restore file path");
+    let session = LinuxAudioSession::start(
+        Box::new(common::session::Gain(1.0)),
+        SessionOptions {
+            restore_file: restore_file.into(),
+            ..Default::default()
+        },
+    )
+    .expect("child session");
+    std::fs::write(ready, b"ready").expect("write ready");
+    loop {
+        let _ = &session;
+        std::thread::sleep(Duration::from_secs(10));
+    }
+}
 
 #[test]
 fn neutrafi_takes_the_default_back_after_a_wireplumber_restart() {
@@ -74,4 +108,82 @@ fn neutrafi_takes_the_default_back_after_a_wireplumber_restart() {
         None,
         "stop restores the unset default"
     );
+}
+
+#[test]
+fn restore_after_crash_restores_default_and_live_stream_pins() {
+    let Some(pipe) = pipe::start() else { return };
+    wait_for_sinks();
+    let client = client::Client::connect();
+    client.set_configured(Some("fake-speakers"));
+    let headphones = client::snapshot()
+        .serial("fake-headphones")
+        .expect("serial");
+    let stop = Arc::new(AtomicBool::new(false));
+    let held = client::hold_stream("neutrafi-test-crash", stop.clone());
+    let gone_stop = Arc::new(AtomicBool::new(false));
+    let gone = client::hold_stream("neutrafi-test-gone", gone_stop.clone());
+    await_graph("both test streams exist", |snap| {
+        snap.id("neutrafi-test-crash").is_some() && snap.id("neutrafi-test-gone").is_some()
+    });
+    let id = client::snapshot()
+        .id("neutrafi-test-crash")
+        .expect("stream id");
+    let gone_id = client::snapshot()
+        .id("neutrafi-test-gone")
+        .expect("gone stream id");
+    client.set_target(id, Some(&headphones.to_string()));
+    client.set_target(gone_id, Some(&headphones.to_string()));
+
+    let restore_path = common::session::restore_path(&pipe);
+    let ready = pipe.dir().join("crash-ready");
+    let child = Command::new(std::env::current_exe().expect("test binary"))
+        .args(["--exact", "crash_engine_child", "--nocapture"])
+        .env("NF_CRASH_READY", &ready)
+        .env("NF_CRASH_RESTORE", &restore_path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn the engine child");
+    let mut child = ChildGuard(child);
+    await_graph(
+        "the child took the default and moved both streams",
+        |snap| {
+            snap.configured().as_deref() == Some("neutrafi")
+                && snap.linked("neutrafi-test-crash", "neutrafi")
+                && snap.linked("neutrafi-test-gone", "neutrafi")
+        },
+    );
+    pipe::wait_for(WAIT, || {
+        let text = std::fs::read_to_string(&restore_path).unwrap_or_default();
+        serde_json::from_str::<serde_json::Value>(&text)
+            .ok()
+            .and_then(|value| value["pins"].as_array().map(Vec::len))
+            == Some(2)
+    })
+    .expect("the restore file holds both pins");
+
+    let _ = child.0.kill();
+    let _ = child.0.wait();
+    await_graph("the crash left no neutrafi sink", |snap| {
+        snap.id("neutrafi").is_none()
+    });
+    gone_stop.store(true, Ordering::Relaxed);
+    gone.join().expect("gone stream");
+    await_graph("the second stream is gone", |snap| {
+        snap.id("neutrafi-test-gone").is_none()
+    });
+
+    assert_eq!(restore_after_crash(&restore_path), Ok(true));
+    assert!(!restore_path.exists(), "the restore file is deleted");
+    await_graph("default and the live stream pin are back", |snap| {
+        snap.configured().as_deref() == Some("fake-speakers")
+            && snap.targets.get(&id).map(String::as_str) == Some(headphones.to_string().as_str())
+            && snap.targets.get(&gone_id).map(String::as_str)
+                != Some(headphones.to_string().as_str())
+    });
+    assert_eq!(restore_after_crash(&restore_path), Ok(false));
+    stop.store(true, Ordering::Relaxed);
+    held.join().expect("held stream");
 }

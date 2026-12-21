@@ -339,7 +339,7 @@ impl State {
             let graph = graph.borrow();
             let configured = graph.configured_name();
             let previous = if configured.as_deref() == Some(SINK_NODE_NAME) {
-                restore::read(&self.restore_file)?.flatten()
+                restore::read(&self.restore_file)?.and_then(|saved| saved.previous)
             } else {
                 configured
             }
@@ -359,7 +359,13 @@ impl State {
             }
             (previous, target, rate)
         };
-        restore::write(&self.restore_file, previous.as_deref())?;
+        restore::write(
+            &self.restore_file,
+            &restore::Saved {
+                previous: previous.clone(),
+                pins: Vec::new(),
+            },
+        )?;
         self.previous = previous;
         self.rate = rate;
 
@@ -432,10 +438,12 @@ impl State {
         if self.graph.borrow().sink(&name).is_none() {
             return;
         }
-        if let Err(err) = restore::write(&self.restore_file, Some(&name)) {
+        let old = self.previous.replace(name.clone());
+        if let Err(err) = self.save_restore() {
+            self.previous = old;
             tracing::warn!(%err, "could not update the restore file");
+            return;
         }
-        self.previous = Some(name.clone());
         self.retarget(Some(name));
         if let Err(err) = self.defaults.write_configured(Some(SINK_NODE_NAME)) {
             tracing::warn!(%err, "could not set the default back to neutrafi");
@@ -516,8 +524,10 @@ impl State {
         if let Err(err) = self.defaults.write_configured(self.previous.as_deref()) {
             tracing::warn!(%err, "could not restore the default output");
         }
-        if let Err(err) = restore::remove(&self.restore_file) {
-            tracing::warn!(%err, "could not remove the restore file");
+        if self.moves.is_empty() {
+            if let Err(err) = restore::remove(&self.restore_file) {
+                tracing::warn!(%err, "could not remove the restore file");
+            }
         }
         self.recover_sync = None;
         let (ml, stopped) = (self.ml.clone(), self.stopped.clone());
@@ -563,7 +573,7 @@ impl State {
             .info
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let moved = self.moves.keys().filter(|id| self.still_ours(**id)).count();
+        let moved = self.moved_count();
         info.moved_streams = u32::try_from(moved).unwrap_or(u32::MAX);
         info.passthrough_streams = u32::try_from(passthrough).unwrap_or(u32::MAX);
     }

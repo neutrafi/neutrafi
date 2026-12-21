@@ -6,14 +6,18 @@
 use super::State;
 use crate::format::Kind;
 use crate::graph::{points_elsewhere, points_to_neutrafi};
+use crate::{restore, LinuxAudioError};
 
 /// The metadata type pipewire-pulse writes with a sink serial.
 const SERIAL_TYPE: &str = "Spa:Id";
 
-/// What one moved stream had before, and the value Neutrafi wrote for it.
+/// What one moved stream had before, the value Neutrafi wrote for it, and
+/// whether the user has since moved it somewhere else.
 pub struct Moved {
     previous: Option<(String, String)>,
     written: String,
+    name: String,
+    released: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -56,6 +60,24 @@ impl State {
                 .is_some_and(|(_, value)| points_elsewhere(value, graph.neutrafi_serial()));
             (graph.format(id), pinned)
         };
+        let elsewhere = {
+            let graph = self.graph.borrow();
+            graph
+                .target(id)
+                .is_some_and(|(_, value)| points_elsewhere(value, graph.neutrafi_serial()))
+        };
+        let release_changed = self
+            .moves
+            .get(&id)
+            .is_some_and(|moved| moved.released != elsewhere);
+        if release_changed {
+            if let Some(moved) = self.moves.get_mut(&id) {
+                moved.released = elsewhere;
+            }
+            if let Err(err) = self.save_restore() {
+                tracing::warn!(%err, "could not update the restore file");
+            }
+        }
         match step(kind, pinned, self.moves.contains_key(&id)) {
             Step::Move => self.move_stream(id),
             Step::Restore => self.restore_stream(id),
@@ -65,30 +87,70 @@ impl State {
 
     /// A stream went away: forget it, there is nothing to put back.
     pub(super) fn forget(&mut self, id: u32) {
-        self.moves.remove(&id);
+        if self.moves.remove(&id).is_some() {
+            if let Err(err) = self.save_restore() {
+                tracing::warn!(%err, "could not update the restore file");
+            }
+        }
+    }
+
+    /// Writes the default and the pins the engine still owns before the
+    /// change they undo. Atomic, on the loop thread only.
+    pub(super) fn save_restore(&self) -> Result<(), LinuxAudioError> {
+        let pins = self
+            .moves
+            .iter()
+            .filter(|(_, moved)| !moved.released)
+            .map(|(&node, moved)| restore::Pin {
+                node,
+                name: moved.name.clone(),
+                previous: moved.previous.clone(),
+            })
+            .collect();
+        restore::write(
+            &self.restore_file,
+            &restore::Saved {
+                previous: self.previous.clone(),
+                pins,
+            },
+        )
     }
 
     /// Pins stream `id` to Neutrafi, remembering its previous target. Waits
     /// until the Neutrafi sink has a serial, which the graph learns on add.
     fn move_stream(&mut self, id: u32) {
-        let (serial, previous) = {
+        let (serial, previous, name) = {
             let graph = self.graph.borrow();
             let Some(serial) = graph.neutrafi_serial() else {
                 return;
             };
-            (serial.to_string(), graph.target(id).cloned())
+            (
+                serial.to_string(),
+                graph.target(id).cloned(),
+                graph.stream_name(id).unwrap_or_default().to_owned(),
+            )
         };
+        self.moves.insert(
+            id,
+            Moved {
+                previous,
+                written: serial.clone(),
+                name,
+                released: false,
+            },
+        );
+        if let Err(err) = self.save_restore() {
+            self.moves.remove(&id);
+            tracing::warn!(%err, id, "could not save the restore file; stream stays put");
+            return;
+        }
         match self.defaults.write_target(id, Some((SERIAL_TYPE, &serial))) {
-            Ok(()) => {
-                self.moves.insert(
-                    id,
-                    Moved {
-                        previous,
-                        written: serial,
-                    },
-                );
+            Ok(()) => {}
+            Err(err) => {
+                self.moves.remove(&id);
+                let _ = self.save_restore();
+                tracing::warn!(%err, id, "could not move a stream to neutrafi");
             }
-            Err(err) => tracing::warn!(%err, id, "could not move a stream to neutrafi"),
         }
     }
 
@@ -100,23 +162,38 @@ impl State {
             .is_some_and(|(_, value)| points_to_neutrafi(value, graph.neutrafi_serial()))
     }
 
+    /// Number of streams the engine still moved into Neutrafi.
+    pub(super) fn moved_count(&self) -> usize {
+        self.moves.values().filter(|moved| !moved.released).count()
+    }
+
     /// Puts a moved stream back on its previous target, or clears the key
     /// when it had none. A stream the user moved elsewhere while the session
     /// ran keeps that choice: only a stream still pointing at Neutrafi is
     /// ours to restore.
     pub(super) fn restore_stream(&mut self, id: u32) {
-        let Some(moved) = self.moves.remove(&id) else {
-            return;
-        };
-        if !self.still_ours(id) {
+        if !self.moves.contains_key(&id) {
             return;
         }
-        let previous = moved
-            .previous
-            .as_ref()
+        if !self.still_ours(id) {
+            self.moves.remove(&id);
+            if let Err(err) = self.save_restore() {
+                tracing::warn!(%err, "could not update the restore file");
+            }
+            return;
+        }
+        let previous = self
+            .moves
+            .get(&id)
+            .and_then(|moved| moved.previous.as_ref())
             .map(|(ty, value)| (ty.as_str(), value.as_str()));
         if let Err(err) = self.defaults.write_target(id, previous) {
             tracing::warn!(%err, id, "could not put a stream back");
+            return;
+        }
+        self.moves.remove(&id);
+        if let Err(err) = self.save_restore() {
+            tracing::warn!(%err, "could not update the restore file");
         }
     }
 
@@ -128,6 +205,9 @@ impl State {
         };
         let serial = serial.to_string();
         for (id, moved) in &mut self.moves {
+            if moved.released {
+                continue;
+            }
             moved.written.clone_from(&serial);
             if let Err(err) = self
                 .defaults

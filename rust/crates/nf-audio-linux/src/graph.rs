@@ -57,6 +57,7 @@ pub type Target = (String, String);
 pub struct Graph {
     sinks: BTreeMap<u32, SinkEntry>,
     streams: BTreeSet<u32>,
+    stream_names: HashMap<u32, String>,
     formats: HashMap<u32, Kind>,
     defaults: HashMap<String, String>,
     settings: HashMap<String, String>,
@@ -68,8 +69,18 @@ impl Graph {
         self.sinks.insert(entry.id, entry);
     }
 
+    #[cfg(test)]
     pub fn add_stream(&mut self, id: u32) {
         self.streams.insert(id);
+    }
+
+    pub fn add_stream_named(&mut self, id: u32, name: &str) {
+        self.streams.insert(id);
+        self.stream_names.insert(id, name.to_owned());
+    }
+
+    pub fn stream_name(&self, id: u32) -> Option<&str> {
+        self.stream_names.get(&id).map(String::as_str)
     }
 
     pub fn streams(&self) -> impl Iterator<Item = u32> + '_ {
@@ -111,6 +122,7 @@ impl Graph {
     pub fn remove(&mut self, id: u32) -> Option<Removed> {
         self.formats.remove(&id);
         self.targets.remove(&id);
+        self.stream_names.remove(&id);
         if let Some(sink) = self.sinks.remove(&id) {
             return Some(Removed::Sink(sink));
         }

@@ -301,7 +301,8 @@ fn on_node(shared: &Shared, global: &GlobalObject<&DictRef>, props: &DictRef) {
             notify(&shared.observer, Change::SinkAdded(name));
         }
         Some("Stream/Output/Audio") if props.get("node.name") != Some(OUTPUT_NODE_NAME) => {
-            shared.graph.borrow_mut().add_stream(global.id);
+            let name = props.get("node.name").unwrap_or_default();
+            shared.graph.borrow_mut().add_stream_named(global.id, name);
             notify(&shared.observer, Change::Stream(global.id));
         }
         _ => {}

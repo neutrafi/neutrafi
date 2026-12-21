@@ -7,13 +7,20 @@ fn scratch(name: &str) -> PathBuf {
     dir.join("nested").join("restore.json")
 }
 
+fn saved(previous: Option<&str>, pins: Vec<Pin>) -> Saved {
+    Saved {
+        previous: previous.map(str::to_owned),
+        pins,
+    }
+}
+
 #[test]
 fn round_trip_keeps_the_previous_sink() {
     let path = scratch("named");
-    write(&path, Some("fake-speakers")).expect("write");
+    write(&path, &saved(Some("fake-speakers"), Vec::new())).expect("write");
     assert_eq!(
         read(&path).expect("read"),
-        Some(Some("fake-speakers".into()))
+        Some(saved(Some("fake-speakers"), Vec::new()))
     );
     remove(&path).expect("remove");
     assert_eq!(read(&path).expect("read after remove"), None);
@@ -22,8 +29,8 @@ fn round_trip_keeps_the_previous_sink() {
 #[test]
 fn unset_default_is_saved_and_read_back_as_none() {
     let path = scratch("unset");
-    write(&path, None).expect("write");
-    assert_eq!(read(&path).expect("read"), Some(None));
+    write(&path, &saved(None, Vec::new())).expect("write");
+    assert_eq!(read(&path).expect("read"), Some(saved(None, Vec::new())));
     remove(&path).expect("remove");
     remove(&path).expect("removing a missing file is fine");
 }
@@ -34,4 +41,38 @@ fn a_file_without_previous_is_an_error() {
     fs::create_dir_all(path.parent().expect("parent")).expect("dir");
     fs::write(&path, r#"{"other":1}"#).expect("write");
     assert!(read(&path).is_err());
+}
+
+#[test]
+fn pins_round_trip_with_and_without_a_previous_target() {
+    let path = scratch("pins");
+    let pins = vec![
+        Pin {
+            node: 46,
+            name: "neutrafi-test-pinned".into(),
+            previous: Some(("Spa:Id".into(), "19".into())),
+        },
+        Pin {
+            node: 47,
+            name: "neutrafi-test-unpinned".into(),
+            previous: None,
+        },
+    ];
+    write(&path, &saved(Some("fake-headphones"), pins.clone())).expect("write");
+    assert_eq!(
+        read(&path).expect("read"),
+        Some(saved(Some("fake-headphones"), pins))
+    );
+    remove(&path).expect("remove");
+}
+
+#[test]
+fn the_old_file_format_without_pins_still_reads() {
+    let path = scratch("old");
+    fs::create_dir_all(path.parent().expect("parent")).expect("dir");
+    fs::write(&path, r#"{"previous":"fake-headphones"}"#).expect("write");
+    assert_eq!(
+        read(&path).expect("read"),
+        Some(saved(Some("fake-headphones"), Vec::new()))
+    );
 }

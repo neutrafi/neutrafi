@@ -184,19 +184,35 @@ pub fn available() -> bool {
 }
 
 /// Undoes a takeover that a crash left behind. Does nothing while a Neutrafi
-/// sink exists. Returns whether it restored anything.
+/// sink exists. Restores the default and every stream pin whose stream still
+/// exists, then deletes the file. Returns whether it restored anything.
 pub fn restore_after_crash(restore_file: &Path) -> Result<bool, LinuxAudioError> {
-    let Some(previous) = restore::read(restore_file)? else {
+    let Some(saved) = restore::read(restore_file)? else {
         return Ok(false);
     };
     // Never restore Neutrafi onto itself.
-    let previous = previous.filter(|name| name != SINK_NODE_NAME);
+    let previous = saved.previous.filter(|name| name != SINK_NODE_NAME);
     let conn = Conn::open()?;
     conn.settle()?;
     if conn.graph.borrow().sink(SINK_NODE_NAME).is_some() {
         return Ok(false);
     }
     conn.defaults.write_configured(previous.as_deref())?;
+    for pin in &saved.pins {
+        let exists = {
+            let graph = conn.graph.borrow();
+            graph.has_stream(pin.node)
+                && (pin.name.is_empty() || graph.stream_name(pin.node) == Some(pin.name.as_str()))
+        };
+        if !exists {
+            continue;
+        }
+        let target = pin
+            .previous
+            .as_ref()
+            .map(|(ty, value)| (ty.as_str(), value.as_str()));
+        conn.defaults.write_target(pin.node, target)?;
+    }
     conn.sync_and_wait()?;
     restore::remove(restore_file)?;
     Ok(true)
