@@ -2,6 +2,8 @@
 
 #[allow(clippy::wildcard_imports)]
 use super::*;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 #[tauri::command]
 pub async fn outputs_set_ab_pair(
@@ -233,32 +235,58 @@ pub async fn outputs_create_group(
     .await
 }
 
+/// Remove one group. Only when the deleted group contained the active route
+/// does playback move to the first usable route, which the caller must apply.
+pub(super) fn delete_group(
+    settings: &mut DeviceSettings,
+    devices: &[AudioDevice],
+    id: &str,
+) -> Result<Option<String>, CommandError> {
+    let owned_active = settings
+        .groups
+        .iter()
+        .find(|group| group.id == id)
+        .map(|group| {
+            settings
+                .active_route_id
+                .as_deref()
+                .is_some_and(|active| group.destinations.iter().any(|d| d.route_id == active))
+        })
+        .ok_or_else(|| CommandError::new("outputs.group_not_found", "That group no longer exists."))?;
+    settings.groups.retain(|group| group.id != id);
+    if !owned_active {
+        return Ok(None);
+    }
+    let fallback = settings
+        .routes
+        .iter()
+        .find(|route| !route_unavailable(route, devices))
+        .map(|route| route.id.clone());
+    settings.active_route_id = fallback.clone();
+    Ok(fallback)
+}
+
 #[tauri::command]
 pub async fn outputs_delete_group(
     app: AppHandle,
     profiles: State<'_, ProfileStore>,
     id: String,
 ) -> Result<OutputsState, CommandError> {
-    output_command(app, profiles, move |service, settings, _| {
-        if !settings.groups.iter().any(|group| group.id == id) {
-            return Err(CommandError::new(
-                "outputs.group_not_found",
-                "That group no longer exists.",
-            ));
-        }
-        settings.groups.retain(|group| group.id != id);
+    let switched = Arc::new(AtomicBool::new(false));
+    let switched_flag = Arc::clone(&switched);
+    let state = output_command(app.clone(), profiles, move |service, settings, profiles| {
         let devices = service.backend().list_devices()?;
-        if let Some(fallback) = settings
-            .routes
-            .iter()
-            .find(|route| !route_unavailable(route, &devices))
-            .map(|route| route.id.clone())
-        {
-            settings.active_route_id = Some(fallback);
+        if let Some(next) = delete_group(settings, &devices, &id)? {
+            apply_route_id(service, settings, profiles, &next)?;
+            switched_flag.store(true, Ordering::Relaxed);
         }
         Ok(())
     })
-    .await
+    .await?;
+    if switched.load(Ordering::Relaxed) {
+        crate::output_fallback::user_chose(&app);
+    }
+    Ok(state)
 }
 
 // ---------------------------------------------------------------------------

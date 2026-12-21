@@ -145,6 +145,8 @@ pub use groups::__tauri_command_name_outputs_switch_ab;
 #[cfg(any(target_os = "macos", test))]
 use groups::group_change;
 #[cfg(test)]
+use groups::delete_group;
+#[cfg(test)]
 use groups::group_targets;
 #[cfg(test)]
 use groups::group_trim;

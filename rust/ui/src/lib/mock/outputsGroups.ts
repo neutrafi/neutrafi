@@ -116,8 +116,13 @@ export async function deleteGroup(id: string): Promise<OutputsState> {
   const state = ensureStore()
   const group = state.groups.find((entry) => entry.id === id)
   if (!group) throw new OutputsApiError('outputs.group_not_found', 'That group no longer exists.')
+  const ownedActive =
+    state.activeRouteId !== null &&
+    group.destinations.some((entry) => entry.routeId === state.activeRouteId)
   state.groups = state.groups.filter((entry) => entry.id !== id)
-  const fallback = state.routes.find((entry) => routeAvailable(state, entry))
-  if (fallback) state.activeRouteId = fallback.id
+  if (ownedActive) {
+    const fallback = state.routes.find((entry) => routeAvailable(state, entry))
+    state.activeRouteId = fallback?.id ?? null
+  }
   return clone(state)
 }
