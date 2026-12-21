@@ -112,6 +112,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Unsaved Target edits stay when the profile list refreshes, for example after the phone or the menu bar changes a profile.
+- The headroom meter and the Correction state follow a room target change, a saved room profile and Night at a new volume, instead of the old values.
+- An EQ that is only a preamp boost now has the same safety clip and clip count as any other EQ.
+- A flat EQ exported by Neutrafi can be imported again.
+- The re-measure reminder on Home belongs to the active profile after you switch profiles.
+- Headphones shows a saved profile as active at once, and Make active also switches Correction.
 - On macOS, the volume keys and the knob no longer report an error when a device rounds the level to its own steps, as many USB outputs do.
 - On macOS, outputs that only have a volume per channel are controlled directly instead of counting as outputs without a volume.
 - The knob, the menu bar, the phone and Night follow volume and mute changes made outside Neutrafi, such as Control Centre, on macOS and Windows.
