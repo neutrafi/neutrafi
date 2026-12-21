@@ -24,6 +24,8 @@ interface CalibratePageProps {
   onImmersiveChange?: (immersive: boolean) => void
   /** Persist W8-2's imported headphone correction as a profile. */
   onSaveAsProfile: (correction: HeadphoneCorrection) => Promise<Profile>
+  onMakeActive: (profile: Profile) => Promise<void>
+  activeProfileId: string | null
 }
 
 function viewFromLocation(): {
@@ -85,7 +87,12 @@ function pathForRoute(route: CalibrateRoute): string {
  * Calibrate section router. Paths are the contract used by the hub and by
  * W8-2's headphone import route; the app has no external router dependency.
  */
-export function CalibratePage({ onImmersiveChange, onSaveAsProfile }: CalibratePageProps) {
+export function CalibratePage({
+  onImmersiveChange,
+  onSaveAsProfile,
+  onMakeActive,
+  activeProfileId,
+}: CalibratePageProps) {
   const [location, setLocation] = useState(viewFromLocation)
   const [revision, setRevision] = useState(0)
   /** Bumped by Refine on All set, so a refine of a refine opens a fresh survey. */
@@ -156,7 +163,14 @@ export function CalibratePage({ onImmersiveChange, onSaveAsProfile }: CalibrateP
       case 'verify':
         return <VerifyPage onBack={() => navigate('hub')} />
       case 'headphones':
-        return <HeadphonesRoute onBack={() => navigate('hub')} onSaveAsProfile={onSaveAsProfile} />
+        return (
+          <HeadphonesRoute
+            onBack={() => navigate('hub')}
+            onSaveAsProfile={onSaveAsProfile}
+            onMakeActive={onMakeActive}
+            activeProfileId={activeProfileId}
+          />
+        )
       default:
         return (
           <CalibrateHub
@@ -172,12 +186,14 @@ export function CalibratePage({ onImmersiveChange, onSaveAsProfile }: CalibrateP
         )
     }
   }, [
+    activeProfileId,
     finishSurvey,
     location.demo,
     location.refine,
     location.resume,
     location.view,
     navigate,
+    onMakeActive,
     onSaveAsProfile,
     revision,
     surveyRun,

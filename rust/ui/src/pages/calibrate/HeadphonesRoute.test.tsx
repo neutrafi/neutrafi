@@ -1,7 +1,9 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppearanceProvider } from '@/components/AppearanceProvider'
 import { HeadphonesRoute } from './HeadphonesRoute'
+import * as api from '@/lib/api'
 import { resetMockBackend } from '@/lib/mock'
 import { seedProfiles } from '@/lib/profiles'
 import type { HeadphoneCorrection, Profile } from '@/types'
@@ -25,7 +27,12 @@ describe('HeadphonesRoute headphone import', () => {
   it('renders line-numbered import errors', async () => {
     render(
       <AppearanceProvider>
-        <HeadphonesRoute onBack={vi.fn()} onSaveAsProfile={vi.fn()} />
+        <HeadphonesRoute
+          onBack={vi.fn()}
+          onSaveAsProfile={vi.fn()}
+          onMakeActive={vi.fn()}
+          activeProfileId={null}
+        />
       </AppearanceProvider>,
     )
 
@@ -41,7 +48,12 @@ describe('HeadphonesRoute headphone import', () => {
   it('states the headphone caps and names the limit in a line error', async () => {
     render(
       <AppearanceProvider>
-        <HeadphonesRoute onBack={vi.fn()} onSaveAsProfile={vi.fn()} />
+        <HeadphonesRoute
+          onBack={vi.fn()}
+          onSaveAsProfile={vi.fn()}
+          onMakeActive={vi.fn()}
+          activeProfileId={null}
+        />
       </AppearanceProvider>,
     )
 
@@ -62,7 +74,12 @@ describe('HeadphonesRoute headphone import', () => {
     }))
     render(
       <AppearanceProvider>
-        <HeadphonesRoute onBack={vi.fn()} onSaveAsProfile={onSaveAsProfile} />
+        <HeadphonesRoute
+          onBack={vi.fn()}
+          onSaveAsProfile={onSaveAsProfile}
+          onMakeActive={vi.fn()}
+          activeProfileId={null}
+        />
       </AppearanceProvider>,
     )
 
@@ -86,5 +103,60 @@ describe('HeadphonesRoute headphone import', () => {
       kind: 'parametric',
       source: 'synthetic-parametric.txt',
     })
+  })
+
+  it('shows the saved profile as active and restores Make active after a switch', async () => {
+    const saved: Profile = {
+      ...seedProfiles()[0],
+      id: 'headphone-test',
+      name: 'Headphones · Synthetic Import',
+    }
+    const onMakeActive = vi.fn<(profile: Profile) => Promise<void>>(async () => {})
+    const activateSpy = vi.spyOn(api, 'profileActivate')
+    function Harness() {
+      const [active, setActive] = useState<string | null>('studio-room')
+      return (
+        <>
+          <button type="button" onClick={() => setActive('studio-room')}>
+            Switch away
+          </button>
+          <HeadphonesRoute
+            onBack={vi.fn()}
+            activeProfileId={active}
+            onSaveAsProfile={async () => {
+              setActive(saved.id)
+              return saved
+            }}
+            onMakeActive={async (profile) => {
+              await onMakeActive(profile)
+              setActive(profile.id)
+            }}
+          />
+        </>
+      )
+    }
+    render(
+      <AppearanceProvider>
+        <Harness />
+      </AppearanceProvider>,
+    )
+
+    upload(synthetic)
+    expect(await screen.findByTestId('import-preview')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Save as profile' }))
+
+    expect(
+      await screen.findByText('Headphones · Synthetic Import is the active profile.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Make active' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Switch away' }))
+    const makeActive = await screen.findByRole('button', { name: 'Make active' })
+    fireEvent.click(makeActive)
+    await waitFor(() => expect(onMakeActive).toHaveBeenCalledWith(saved))
+    expect(activateSpy).not.toHaveBeenCalled()
+    expect(
+      await screen.findByText('Headphones · Synthetic Import is the active profile.'),
+    ).toBeInTheDocument()
   })
 })

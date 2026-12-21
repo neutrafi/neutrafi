@@ -22,6 +22,8 @@ interface ImportErrorRow {
 interface HeadphonesRouteProps {
   onBack: () => void
   onSaveAsProfile: (correction: HeadphoneCorrection) => Promise<Profile>
+  onMakeActive: (profile: Profile) => Promise<void>
+  activeProfileId: string | null
 }
 
 function toImportErrors(error: unknown): ImportErrorRow[] {
@@ -55,26 +57,28 @@ function fileStem(name: string): string {
  * Headphones card. Files are parsed, previewed and validated locally, then
  * saved to the profile store through `onSaveAsProfile`.
  */
-export function HeadphonesRoute({ onBack, onSaveAsProfile }: HeadphonesRouteProps) {
+export function HeadphonesRoute({
+  onBack,
+  onSaveAsProfile,
+  onMakeActive,
+  activeProfileId,
+}: HeadphonesRouteProps) {
   const inputRef = useRef<HTMLInputElement>(null)
   const [modelName, setModelName] = useState('')
   const [fileName, setFileName] = useState('')
   const [correction, setCorrection] = useState<HeadphoneCorrection | null>(null)
   const [errors, setErrors] = useState<ImportErrorRow[]>([])
   const [busy, setBusy] = useState(false)
-  const [savedName, setSavedName] = useState('')
-  const [savedId, setSavedId] = useState<string | null>(null)
-  const [activated, setActivated] = useState(false)
+  const [savedProfile, setSavedProfile] = useState<Profile | null>(null)
   const [revision, setRevision] = useState(0)
   const savedCorrections = useHeadphoneProfiles(revision)
+  const isActive = savedProfile !== null && activeProfileId === savedProfile.id
 
   const importFile = async (file: File) => {
     setFileName(file.name)
     setCorrection(null)
     setErrors([])
-    setSavedName('')
-    setSavedId(null)
-    setActivated(false)
+    setSavedProfile(null)
     setBusy(true)
     try {
       const text = await readFileText(file)
@@ -90,11 +94,10 @@ export function HeadphonesRoute({ onBack, onSaveAsProfile }: HeadphonesRouteProp
   }
 
   const makeActive = async () => {
-    if (!savedId) return
+    if (!savedProfile) return
     setBusy(true)
     try {
-      await api.profileActivate(savedId)
-      setActivated(true)
+      await onMakeActive(savedProfile)
     } catch (error) {
       setErrors(toImportErrors(error))
     } finally {
@@ -112,9 +115,7 @@ export function HeadphonesRoute({ onBack, onSaveAsProfile }: HeadphonesRouteProp
         modelName: modelName.trim() || correction.modelName,
         source: fileName || correction.source,
       })
-      setSavedName(profile.name)
-      setSavedId(profile.id)
-      setActivated(false)
+      setSavedProfile(profile)
       setRevision((value) => value + 1)
     } catch (error) {
       setErrors(toImportErrors(error))
@@ -165,7 +166,7 @@ export function HeadphonesRoute({ onBack, onSaveAsProfile }: HeadphonesRouteProp
                 value={modelName}
                 onChange={(event) => {
                   setModelName(event.target.value)
-                  setSavedName('')
+                  setSavedProfile(null)
                 }}
               />
             </div>
@@ -255,16 +256,16 @@ export function HeadphonesRoute({ onBack, onSaveAsProfile }: HeadphonesRouteProp
                 <Button type="button" onClick={() => void saveProfile()} disabled={busy}>
                   {busy ? 'Saving…' : 'Save as profile'}
                 </Button>
-                {savedName && (
+                {savedProfile && (
                   <span
                     role="status"
                     data-testid="import-saved"
                     className="font-mono text-[11px] text-[var(--nf-color-feedback-live)]"
                   >
-                    Saved {savedName}.
+                    Saved {savedProfile.name}.
                   </span>
                 )}
-                {savedId && !activated && (
+                {savedProfile && !isActive && (
                   <Button
                     type="button"
                     variant="secondary"
@@ -274,12 +275,12 @@ export function HeadphonesRoute({ onBack, onSaveAsProfile }: HeadphonesRouteProp
                     Make active
                   </Button>
                 )}
-                {activated && (
+                {isActive && (
                   <span
                     role="status"
                     className="font-mono text-[11px] text-[var(--nf-color-feedback-live)]"
                   >
-                    {savedName} is the active profile.
+                    {savedProfile.name} is the active profile.
                   </span>
                 )}
               </div>

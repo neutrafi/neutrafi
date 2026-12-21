@@ -175,8 +175,10 @@ function MainWindow() {
         setProfiles((previous) => mergeProfileSummary(previous, activated))
         await applyCorrectionProfile(profile.id)
         setProfileError(null)
+        return activated
       } catch (error) {
         setProfileError(errorMessage(error))
+        return null
       }
     },
     [applyCorrectionProfile, applyProfile],
@@ -265,6 +267,14 @@ function MainWindow() {
     [applyCorrectionProfile, applyProfile],
   )
 
+  const onMakeHeadphoneActive = useCallback(
+    async (profile: Profile) => {
+      const activated = await switchProfile(profileSummary(profile))
+      if (!activated) throw new Error('Could not make this profile active.')
+    },
+    [switchProfile],
+  )
+
   const activeSummary =
     profiles.find((profile) => profile.id === activeProfile?.id) ??
     (activeProfile ? profileSummary(activeProfile) : FALLBACK_PROFILE_SUMMARIES[0])
@@ -299,6 +309,7 @@ function MainWindow() {
         activeProfile={activeProfile}
         onRoomProfile={onRoomProfile}
         onSaveHeadphoneProfile={onSaveHeadphoneProfile}
+        onMakeHeadphoneActive={onMakeHeadphoneActive}
         eq={eq}
         busy={busy}
         notice={toast}
@@ -341,6 +352,7 @@ function MainShell({
   activeProfile,
   onRoomProfile,
   onSaveHeadphoneProfile,
+  onMakeHeadphoneActive,
   eq,
   busy,
   notice,
@@ -365,6 +377,7 @@ function MainShell({
   activeProfile: Profile | null
   onRoomProfile: (profile: Profile) => void
   onSaveHeadphoneProfile: (correction: HeadphoneCorrection) => Promise<Profile>
+  onMakeHeadphoneActive: (profile: Profile) => Promise<void>
   eq: EqController
   busy: boolean
   notice: DockMessage
@@ -495,6 +508,8 @@ function MainShell({
         <CalibratePage
           onImmersiveChange={setCalibrateImmersive}
           onSaveAsProfile={onSaveHeadphoneProfile}
+          onMakeActive={onMakeHeadphoneActive}
+          activeProfileId={activeProfile?.id ?? null}
         />
       )}
       {activeTab === 'check' && <CheckPage />}
