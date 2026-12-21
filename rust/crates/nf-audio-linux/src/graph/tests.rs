@@ -119,6 +119,16 @@ fn points_elsewhere_ignores_follow_default_and_neutrafi() {
 }
 
 #[test]
+fn points_to_neutrafi_recognizes_the_name_and_serial() {
+    assert!(points_to_neutrafi("neutrafi", None));
+    assert!(points_to_neutrafi("42", Some(42)));
+    assert!(!points_to_neutrafi("41", Some(42)));
+    assert!(!points_to_neutrafi("42", None));
+    assert!(!points_to_neutrafi("-1", Some(42)));
+    assert!(!points_to_neutrafi("", Some(42)));
+}
+
+#[test]
 fn sink_props_merge_into_the_volume_and_a_mute_alone_keeps_the_levels() {
     let mut graph = graph_with(&[sink(3, "fake-speakers", 1000)]);
     graph.note_sink_props(

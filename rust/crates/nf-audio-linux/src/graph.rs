@@ -216,6 +216,13 @@ pub fn points_elsewhere(value: &str, neutrafi_serial: Option<u64>) -> bool {
     !matches!((value.parse::<u64>(), neutrafi_serial), (Ok(id), Some(serial)) if id == serial)
 }
 
+/// True when a `target.object` value still points at Neutrafi.
+pub fn points_to_neutrafi(value: &str, neutrafi_serial: Option<u64>) -> bool {
+    let value = value.trim();
+    value == SINK_NODE_NAME
+        || matches!((value.parse::<u64>(), neutrafi_serial), (Ok(id), Some(serial)) if id == serial)
+}
+
 /// A sink that can be an output: any Audio/Sink except Neutrafi itself.
 fn is_real(sink: &SinkEntry) -> bool {
     sink.name != SINK_NODE_NAME

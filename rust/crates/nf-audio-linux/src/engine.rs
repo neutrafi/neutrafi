@@ -563,7 +563,8 @@ impl State {
             .info
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        info.moved_streams = u32::try_from(self.moves.len()).unwrap_or(u32::MAX);
+        let moved = self.moves.keys().filter(|id| self.still_ours(**id)).count();
+        info.moved_streams = u32::try_from(moved).unwrap_or(u32::MAX);
         info.passthrough_streams = u32::try_from(passthrough).unwrap_or(u32::MAX);
     }
 

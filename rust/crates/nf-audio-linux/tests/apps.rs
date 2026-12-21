@@ -86,3 +86,39 @@ fn a_stream_pinned_while_neutrafi_runs_is_moved_too() {
     stop.store(true, std::sync::atomic::Ordering::Relaxed);
     held.join().expect("held stream");
 }
+
+#[test]
+fn a_stream_the_user_moves_away_keeps_the_new_route_on_stop() {
+    let Some(pipe) = pipe::start() else { return };
+    wait_for_sinks();
+    let stop = Arc::new(AtomicBool::new(false));
+    let held = client::hold_stream("neutrafi-test-retaken", stop.clone());
+    let id = node_id("neutrafi-test-retaken");
+    let headphones = client::snapshot()
+        .serial("fake-headphones")
+        .expect("serial");
+    Client::connect().set_target(id, Some(&headphones.to_string()));
+    await_graph("the stream plays on fake-headphones", |snap| {
+        snap.linked("neutrafi-test-retaken", "fake-headphones")
+    });
+
+    let session = LinuxAudioSession::start(Box::new(common::session::Gain(1.0)), options(&pipe))
+        .expect("start the session");
+    await_graph("the stream plays through neutrafi", |snap| {
+        snap.linked("neutrafi-test-retaken", "neutrafi")
+    });
+    let speakers = client::snapshot().serial("fake-speakers").expect("serial");
+    Client::connect().set_target(id, Some(&speakers.to_string()));
+    await_graph("the user sent the stream to fake-speakers", |snap| {
+        snap.linked("neutrafi-test-retaken", "fake-speakers")
+    });
+    pipe::wait_for(WAIT, || session.info().moved_streams == 0).expect("not moved anymore");
+
+    session.stop();
+    await_graph("the stream stays on fake-speakers", |snap| {
+        snap.linked("neutrafi-test-retaken", "fake-speakers")
+            && snap.targets.get(&id).map(String::as_str) == Some(speakers.to_string().as_str())
+    });
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    held.join().expect("held stream");
+}

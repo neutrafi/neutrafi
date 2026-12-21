@@ -5,7 +5,7 @@
 
 use super::State;
 use crate::format::Kind;
-use crate::graph::points_elsewhere;
+use crate::graph::{points_elsewhere, points_to_neutrafi};
 
 /// The metadata type pipewire-pulse writes with a sink serial.
 const SERIAL_TYPE: &str = "Spa:Id";
@@ -92,13 +92,25 @@ impl State {
         }
     }
 
-    /// Puts a moved stream back on its previous target, or unpins it when it
-    /// had none. The graph may still show our own write, so the value is not
-    /// compared: the stop always wins.
+    /// True while this stream's `target.object` still points at Neutrafi.
+    pub(super) fn still_ours(&self, id: u32) -> bool {
+        let graph = self.graph.borrow();
+        graph
+            .target(id)
+            .is_some_and(|(_, value)| points_to_neutrafi(value, graph.neutrafi_serial()))
+    }
+
+    /// Puts a moved stream back on its previous target, or clears the key
+    /// when it had none. A stream the user moved elsewhere while the session
+    /// ran keeps that choice: only a stream still pointing at Neutrafi is
+    /// ours to restore.
     pub(super) fn restore_stream(&mut self, id: u32) {
         let Some(moved) = self.moves.remove(&id) else {
             return;
         };
+        if !self.still_ours(id) {
+            return;
+        }
         let previous = moved
             .previous
             .as_ref()
