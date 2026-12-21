@@ -70,6 +70,15 @@ export function OnboardingWizard() {
   }
 
   const last = step === steps.length - 1
+  const next = () => {
+    // Next on the output step accepts the output already in use.
+    if (current === 'Output') {
+      void getOutputsState()
+        .then((state) => state.activeOutputId && updateOnboarding({ outputConfirmed: true }))
+        .catch(() => {})
+    }
+    setStep(step + 1)
+  }
   const footer = (
     <>
       <Button variant="ghost" onClick={skipAll} data-testid="wizard-skip">
@@ -92,7 +101,7 @@ export function OnboardingWizard() {
         </Button>
       ) : (
         current !== 'Volume keys' && (
-          <Button onClick={() => setStep(step + 1)} data-testid="wizard-next">
+          <Button onClick={next} data-testid="wizard-next">
             Next
           </Button>
         )

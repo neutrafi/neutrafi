@@ -25,6 +25,15 @@ describe('onboarding', () => {
     expect(shouldAutoOpenWizard('?onboarding=1')).toBe(false)
   })
 
+  it('counts Next on the output step as choosing the output in use', async () => {
+    const user = userEvent.setup()
+    render(<OnboardingHost />)
+    openWizard()
+    expect(await screen.findByRole('radio', { name: /Main Output/ })).toBeChecked()
+    await user.click(screen.getByTestId('wizard-next'))
+    await waitFor(() => expect(getOnboarding().outputConfirmed).toBe(true))
+  })
+
   it('walks the steps and then finishes', async () => {
     const user = userEvent.setup()
     render(<OnboardingHost />)
