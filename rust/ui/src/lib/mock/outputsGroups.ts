@@ -6,8 +6,8 @@ import { OutputsApiError, findRoute, newId, outputDevice, routeAvailable } from 
 export async function setAbPair(ids: string[]): Promise<OutputsState> {
   const state = ensureStore()
   const unique = [...new Set(ids)]
-  if (unique.length !== 2) {
-    throw new OutputsApiError('outputs.ab_pair_size', 'Select exactly two routes.')
+  if (unique.length > 2) {
+    throw new OutputsApiError('outputs.ab_pair_size', 'Select at most two routes.')
   }
   for (const id of unique) findRoute(state, id)
   state.abPair = unique

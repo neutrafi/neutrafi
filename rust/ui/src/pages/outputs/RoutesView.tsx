@@ -1,5 +1,5 @@
 import { AlertTriangle, Plus } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useRef, useState } from 'react'
 import { AccessibleDialog } from '@/components/apps/AccessibleDialog'
 import { PlatformNote } from '@/components/apps/PlatformNote'
 import { RebindDialog } from '@/components/outputs/OutputDialogs'
@@ -34,17 +34,9 @@ export function RoutesView({
   const [editor, setEditor] = useState<{ route: OutputRoute | null } | null>(null)
   const [deleting, setDeleting] = useState<OutputRoute | null>(null)
   const [rebinding, setRebinding] = useState<OutputRoute | null>(null)
-  const [abDraft, setAbDraft] = useState<string[]>(state.abPair)
   const [abNote, setAbNote] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const pairKey = state.abPair.join('|')
-
-  useEffect(() => {
-    const handle = window.setTimeout(() => {
-      setAbDraft(state.abPair)
-    }, 0)
-    return () => window.clearTimeout(handle)
-  }, [pairKey, state.abPair])
+  const latestPairWrite = useRef(0)
 
   const run = async (action: () => Promise<OutputsState>, notice?: string) => {
     try {
@@ -57,24 +49,36 @@ export function RoutesView({
 
   const togglePair = (routeId: string, checked: boolean) => {
     let next = checked
-      ? [...abDraft.filter((entry) => entry !== routeId), routeId]
-      : abDraft.filter((entry) => entry !== routeId)
+      ? [...state.abPair.filter((entry) => entry !== routeId), routeId]
+      : state.abPair.filter((entry) => entry !== routeId)
     let replaced: string | null = null
     if (next.length > 2) {
       replaced = next[0]
       next = next.slice(1)
     }
-    setAbDraft(next)
     if (next.length === 2) {
       setAbNote(
         replaced
           ? `${state.routes.find((entry) => entry.id === replaced)?.name ?? 'The oldest route'} was replaced in the pair.`
           : null,
       )
-      void run(() => setAbPair(next))
     } else {
       setAbNote('Select exactly two routes to enable Compare.')
     }
+    const previous = state
+    onState({ ...state, abPair: next })
+    // A quick second click must not be undone by the first one's answer.
+    const write = ++latestPairWrite.current
+    void setAbPair(next).then(
+      (saved) => {
+        if (write === latestPairWrite.current) onState(saved)
+      },
+      (error: unknown) => {
+        if (write !== latestPairWrite.current) return
+        onState(previous)
+        setAbNote(messageOf(error))
+      },
+    )
   }
 
   const nonStereo = state.routes.filter((route) => route.mode !== 'stereo')
@@ -87,7 +91,7 @@ export function RoutesView({
           <h2 className="text-[15px] font-semibold">Routes</h2>
           <p className="nf-meta mt-0.5">
             {state.routes.length} routes · {active ? `${active.name} active` : 'none active'} ·
-            Compare {abDraft.length === 2 ? 'ready' : 'incomplete'}
+            Compare {state.abPair.length === 2 ? 'ready' : 'incomplete'}
           </p>
         </div>
         <Button
@@ -121,7 +125,7 @@ export function RoutesView({
               state.devices.find((device) => device.id === route.deviceId)?.name ?? 'Missing device'
             }
             active={route.id === state.activeRouteId}
-            abPair={abDraft}
+            abPair={state.abPair}
             onUse={() =>
               void run(
                 () => setActiveRoute(route.id),
@@ -147,7 +151,10 @@ export function RoutesView({
           <Button
             type="button"
             size="sm"
-            disabled={abDraft.length !== 2}
+            disabled={state.abPair.length !== 2}
+            title={
+              state.abPair.length === 2 ? undefined : 'Select exactly two routes to enable Compare.'
+            }
             onClick={() => void run(() => switchAb())}
           >
             Switch
@@ -160,11 +167,11 @@ export function RoutesView({
               <li
                 key={route.id}
                 className="nf-well flex min-h-10 items-center gap-2.5 px-3 py-2"
-                data-selected={abDraft.includes(route.id)}
+                data-selected={state.abPair.includes(route.id)}
               >
                 <Checkbox
                   id={id}
-                  checked={abDraft.includes(route.id)}
+                  checked={state.abPair.includes(route.id)}
                   onCheckedChange={(checked) => togglePair(route.id, checked === true)}
                 />
                 <label htmlFor={id} className="flex-1 text-[13px] font-medium">

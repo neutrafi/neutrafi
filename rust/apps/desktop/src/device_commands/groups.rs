@@ -5,6 +5,34 @@ use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
+/// Store an empty, single or complete Compare pair. Switching still needs both.
+pub(super) fn normalize_ab_pair(
+    ids: Vec<String>,
+    routes: &[StoredRoute],
+) -> Result<Vec<String>, CommandError> {
+    let mut unique = Vec::new();
+    for id in ids {
+        if !unique.contains(&id) {
+            unique.push(id);
+        }
+    }
+    if unique.len() > 2 {
+        return Err(CommandError::new(
+            "outputs.ab_pair_size",
+            "Select at most two routes.",
+        ));
+    }
+    for id in &unique {
+        if route_with_id(routes, id).is_none() {
+            return Err(CommandError::new(
+                "outputs.route_not_found",
+                "That route no longer exists.",
+            ));
+        }
+    }
+    Ok(unique)
+}
+
 #[tauri::command]
 pub async fn outputs_set_ab_pair(
     app: AppHandle,
@@ -12,27 +40,7 @@ pub async fn outputs_set_ab_pair(
     ids: Vec<String>,
 ) -> Result<OutputsState, CommandError> {
     output_command(app, profiles, move |_, settings, _| {
-        let mut unique = Vec::new();
-        for id in ids {
-            if !unique.contains(&id) {
-                unique.push(id);
-            }
-        }
-        if unique.len() != 2 {
-            return Err(CommandError::new(
-                "outputs.ab_pair_size",
-                "Select exactly two routes.",
-            ));
-        }
-        for id in &unique {
-            if route_with_id(&settings.routes, id).is_none() {
-                return Err(CommandError::new(
-                    "outputs.route_not_found",
-                    "That route no longer exists.",
-                ));
-            }
-        }
-        settings.ab_pair = unique;
+        settings.ab_pair = normalize_ab_pair(ids, &settings.routes)?;
         Ok(())
     })
     .await
@@ -252,7 +260,9 @@ pub(super) fn delete_group(
                 .as_deref()
                 .is_some_and(|active| group.destinations.iter().any(|d| d.route_id == active))
         })
-        .ok_or_else(|| CommandError::new("outputs.group_not_found", "That group no longer exists."))?;
+        .ok_or_else(|| {
+            CommandError::new("outputs.group_not_found", "That group no longer exists.")
+        })?;
     settings.groups.retain(|group| group.id != id);
     if !owned_active {
         return Ok(None);

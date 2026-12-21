@@ -199,7 +199,14 @@ describe('outputs mock', () => {
     const switched = await switchAb()
     expect(switched.activeRouteId).toBe('route-near')
 
-    await expect(setAbPair(['route-main'])).rejects.toThrow('Select exactly two routes.')
+    const single = await setAbPair(['route-main'])
+    expect(single.abPair).toEqual(['route-main'])
+    await expect(switchAb()).rejects.toThrow('Select exactly two routes.')
+    const none = await setAbPair([])
+    expect(none.abPair).toEqual([])
+    await expect(setAbPair(['route-main', 'route-near', 'route-cue'])).rejects.toThrow(
+      'Select at most two routes.',
+    )
     await expect(setActiveRoute('route-cue')).resolves.toBeTruthy()
 
     resetOutputsMock('mac', 'missing')

@@ -1,0 +1,45 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { resetOutputsMock, type OutputsState } from '@/lib/outputsApi'
+import * as outputsApi from '@/lib/outputsApi'
+import { OutputsPage } from './OutputsPage'
+
+describe('RoutesView compare pair', () => {
+  beforeEach(() => {
+    resetOutputsMock('mac', 'default')
+  })
+
+  it('keeps an unchecked compare route unchecked after leaving and returning to the view', async () => {
+    render(<OutputsPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Routes & Compare' }))
+    const main = await screen.findByRole('checkbox', { name: 'Main Monitors' })
+    expect(main).toBeChecked()
+    fireEvent.click(main)
+    expect(main).not.toBeChecked()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Devices' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Routes & Compare' }))
+    expect(await screen.findByRole('checkbox', { name: 'Main Monitors' })).not.toBeChecked()
+  })
+
+  it('ignores the answer to the first of two quick clicks', async () => {
+    const answers: Array<() => void> = []
+    const realSet = outputsApi.setAbPair
+    const setPair = vi.spyOn(outputsApi, 'setAbPair').mockImplementation(async (ids) => {
+      const saved = await realSet(ids)
+      return new Promise<OutputsState>((resolve) => answers.push(() => resolve(saved)))
+    })
+    render(<OutputsPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Routes & Compare' }))
+    const [first, second] = (await screen.findAllByRole('checkbox', { checked: true })).slice(0, 2)
+    fireEvent.click(first)
+    fireEvent.click(second)
+    await waitFor(() => expect(answers).toHaveLength(2))
+    await act(async () => answers[0]())
+    expect(second).not.toBeChecked()
+    await act(async () => answers[1]())
+    expect(first).not.toBeChecked()
+    expect(second).not.toBeChecked()
+    setPair.mockRestore()
+  })
+})

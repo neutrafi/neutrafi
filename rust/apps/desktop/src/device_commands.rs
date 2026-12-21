@@ -98,7 +98,6 @@ use app_levels::set_app_muted;
 pub(crate) use app_levels::set_app_muted_target;
 use app_levels::validate_identifier;
 use apps_state::app_command;
-pub(crate) use apps_state::emit_apps_changed;
 #[cfg(test)]
 use apps_state::app_level_status;
 #[cfg(test)]
@@ -107,6 +106,7 @@ pub(crate) use apps_state::apply_apps_config;
 use apps_state::apps_config_command;
 pub(crate) use apps_state::apps_state_for;
 use apps_state::build_apps_state;
+pub(crate) use apps_state::emit_apps_changed;
 #[cfg(all(target_os = "macos", test))]
 use apps_state::live_app_controls;
 use apps_state::sync_live_apps;
@@ -142,15 +142,17 @@ pub use groups::__tauri_command_name_outputs_set_group_destination_muted;
 pub use groups::__tauri_command_name_outputs_set_group_destination_trim;
 pub use groups::__tauri_command_name_outputs_set_group_playing;
 pub use groups::__tauri_command_name_outputs_switch_ab;
+#[cfg(test)]
+use groups::delete_group;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[cfg(any(target_os = "macos", test))]
 use groups::group_change;
 #[cfg(test)]
-use groups::delete_group;
-#[cfg(test)]
 use groups::group_targets;
 #[cfg(test)]
 use groups::group_trim;
+#[cfg(test)]
+use groups::normalize_ab_pair;
 pub use groups::outputs_create_group;
 pub use groups::outputs_delete_group;
 pub use groups::outputs_set_ab_pair;
@@ -210,9 +212,9 @@ pub use route_commands::__tauri_command_name_outputs_delete_route;
 pub use route_commands::__tauri_command_name_outputs_save_route;
 pub use route_commands::outputs_delete_route;
 pub use route_commands::outputs_save_route;
-use routes::activate_device_profile;
 #[cfg(test)]
 use route_commands::route_was_active;
+use routes::activate_device_profile;
 use routes::apply_route_id;
 use routes::default_route_for;
 use routes::output_device;

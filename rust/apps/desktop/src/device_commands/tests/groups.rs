@@ -295,3 +295,39 @@ fn deleting_a_group_changes_the_active_route_only_when_it_owned_it() {
     assert_eq!(settings.active_route_id.as_deref(), Some("other"));
     assert!(settings.groups.is_empty());
 }
+
+#[test]
+fn compare_pair_stores_zero_one_or_two_routes() {
+    let routes = vec![
+        route("a", "dev-a", 1, 2),
+        route("b", "dev-a", 3, 4),
+        route("c", "dev-a", 5, 6),
+    ];
+    assert_eq!(
+        normalize_ab_pair(Vec::new(), &routes).unwrap(),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        normalize_ab_pair(vec!["a".to_string(), "a".to_string()], &routes).unwrap(),
+        vec!["a".to_string()]
+    );
+    assert_eq!(
+        normalize_ab_pair(vec!["b".to_string(), "a".to_string()], &routes).unwrap(),
+        vec!["b".to_string(), "a".to_string()]
+    );
+    assert_eq!(
+        normalize_ab_pair(
+            vec!["a".to_string(), "b".to_string(), "c".to_string()],
+            &routes
+        )
+        .unwrap_err()
+        .message,
+        "Select at most two routes."
+    );
+    assert_eq!(
+        normalize_ab_pair(vec!["gone".to_string()], &routes)
+            .unwrap_err()
+            .code,
+        "outputs.route_not_found"
+    );
+}
