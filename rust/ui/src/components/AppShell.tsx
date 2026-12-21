@@ -7,6 +7,7 @@ import { ProfileChip } from '@/components/ProfileChip'
 import { StatusBadge, type StatusTone } from '@/components/StatusBadge'
 import { useClipped } from '@/hooks/useClip'
 import type { ProfileSummary } from '@/types'
+import { correctionOffWord } from '@/lib/correctionStatus'
 import { cn } from '@/lib/utils'
 
 interface AppShellProps {
@@ -32,7 +33,7 @@ const SIGNAL_STAGES = ['Apps', 'Correction', 'EQ', 'Safety', 'Output']
 /** Map legacy status words onto the shared status vocabulary. */
 function normalizeStatus(label: string): string {
   if (label === 'Corrected' || label === 'Live' || label === 'Processing') return 'Correction on'
-  if (label === 'Preview') return 'Correction off'
+  if (label === 'Preview') return correctionOffWord(false)
   return label
 }
 
@@ -189,7 +190,7 @@ export function AppShell({
 
         {!hideTabs && (
           <SignalStrip
-            active={signalActive ?? status !== 'Correction off'}
+            active={signalActive ?? status !== correctionOffWord(false)}
             sampleRate={sampleRate}
             notice={notice}
           />

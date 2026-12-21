@@ -14,6 +14,7 @@ import { useSystemAudio } from '@/hooks/useSystemAudio'
 import * as api from '@/lib/api'
 import { syncExclusions } from '@/lib/appsApi'
 import { checkSummary } from '@/lib/check'
+import { correctionStatusWord } from '@/lib/correctionStatus'
 import {
   applyTargetValues,
   FALLBACK_PROFILE_SUMMARIES,
@@ -405,16 +406,23 @@ function MainShell({
   }, [onTabChange])
   const { snapshot } = eq
   const running = audio.audio.running
-  const statusLabel = !enabled
-    ? audio.audio.steppedAside === true
-      ? 'Direct to device'
-      : 'Correction off'
+  const faulted = audio.audio.correctionFaulted === true
+  const statusLabel = correctionStatusWord(
+    enabled,
+    bypassed,
+    running,
+    faulted,
+    audio.audio.steppedAside === true,
+  )
+  const statusTone = !enabled
+    ? 'danger'
     : !running
-      ? 'Not running'
-      : bypassed
-        ? 'Bypassed'
-        : 'Correction on'
-  const statusTone = !enabled ? 'danger' : !running ? 'warning' : bypassed ? 'bypassed' : 'live'
+      ? 'warning'
+      : faulted
+        ? 'danger'
+        : bypassed
+          ? 'bypassed'
+          : 'live'
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

@@ -9,6 +9,7 @@ import * as api from '@/lib/api'
 import { isTauri } from '@/lib/api'
 import { getAppsState, subscribeAppsChanges, type AppsState } from '@/lib/appsApi'
 import { usesGain } from '@/lib/eq'
+import { correctionOffWord } from '@/lib/correctionStatus'
 import { cn } from '@/lib/utils'
 import { AppWindowIcon, CloseIcon, SettingsIcon } from '@/popover/icons'
 import { hidePopover, onTrayEvent, openMain, TRAY_EVENTS } from '@/popover/trayApi'
@@ -29,12 +30,13 @@ export function popoverStatus(
   bypassed = false,
   clipped = false,
   enabled = true,
+  steppedAside = false,
 ): { label: string; tone: StatusTone } {
   if (outputMissing) return { label: 'Output missing', tone: 'danger' }
   if (!running) {
     return enabled
       ? { label: 'Not running', tone: 'warning' }
-      : { label: 'Correction off', tone: 'danger' }
+      : { label: correctionOffWord(steppedAside), tone: 'danger' }
   }
   if (starting) return { label: 'Starting…', tone: 'measuring' }
   if (running && clipped) return { label: 'Clip', tone: 'danger' }
@@ -223,7 +225,15 @@ function PopoverPanel({ headroomDb }: { headroomDb: number | null }) {
   // Loaded without an active output (none connected, or no device backend).
   const outputMissing = master.loaded && master.device === null
   const running = audio.audio.running
-  const status = popoverStatus(outputMissing, running, audio.busy, bypassed, clipped, enabled)
+  const status = popoverStatus(
+    outputMissing,
+    running,
+    audio.busy,
+    bypassed,
+    clipped,
+    enabled,
+    audio.audio.steppedAside === true,
+  )
   const lit = litStages(running && !outputMissing, {
     apps: appsActive(apps.state),
     correction: enabled && !bypassed,

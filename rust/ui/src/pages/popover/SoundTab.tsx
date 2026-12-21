@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from 'react'
-import { CORRECTION_FAULT_MESSAGE, correctionStatusWord } from '@/components/CorrectionControls'
+import { CORRECTION_FAULT_MESSAGE } from '@/components/CorrectionControls'
+import { correctionStatusWord } from '@/lib/correctionStatus'
 import { HeadroomMeter } from '@/components/Meters'
 import { ProfileChip } from '@/components/ProfileChip'
 import { VolumeKnob } from '@/components/VolumeKnob'

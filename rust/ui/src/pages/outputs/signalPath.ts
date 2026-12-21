@@ -1,6 +1,7 @@
 import type { AudioDevice, OutputFormat } from '@/lib/outputsApi'
 import type { VolumeChange } from '@/lib/volumeApi'
 import type { CorrectionSnapshot } from '@/types'
+import { correctionOffWord } from '@/lib/correctionStatus'
 import { formatDb, kHz } from './formatModel'
 
 export interface SignalStep {
@@ -32,7 +33,7 @@ export function correctionOn(snapshot: CorrectionSnapshot | null): boolean | nul
 export function pathStatus(correctionEnabled: boolean | null, steppedAside: boolean): string {
   if (correctionEnabled === null) return 'Status unknown'
   if (correctionEnabled) return 'Corrected'
-  return steppedAside ? 'Direct to device' : 'Correction off'
+  return correctionOffWord(steppedAside)
 }
 
 /**

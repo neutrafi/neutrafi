@@ -3,27 +3,13 @@ import { Switch } from '@/components/ui/switch'
 import { useCorrection } from '@/hooks/useCorrection'
 import { useHostPermissions } from '@/hooks/useHostPermissions'
 import { useSystemAudio } from '@/hooks/useSystemAudio'
+import { correctionStatusWord } from '@/lib/correctionStatus'
 import { cn } from '@/lib/utils'
 
 interface CorrectionControlsProps {
   className?: string
   compact?: boolean
   profileLabel?: string
-}
-
-/** The one status word for the correction state; "on" needs audio really running. */
-export function correctionStatusWord(
-  enabled: boolean,
-  bypassed: boolean,
-  running: boolean,
-  faulted = false,
-  steppedAside = false,
-): string {
-  // shortcut: Bit-perfect needs the source rate, which no platform reports yet. Once it does, return Bit-perfect here when the device runs at that rate with volume at 100 %.
-  if (!enabled) return steppedAside ? 'Direct to device' : 'Correction off'
-  if (!running) return 'Not running'
-  if (faulted) return 'Stopped'
-  return bypassed ? 'Bypassed' : 'Correction on'
 }
 
 /** Shown when a correction callback hit an internal error. Matches the desktop's group notice. */
@@ -56,7 +42,6 @@ export function CorrectionControls({
   const canRun = perms?.liveCorrection !== false
   const faulted = audio.correctionFaulted === true
   const steppedAside = audio.steppedAside === true
-  const offWord = steppedAside ? 'Direct to device' : 'Correction off'
 
   const onSwitch = (next: boolean) => {
     setEnabled(next)
@@ -108,15 +93,7 @@ export function CorrectionControls({
       )}
       data-testid="correction-status"
     >
-      {!enabled
-        ? offWord
-        : !audio.running
-          ? 'Not running'
-          : faulted
-            ? 'Stopped'
-            : bypassed
-              ? 'Bypassed'
-              : `Correction on · ${profileLabel}`}
+      {status === 'Correction on' ? `Correction on · ${profileLabel}` : status}
     </p>
   )
 

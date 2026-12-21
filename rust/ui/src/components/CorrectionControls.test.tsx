@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { CorrectionControls, correctionStatusWord } from './CorrectionControls'
+import { correctionStatusWord } from '@/lib/correctionStatus'
+import { CorrectionControls } from './CorrectionControls'
 import { CorrectionProvider } from '@/hooks/useCorrection'
 import { mockSetCorrectionFault, resetMockBackend } from '@/lib/mock'
 
