@@ -168,39 +168,91 @@ pub(super) fn restore_profile_blocking(
         other => RoomCommandError::new("room.restore.profile", other.to_string()),
     })?;
     let (restored, backup_room) = validate_slot(app_data, profile_id, version)?;
-    let other = if version == "previous" {
-        "refined"
-    } else {
-        "previous"
-    };
-    // Keep the version being replaced so the choice can be changed and survives a restart.
-    write_slot(app_data, profile_id, other, &current)?;
-    let live_room = app_data.join("room").join(profile_id);
-    if live_room.exists() {
-        fs::remove_dir_all(&live_room)
-            .map_err(|error| io_error("replace room profile directory", error))?;
-    }
-    copy_dir_all(&backup_room, &live_room)?;
-    let written = fs::read(live_room.join("profile.json"))
-        .map_err(|error| io_error("read restored room profile", error))?;
     let Correction::Room(room_ref) = &restored.correction else {
         return Err(RoomCommandError::new(
             "room.restore.invalid",
             "the saved filter is not a room profile",
         ));
     };
-    if sha256_hex(&written) != room_ref.sha256 {
+    let room_root = app_data.join("room");
+    let staging = room_root.join(format!("{profile_id}.staging"));
+    let old = room_root.join(format!("{profile_id}.old"));
+    if staging.exists() {
+        fs::remove_dir_all(&staging)
+            .map_err(|error| io_error("clear staging room profile", error))?;
+    }
+    if let Err(error) = copy_dir_all(&backup_room, &staging) {
+        let _ = fs::remove_dir_all(&staging);
+        return Err(error);
+    }
+    let staged = match fs::read(staging.join("profile.json")) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            let _ = fs::remove_dir_all(&staging);
+            return Err(io_error("read staged room profile", error));
+        }
+    };
+    if sha256_hex(&staged) != room_ref.sha256 {
+        let _ = fs::remove_dir_all(&staging);
         return Err(RoomCommandError::new(
             "room.restore.mismatch",
-            "the restored room profile did not match the saved filter document",
+            "the staged room profile did not match the saved filter document",
         ));
     }
-    let saved = store.save(&restored).map_err(|error| match error {
-        crate::profile_store::StoreError::InvalidId(_) => {
-            RoomCommandError::new("room.restore.invalid", "generated profile id is invalid")
+    let other = if version == "previous" {
+        "refined"
+    } else {
+        "previous"
+    };
+    // Keep the version being replaced so the choice can be changed and survives a restart.
+    if let Err(error) = write_slot(app_data, profile_id, other, &current) {
+        let _ = fs::remove_dir_all(&staging);
+        return Err(error);
+    }
+    let live_room = room_root.join(profile_id);
+    let had_live = live_room.exists();
+    if old.exists() {
+        if let Err(error) = fs::remove_dir_all(&old) {
+            let _ = fs::remove_dir_all(&staging);
+            return Err(io_error("clear previous room profile", error));
         }
-        other => RoomCommandError::new("room.restore.profile", other.to_string()),
-    })?;
+    }
+    if had_live {
+        if let Err(error) = fs::rename(&live_room, &old) {
+            let _ = fs::remove_dir_all(&staging);
+            return Err(io_error("move room profile aside", error));
+        }
+    }
+    if let Err(error) = fs::rename(&staging, &live_room) {
+        if had_live {
+            let _ = fs::rename(&old, &live_room);
+        }
+        let _ = fs::remove_dir_all(&staging);
+        return Err(io_error("install restored room profile", error));
+    }
+    let saved = match store.save(&restored) {
+        Ok(saved) => saved,
+        Err(error) => {
+            let _ = fs::remove_dir_all(&live_room);
+            if had_live {
+                let _ = fs::rename(&old, &live_room);
+            }
+            return Err(match error {
+                crate::profile_store::StoreError::InvalidId(_) => {
+                    RoomCommandError::new("room.restore.invalid", "generated profile id is invalid")
+                }
+                other => RoomCommandError::new("room.restore.profile", other.to_string()),
+            });
+        }
+    };
+    if had_live {
+        if let Err(error) = fs::remove_dir_all(&old) {
+            tracing::warn!(
+                "could not remove the old room profile backup {}: {error}",
+                old.display()
+            );
+        }
+    }
     Ok(saved)
 }
 

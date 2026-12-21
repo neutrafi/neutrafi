@@ -128,6 +128,58 @@ fn restoring_a_version_that_was_never_kept_is_refused_without_writing() {
 }
 
 #[test]
+fn a_failed_staging_step_leaves_the_live_room_untouched() {
+    let temp = TempDir::new();
+    let store = ProfileStore::new(temp.path.join("profiles"));
+    let analysis = simulated();
+    let old_design = design_toward(
+        &analysis,
+        RoomTargetSpec {
+            preset: RoomTargetPreset::CinemaSmall,
+            ..RoomTargetSpec::default()
+        },
+    );
+    let new_design = design_toward(
+        &analysis,
+        RoomTargetSpec {
+            preset: RoomTargetPreset::StudioFlat,
+            ..RoomTargetSpec::default()
+        },
+    );
+    let first = save(&temp, &store, "Den", analysis.clone(), old_design, None);
+    let refined = save(
+        &temp,
+        &store,
+        "Den",
+        analysis,
+        new_design,
+        Some(&first.profile.id),
+    );
+    let live_room = temp.path.join("room").join(&first.profile.id);
+    let live_profile = live_room.join("profile.json");
+    let live_before = fs::read(&live_profile).expect("live room");
+    let staging_file = temp
+        .path
+        .join("room")
+        .join(format!("{}.staging", first.profile.id));
+    fs::write(&staging_file, b"not a folder").expect("block staging");
+
+    let error =
+        restore_profile_blocking(&temp.path, &store, &first.profile.id, "previous").unwrap_err();
+    assert_eq!(error_code(&error), "io");
+    assert_eq!(
+        fs::read(&live_profile).expect("live room kept"),
+        live_before,
+        "the live room folder must be untouched when staging fails"
+    );
+    assert!(live_room.is_dir());
+    assert_eq!(
+        store.get(&first.profile.id).expect("current profile kept"),
+        refined.profile
+    );
+}
+
+#[test]
 fn restoring_refuses_a_backup_whose_room_file_does_not_match_its_document() {
     let temp = TempDir::new();
     let store = ProfileStore::new(temp.path.join("profiles"));
