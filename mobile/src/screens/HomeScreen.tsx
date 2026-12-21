@@ -363,6 +363,14 @@ export function HomeScreen() {
                 ? `Correction on · ${activeProfile?.kind === 'headphone' ? 'headphone' : 'speaker & room'}`
                 : 'Correction off · normal playback'}
             </Text>
+            {snapshot.effectMessage ? (
+              <Text
+                testID="effect-message"
+                style={{ color: theme.color.inkSecondary, fontSize: 12, marginTop: 2 }}
+              >
+                {snapshot.effectMessage}
+              </Text>
+            ) : null}
           </View>
           <Toggle
             label="Correction"

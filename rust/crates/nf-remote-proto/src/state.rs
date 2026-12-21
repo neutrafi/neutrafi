@@ -38,6 +38,12 @@ pub struct State {
     /// RFC 3339 desktop timestamp, for display only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub updated_at: Option<String>,
+    /// Desktop live-correction state code, when the desktop reports one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effect_state: Option<String>,
+    /// Human-readable correction state text for the phone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effect_message: Option<String>,
 }
 
 impl State {
@@ -66,6 +72,22 @@ impl State {
         }
         if let Some(survey) = &self.survey {
             survey.validate()?;
+        }
+        if let Some(state) = &self.effect_state {
+            if state.is_empty()
+                || state.len() > 32
+                || !state.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+            {
+                return Err(invalid(
+                    "effectState",
+                    "must be a short lowercase state code",
+                ));
+            }
+        }
+        if let Some(message) = &self.effect_message {
+            if message.is_empty() || message.len() > 300 {
+                return Err(invalid("effectMessage", "must be 1..=300 characters"));
+            }
         }
         Ok(())
     }

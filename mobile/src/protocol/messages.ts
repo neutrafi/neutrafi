@@ -379,6 +379,10 @@ function validatePayload(type: MessageType, payload: unknown): void {
       const survey = optionalRecord(p.survey, `${path}.survey`)
       if (survey) validateSurveyStatus(survey, `${path}.survey`)
       optionalString(p.updatedAt, `${path}.updatedAt`)
+      optionalString(p.effectState, `${path}.effectState`)
+      optionalString(p.effectMessage, `${path}.effectMessage`)
+      if (p.effectMessage !== undefined && String(p.effectMessage).length > 300)
+        fail(`${path}.effectMessage`, 'expected at most 300 characters')
       return
     }
     case 'set_volume': {

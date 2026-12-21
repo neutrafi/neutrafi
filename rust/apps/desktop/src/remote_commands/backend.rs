@@ -193,6 +193,18 @@ impl RemoteBackend for DesktopRemoteBackend {
                 )
             })
             .unwrap_or((false, false, 0.0));
+        let (effect_state, effect_message) = self
+            .app
+            .as_ref()
+            .and_then(|app| {
+                use tauri::Manager;
+                crate::audio_status_for(&app.state::<crate::AppState>()).ok()
+            })
+            .map(|audio| match audio.effect_state {
+                Some(state) => (Some(state), Some(audio.message)),
+                None => (None, None),
+            })
+            .unwrap_or((None, None));
         RemoteState {
             seq: 0,
             // 0–100 on the wire, rounded to 0.01 so a phone value echoes back.
@@ -216,6 +228,8 @@ impl RemoteBackend for DesktopRemoteBackend {
             headroom_db,
             survey: None,
             updated_at: None,
+            effect_state,
+            effect_message,
         }
     }
 

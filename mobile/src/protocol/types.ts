@@ -139,6 +139,8 @@ export interface State {
   headroomDb: number
   survey?: SurveyStatus
   updatedAt?: string
+  effectState?: string
+  effectMessage?: string
 }
 
 interface SetVolume {

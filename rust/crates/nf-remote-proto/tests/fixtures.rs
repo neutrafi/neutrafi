@@ -210,9 +210,46 @@ fn accepts_a_representative_state() {
         headroom_db: 4.5,
         survey: None,
         updated_at: None,
+        effect_state: None,
+        effect_message: None,
     };
     let message = Message::new("s-1", MessageBody::State(state));
     assert!(message.validate().is_ok());
+}
+
+#[test]
+fn effect_state_and_message_are_validated() {
+    let base = State {
+        seq: 1,
+        volume: 50.0,
+        mute: false,
+        correction_enabled: true,
+        bypassed: false,
+        active_profile_id: None,
+        profiles: Vec::new(),
+        output: None,
+        outputs: None,
+        headroom_db: 0.0,
+        survey: None,
+        updated_at: None,
+        effect_state: Some("not_set_up".into()),
+        effect_message: Some("Correction is not set up on Speakers.".into()),
+    };
+    assert!(Message::new("s-1", MessageBody::State(base.clone()))
+        .validate()
+        .is_ok());
+
+    let mut bad_code = base.clone();
+    bad_code.effect_state = Some("Not Set Up".into());
+    assert!(Message::new("s-1", MessageBody::State(bad_code))
+        .validate()
+        .is_err());
+
+    let mut too_long = base;
+    too_long.effect_message = Some("x".repeat(301));
+    assert!(Message::new("s-1", MessageBody::State(too_long))
+        .validate()
+        .is_err());
 }
 
 #[test]

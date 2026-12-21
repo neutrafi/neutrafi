@@ -683,6 +683,8 @@ intermediate values are coalesced. `seq` increases by one per emitted snapshot.
 | `headroomDb` | number | yes | Current safety headroom, −24…24 dB. Negative means the limiter is engaged. |
 | `survey` | object \| absent | no | `{surveyId, pointIndex, pointCount, role}` while joined. |
 | `updatedAt` | RFC 3339 string | no | Desktop clock; display only. |
+| `effectState` | string \| absent | no | Live-correction state code when the desktop reports one: `not_installed`, `not_set_up`, `ready`, `live`, `refused`, `fault`, `not_loaded` or `stopped`. |
+| `effectMessage` | string \| absent | no | Short plain-text state for the phone, such as `Correction is not set up on Speakers.` (1–300 characters). |
 
 A phone MUST render `bypassed` and `correctionEnabled` independently. It MUST
 show mute and volume independently of the desktop's own volume changes.
@@ -1229,3 +1231,4 @@ remote support.
 | 1.4 | 2026-12-17 | Keepalive and reconnect: desktop pings every 10 s and closes after 30 s without inbound frames; phone shows Offline/Connecting and reconnects at 1, 2, 5, 10, then 20 s, clearing only on explicit token refusal (§6, §8.2, §11.3). |
 | 1.5 | 2026-12-17 | Additive: optional `state.outputs` list (at most 32 entries), capability `switch_output`, and client message `switch_output` to switch the desktop default output on the same path as its Outputs page. No wire-major change; older peers ignore it (§7.1, §7.2). |
 | 1.6 | 2026-12-19 | Additive: capability `phone_log` and client message `phone_log`, carrying the phone's redacted event log (at most 131072 bytes). The desktop redacts it again and saves it as `phone.log.<day>` in its log folder (§7.1, §7.2). No wire-major change; older peers answer `unknown_message` and the phone never sends it. |
+| 1.7 | 2026-12-22 | Additive: optional `state.effectState` and `state.effectMessage` carry the desktop live-correction state and its text, including the Windows setup message. No wire-major change; readers ignore unknown fields (§7.1). |

@@ -37,6 +37,8 @@ impl TestBackend {
                 headroom_db: 4.5,
                 survey: None,
                 updated_at: None,
+                effect_state: None,
+                effect_message: None,
             }),
         }
     }
