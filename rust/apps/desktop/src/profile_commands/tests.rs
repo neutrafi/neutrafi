@@ -1,5 +1,34 @@
 use super::*;
 use nf_target::{TargetParams, TargetShape};
+use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+struct TempDir {
+    path: PathBuf,
+}
+
+impl TempDir {
+    fn new() -> Self {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock after epoch")
+            .as_nanos();
+        static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let sequence = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!(
+            "nf-profile-commands-{}-{unique}-{sequence}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&path).expect("temp dir");
+        Self { path }
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
 
 const VALID_PARAMETRIC: &str = "Preamp: -6.0 dB\nFilter 1: ON PK Fc 100 Hz Gain 3.0 dB Q 1.0\n";
 
@@ -104,4 +133,48 @@ fn a_profile_list_change_is_announced_only_when_it_succeeded() {
     let refused: Result<u8, &str> = announce_list_change(Err("refused"), || announced.set(true));
     assert_eq!(refused, Err("refused"));
     assert!(!announced.get());
+}
+
+#[test]
+fn deleting_a_profile_removes_only_its_saved_room_versions() {
+    let temp = TempDir::new();
+    let store = ProfileStore::new(temp.path.join("profiles"));
+    store.ensure_seeded().expect("seed");
+    let room = temp.path.join("room");
+    for folder in [
+        "flat.previous",
+        "flat.refined",
+        "room-other.previous",
+        "flat",
+    ] {
+        fs::create_dir_all(room.join(folder)).expect("folder");
+        fs::write(room.join(folder).join("profile.json"), b"{}").expect("file");
+    }
+
+    let list = delete_profile_blocking(&store, Some(&temp.path), "flat").expect("delete");
+    assert!(!list.profiles.iter().any(|row| row.id == "flat"));
+    assert!(!room.join("flat.previous").exists());
+    assert!(!room.join("flat.refined").exists());
+    assert!(
+        room.join("flat").is_dir(),
+        "the live room folder may belong to a duplicated profile"
+    );
+    assert!(room.join("room-other.previous").is_dir());
+}
+
+#[test]
+fn a_failed_backup_removal_does_not_fail_the_delete() {
+    let temp = TempDir::new();
+    let store = ProfileStore::new(temp.path.join("profiles"));
+    store.ensure_seeded().expect("seed");
+    let room = temp.path.join("room");
+    fs::create_dir_all(room.join("flat.refined")).expect("refined folder");
+    fs::write(room.join("flat.previous"), b"not a folder").expect("block previous");
+    fs::create_dir_all(room.join("flat")).expect("live folder");
+
+    let list = delete_profile_blocking(&store, Some(&temp.path), "flat").expect("delete");
+    assert!(!list.profiles.iter().any(|row| row.id == "flat"));
+    assert!(room.join("flat.previous").is_file());
+    assert!(!room.join("flat.refined").exists());
+    assert!(room.join("flat").is_dir());
 }

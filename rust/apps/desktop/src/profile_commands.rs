@@ -1,3 +1,7 @@
+use std::fs;
+use std::path::Path;
+use tauri::Manager;
+
 use super::{
     offload, profile_store, tray, AppHandle, CommandError, Emitter, HeadphoneCorrection, Profile,
     ProfileList, ProfileStore, State, TargetParams, TargetShape,
@@ -47,6 +51,37 @@ pub(super) async fn profile_save(
     saved
 }
 
+/// Remove the saved room versions kept for "Keep previous filter". The live
+/// room folder stays: a duplicated profile can still point at it.
+pub(super) fn remove_profile_versions(app_data: &Path, id: &str) {
+    let room = app_data.join("room");
+    for version in ["previous", "refined"] {
+        let folder = room.join(format!("{id}.{version}"));
+        match fs::remove_dir_all(&folder) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                tracing::warn!(
+                    "could not remove saved room version {}: {error}",
+                    folder.display()
+                );
+            }
+        }
+    }
+}
+
+pub(super) fn delete_profile_blocking(
+    store: &ProfileStore,
+    app_data: Option<&Path>,
+    id: &str,
+) -> Result<ProfileList, CommandError> {
+    store.delete(id)?;
+    if let Some(app_data) = app_data {
+        remove_profile_versions(app_data, id);
+    }
+    Ok(store.list()?)
+}
+
 #[tauri::command]
 pub(super) async fn profile_delete(
     app: AppHandle,
@@ -54,11 +89,8 @@ pub(super) async fn profile_delete(
     store: State<'_, ProfileStore>,
 ) -> Result<ProfileList, CommandError> {
     let store = store.inner().clone();
-    let list = offload(move || {
-        store.delete(&id)?;
-        store.list()
-    })
-    .await;
+    let app_data = app.path().app_data_dir().ok();
+    let list = offload(move || delete_profile_blocking(&store, app_data.as_deref(), &id)).await;
     let list = announce_list_change(list, || {
         let _ = app.emit(tray::PROFILE_EVENT, ());
     });
