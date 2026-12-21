@@ -144,7 +144,7 @@ pub(super) fn phone_volume_and_mute_drive_a_writable_output_device() {
     assert!(recorded[1].muted);
 
     // A volume key on the Mac is reported without a phone command.
-    volume_control::step(&devices, &control, volume_control::STEP).unwrap();
+    volume_control::step(&devices, &control, volume_control::STEP, false).unwrap();
     let state = backend.state();
     assert_eq!(state.volume, 74.0);
     assert!(!state.mute, "a key step unmutes, like macOS");
@@ -253,7 +253,7 @@ pub(super) fn state_lists_switchable_outputs_in_device_order() {
 }
 
 #[test]
-pub(super) fn phone_volume_and_mute_fall_back_to_the_software_volume() {
+pub(super) fn phone_volume_and_mute_refuse_an_idle_output_without_controls() {
     let (root, store) = temp_store();
     let mut device = sample_output("hdmi", "TV");
     device.is_default_output = true;
@@ -262,22 +262,28 @@ pub(super) fn phone_volume_and_mute_fall_back_to_the_software_volume() {
     let devices = FakeBackend::with_devices(vec![device]);
     let (backend, control, _, volume) = backend_with_devices(&root, store, devices);
 
-    backend.set_volume(40.0).unwrap();
-    backend.set_mute(true).unwrap();
-    assert_eq!(control.lock().unwrap().software_volume(), 0.4);
-    assert!(control.lock().unwrap().software_muted());
-    let state = backend.state();
-    assert_eq!(state.volume, 40.0);
-    assert!(state.mute);
-    assert!(volume
-        .lock()
-        .unwrap()
-        .iter()
-        .all(|change| change.path == "software"));
-
-    backend.set_mute(false).unwrap();
+    let error = backend.set_volume(40.0).unwrap_err();
+    assert!(
+        error
+            .message
+            .contains("no volume control while Neutrafi is out of the audio path"),
+        "{}",
+        error.message
+    );
+    let error = backend.set_mute(true).unwrap_err();
+    assert!(
+        error
+            .message
+            .contains("no volume control while Neutrafi is out of the audio path"),
+        "{}",
+        error.message
+    );
+    assert_eq!(control.lock().unwrap().software_volume(), 1.0);
     assert!(!control.lock().unwrap().software_muted());
-    assert_eq!(control.lock().unwrap().software_volume(), 0.4);
+    assert!(volume.lock().unwrap().is_empty());
+    let state = backend.state();
+    assert_eq!(state.volume, 100.0);
+    assert!(!state.mute);
     let _ = fs::remove_dir_all(root);
 }
 

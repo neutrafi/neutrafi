@@ -37,7 +37,7 @@ export interface MasterVolume {
 }
 
 export const SOFTWARE_INACTIVE_REASON =
-  'Software volume applies while Neutrafi is processing audio.'
+  "This output has no volume control while Neutrafi is out of the audio path. Use the app's volume or your amplifier."
 
 /** Keep the optimistic knob value this long after the last local change. */
 const SETTLE_AFTER_LOCAL_MS = 250

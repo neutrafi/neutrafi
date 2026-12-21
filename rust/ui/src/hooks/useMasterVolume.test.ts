@@ -103,7 +103,7 @@ describe('useMasterVolume', () => {
     await waitFor(() => expect(setVolume).toHaveBeenCalledWith(0.3))
   })
 
-  it('says why a refused volume write failed, and clears it after the next write', async () => {
+  it('says why a refused volume write failed, and retries the same value', async () => {
     vi.mocked(setVolume)
       .mockRejectedValueOnce(new Error('device busy'))
       .mockImplementation(async (level) => change({ level }))
@@ -113,9 +113,10 @@ describe('useMasterVolume', () => {
     result.current.setValue(30)
     await waitFor(() => expect(result.current.writeError).toContain('device busy'))
 
-    result.current.setValue(40)
+    result.current.setValue(30)
     await waitFor(() => expect(result.current.writeError).toBeNull())
-    await waitFor(() => expect(setVolume).toHaveBeenLastCalledWith(0.4))
+    await waitFor(() => expect(setVolume).toHaveBeenCalledTimes(2))
+    expect(setVolume).toHaveBeenLastCalledWith(0.3)
   })
 
   it('drives the software path through the same command and says why it is idle', async () => {

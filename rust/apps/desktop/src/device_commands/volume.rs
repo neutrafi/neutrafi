@@ -20,7 +20,7 @@ fn software_volume_state(state: &AppState) -> Result<SoftwareVolumeState, Comman
         .software_volume();
     Ok(SoftwareVolumeState {
         level,
-        active: crate::live_tap_running(state) || running_group_id().is_some(),
+        active: crate::volume_control::volume_active_in(state),
     })
 }
 

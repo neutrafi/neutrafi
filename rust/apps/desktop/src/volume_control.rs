@@ -31,9 +31,19 @@ pub const STEP: f32 = 0.02;
 #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 pub const FINE_STEP: f32 = 0.01;
 
-/// Refusal for a volume command while Neutrafi is out of the audio path and
-/// the output has no volume of its own: nothing can change, so nothing is saved.
+/// Refusal for a volume command when the output has no volume of its own and
+/// software volume cannot reach it: nothing can change, so nothing is saved.
 pub const NO_VOLUME_WHILE_ASIDE: &str = "This output has no volume control while Neutrafi is out of the audio path. Use the app's volume or your amplifier.";
+
+/// Whether Neutrafi's engine or a playing group can apply the software level or mute.
+pub(crate) fn volume_active_in(state: &AppState) -> bool {
+    crate::live_tap_running(state) || crate::device_commands::running_group_id().is_some()
+}
+
+/// Whether Neutrafi's engine or a playing group can apply the software level or mute.
+pub(crate) fn volume_active(app: &AppHandle) -> bool {
+    volume_active_in(&app.state::<AppState>())
+}
 
 /// Payload of `volume://changed` and the volume commands.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -111,16 +121,29 @@ impl Active {
     }
 }
 
-/// Whether a volume command must refuse. Stepped aside, Neutrafi is not in the
-/// audio path, so only the device's own volume can change the sound.
-pub(crate) fn refuses_volume_change(stepped_aside: bool, has_hardware_volume: bool) -> bool {
-    stepped_aside && !has_hardware_volume
+/// Whether a volume command must refuse: the output has no writable volume of
+/// its own, and neither the live engine nor a playing group is processing audio.
+pub(crate) fn refuses_volume_change(has_hardware_volume: bool, processing: bool) -> bool {
+    !has_hardware_volume && !processing
+}
+
+/// Mute refuses only when neither the device mute nor an active software mute
+/// can act.
+pub(crate) fn refuses_mute_change(has_hardware_mute: bool, processing: bool) -> bool {
+    !has_hardware_mute && !processing
 }
 
 /// Refuse before any write, so a refused key press changes neither the device
 /// nor the saved software level.
-fn refuse_while_aside(aside: bool, active: &Active) -> Result<(), DeviceError> {
-    if refuses_volume_change(aside, active.hardware_volume().is_some()) {
+fn refuse_volume(active: &Active, processing: bool) -> Result<(), DeviceError> {
+    if refuses_volume_change(active.hardware_volume().is_some(), processing) {
+        return Err(DeviceError::Unsupported(NO_VOLUME_WHILE_ASIDE.to_string()));
+    }
+    Ok(())
+}
+
+fn refuse_mute(active: &Active, processing: bool) -> Result<(), DeviceError> {
+    if refuses_mute_change(active.hardware_mute().is_some(), processing) {
         return Err(DeviceError::Unsupported(NO_VOLUME_WHILE_ASIDE.to_string()));
     }
     Ok(())
@@ -180,9 +203,10 @@ pub fn step(
     backend: &dyn DeviceBackend,
     software: &Mutex<CorrectionControl>,
     delta: f32,
+    processing: bool,
 ) -> Result<VolumeChange, DeviceError> {
     let mut active = Active::read(backend);
-    refuse_while_aside(crate::bit_perfect::stepped_aside(), &active)?;
+    refuse_volume(&active, processing)?;
     match (&active.uid, active.hardware_mute()) {
         (Some(uid), Some(mute)) if mute.muted => active.mute = Some(backend.set_mute(uid, false)?),
         (_, Some(_)) => {}
@@ -214,9 +238,10 @@ pub fn step(
 pub fn toggle_mute(
     backend: &dyn DeviceBackend,
     software: &Mutex<CorrectionControl>,
+    processing: bool,
 ) -> Result<VolumeChange, DeviceError> {
     let mut active = Active::read(backend);
-    refuse_while_aside(crate::bit_perfect::stepped_aside(), &active)?;
+    refuse_mute(&active, processing)?;
     match (&active.uid, active.hardware_mute()) {
         (Some(uid), Some(mute)) => active.mute = Some(backend.set_mute(uid, !mute.muted)?),
         _ => {
@@ -233,9 +258,10 @@ pub fn set_level(
     backend: &dyn DeviceBackend,
     software: &Mutex<CorrectionControl>,
     level: f32,
+    processing: bool,
 ) -> Result<VolumeChange, DeviceError> {
     let mut active = Active::read(backend);
-    refuse_while_aside(crate::bit_perfect::stepped_aside(), &active)?;
+    refuse_volume(&active, processing)?;
     match (&active.uid, active.hardware_volume()) {
         (Some(uid), Some(_)) => active.volume = Some(backend.set_volume(uid, level)?),
         _ => lock(software)
@@ -251,9 +277,10 @@ pub fn set_muted(
     backend: &dyn DeviceBackend,
     software: &Mutex<CorrectionControl>,
     muted: bool,
+    processing: bool,
 ) -> Result<VolumeChange, DeviceError> {
     let mut active = Active::read(backend);
-    refuse_while_aside(crate::bit_perfect::stepped_aside(), &active)?;
+    refuse_mute(&active, processing)?;
     match (&active.uid, active.hardware_mute()) {
         (Some(uid), Some(_)) => active.mute = Some(backend.set_mute(uid, muted)?),
         _ => lock(software).set_software_muted(muted),
@@ -338,6 +365,7 @@ pub fn apply_step(app: &AppHandle, delta: f32) -> Result<VolumeChange, CommandEr
         crate::device_commands::service().backend(),
         &state.correction,
         delta,
+        volume_active_in(&state),
     )?;
     finish_change(app, change)
 }
@@ -356,6 +384,7 @@ pub fn apply_set_level(app: &AppHandle, level: f32) -> Result<VolumeChange, Comm
         crate::device_commands::service().backend(),
         &state.correction,
         level,
+        volume_active_in(&state),
     )?;
     finish_change(app, change)
 }
@@ -366,6 +395,7 @@ pub fn apply_toggle_mute(app: &AppHandle) -> Result<VolumeChange, CommandError> 
     let change = toggle_mute(
         crate::device_commands::service().backend(),
         &state.correction,
+        volume_active_in(&state),
     )?;
     finish_change(app, change)
 }
@@ -377,6 +407,7 @@ pub fn apply_set_muted(app: &AppHandle, muted: bool) -> Result<VolumeChange, Com
         crate::device_commands::service().backend(),
         &state.correction,
         muted,
+        volume_active_in(&state),
     )?;
     finish_change(app, change)
 }
@@ -503,7 +534,7 @@ mod tests {
     fn writable_device_volume_takes_the_hardware_path() {
         let backend = output(hardware(0.5), None);
         let sw = software(0.25);
-        let change = step(&backend, &sw, STEP).unwrap();
+        let change = step(&backend, &sw, STEP, false).unwrap();
         assert!(close(change.level, 0.52));
         assert_eq!(change.path, "usb");
         assert_eq!(change.device_name.as_deref(), Some("Desk Speakers"));
@@ -524,7 +555,7 @@ mod tests {
         for volume in [read_only, None] {
             let backend = output(volume, None);
             let sw = software(0.5);
-            let change = step(&backend, &sw, -FINE_STEP).unwrap();
+            let change = step(&backend, &sw, -FINE_STEP, true).unwrap();
             assert_eq!(change.path, "software");
             assert!(close(change.level, 0.49));
             assert!(close(lock(&sw).software_volume(), 0.49));
@@ -535,7 +566,7 @@ mod tests {
     fn no_output_at_all_still_steps_software() {
         let backend = FakeBackend::default();
         let sw = software(1.0);
-        let change = step(&backend, &sw, -STEP).unwrap();
+        let change = step(&backend, &sw, -STEP, true).unwrap();
         assert_eq!(change.path, "software");
         assert!(close(change.level, 0.98));
         assert_eq!(change.device_name, None);
@@ -545,13 +576,13 @@ mod tests {
     fn mute_uses_the_device_when_writable_else_software() {
         let backend = output(hardware(0.5), mute(false, true));
         let sw = software(1.0);
-        assert!(toggle_mute(&backend, &sw).unwrap().muted);
+        assert!(toggle_mute(&backend, &sw, false).unwrap().muted);
         assert!(backend.get_mute("out").unwrap().unwrap().muted);
         assert!(!lock(&sw).software_muted());
-        assert!(!toggle_mute(&backend, &sw).unwrap().muted);
+        assert!(!toggle_mute(&backend, &sw, false).unwrap().muted);
 
         let backend = output(hardware(0.5), mute(false, false));
-        assert!(toggle_mute(&backend, &sw).unwrap().muted);
+        assert!(toggle_mute(&backend, &sw, true).unwrap().muted);
         assert!(lock(&sw).software_muted());
         assert!(!backend.get_mute("out").unwrap().unwrap().muted);
     }
@@ -560,20 +591,20 @@ mod tests {
     fn a_volume_step_unmutes() {
         let backend = output(hardware(0.5), mute(true, true));
         let sw = software(1.0);
-        let change = step(&backend, &sw, STEP).unwrap();
+        let change = step(&backend, &sw, STEP, false).unwrap();
         assert!(!change.muted);
         assert!(!backend.get_mute("out").unwrap().unwrap().muted);
 
         let backend = output(None, None);
         lock(&sw).set_software_muted(true);
-        assert!(!step(&backend, &sw, -STEP).unwrap().muted);
+        assert!(!step(&backend, &sw, -STEP, true).unwrap().muted);
     }
 
     #[test]
     fn set_level_uses_the_device_when_writable_and_never_unmutes() {
         let backend = output(hardware(0.5), mute(true, true));
         let sw = software(0.25);
-        let change = set_level(&backend, &sw, 0.725).unwrap();
+        let change = set_level(&backend, &sw, 0.725, false).unwrap();
         assert_eq!(change.path, "usb");
         assert_eq!(change.level, 0.725);
         assert!(change.muted, "a set level leaves mute alone");
@@ -581,10 +612,10 @@ mod tests {
         assert_eq!(lock(&sw).software_volume(), 0.25);
 
         let backend = output(None, None);
-        let change = set_level(&backend, &sw, 0.4).unwrap();
+        let change = set_level(&backend, &sw, 0.4, true).unwrap();
         assert_eq!(change.path, "software");
         assert_eq!(lock(&sw).software_volume(), 0.4);
-        assert!(set_level(&backend, &sw, 1.5).is_err());
+        assert!(set_level(&backend, &sw, 1.5, true).is_err());
         assert_eq!(lock(&sw).software_volume(), 0.4);
     }
 
@@ -592,17 +623,17 @@ mod tests {
     fn set_muted_uses_the_device_when_writable_else_software() {
         let backend = output(hardware(0.5), mute(false, true));
         let sw = software(1.0);
-        assert!(set_muted(&backend, &sw, true).unwrap().muted);
+        assert!(set_muted(&backend, &sw, true, false).unwrap().muted);
         assert!(backend.get_mute("out").unwrap().unwrap().muted);
         assert!(!lock(&sw).software_muted());
         // Setting the same value is not a toggle.
-        assert!(set_muted(&backend, &sw, true).unwrap().muted);
+        assert!(set_muted(&backend, &sw, true, false).unwrap().muted);
 
         let backend = output(hardware(0.5), mute(false, false));
-        assert!(set_muted(&backend, &sw, true).unwrap().muted);
+        assert!(set_muted(&backend, &sw, true, true).unwrap().muted);
         assert!(lock(&sw).software_muted());
         assert!(!backend.get_mute("out").unwrap().unwrap().muted);
-        assert!(!set_muted(&backend, &sw, false).unwrap().muted);
+        assert!(!set_muted(&backend, &sw, false, true).unwrap().muted);
     }
 
     #[test]
@@ -617,23 +648,123 @@ mod tests {
     }
 
     #[test]
-    fn volume_changes_refuse_only_while_aside_without_hardware_volume() {
-        assert!(refuses_volume_change(true, false));
-        assert!(!refuses_volume_change(true, true));
-        assert!(!refuses_volume_change(false, false));
-        assert!(!refuses_volume_change(false, true));
+    fn refusal_table_covers_hardware_engine_aside_and_group() {
+        // (has volume, has mute, engine on, group playing, stepped aside)
+        // Stepping aside stops the engine, so it behaves like engine off.
+        let cases = [
+            (true, true, false, false, false),
+            (true, true, false, false, true),
+            (true, true, true, false, false),
+            (false, false, true, false, false),
+            (false, false, false, false, false),
+            (false, false, false, false, true),
+            (false, false, true, true, false),
+            (false, false, false, true, false),
+            (false, false, false, true, true),
+            (false, true, false, false, false),
+            (false, true, false, false, true),
+            (false, true, false, true, false),
+            (true, false, false, false, false),
+            (true, false, false, false, true),
+        ];
+        for (has_volume, has_mute, engine, group, aside) in cases {
+            let processing = engine || group;
+            let want_volume_refuse = !has_volume && !processing;
+            let want_mute_refuse = !has_mute && !processing;
+            let label = format!(
+                "volume {has_volume} mute {has_mute} engine {engine} group {group} aside {aside}"
+            );
+            assert_eq!(
+                refuses_volume_change(has_volume, processing),
+                want_volume_refuse,
+                "{label}"
+            );
+            assert_eq!(
+                refuses_mute_change(has_mute, processing),
+                want_mute_refuse,
+                "{label}"
+            );
+            let fresh = || {
+                let volume = if has_volume { hardware(0.5) } else { None };
+                let mute = if has_mute { mute(false, true) } else { None };
+                output(volume, mute)
+            };
+            for operation in 0..2 {
+                let backend = fresh();
+                let sw = software(0.5);
+                let result = if operation == 0 {
+                    step(&backend, &sw, STEP, processing)
+                } else {
+                    set_level(&backend, &sw, 0.4, processing)
+                };
+                assert_eq!(
+                    result.is_err(),
+                    want_volume_refuse,
+                    "{label} op {operation}"
+                );
+                if want_volume_refuse {
+                    assert_eq!(
+                        result.unwrap_err().to_string(),
+                        NO_VOLUME_WHILE_ASIDE,
+                        "{label}"
+                    );
+                    assert!(close(lock(&sw).software_volume(), 0.5), "{label}");
+                    assert_eq!(
+                        backend
+                            .get_volume("out")
+                            .unwrap()
+                            .map(|volume| volume.level),
+                        has_volume.then_some(0.5),
+                        "{label}"
+                    );
+                }
+            }
+            for operation in 0..2 {
+                let backend = fresh();
+                let sw = software(0.5);
+                let result = if operation == 0 {
+                    toggle_mute(&backend, &sw, processing)
+                } else {
+                    set_muted(&backend, &sw, true, processing)
+                };
+                assert_eq!(result.is_err(), want_mute_refuse, "{label} op {operation}");
+                if want_mute_refuse {
+                    assert_eq!(
+                        result.unwrap_err().to_string(),
+                        NO_VOLUME_WHILE_ASIDE,
+                        "{label}"
+                    );
+                    assert!(!lock(&sw).software_muted(), "{label}");
+                    assert!(
+                        !backend.get_mute("out").unwrap().is_some_and(|m| m.muted),
+                        "{label}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_device_mute_works_without_a_volume_control_when_off() {
+        let backend = output(None, mute(false, true));
+        let sw = software(0.5);
+        assert!(toggle_mute(&backend, &sw, false).unwrap().muted);
+        assert!(backend.get_mute("out").unwrap().unwrap().muted);
+        assert!(step(&backend, &sw, STEP, false).is_err());
+        assert!(set_level(&backend, &sw, 0.4, false).is_err());
+        assert!(!lock(&sw).software_muted());
+        assert!(close(lock(&sw).software_volume(), 0.5));
     }
 
     #[test]
     fn a_refused_key_press_changes_neither_device_nor_saved_level() {
         let sw = software(0.5);
-        let backend = output(None, mute(true, true));
-        assert!(refuse_while_aside(true, &Active::read(&backend)).is_err());
-        assert!(refuse_while_aside(false, &Active::read(&backend)).is_ok());
-        let with_hardware = output(hardware(0.5), None);
-        assert!(refuse_while_aside(true, &Active::read(&with_hardware)).is_ok());
+        let backend = output(None, None);
+        assert!(step(&backend, &sw, STEP, false).is_err());
+        assert!(set_level(&backend, &sw, 0.4, false).is_err());
+        assert!(toggle_mute(&backend, &sw, false).is_err());
+        assert!(!lock(&sw).software_muted());
         assert!(close(lock(&sw).software_volume(), 0.5));
-        assert!(backend.get_mute("out").unwrap().unwrap().muted);
     }
 
     #[test]

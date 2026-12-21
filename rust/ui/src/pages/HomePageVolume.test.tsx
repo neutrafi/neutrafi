@@ -63,7 +63,9 @@ describe('Home master volume state', () => {
     fireEvent.click(unmute)
     expect(state.master.toggleMute).toHaveBeenCalledTimes(1)
     expect(
-      screen.queryByText('Software volume applies while Neutrafi is processing audio.'),
+      screen.queryByText(
+        "This output has no volume control while Neutrafi is out of the audio path. Use the app's volume or your amplifier.",
+      ),
     ).toBeNull()
   })
 
@@ -74,10 +76,13 @@ describe('Home master volume state', () => {
   })
 
   it('keeps showing the reason when the output is not muted', () => {
-    state.master.reason = 'Software volume applies while Neutrafi is processing audio.'
+    state.master.reason =
+      "This output has no volume control while Neutrafi is out of the audio path. Use the app's volume or your amplifier."
     renderHome()
     expect(
-      screen.getByText('Software volume applies while Neutrafi is processing audio.'),
+      screen.getByText(
+        "This output has no volume control while Neutrafi is out of the audio path. Use the app's volume or your amplifier.",
+      ),
     ).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Unmute' })).toBeNull()
   })

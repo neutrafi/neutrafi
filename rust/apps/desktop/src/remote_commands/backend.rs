@@ -189,18 +189,22 @@ impl RemoteBackend for DesktopRemoteBackend {
 
     fn set_volume(&self, volume: f64) -> Result<(), BackendError> {
         let level = (volume / 100.0).clamp(0.0, 1.0) as f32;
+        let processing = self.app.as_ref().is_some_and(volume_control::volume_active);
         self.volume_changed(volume_control::set_level(
             self.devices,
             &self.correction,
             level,
+            processing,
         ))
     }
 
     fn set_mute(&self, mute: bool) -> Result<(), BackendError> {
+        let processing = self.app.as_ref().is_some_and(volume_control::volume_active);
         self.volume_changed(volume_control::set_muted(
             self.devices,
             &self.correction,
             mute,
+            processing,
         ))
     }
 
