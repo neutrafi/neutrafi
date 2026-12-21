@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Verify measures the saved Correction at your seat: a Setup step, then a Check step with the measured before and after numbers and curves. It refuses while another output plays and offers to switch to the measured one, and says when the measured output is not connected.
 - On Linux with PipeWire, Correction runs live. Neutrafi adds a Neutrafi output, makes it the default, moves playing apps into it and passes the sound on to the output you chose. Quitting or stopping puts the default output and the apps back; after a crash, the next start does.
 - On Linux, the system volume and mute, and the Neutrafi output's own slider, set the volume of the real output. The sound is never scaled twice.
 - Room measurement works on Linux with PipeWire.
@@ -71,6 +72,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Verify updates the saved room profile only after a finished check, and changes nothing when it is cancelled or fails.
 - While the output is muted, Home and the menu bar window show Muted with an Unmute button.
 - On an output without its own volume, nothing changes the level while Neutrafi is not processing audio, also when it was never started. The knob is off and says why, and the volume keys and the phone refuse.
 - On macOS, Home says when the volume keys no longer reach Neutrafi because macOS needs Accessibility allowed again, which happens after an update.
@@ -116,6 +118,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A refine that checks worse restores the previous filter and keeps it active, also after a restart. The room files are copied and checked before the swap, so a failed copy leaves the active room intact.
+- Deleting a profile also removes its saved previous and refined room versions.
+- A survey without recordings stops with a clear error instead of analysing a simulated room or an unrelated imported file.
+- Room results show a dash or nothing where RT60, latency, coverage or uncertainty was not measured, instead of invented numbers. Speaker distances start empty, the level meter says Not checked yet until a level check runs, and Verify reports how many captures clipped.
+- A phone calibration file no longer becomes the default for wired microphones.
+- Exit measurement and Escape warn about unsaved phone calibration takes, as leaving Setup does.
 - An output without a hardware volume control on Linux or Windows shows System volume, and the signal path says that the system mixer changes the samples. It used to say Hardware volume.
 - Pressing Next on the output step of setup marks Choose your output as done on the Home checklist.
 - Setup and Settings › Permissions say that Linux asks no permission for system audio.
