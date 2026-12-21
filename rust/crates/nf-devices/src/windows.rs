@@ -10,11 +10,11 @@ mod names;
 mod notifier;
 
 use names::{file_description, file_name, process_exe, session_display_name, without_exe};
-use notifier::Notifier;
+use notifier::{Control, Notifier, VolumeCallback};
 
 use crate::types::{
-    AudioDevice, AudioProcess, DeviceError, DeviceKind, DeviceMute, DeviceVolume, OutputFormat,
-    Platform, ProcessAudioCapability, Transport,
+    AudioDevice, AudioProcess, DeviceError, DeviceEvent, DeviceKind, DeviceMute, DeviceVolume,
+    OutputFormat, Platform, ProcessAudioCapability, Transport,
 };
 use std::collections::BTreeMap;
 use std::sync::mpsc;
@@ -22,7 +22,9 @@ use std::thread;
 use windows::core::{Interface, HRESULT, PCWSTR};
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Foundation::S_OK;
-use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioMeterInformation};
+use windows::Win32::Media::Audio::Endpoints::{
+    IAudioEndpointVolume, IAudioEndpointVolumeCallback, IAudioMeterInformation,
+};
 use windows::Win32::Media::Audio::{
     eConsole, eMultimedia, eRender, AudioSessionStateActive, AudioSessionStateExpired,
     IAudioClient, IAudioSessionControl2, IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator,
@@ -203,6 +205,24 @@ fn endpoint_volume(device: &IMMDevice) -> windows::core::Result<IAudioEndpointVo
     // borrowed and alive for the call. CLSCTX_ALL with no activation parameters is the documented
     // form.
     unsafe { device.Activate(CLSCTX_ALL, None) }
+}
+
+/// Register `callback` on the current default render endpoint. Called on the
+/// monitor's own thread, never from a notification callback.
+fn register_endpoint_volume(
+    enumerator: &IMMDeviceEnumerator,
+    callback: &IAudioEndpointVolumeCallback,
+) -> Option<IAudioEndpointVolume> {
+    // SAFETY: `enumerator` is live on the monitor thread. GetDefaultAudioEndpoint returns an owned
+    // IMMDevice; endpoint_volume activates its IAudioEndpointVolume. RegisterControlChangeNotify
+    // keeps its own reference and the endpoint is live for the call.
+    let device = unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eConsole) }.ok()?;
+    let endpoint = endpoint_volume(&device).ok()?;
+    // SAFETY: `endpoint` is a live IAudioEndpointVolume on this thread and `callback` is a live
+    // IAudioEndpointVolumeCallback. The endpoint keeps its own reference until the matching
+    // UnregisterControlChangeNotify above.
+    unsafe { endpoint.RegisterControlChangeNotify(callback) }.ok()?;
+    Some(endpoint)
 }
 
 fn read_volume(endpoint: &IAudioEndpointVolume) -> windows::core::Result<DeviceVolume> {
@@ -563,23 +583,52 @@ impl DeviceBackend for WindowsBackend {
 
     fn monitor(&self) -> Result<DeviceMonitor, DeviceError> {
         let (sender, receiver) = mpsc::channel();
-        let (stop, stopped) = mpsc::channel::<()>();
+        let (commands, command_events) = mpsc::channel::<Control>();
+        let stop_commands = commands.clone();
         let (ready, started) = mpsc::channel();
         // A dedicated multithreaded-apartment thread owns the registration, so
-        // no COM object has to cross threads.
+        // no COM object has to cross threads. Endpoint-volume registration is
+        // moved here too: Windows forbids doing it inside a notification
+        // callback.
         let thread = thread::Builder::new()
             .name("nf-devices-mmdevice".to_string())
             .spawn(move || {
                 let result = with_enumerator(|enumerator| {
-                    let client: IMMNotificationClient = Notifier(sender).into();
+                    let client: IMMNotificationClient = Notifier(commands.clone()).into();
                     // SAFETY: `client` is a COM object this closure owns, and `enumerator` is live
                     // on this thread. Windows keeps its own reference until Unregister below.
                     // Callbacks may arrive on other threads; Notifier holds only an mpsc::Sender,
                     // which is Send and Sync.
                     unsafe { enumerator.RegisterEndpointNotificationCallback(&client) }
                         .map_err(os)?;
+                    let volume_callback: IAudioEndpointVolumeCallback =
+                        VolumeCallback(commands.clone()).into();
+                    let mut endpoint = register_endpoint_volume(enumerator, &volume_callback);
                     let _ = ready.send(Ok(()));
-                    let _ = stopped.recv();
+                    loop {
+                        match command_events.recv() {
+                            Ok(Control::Event(DeviceEvent::DefaultOutput)) => {
+                                if let Some(old) = endpoint.take() {
+                                    // SAFETY: `old` is the endpoint registered above on this
+                                    // thread, and `volume_callback` is the object given to it.
+                                    let _ = unsafe {
+                                        old.UnregisterControlChangeNotify(&volume_callback)
+                                    };
+                                }
+                                endpoint = register_endpoint_volume(enumerator, &volume_callback);
+                                let _ = sender.send(DeviceEvent::DefaultOutput);
+                            }
+                            Ok(Control::Event(event)) => {
+                                let _ = sender.send(event);
+                            }
+                            Ok(Control::Stop) | Err(_) => break,
+                        }
+                    }
+                    if let Some(old) = endpoint.take() {
+                        // SAFETY: `old` is the endpoint registered above on this thread, and
+                        // `volume_callback` is the object given to it.
+                        let _ = unsafe { old.UnregisterControlChangeNotify(&volume_callback) };
+                    }
                     // SAFETY: this undoes the registration made above on the same enumerator and
                     // thread. The register call only reaches here on success, and `client` is still
                     // alive, since it drops after this expression.
@@ -597,7 +646,7 @@ impl DeviceBackend for WindowsBackend {
             .recv()
             .map_err(|_| DeviceError::Io("the device monitor thread stopped".to_string()))??;
         Ok(DeviceMonitor::new(receiver, move || {
-            let _ = stop.send(());
+            let _ = stop_commands.send(Control::Stop);
             let _ = thread.join();
         }))
     }

@@ -6,6 +6,7 @@
 #import <CoreAudio/CoreAudio.h>
 #import <Foundation/Foundation.h>
 
+#include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -20,6 +21,122 @@ static NFDeviceEventFn g_device_event = NULL;
 static void *g_device_event_context = NULL;
 static AudioObjectPropertyAddress g_listener_addresses[3];
 static uint32_t g_listener_count = 0;
+
+// The default-output callback, the Core Audio volume callback and stop can
+// run at the same time. g_state guards only the callback pointers and is held
+// for a few instructions; g_ops serialises moving the volume listeners and is
+// never held while calling AudioObjectAdd/RemovePropertyListener for the
+// system listeners, and volume callbacks never take g_ops. So a remove that
+// waits for a running callback cannot deadlock against that callback.
+static pthread_mutex_t g_ops = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t g_state = PTHREAD_MUTEX_INITIALIZER;
+static bool g_running = false;
+static AudioObjectID g_volume_device = kAudioObjectUnknown;
+static AudioObjectPropertyAddress g_volume_addresses[8];
+static uint32_t g_volume_count = 0;
+
+
+static void notify_event(uint32_t kind) {
+    pthread_mutex_lock(&g_state);
+    NFDeviceEventFn callback = g_device_event;
+    void *context = g_device_event_context;
+    pthread_mutex_unlock(&g_state);
+    if (callback) {
+        callback(kind, context);
+    }
+}
+
+// Volume scalar on main and on channels 1 and 2, VirtualMainVolume, and mute:
+// the same properties shim_volume.m reads and writes, each only when the
+// device has it.
+static uint32_t volume_addresses_for(AudioObjectID device, AudioObjectPropertyAddress *out,
+                                     uint32_t max) {
+    AudioObjectPropertyAddress candidates[] = {
+        {kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeOutput,
+         kAudioObjectPropertyElementMain},
+        {kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeOutput, 1},
+        {kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeOutput, 2},
+        {kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioObjectPropertyScopeGlobal,
+         kAudioObjectPropertyElementMain},
+        {kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput,
+         kAudioObjectPropertyElementMain},
+    };
+    uint32_t count = 0;
+    for (uint32_t index = 0;
+         index < sizeof(candidates) / sizeof(candidates[0]) && count < max; index++) {
+        if (AudioObjectHasProperty(device, &candidates[index])) {
+            out[count++] = candidates[index];
+        }
+    }
+    return count;
+}
+
+static OSStatus volume_listener(AudioObjectID object, UInt32 count,
+                                const AudioObjectPropertyAddress addresses[], void *client_data) {
+    (void)object;
+    (void)count;
+    (void)addresses;
+    (void)client_data;
+    notify_event(3);
+    return noErr;
+}
+
+// Caller holds g_ops.
+static void remove_volume_listeners_locked(void) {
+    if (g_volume_device == kAudioObjectUnknown) {
+        return;
+    }
+    for (uint32_t index = 0; index < g_volume_count; index++) {
+        // A device that is already gone returns an error; the monitor keeps
+        // running because nothing is left to listen to on it.
+        AudioObjectRemovePropertyListener(g_volume_device, &g_volume_addresses[index],
+                                          volume_listener, NULL);
+    }
+    g_volume_device = kAudioObjectUnknown;
+    g_volume_count = 0;
+}
+
+// Caller holds g_ops.
+static void attach_volume_listeners_locked(AudioObjectID device) {
+    if (device == kAudioObjectUnknown) {
+        return;
+    }
+    AudioObjectPropertyAddress addresses[8];
+    uint32_t count = volume_addresses_for(device, addresses, 8);
+    uint32_t added = 0;
+    for (; added < count; added++) {
+        if (AudioObjectAddPropertyListener(device, &addresses[added], volume_listener, NULL) !=
+            noErr) {
+            break;
+        }
+    }
+    if (added < count) {
+        for (uint32_t index = 0; index < added; index++) {
+            AudioObjectRemovePropertyListener(device, &addresses[index], volume_listener, NULL);
+        }
+        return;
+    }
+    g_volume_device = device;
+    g_volume_count = count;
+    memcpy(g_volume_addresses, addresses, count * sizeof(AudioObjectPropertyAddress));
+}
+
+// Caller holds g_ops.
+static void refresh_volume_device_locked(void) {
+    remove_volume_listeners_locked();
+    AudioObjectPropertyAddress address = {
+        kAudioHardwarePropertyDefaultOutputDevice,
+        kAudioObjectPropertyScopeGlobal,
+        kAudioObjectPropertyElementMain,
+    };
+    AudioObjectID device = kAudioObjectUnknown;
+    UInt32 size = sizeof(AudioObjectID);
+    if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &address, 0, NULL, &size, &device) ==
+            noErr &&
+        device != kAudioObjectUnknown) {
+        attach_volume_listeners_locked(device);
+    }
+}
 
 
 static OSStatus device_listener(AudioObjectID object, UInt32 count,
@@ -36,12 +153,19 @@ static OSStatus device_listener(AudioObjectID object, UInt32 count,
         } else {
             kind = 0;
         }
-        if (!seen[kind]) {
-            seen[kind] = true;
-            if (g_device_event) {
-                g_device_event(kind, g_device_event_context);
-            }
+        if (seen[kind]) {
+            continue;
         }
+        seen[kind] = true;
+        if (kind == 1) {
+            // Move the volume listeners before reporting the new default.
+            pthread_mutex_lock(&g_ops);
+            if (g_running) {
+                refresh_volume_device_locked();
+            }
+            pthread_mutex_unlock(&g_ops);
+        }
+        notify_event(kind);
     }
     return noErr;
 }
@@ -51,12 +175,15 @@ int nf_devices_monitor_start(NFDeviceEventFn callback, void *context, char *err,
         nf_dev_set_error(err, err_len, "null callback");
         return 5;
     }
+    pthread_mutex_lock(&g_state);
     if (g_device_event) {
+        pthread_mutex_unlock(&g_state);
         nf_dev_set_error(err, err_len, "a device monitor is already running");
         return 1;
     }
     g_device_event = callback;
     g_device_event_context = context;
+    pthread_mutex_unlock(&g_state);
     g_listener_count = 0;
 
     g_listener_addresses[0] = (AudioObjectPropertyAddress){
@@ -75,6 +202,11 @@ int nf_devices_monitor_start(NFDeviceEventFn callback, void *context, char *err,
         kAudioObjectPropertyElementMain,
     };
 
+    pthread_mutex_lock(&g_ops);
+    g_running = true;
+    refresh_volume_device_locked();
+    pthread_mutex_unlock(&g_ops);
+
     for (uint32_t index = 0; index < 3; index++) {
         OSStatus status = AudioObjectAddPropertyListener(
             kAudioObjectSystemObject, &g_listener_addresses[index], device_listener, NULL);
@@ -85,8 +217,14 @@ int nf_devices_monitor_start(NFDeviceEventFn callback, void *context, char *err,
                                                   NULL);
             }
             g_listener_count = 0;
+            pthread_mutex_lock(&g_ops);
+            remove_volume_listeners_locked();
+            g_running = false;
+            pthread_mutex_unlock(&g_ops);
+            pthread_mutex_lock(&g_state);
             g_device_event = NULL;
             g_device_event_context = NULL;
+            pthread_mutex_unlock(&g_state);
             nf_dev_set_error(err, err_len, "cannot register Core Audio device listeners");
             return 1;
         }
@@ -96,11 +234,22 @@ int nf_devices_monitor_start(NFDeviceEventFn callback, void *context, char *err,
 }
 
 void nf_devices_monitor_stop(void) {
+    // Remove the system listeners without g_ops: a default-output callback
+    // already in flight may hold g_ops, and removal waits for that callback to
+    // finish, which does not need stop. Then take g_ops to remove the volume
+    // listeners. A volume callback only takes g_state, so that removal cannot
+    // deadlock on the callback either.
     for (uint32_t index = 0; index < g_listener_count; index++) {
         AudioObjectRemovePropertyListener(kAudioObjectSystemObject, &g_listener_addresses[index],
                                           device_listener, NULL);
     }
     g_listener_count = 0;
+    pthread_mutex_lock(&g_ops);
+    remove_volume_listeners_locked();
+    g_running = false;
+    pthread_mutex_unlock(&g_ops);
+    pthread_mutex_lock(&g_state);
     g_device_event = NULL;
     g_device_event_context = NULL;
+    pthread_mutex_unlock(&g_state);
 }

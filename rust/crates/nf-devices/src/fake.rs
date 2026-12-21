@@ -438,11 +438,18 @@ mod tests {
         let backend = FakeBackend::default();
         let monitor = backend.monitor().expect("monitor");
         backend.emit(DeviceEvent::DefaultOutput);
+        backend.emit(DeviceEvent::Volume);
         assert_eq!(
             monitor
                 .receiver
                 .recv_timeout(std::time::Duration::from_secs(1)),
             Ok(DeviceEvent::DefaultOutput)
+        );
+        assert_eq!(
+            monitor
+                .receiver
+                .recv_timeout(std::time::Duration::from_secs(1)),
+            Ok(DeviceEvent::Volume)
         );
         drop(monitor);
         assert!(backend.with_state(|state| state.monitor_senders.is_empty()));

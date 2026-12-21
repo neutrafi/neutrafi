@@ -312,6 +312,8 @@ pub enum DeviceEvent {
     Devices,
     DefaultOutput,
     DefaultInput,
+    /// Level or mute of the default output changed.
+    Volume,
 }
 
 /// Every failure a backend can report. The UI shows `to_string()` and the

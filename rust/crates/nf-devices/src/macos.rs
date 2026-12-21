@@ -577,6 +577,7 @@ impl DeviceBackend for MacOsBackend {
             let event = match kind {
                 1 => DeviceEvent::DefaultOutput,
                 2 => DeviceEvent::DefaultInput,
+                3 => DeviceEvent::Volume,
                 _ => DeviceEvent::Devices,
             };
             // SAFETY: `context` is the live `MonitorContext` leaked by `monitor`.
@@ -656,5 +657,44 @@ mod tests {
                 eprintln!("skipping device list: {error}");
             }
         }
+    }
+
+    fn wait_for_volume_event(receiver: &mpsc::Receiver<DeviceEvent>) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while std::time::Instant::now() < deadline {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            match receiver.recv_timeout(left) {
+                Ok(DeviceEvent::Volume) => return,
+                Ok(_) => {}
+                Err(error) => panic!("no volume event from the Core Audio monitor: {error}"),
+            }
+        }
+        panic!("no volume event from the Core Audio monitor");
+    }
+
+    #[test]
+    #[ignore = "needs the real macOS audio device and changes its mute briefly"]
+    fn monitor_reports_volume_changes_from_outside() {
+        let backend = MacOsBackend::new();
+        let monitor = backend.monitor().expect("monitor");
+        let uid = backend
+            .default_output_uid()
+            .expect("default output")
+            .expect("a default output");
+        let original = backend
+            .get_mute(&uid)
+            .expect("read mute")
+            .expect("a mute control");
+        if !original.writable {
+            panic!("the default output mute is not writable");
+        }
+        backend
+            .set_mute(&uid, !original.muted)
+            .expect("toggle mute");
+        wait_for_volume_event(&monitor.receiver);
+        backend
+            .set_mute(&uid, original.muted)
+            .expect("restore mute");
+        wait_for_volume_event(&monitor.receiver);
     }
 }

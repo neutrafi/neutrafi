@@ -169,24 +169,27 @@ fn restart_backoff_grows_from_one_to_thirty_seconds() {
 #[test]
 fn subscribe_lines_map_to_device_events() {
     assert_eq!(
-        parse_event("Event 'new' on sink #57"),
-        Some(DeviceEvent::Devices)
+        parse_events("Event 'new' on sink #57"),
+        [Some(DeviceEvent::Devices), None]
     );
     assert_eq!(
-        parse_event("Event 'remove' on sink #57"),
-        Some(DeviceEvent::Devices)
+        parse_events("Event 'remove' on sink #57"),
+        [Some(DeviceEvent::Devices), None]
     );
     assert_eq!(
-        parse_event("Event 'change' on sink #56"),
-        Some(DeviceEvent::Devices)
+        parse_events("Event 'change' on sink #56"),
+        [Some(DeviceEvent::Devices), Some(DeviceEvent::Volume)]
     );
     assert_eq!(
-        parse_event("Event 'change' on server #4294967295"),
-        Some(DeviceEvent::DefaultOutput)
+        parse_events("Event 'change' on server #4294967295"),
+        [Some(DeviceEvent::DefaultOutput), None]
     );
-    assert_eq!(parse_event("Event 'change' on sink-input #120"), None);
-    assert_eq!(parse_event("Event 'new' on source #12"), None);
-    assert_eq!(parse_event("garbage"), None);
+    assert_eq!(
+        parse_events("Event 'change' on sink-input #120"),
+        [None, None]
+    );
+    assert_eq!(parse_events("Event 'new' on source #12"), [None, None]);
+    assert_eq!(parse_events("garbage"), [None, None]);
 }
 
 #[test]

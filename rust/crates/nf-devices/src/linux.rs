@@ -32,18 +32,26 @@ pub(super) const VOLUME_NORM: f64 = 65536.0;
 const APP_MAX_PERCENT: u32 = 150;
 const MIXER_DETAIL: &str = "Levels and mute use PipeWire's or PulseAudio's own volume mixer.";
 
-/// One line of `pactl subscribe` (with `LC_ALL=C`), for example
-/// `Event 'change' on sink #56`.
-fn parse_event(line: &str) -> Option<DeviceEvent> {
-    let rest = line.strip_prefix("Event '")?;
-    let (kind, rest) = rest.split_once("' on ")?;
-    let facility = rest.split_whitespace().next()?;
+/// The device events one line of `pactl subscribe` (with `LC_ALL=C`) implies,
+/// for example `Event 'change' on sink #56`. A sink change may carry both the
+/// list and the level; the caller sends both in order.
+fn parse_events(line: &str) -> [Option<DeviceEvent>; 2] {
+    let Some(rest) = line.strip_prefix("Event '") else {
+        return [None, None];
+    };
+    let Some((kind, rest)) = rest.split_once("' on ") else {
+        return [None, None];
+    };
+    let Some(facility) = rest.split_whitespace().next() else {
+        return [None, None];
+    };
     match (facility, kind) {
+        ("sink", "new" | "remove") => [Some(DeviceEvent::Devices), None],
         // `change` covers volume, mute and port changes made elsewhere.
-        ("sink", "new" | "remove" | "change") => Some(DeviceEvent::Devices),
+        ("sink", "change") => [Some(DeviceEvent::Devices), Some(DeviceEvent::Volume)],
         // The server object changes when the default sink or source moves.
-        ("server", "change") => Some(DeviceEvent::DefaultOutput),
-        _ => None,
+        ("server", "change") => [Some(DeviceEvent::DefaultOutput), None],
+        _ => [None, None],
     }
 }
 
@@ -300,11 +308,14 @@ impl DeviceBackend for LinuxBackend {
                 loop {
                     if let Some(reader) = lines.take() {
                         for line in reader.lines().map_while(Result::ok) {
-                            if let Some(event) = parse_event(&line) {
+                            for event in parse_events(&line).into_iter().flatten() {
                                 if sender.send(event).is_err() {
                                     disconnected = true;
                                     break;
                                 }
+                            }
+                            if disconnected {
+                                break;
                             }
                         }
                     }

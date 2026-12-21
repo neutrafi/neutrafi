@@ -233,6 +233,7 @@ fn device_events_serialise_with_their_kind_tag() {
         (DeviceEvent::Devices, r#"{"kind":"devices"}"#),
         (DeviceEvent::DefaultOutput, r#"{"kind":"defaultOutput"}"#),
         (DeviceEvent::DefaultInput, r#"{"kind":"defaultInput"}"#),
+        (DeviceEvent::Volume, r#"{"kind":"volume"}"#),
     ];
     for (event, json) in table {
         assert_eq!(serde_json::to_string(&event).unwrap(), json);
