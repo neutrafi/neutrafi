@@ -52,7 +52,7 @@ describe('volume commands mock', () => {
       deviceId: 'out-builtin',
     })
     expect(change.level).toBeCloseTo(0.98)
-    expect(await mockInvoke('software_volume_get')).toMatchObject({ level: change.level })
+    expect(await mockInvoke('volume_get')).toMatchObject({ level: change.level })
     expect(await mockInvoke('volume_toggle_mute')).toMatchObject({ path: 'software', muted: true })
   })
 

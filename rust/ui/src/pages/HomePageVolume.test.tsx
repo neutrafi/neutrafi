@@ -10,6 +10,7 @@ import { HomePage } from './HomePage'
 const state = vi.hoisted(() => ({
   master: {
     value: 56,
+    loaded: true,
     writable: true,
     mode: 'hardware' as const,
     path: 'hardware',

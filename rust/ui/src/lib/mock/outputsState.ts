@@ -1,6 +1,6 @@
 import type { Platform } from '../platform'
 import { resolvePlatform } from '../platform'
-import type { OutputsScenario, OutputsState, SoftwareVolumeState } from '../outputsApi'
+import type { OutputsScenario, OutputsState } from '../outputsApi'
 import type { VolumeChange } from '../volumeApi'
 import { OutputsApiError, outputDevice } from './outputsRoutes'
 import { seed } from './outputs'
@@ -88,6 +88,7 @@ export function activeVolume(): VolumeChange {
       path: device.transport === 'usb' ? 'usb' : 'hardware',
       deviceName: device.name,
       deviceId: device.id,
+      adjustable: true,
     }
   }
   return {
@@ -96,6 +97,7 @@ export function activeVolume(): VolumeChange {
     path: 'software',
     deviceName: device?.name ?? null,
     deviceId: device?.id ?? null,
+    adjustable: true,
   }
 }
 
@@ -137,10 +139,6 @@ export function toggleActiveMute(): VolumeChange {
   if (device?.muteWritable) device.muted = !device.muted
   else mockSoftwareMuted = !mockSoftwareMuted
   return activeVolume()
-}
-
-export async function getSoftwareVolume(): Promise<SoftwareVolumeState> {
-  return { level: mockSoftwareLevel, active: false }
 }
 
 /** Mute or unmute the device itself. */

@@ -144,9 +144,20 @@ pub fn install(app: &App) -> tauri::Result<()> {
     }
     let listener = handle.clone();
     handle.listen_any(DEVICE_EVENT, move |_| refresh(&listener));
+    // Only the mute item shows volume state; a drag sends 30 levels a second.
     let volume_listener = handle.clone();
-    handle.listen_any(crate::volume_control::VOLUME_EVENT, move |_| {
-        refresh(&volume_listener)
+    let shown_mute = Mutex::new(None);
+    handle.listen_any(crate::volume_control::VOLUME_EVENT, move |event| {
+        let muted = serde_json::from_str::<serde_json::Value>(event.payload())
+            .ok()
+            .and_then(|change| change["muted"].as_bool());
+        let mut shown = shown_mute
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if *shown != muted {
+            *shown = muted;
+            refresh(&volume_listener);
+        }
     });
     refresh(handle);
     Ok(())
@@ -162,6 +173,12 @@ pub fn sync(app: &AppHandle, _snapshot: &CorrectionSnapshot) {
 pub fn audio_changed(app: &AppHandle) {
     let _ = app.emit(AUDIO_EVENT, ());
     refresh(app);
+    // Software volume reaches the output only while audio runs. On a worker:
+    // callers may hold the live lock.
+    let volume_app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::volume_control::emit_current_from_watcher(&volume_app);
+    });
 }
 
 /// Re-read state and update the menu, tooltip and badge.

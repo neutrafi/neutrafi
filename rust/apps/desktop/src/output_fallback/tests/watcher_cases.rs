@@ -179,6 +179,22 @@ pub(super) fn volume_events_run_at_once_without_reconciling_or_losing_devices() 
 }
 
 #[test]
+pub(super) fn a_burst_with_volume_events_is_one_device_refresh() {
+    // PulseAudio reports every step of a drag as a device and a volume event.
+    let (sender, receiver) = std::sync::mpsc::channel();
+    for _ in 0..20 {
+        sender.send(DeviceEvent::Devices).unwrap();
+        sender.send(DeviceEvent::Volume).unwrap();
+    }
+    let mut latest = receiver.recv().unwrap();
+    let mut volumes = 0;
+    crate::output_fallback::service::drain_quiet(&receiver, &mut latest, &mut || volumes += 1);
+    assert_eq!(latest, DeviceEvent::Devices);
+    assert!(volumes >= 1);
+    assert!(receiver.try_recv().is_err(), "the whole burst was drained");
+}
+
+#[test]
 pub(super) fn a_volume_event_alone_never_reconciles() {
     use std::sync::mpsc::channel;
     let (sender, receiver) = channel();

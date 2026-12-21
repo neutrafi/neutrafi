@@ -33,7 +33,6 @@
     "allow-restart-audio",
     "allow-room-release-survey",
     "allow-set-correction",
-    "allow-software-volume-get",
     "allow-volume-set",
     "allow-start-audio",
     "allow-stop-audio",

@@ -135,7 +135,6 @@
     "allow-outputs-create-group",
     "allow-outputs-delete-group",
     "allow-outputs-set-device-volume",
-    "allow-software-volume-get",
     "allow-outputs-set-device-mute",
     "allow-volume-get",
     "allow-volume-set",

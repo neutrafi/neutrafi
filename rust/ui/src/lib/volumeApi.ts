@@ -10,6 +10,8 @@ export interface VolumeChange {
   deviceName: string | null
   /** The active output, or null when a playing group owns the volume. */
   deviceId: string | null
+  /** False when the output has no volume of its own and Neutrafi processes no audio. */
+  adjustable: boolean
 }
 
 export interface MediaKeysStatus {

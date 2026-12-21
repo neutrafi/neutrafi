@@ -225,11 +225,12 @@ pub fn watch_loop(
             continue;
         };
         if first == DeviceEvent::Volume {
-            handle_volume(receiver, &mut on_volume, &mut pending);
+            on_volume();
+            pending = skip_volume(receiver);
             continue;
         }
         let mut latest = first;
-        drain_quiet(receiver, &mut latest, &mut pending, &mut on_volume);
+        drain_quiet(receiver, &mut latest, &mut on_volume);
         on_event(latest);
         let mut last_event = Instant::now();
         loop {
@@ -251,10 +252,13 @@ pub fn watch_loop(
             };
             match received {
                 None => break,
-                Some(DeviceEvent::Volume) => handle_volume(receiver, &mut on_volume, &mut pending),
+                Some(DeviceEvent::Volume) => {
+                    on_volume();
+                    pending = skip_volume(receiver);
+                }
                 Some(event) => {
                     latest = event;
-                    drain_quiet(receiver, &mut latest, &mut pending, &mut on_volume);
+                    drain_quiet(receiver, &mut latest, &mut on_volume);
                     on_event(latest);
                     last_event = Instant::now();
                 }
@@ -264,40 +268,42 @@ pub fn watch_loop(
     }
 }
 
-/// Handle one `Volume` event and drop queued `Volume` duplicates, keeping the
-/// first other event for the loop to process normally.
-fn handle_volume(
-    receiver: &Receiver<DeviceEvent>,
-    on_volume: &mut impl FnMut(),
-    pending: &mut Option<DeviceEvent>,
-) {
-    on_volume();
+/// Drop queued `Volume` duplicates and return the first other event, so a held
+/// key or a knob drag reads the output once per batch.
+fn skip_volume(receiver: &Receiver<DeviceEvent>) -> Option<DeviceEvent> {
     loop {
         match receiver.try_recv() {
             Ok(DeviceEvent::Volume) => {}
-            Ok(event) => {
-                *pending = Some(event);
-                return;
-            }
-            Err(_) => return,
+            other => return other.ok(),
         }
     }
 }
 
+/// Collapse a burst of events into the last one. A `Volume` event runs at once
+/// and neither ends the burst nor makes it last longer.
 pub(super) fn drain_quiet(
     receiver: &Receiver<DeviceEvent>,
     latest: &mut DeviceEvent,
-    pending: &mut Option<DeviceEvent>,
     on_volume: &mut impl FnMut(),
 ) {
+    const QUIET: Duration = Duration::from_millis(120);
+    let mut until = Instant::now() + QUIET;
     loop {
-        match receiver.recv_timeout(Duration::from_millis(120)) {
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return;
+        }
+        let next = match receiver.recv_timeout(left) {
             Ok(DeviceEvent::Volume) => {
-                handle_volume(receiver, on_volume, pending);
-                return;
+                on_volume();
+                skip_volume(receiver)
             }
-            Ok(next) => *latest = next,
+            Ok(event) => Some(event),
             Err(_) => return,
+        };
+        if let Some(event) = next {
+            *latest = event;
+            until = Instant::now() + QUIET;
         }
     }
 }

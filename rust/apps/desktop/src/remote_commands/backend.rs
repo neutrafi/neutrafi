@@ -54,6 +54,11 @@ impl DesktopRemoteBackend {
         }
     }
 
+    /// Whether the software level and mute reach the output.
+    fn processing(&self) -> bool {
+        self.app.as_ref().is_some_and(volume_control::volume_active)
+    }
+
     pub(super) fn volume_changed(
         &self,
         result: Result<VolumeChange, DeviceError>,
@@ -145,7 +150,7 @@ impl RemoteBackend for DesktopRemoteBackend {
             profiles: Vec::new(),
             active_id: None,
         });
-        let volume = volume_control::current(self.devices, &self.correction);
+        let volume = volume_control::current(self.devices, &self.correction, self.processing());
         // The live Correction stage is the source of truth, so the phone sees
         // the same switch and A/B state as the desktop UI.
         let (correction_enabled, bypassed, headroom_db) = self
@@ -189,22 +194,20 @@ impl RemoteBackend for DesktopRemoteBackend {
 
     fn set_volume(&self, volume: f64) -> Result<(), BackendError> {
         let level = (volume / 100.0).clamp(0.0, 1.0) as f32;
-        let processing = self.app.as_ref().is_some_and(volume_control::volume_active);
         self.volume_changed(volume_control::set_level(
             self.devices,
             &self.correction,
             level,
-            processing,
+            self.processing(),
         ))
     }
 
     fn set_mute(&self, mute: bool) -> Result<(), BackendError> {
-        let processing = self.app.as_ref().is_some_and(volume_control::volume_active);
         self.volume_changed(volume_control::set_muted(
             self.devices,
             &self.correction,
             mute,
-            processing,
+            self.processing(),
         ))
     }
 

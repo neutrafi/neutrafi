@@ -134,16 +134,6 @@ export interface RouteDraft {
   balance: number
 }
 
-/**
- * Software volume for outputs with no hardware level. `level` is 0.0–1.0 (the
- * taper is applied in the audio path). `active` is true while Neutrafi processes
- * system audio, the only time the level reaches the output.
- */
-export interface SoftwareVolumeState {
-  level: number
-  active: boolean
-}
-
 export async function getOutputsState(): Promise<OutputsState> {
   return call<OutputsState>('outputs_state')
 }
@@ -267,10 +257,6 @@ export async function deleteGroup(id: string): Promise<OutputsState> {
 /** Set the device's own master volume. Read-only devices reject honestly. */
 export async function setDeviceVolume(id: string, percent: number): Promise<OutputsState> {
   return call<OutputsState>('outputs_set_device_volume', { deviceId: id, percent })
-}
-
-export async function getSoftwareVolume(): Promise<SoftwareVolumeState> {
-  return call<SoftwareVolumeState>('software_volume_get')
 }
 
 /** Mute or unmute the device itself. */

@@ -3,27 +3,6 @@
 #[allow(clippy::wildcard_imports)]
 use super::*;
 
-/// Software volume state for the master knob. `active` is true while the live
-/// tap or a group runs: the level reaches the output only then.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SoftwareVolumeState {
-    level: f32,
-    active: bool,
-}
-
-fn software_volume_state(state: &AppState) -> Result<SoftwareVolumeState, CommandError> {
-    let level = state
-        .correction
-        .lock()
-        .map_err(|_| CommandError::internal("correction state lock poisoned"))?
-        .software_volume();
-    Ok(SoftwareVolumeState {
-        level,
-        active: crate::volume_control::volume_active_in(state),
-    })
-}
-
 /// Load the saved software volume into the live stage at launch. An unreadable
 /// settings file leaves unity, the same as a fresh install.
 pub(crate) fn restore_software_volume(app: &AppHandle, state: &AppState) {
@@ -36,13 +15,6 @@ pub(crate) fn restore_software_volume(app: &AppHandle, state: &AppState) {
     if let Ok(control) = state.correction.lock() {
         let _ = control.set_software_volume(settings.software_volume);
     }
-}
-
-#[tauri::command]
-pub fn software_volume_get(
-    state: State<'_, AppState>,
-) -> Result<SoftwareVolumeState, CommandError> {
-    software_volume_state(&state)
 }
 
 /// Save the software volume for the next launch. Blocking.

@@ -33,14 +33,16 @@ pub const FINE_STEP: f32 = 0.01;
 
 /// Refusal for a volume command when the output has no volume of its own and
 /// software volume cannot reach it: nothing can change, so nothing is saved.
+/// The knob shows the same words (`SOFTWARE_INACTIVE_REASON`).
 pub const NO_VOLUME_WHILE_ASIDE: &str = "This output has no volume control while Neutrafi is out of the audio path. Use the app's volume or your amplifier.";
+/// The same refusal for mute.
+pub const NO_MUTE_WHILE_ASIDE: &str = "This output has no mute control while Neutrafi is out of the audio path. Mute the app or your amplifier.";
 
 /// Whether Neutrafi's engine or a playing group can apply the software level or mute.
 pub(crate) fn volume_active_in(state: &AppState) -> bool {
     crate::live_tap_running(state) || crate::device_commands::running_group_id().is_some()
 }
 
-/// Whether Neutrafi's engine or a playing group can apply the software level or mute.
 pub(crate) fn volume_active(app: &AppHandle) -> bool {
     volume_active_in(&app.state::<AppState>())
 }
@@ -57,6 +59,9 @@ pub struct VolumeChange {
     pub device_name: Option<String>,
     /// The active output, or null when a playing group owns the volume.
     pub device_id: Option<String>,
+    /// Whether a level change can be heard: the output has its own volume, or
+    /// Neutrafi processes audio.
+    pub adjustable: bool,
 }
 
 /// The active (default) output and its controls, read once per action.
@@ -66,17 +71,23 @@ struct Active {
     name: Option<String>,
     volume: Option<DeviceVolume>,
     mute: Option<DeviceMute>,
+    /// The live engine or a playing group applies the software level and mute.
+    processing: bool,
 }
 
 impl Active {
     /// A backend error (no device, unsupported platform) falls back to software.
-    fn read(backend: &dyn DeviceBackend) -> Self {
+    fn read(backend: &dyn DeviceBackend, processing: bool) -> Self {
+        let software = Self {
+            processing,
+            ..Self::default()
+        };
         // One device's own volume cannot set a whole group's level.
         if crate::device_commands::running_group_id().is_some() {
-            return Self::default();
+            return software;
         }
         let Ok(Some(uid)) = backend.default_output_uid() else {
-            return Self::default();
+            return software;
         };
         let name = backend
             .list_devices()
@@ -88,6 +99,7 @@ impl Active {
             mute: backend.get_mute(&uid).ok().flatten(),
             uid: Some(uid),
             name,
+            processing,
         }
     }
 
@@ -113,10 +125,15 @@ impl Active {
             level: level.clamp(0.0, 1.0),
             muted: self
                 .hardware_mute()
-                .map_or_else(|| control.software_muted(), |mute| mute.muted),
+                // A software mute is silent only while something applies it.
+                .map_or_else(
+                    || self.processing && control.software_muted(),
+                    |mute| mute.muted,
+                ),
             path,
             device_name: self.name.clone(),
             device_id: self.uid.clone(),
+            adjustable: !refuses_volume_change(self.hardware_volume().is_some(), self.processing),
         }
     }
 }
@@ -135,16 +152,16 @@ pub(crate) fn refuses_mute_change(has_hardware_mute: bool, processing: bool) -> 
 
 /// Refuse before any write, so a refused key press changes neither the device
 /// nor the saved software level.
-fn refuse_volume(active: &Active, processing: bool) -> Result<(), DeviceError> {
-    if refuses_volume_change(active.hardware_volume().is_some(), processing) {
+fn refuse_volume(active: &Active) -> Result<(), DeviceError> {
+    if refuses_volume_change(active.hardware_volume().is_some(), active.processing) {
         return Err(DeviceError::Unsupported(NO_VOLUME_WHILE_ASIDE.to_string()));
     }
     Ok(())
 }
 
-fn refuse_mute(active: &Active, processing: bool) -> Result<(), DeviceError> {
-    if refuses_mute_change(active.hardware_mute().is_some(), processing) {
-        return Err(DeviceError::Unsupported(NO_VOLUME_WHILE_ASIDE.to_string()));
+fn refuse_mute(active: &Active) -> Result<(), DeviceError> {
+    if refuses_mute_change(active.hardware_mute().is_some(), active.processing) {
+        return Err(DeviceError::Unsupported(NO_MUTE_WHILE_ASIDE.to_string()));
     }
     Ok(())
 }
@@ -193,8 +210,21 @@ fn step_through<E>(
 }
 
 /// Current state of the active output.
-pub fn current(backend: &dyn DeviceBackend, software: &Mutex<CorrectionControl>) -> VolumeChange {
-    Active::read(backend).change(software)
+pub fn current(
+    backend: &dyn DeviceBackend,
+    software: &Mutex<CorrectionControl>,
+    processing: bool,
+) -> VolumeChange {
+    Active::read(backend, processing).change(software)
+}
+
+/// `current` for the running app.
+pub fn current_in(state: &AppState) -> VolumeChange {
+    current(
+        crate::device_commands::service().backend(),
+        &state.correction,
+        volume_active_in(state),
+    )
 }
 
 /// Step the active output by `delta` (`±STEP` or `±FINE_STEP`). Like macOS, a
@@ -205,8 +235,8 @@ pub fn step(
     delta: f32,
     processing: bool,
 ) -> Result<VolumeChange, DeviceError> {
-    let mut active = Active::read(backend);
-    refuse_volume(&active, processing)?;
+    let mut active = Active::read(backend, processing);
+    refuse_volume(&active)?;
     match (&active.uid, active.hardware_mute()) {
         (Some(uid), Some(mute)) if mute.muted => active.mute = Some(backend.set_mute(uid, false)?),
         (_, Some(_)) => {}
@@ -240,8 +270,8 @@ pub fn toggle_mute(
     software: &Mutex<CorrectionControl>,
     processing: bool,
 ) -> Result<VolumeChange, DeviceError> {
-    let mut active = Active::read(backend);
-    refuse_mute(&active, processing)?;
+    let mut active = Active::read(backend, processing);
+    refuse_mute(&active)?;
     match (&active.uid, active.hardware_mute()) {
         (Some(uid), Some(mute)) => active.mute = Some(backend.set_mute(uid, !mute.muted)?),
         _ => {
@@ -260,8 +290,8 @@ pub fn set_level(
     level: f32,
     processing: bool,
 ) -> Result<VolumeChange, DeviceError> {
-    let mut active = Active::read(backend);
-    refuse_volume(&active, processing)?;
+    let mut active = Active::read(backend, processing);
+    refuse_volume(&active)?;
     match (&active.uid, active.hardware_volume()) {
         (Some(uid), Some(_)) => active.volume = Some(backend.set_volume(uid, level)?),
         _ => lock(software)
@@ -279,8 +309,8 @@ pub fn set_muted(
     muted: bool,
     processing: bool,
 ) -> Result<VolumeChange, DeviceError> {
-    let mut active = Active::read(backend);
-    refuse_mute(&active, processing)?;
+    let mut active = Active::read(backend, processing);
+    refuse_mute(&active)?;
     match (&active.uid, active.hardware_mute()) {
         (Some(uid), Some(_)) => active.mute = Some(backend.set_mute(uid, muted)?),
         _ => lock(software).set_software_muted(muted),
@@ -291,41 +321,51 @@ pub fn set_muted(
 /// Broadcast the active output's state. `pending` overrides the level of one
 /// device whose write is still queued in the coalescer.
 pub fn emit_current(app: &AppHandle, pending: Option<(&str, f32)>) {
-    let state = app.state::<AppState>();
-    let backend = crate::device_commands::service().backend();
-    let mut change = current(backend, &state.correction);
+    let mut change = current_in(&app.state::<AppState>());
     if let Some((uid, level)) = pending {
-        let active = backend.default_output_uid().ok().flatten();
-        if active.as_deref() == Some(uid) && change.path != "software" {
+        if change.device_id.as_deref() == Some(uid) && change.path != "software" {
             change.level = level;
         }
     }
     emit(app, &change);
 }
 
-/// Whether `next` differs from the last state broadcast.
-fn state_changed(last: Option<&VolumeChange>, next: &VolumeChange) -> bool {
-    last != Some(next)
-}
-
 /// Remember a state sent as `volume://changed`.
 pub(crate) fn remember_broadcast(change: &VolumeChange) {
-    let mut last = LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    *last = Some(change.clone());
+    *LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(change.clone());
+}
+
+fn already_broadcast(change: &VolumeChange) -> bool {
+    LAST.lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .as_ref()
+        == Some(change)
 }
 
 /// Broadcast the active output's state when it differs from the last one sent.
 /// The watcher calls this, so an event caused by a knob drag does not echo.
 pub(crate) fn emit_current_from_watcher(app: &AppHandle) {
     let state = app.state::<AppState>();
-    let backend = crate::device_commands::service().backend();
-    let change = current(backend, &state.correction);
-    let changed = {
-        let last = LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        state_changed(last.as_ref(), &change)
-    };
-    if changed {
-        emit(app, &change);
+    broadcast_until_settled(
+        || current_in(&state),
+        already_broadcast,
+        |change| emit(app, change),
+    );
+}
+
+/// Read, send if new, and read again: a write between the read and the send
+/// must not leave an older level as the last one broadcast.
+fn broadcast_until_settled(
+    read: impl Fn() -> VolumeChange,
+    known: impl Fn(&VolumeChange) -> bool,
+    mut send: impl FnMut(&VolumeChange),
+) {
+    loop {
+        let change = read();
+        if known(&change) {
+            return;
+        }
+        send(&change);
     }
 }
 
@@ -422,14 +462,7 @@ async fn blocking<T: Send + 'static>(
 
 #[tauri::command]
 pub async fn volume_get(app: AppHandle) -> Result<VolumeChange, CommandError> {
-    blocking(move || {
-        let state = app.state::<AppState>();
-        Ok(current(
-            crate::device_commands::service().backend(),
-            &state.correction,
-        ))
-    })
-    .await
+    blocking(move || Ok(current_in(&app.state::<AppState>()))).await
 }
 
 /// Step the active output, the same as a volume key. `delta` is `-1.0..=1.0`.

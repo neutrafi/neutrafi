@@ -81,6 +81,7 @@ function renderCard(correctionEnabled: boolean | null, volumeKnown = true) {
           path: 'hardware',
           deviceName: 'Main Output',
           deviceId: 'out-main',
+          adjustable: true,
         }
       : null,
   )

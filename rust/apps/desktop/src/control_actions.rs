@@ -320,7 +320,7 @@ async fn status_report(app: &AppHandle) -> Result<StatusReport, CommandError> {
         .active_output()
         .map(|(id, name)| NamedRef { id, name });
 
-    let change = volume_control::current(device_commands::service().backend(), &state.correction);
+    let change = volume_control::current_in(&state);
     let volume = VolumeStatus {
         level: change.level.clamp(0.0, 1.0),
         percent: (change.level.clamp(0.0, 1.0) * 100.0).round() as u32,

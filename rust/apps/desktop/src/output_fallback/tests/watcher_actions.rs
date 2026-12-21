@@ -237,7 +237,8 @@ fn an_own_mute_event_keeps_silence_ownership_and_an_outside_unmute_ends_it() {
             || Duration::from_millis(20),
             |_| {},
             move || {
-                let change = crate::volume_control::current(&thread_fake, &thread_correction);
+                let change =
+                    crate::volume_control::current(&thread_fake, &thread_correction, false);
                 let device = thread_fake.default_output_uid().ok().flatten();
                 let mut state = thread_state.lock().unwrap();
                 note_volume_state(&mut state, device.as_deref(), change.muted, &change.path);

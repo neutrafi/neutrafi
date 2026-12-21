@@ -52,6 +52,7 @@ function appsState(patch: Partial<AppsState> = {}): AppsState {
 function masterVolume(patch: Partial<MasterVolume> = {}): MasterVolume {
   return {
     value: 68,
+    loaded: true,
     writable: true,
     mode: 'software',
     path: 'software',

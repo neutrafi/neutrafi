@@ -182,10 +182,10 @@ fn set_muted_uses_the_device_when_writable_else_software() {
 fn a_volume_change_names_the_active_output_and_a_group_has_none() {
     let backend = output(hardware(0.5), None);
     let sw = software(1.0);
-    let change = current(&backend, &sw);
+    let change = current(&backend, &sw, false);
     assert_eq!(change.device_id.as_deref(), Some("out"));
     assert_eq!(change.device_name.as_deref(), Some("Desk Speakers"));
-    let group = current(&FakeBackend::default(), &sw);
+    let group = current(&FakeBackend::default(), &sw, true);
     assert_eq!(group.device_id, None);
 }
 
@@ -224,6 +224,16 @@ fn refusal_table_covers_hardware_engine_aside_and_group() {
         assert_eq!(
             refuses_mute_change(has_mute, processing),
             want_mute_refuse,
+            "{label}"
+        );
+        assert_eq!(
+            current(
+                &output(if has_volume { hardware(0.5) } else { None }, None),
+                &software(0.5),
+                processing
+            )
+            .adjustable,
+            !want_volume_refuse,
             "{label}"
         );
         let fresh = || {
@@ -273,7 +283,7 @@ fn refusal_table_covers_hardware_engine_aside_and_group() {
             if want_mute_refuse {
                 assert_eq!(
                     result.unwrap_err().to_string(),
-                    NO_VOLUME_WHILE_ASIDE,
+                    NO_MUTE_WHILE_ASIDE,
                     "{label}"
                 );
                 assert!(!lock(&sw).software_muted(), "{label}");
@@ -316,53 +326,53 @@ fn refusal_text_names_the_app_and_the_amplifier() {
 }
 
 #[test]
-fn watcher_emit_skips_a_state_equal_to_the_last_broadcast() {
-    let base = VolumeChange {
-        level: 0.5,
-        muted: false,
-        path: "usb".to_string(),
-        device_name: Some("Desk Speakers".to_string()),
-        device_id: Some("out".to_string()),
+fn a_software_mute_shows_only_while_something_applies_it() {
+    let backend = output(hardware(0.5), None);
+    let sw = software(1.0);
+    assert!(toggle_mute(&backend, &sw, true).unwrap().muted);
+    // The engine stopped: the output plays again, so it is not muted.
+    assert!(!current(&backend, &sw, false).muted);
+    assert!(current(&backend, &sw, true).muted);
+}
+
+#[test]
+fn the_watcher_sends_new_states_once_and_ends_on_the_newest() {
+    use std::cell::{Cell, RefCell};
+    let at = |level| VolumeChange {
+        level,
+        ..current(&output(hardware(0.5), None), &software(1.0), false)
     };
-    assert!(state_changed(None, &base));
-    assert!(!state_changed(Some(&base), &base.clone()));
-    let changes = [
-        VolumeChange {
-            level: 0.52,
-            ..base.clone()
-        },
-        VolumeChange {
-            muted: true,
-            ..base.clone()
-        },
-        VolumeChange {
-            path: "hardware".to_string(),
-            ..base.clone()
-        },
-        VolumeChange {
-            device_name: Some("Built-in Output".to_string()),
-            ..base.clone()
-        },
-        VolumeChange {
-            device_id: None,
-            ..base.clone()
-        },
-    ];
-    for next in changes {
-        assert!(state_changed(Some(&base), &next), "{next:?}");
-    }
+    let now = Cell::new(0.5);
+    let sent = RefCell::new(vec![at(0.5)]);
+    let run = |during: &dyn Fn()| {
+        broadcast_until_settled(
+            || at(now.get()),
+            |change| sent.borrow().last() == Some(change),
+            |change| {
+                sent.borrow_mut().push(change.clone());
+                during();
+            },
+        );
+    };
+    run(&|| {});
+    assert_eq!(sent.borrow().len(), 1, "an unchanged state is not sent");
+    now.set(0.4);
+    // Another writer moves the level while the first state is on its way.
+    run(&|| now.set(0.6));
+    let levels: Vec<f32> = sent.borrow().iter().map(|change| change.level).collect();
+    assert_eq!(levels, [0.5, 0.4, 0.6]);
 }
 
 #[test]
 fn reads_tell_the_chain_which_controls_the_device_owns() {
     let sw = software(0.55);
-    current(&output(hardware(0.94), mute(false, true)), &sw);
+    current(&output(hardware(0.94), mute(false, true)), &sw, true);
     assert_eq!(lock(&sw).hardware_controls(), (true, true));
 
-    current(&output(hardware(0.94), None), &sw);
+    current(&output(hardware(0.94), None), &sw, true);
     assert_eq!(lock(&sw).hardware_controls(), (true, false));
 
-    current(&output(None, None), &sw);
+    current(&output(None, None), &sw, true);
     assert_eq!(lock(&sw).hardware_controls(), (false, false));
     // The saved software level itself is never touched.
     assert!(close(lock(&sw).software_volume(), 0.55));

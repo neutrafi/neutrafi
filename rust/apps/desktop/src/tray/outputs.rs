@@ -68,11 +68,7 @@ pub(super) async fn gather(app: &AppHandle) -> TrayState {
     {
         let app = app.clone();
         if let Ok(change) = tauri::async_runtime::spawn_blocking(move || {
-            let app_state = app.state::<AppState>();
-            crate::volume_control::current(
-                device_commands::service().backend(),
-                &app_state.correction,
-            )
+            crate::volume_control::current_in(&app.state::<AppState>())
         })
         .await
         {

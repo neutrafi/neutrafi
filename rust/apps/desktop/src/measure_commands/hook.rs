@@ -47,13 +47,22 @@ impl LiveTapHook for DesktopLiveTapHook {
         if let Ok(mut control) = state.correction.lock() {
             control.clear_session();
         }
+        // The software level cannot reach the output until `restore`.
+        crate::volume_control::emit_current_from_watcher(&self.app);
         Ok(())
     }
 
     fn restore(&self) {
-        if !self.was_running {
-            return;
+        if self.was_running {
+            self.restart();
+            crate::tray::audio_changed(&self.app);
         }
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl DesktopLiveTapHook {
+    fn restart(&self) {
         let state = self.app.state::<AppState>();
         let Ok(mut live) = state.live.lock() else {
             return;

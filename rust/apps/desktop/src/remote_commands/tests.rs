@@ -274,7 +274,7 @@ pub(super) fn phone_volume_and_mute_refuse_an_idle_output_without_controls() {
     assert!(
         error
             .message
-            .contains("no volume control while Neutrafi is out of the audio path"),
+            .contains("no mute control while Neutrafi is out of the audio path"),
         "{}",
         error.message
     );

@@ -221,7 +221,7 @@ function PopoverPanel({ headroomDb }: { headroomDb: number | null }) {
   const clipped = useClipped()
   const [tab, setTab] = useState<PopoverTab>('sound')
   // Loaded without an active output (none connected, or no device backend).
-  const outputMissing = master.writable && master.device === null
+  const outputMissing = master.loaded && master.device === null
   const running = audio.audio.running
   const status = popoverStatus(outputMissing, running, audio.busy, bypassed, clipped, enabled)
   const lit = litStages(running && !outputMissing, {

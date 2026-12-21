@@ -22,6 +22,7 @@ const change = (overrides: Partial<VolumeChange> = {}): VolumeChange => ({
   muted: false,
   path: 'hardware',
   deviceName: 'Studio Display',
+  adjustable: true,
   deviceId: 'out-main',
   ...overrides,
 })
