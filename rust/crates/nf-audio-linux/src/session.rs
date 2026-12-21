@@ -4,7 +4,7 @@
 
 use crate::conn::Conn;
 use crate::engine::{self, Command, Setup};
-use crate::graph::{choose_target, FALLBACK_QUANTUM, FALLBACK_RATE};
+use crate::graph::{base_name, choose_target, FALLBACK_QUANTUM, FALLBACK_RATE};
 use crate::rt::Shared;
 use crate::volume::SinkVolume;
 use crate::{restore, LinuxAudioError, LiveInfo, StereoProcessor, SINK_NODE_NAME};
@@ -191,24 +191,40 @@ pub fn restore_after_crash(restore_file: &Path) -> Result<bool, LinuxAudioError>
         return Ok(false);
     };
     // Never restore Neutrafi onto itself.
-    let previous = saved.previous.filter(|name| name != SINK_NODE_NAME);
+    let previous = saved
+        .previous
+        .filter(|name| base_name(name) != SINK_NODE_NAME);
     let conn = Conn::open()?;
     conn.settle()?;
     if conn.graph.borrow().sink(SINK_NODE_NAME).is_some() {
         return Ok(false);
     }
-    conn.defaults.write_configured(previous.as_deref())?;
+    let previous_name = previous
+        .as_deref()
+        .map(|name| conn.graph.borrow().full_name(name));
+    conn.defaults.write_configured(previous_name.as_deref())?;
     for pin in &saved.pins {
-        let exists = {
+        let (exists, target) = {
             let graph = conn.graph.borrow();
-            graph.has_stream(pin.node)
-                && (pin.name.is_empty() || graph.stream_name(pin.node) == Some(pin.name.as_str()))
+            let exists = graph.has_stream(pin.node)
+                && (pin.name.is_empty()
+                    || graph
+                        .stream_name(pin.node)
+                        .is_some_and(|name| base_name(name) == base_name(&pin.name)));
+            let target = pin.previous.as_ref().map(|(ty, value)| {
+                let value = if graph.sink(value).is_some() {
+                    graph.full_name(value)
+                } else {
+                    base_name(value).to_owned()
+                };
+                (ty.clone(), value)
+            });
+            (exists, target)
         };
         if !exists {
             continue;
         }
-        let target = pin
-            .previous
+        let target = target
             .as_ref()
             .map(|(ty, value)| (ty.as_str(), value.as_str()));
         conn.defaults.write_target(pin.node, target)?;

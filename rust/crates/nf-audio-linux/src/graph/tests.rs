@@ -241,5 +241,74 @@ fn feedback_guard_refuses_the_neutrafi_sink_only() {
         check_target(SINK_NODE_NAME),
         Err(LinuxAudioError::NoOutput)
     ));
+    assert!(matches!(
+        check_target("neutrafi.2"),
+        Err(LinuxAudioError::NoOutput)
+    ));
     assert!(check_target("fake-speakers").is_ok());
+}
+
+#[test]
+fn base_name_strips_only_a_numeric_suffix() {
+    assert_eq!(
+        base_name("alsa_output.iec958-stereo.99"),
+        "alsa_output.iec958-stereo"
+    );
+    assert_eq!(base_name("a.1.2"), "a.1");
+    assert_eq!(base_name("a"), "a");
+    assert_eq!(base_name("a."), "a.");
+    assert_eq!(base_name(".1"), ".1");
+    assert_eq!(base_name("a.12x"), "a.12x");
+    assert_eq!(base_name("a.x"), "a.x");
+}
+
+#[test]
+fn sink_resolution_prefers_an_exact_match_over_a_base_match() {
+    let graph = graph_with(&[
+        sink(1, "fake-speakers.9", 1000),
+        sink(2, "fake-speakers", 900),
+    ]);
+    assert_eq!(graph.sink("fake-speakers").map(|s| s.id), Some(2));
+    assert_eq!(graph.sink("fake-speakers.9").map(|s| s.id), Some(1));
+    assert_eq!(graph.sink("fake-speakers.8").map(|s| s.id), Some(2));
+    let only_suffixed = graph_with(&[sink(3, "fake-speakers.7", 1000)]);
+    assert_eq!(only_suffixed.sink("fake-speakers").map(|s| s.id), Some(3));
+    assert_eq!(only_suffixed.full_name("fake-speakers"), "fake-speakers.7");
+}
+
+#[test]
+fn a_suffixed_sink_target_is_stored_by_base_name() {
+    let graph = graph_with(&[
+        sink(1, SINK_NODE_NAME, 5000),
+        sink(2, "fake-speakers.4", 1000),
+    ]);
+    assert_eq!(
+        choose_target(&graph, None).as_deref(),
+        Some("fake-speakers")
+    );
+    assert_eq!(
+        choose_target(&graph, Some("fake-speakers.4".into())).as_deref(),
+        Some("fake-speakers")
+    );
+    let only_neutrafi = graph_with(&[sink(1, "neutrafi.2", 5000)]);
+    assert_eq!(choose_target(&only_neutrafi, None), None);
+}
+
+#[test]
+fn metadata_names_compare_by_base_name() {
+    let mut graph = Graph::default();
+    graph.set(
+        Meta::Default,
+        KEY_CONFIGURED,
+        Some(r#"{"name":"fake-speakers.3"}"#),
+    );
+    graph.set(
+        Meta::Default,
+        KEY_EFFECTIVE,
+        Some(r#"{"name":"fake-headphones.8"}"#),
+    );
+    assert_eq!(graph.configured_name().as_deref(), Some("fake-speakers"));
+    assert_eq!(graph.effective_name().as_deref(), Some("fake-headphones"));
+    assert!(points_to_neutrafi("neutrafi.5", None));
+    assert!(!points_elsewhere("neutrafi.5", Some(42)));
 }

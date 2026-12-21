@@ -76,3 +76,29 @@ fn the_old_file_format_without_pins_still_reads() {
         Some(saved(Some("fake-headphones"), Vec::new()))
     );
 }
+
+#[test]
+fn the_previous_sink_and_pin_name_use_base_names() {
+    let path = scratch("base");
+    let pins = vec![Pin {
+        node: 46,
+        name: "app-stream.4".into(),
+        previous: Some(("Spa:Id".into(), "19".into())),
+    }];
+    write(&path, &saved(Some("fake-speakers.12"), pins)).expect("write");
+    assert_eq!(
+        read(&path).expect("read"),
+        Some(saved(
+            Some("fake-speakers"),
+            vec![Pin {
+                node: 46,
+                name: "app-stream".into(),
+                previous: Some(("Spa:Id".into(), "19".into())),
+            }]
+        ))
+    );
+    let text = fs::read_to_string(&path).expect("text");
+    assert!(!text.contains(".12"), "{text}");
+    assert!(!text.contains("app-stream.4"), "{text}");
+    remove(&path).expect("remove");
+}

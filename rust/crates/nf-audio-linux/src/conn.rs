@@ -4,7 +4,7 @@
 //! nothing here leaves its thread.
 
 use crate::format::kind_of;
-use crate::graph::{self, Graph, Meta, Removed, SinkEntry, Target};
+use crate::graph::{self, base_name, Graph, Meta, Removed, SinkEntry, Target};
 use crate::volume::read_props;
 use crate::{LinuxAudioError, OUTPUT_NODE_NAME};
 use pipewire::context::ContextRc;
@@ -298,11 +298,19 @@ fn on_node(shared: &Shared, global: &GlobalObject<&DictRef>, props: &DictRef) {
             };
             shared.graph.borrow_mut().add_sink(entry);
             bind_sink_props(shared, global);
-            notify(&shared.observer, Change::SinkAdded(name));
+            notify(
+                &shared.observer,
+                Change::SinkAdded(base_name(&name).to_owned()),
+            );
         }
-        Some("Stream/Output/Audio") if props.get("node.name") != Some(OUTPUT_NODE_NAME) => {
+        Some("Stream/Output/Audio")
+            if base_name(props.get("node.name").unwrap_or_default()) != OUTPUT_NODE_NAME =>
+        {
             let name = props.get("node.name").unwrap_or_default();
-            shared.graph.borrow_mut().add_stream_named(global.id, name);
+            shared
+                .graph
+                .borrow_mut()
+                .add_stream_named(global.id, base_name(name));
             notify(&shared.observer, Change::Stream(global.id));
         }
         _ => {}
@@ -427,7 +435,10 @@ fn on_property(
 fn on_remove(shared: &Shared, id: u32) {
     let removed = shared.graph.borrow_mut().remove(id);
     match removed {
-        Some(Removed::Sink(sink)) => notify(&shared.observer, Change::SinkRemoved(sink.name)),
+        Some(Removed::Sink(sink)) => notify(
+            &shared.observer,
+            Change::SinkRemoved(base_name(&sink.name).to_owned()),
+        ),
         Some(Removed::Stream(id)) => notify(&shared.observer, Change::StreamRemoved(id)),
         None => {}
     }

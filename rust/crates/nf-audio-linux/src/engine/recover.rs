@@ -68,7 +68,8 @@ impl State {
             return;
         }
         if self.graph.borrow().configured_name().as_deref() != Some(SINK_NODE_NAME) {
-            if let Err(err) = self.defaults.write_configured(Some(SINK_NODE_NAME)) {
+            let neutrafi = self.graph.borrow().full_name(SINK_NODE_NAME);
+            if let Err(err) = self.defaults.write_configured(Some(&neutrafi)) {
                 tracing::warn!(%err, "could not make neutrafi the default again");
             }
         }

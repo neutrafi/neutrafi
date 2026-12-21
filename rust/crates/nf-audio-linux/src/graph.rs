@@ -169,22 +169,41 @@ impl Graph {
         }
     }
 
-    /// The sink named by `default.configured.audio.sink`, if any.
+    /// The sink named by `default.configured.audio.sink`, if any. Stored
+    /// across time, so its base name is what callers compare.
     pub fn configured_name(&self) -> Option<String> {
         self.defaults
             .get(KEY_CONFIGURED)
             .and_then(|value| parse_name(value))
+            .map(|name| base_name(&name).to_owned())
     }
 
-    /// The sink named by `default.audio.sink`, if any.
+    /// The sink named by `default.audio.sink`, if any, by base name.
     pub fn effective_name(&self) -> Option<String> {
         self.defaults
             .get(KEY_EFFECTIVE)
             .and_then(|value| parse_name(value))
+            .map(|name| base_name(&name).to_owned())
     }
 
     pub fn sink(&self, name: &str) -> Option<&SinkEntry> {
-        self.sinks.values().find(|sink| sink.name == name)
+        if let Some(sink) = self.sinks.values().find(|sink| sink.name == name) {
+            return Some(sink);
+        }
+        let wanted = base_name(name);
+        if let Some(sink) = self.sinks.values().find(|sink| sink.name == wanted) {
+            return Some(sink);
+        }
+        self.sinks
+            .values()
+            .find(|sink| base_name(&sink.name) == wanted)
+    }
+
+    /// The current full node name for a stored base name, when the sink is in
+    /// the graph. Exact matches win over base-name matches.
+    pub fn full_name(&self, name: &str) -> String {
+        self.sink(name)
+            .map_or_else(|| name.to_owned(), |sink| sink.name.clone())
     }
 
     pub fn sinks(&self) -> impl Iterator<Item = &SinkEntry> {
@@ -205,6 +224,21 @@ impl Graph {
     }
 }
 
+/// The name without WirePlumber's duplicate suffix: `.N` at the end, as in
+/// `alsa_output.x.iec958-stereo.99` (base `alsa_output.x.iec958-stereo`).
+pub fn base_name(name: &str) -> &str {
+    match name.rsplit_once('.') {
+        Some((base, digits))
+            if !base.is_empty()
+                && !digits.is_empty()
+                && digits.bytes().all(|byte| byte.is_ascii_digit()) =>
+        {
+            base
+        }
+        _ => name,
+    }
+}
+
 /// Reads the `name` of a `{"name":"..."}` metadata value. Empty names are none.
 pub fn parse_name(value: &str) -> Option<String> {
     let json: serde_json::Value = serde_json::from_str(value).ok()?;
@@ -222,7 +256,7 @@ pub fn format_name(name: &str) -> String {
 /// name and Neutrafi's serial all leave the stream where the default puts it.
 pub fn points_elsewhere(value: &str, neutrafi_serial: Option<u64>) -> bool {
     let value = value.trim();
-    if value.is_empty() || value == "-1" || value == SINK_NODE_NAME {
+    if value.is_empty() || value == "-1" || base_name(value) == SINK_NODE_NAME {
         return false;
     }
     !matches!((value.parse::<u64>(), neutrafi_serial), (Ok(id), Some(serial)) if id == serial)
@@ -231,37 +265,41 @@ pub fn points_elsewhere(value: &str, neutrafi_serial: Option<u64>) -> bool {
 /// True when a `target.object` value still points at Neutrafi.
 pub fn points_to_neutrafi(value: &str, neutrafi_serial: Option<u64>) -> bool {
     let value = value.trim();
-    value == SINK_NODE_NAME
+    base_name(value) == SINK_NODE_NAME
         || matches!((value.parse::<u64>(), neutrafi_serial), (Ok(id), Some(serial)) if id == serial)
 }
 
 /// A sink that can be an output: any Audio/Sink except Neutrafi itself.
 fn is_real(sink: &SinkEntry) -> bool {
-    sink.name != SINK_NODE_NAME
+    base_name(&sink.name) != SINK_NODE_NAME
 }
 
 /// Picks the output target. `previous` (the configured default before
 /// Neutrafi took over) and then the current effective default win when they
 /// name a real sink that exists. Otherwise the highest `priority.session` real
 /// sink; ties go to the lowest registry id. `None` means no output exists.
+/// The result is the stored base name; callers resolve it to the current node
+/// name only when talking to PipeWire.
 pub fn choose_target(graph: &Graph, previous: Option<String>) -> Option<String> {
     let preferred = previous.into_iter().chain(graph.effective_name());
     for name in preferred {
-        if graph.sinks().any(|sink| sink.name == name && is_real(sink)) {
-            return Some(name);
+        if let Some(sink) = graph.sink(&name) {
+            if is_real(sink) {
+                return Some(base_name(&sink.name).to_owned());
+            }
         }
     }
     graph
         .sinks()
         .filter(|sink| is_real(sink))
         .max_by(|a, b| a.priority.cmp(&b.priority).then(b.id.cmp(&a.id)))
-        .map(|sink| sink.name.clone())
+        .map(|sink| base_name(&sink.name).to_owned())
 }
 
 /// Refuses Neutrafi's own sink as the output. The playback stream would then
 /// feed the capture stream that feeds it: a loop.
 pub fn check_target(name: &str) -> Result<(), LinuxAudioError> {
-    if name == SINK_NODE_NAME {
+    if base_name(name) == SINK_NODE_NAME {
         return Err(LinuxAudioError::NoOutput);
     }
     Ok(())

@@ -11,7 +11,7 @@ mod sink_volume;
 
 use crate::conn::{Change, Conn, Defaults};
 use crate::format::Kind;
-use crate::graph::{check_target, choose_target, Graph, FALLBACK_RATE};
+use crate::graph::{base_name, check_target, choose_target, Graph, FALLBACK_RATE};
 use crate::rt::{Render, Shared};
 use crate::streams::{
     capture_flags, capture_listener, connect_with_format, playback_flags, playback_listener,
@@ -248,7 +248,7 @@ fn on_change(state: &Rc<RefCell<State>>, change: Change) {
         return;
     }
     match change {
-        Change::Configured(Some(name)) if name != SINK_NODE_NAME && !st.recovering => {
+        Change::Configured(Some(name)) if base_name(&name) != SINK_NODE_NAME && !st.recovering => {
             st.follow(name);
         }
         Change::Configured(_) | Change::DefaultsGone | Change::DefaultsBack => {}
@@ -344,7 +344,7 @@ impl State {
                 configured
             }
             // Never hand Neutrafi back to itself on stop.
-            .filter(|name| name != SINK_NODE_NAME);
+            .filter(|name| base_name(name) != SINK_NODE_NAME);
             let target =
                 choose_target(&graph, previous.clone()).ok_or(LinuxAudioError::NoOutput)?;
             check_target(&target)?;
@@ -424,7 +424,8 @@ impl State {
     /// again and move the applications that are pinned elsewhere.
     fn finish_start(&mut self) -> Result<(), LinuxAudioError> {
         self.mirror_volume();
-        self.defaults.write_configured(Some(SINK_NODE_NAME))?;
+        let neutrafi = self.graph.borrow().full_name(SINK_NODE_NAME);
+        self.defaults.write_configured(Some(&neutrafi))?;
         self.live = true;
         self.running.store(true, Ordering::Release);
         self.reconcile_all();
@@ -445,7 +446,8 @@ impl State {
             return;
         }
         self.retarget(Some(name));
-        if let Err(err) = self.defaults.write_configured(Some(SINK_NODE_NAME)) {
+        let neutrafi = self.graph.borrow().full_name(SINK_NODE_NAME);
+        if let Err(err) = self.defaults.write_configured(Some(&neutrafi)) {
             tracing::warn!(%err, "could not set the default back to neutrafi");
         }
     }
@@ -464,11 +466,19 @@ impl State {
     /// Neutrafi's own sink.
     fn connect_playback(&mut self, name: &str) -> Result<(), LinuxAudioError> {
         check_target(name)?;
+        let (full, description) = {
+            let graph = self.graph.borrow();
+            let full = graph.full_name(name);
+            let description = graph
+                .sink(name)
+                .map_or_else(|| full.clone(), |sink| sink.description.clone());
+            (full, description)
+        };
         let playback = self
             .playback
             .as_ref()
             .ok_or_else(|| LinuxAudioError::PipeWire("no playback stream".into()))?;
-        let props = target_props(name);
+        let props = target_props(&full);
         // SAFETY: `playback` is a live stream owned by this thread, and the
         // dictionary is valid for the duration of the call.
         let updated = unsafe {
@@ -483,13 +493,9 @@ impl State {
         self.shared
             .playback
             .store(playback.as_raw_ptr(), Ordering::Release);
-        self.target = Some(name.to_owned());
-        let description = self
-            .graph
-            .borrow()
-            .sink(name)
-            .map_or_else(|| name.to_owned(), |sink| sink.description.clone());
-        self.publish(Some(name), &description);
+        let target = base_name(&full).to_owned();
+        self.target = Some(target.clone());
+        self.publish(Some(&target), &description);
         Ok(())
     }
 
@@ -521,7 +527,11 @@ impl State {
         for id in ids {
             self.restore_stream(id);
         }
-        if let Err(err) = self.defaults.write_configured(self.previous.as_deref()) {
+        let previous = self
+            .previous
+            .as_deref()
+            .map(|name| self.graph.borrow().full_name(name));
+        if let Err(err) = self.defaults.write_configured(previous.as_deref()) {
             tracing::warn!(%err, "could not restore the default output");
         }
         if self.moves.is_empty() {

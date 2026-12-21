@@ -207,3 +207,45 @@ fn probe_reports_the_output_and_changes_nothing() {
     assert_eq!(client::snapshot().configured(), None);
     drop(pipe);
 }
+
+#[test]
+fn a_suffixed_sink_is_stored_by_base_name_and_resolved_full() {
+    let Some(pipe) = pipe::start() else { return };
+    wait_for_sinks();
+    let client = Client::connect();
+    let runtime = client.create_sink("runtime-sink.2", 2000);
+    await_graph("the suffixed sink is up", |snap| {
+        snap.id("runtime-sink.2").is_some()
+    });
+    client.set_configured(Some("runtime-sink.2"));
+    let probe = LinuxAudioSession::probe().expect("probe");
+    assert_eq!(probe.target, "runtime-sink");
+    assert_eq!(probe.target_description, "runtime-sink.2");
+
+    let session = start_session(&pipe, 1.0);
+    assert_eq!(session.info().target, "runtime-sink");
+    await_graph("output links to the suffixed node", |snap| {
+        snap.linked("neutrafi-output", "runtime-sink.2")
+    });
+    let saved = std::fs::read_to_string(restore_path(&pipe)).expect("restore file");
+    let saved: serde_json::Value = serde_json::from_str(&saved).expect("restore json");
+    assert_eq!(saved["previous"], "runtime-sink");
+    session.stop();
+
+    client.destroy(runtime);
+    await_graph("the old suffix is gone", |snap| {
+        snap.id("runtime-sink.2").is_none()
+    });
+    let runtime = client.create_sink("runtime-sink.7", 2000);
+    await_graph("the sink comes back with another suffix", |snap| {
+        snap.id("runtime-sink.7").is_some()
+    });
+    client.set_configured(Some("neutrafi"));
+    std::fs::create_dir_all(restore_path(&pipe).parent().expect("parent")).expect("dir");
+    std::fs::write(restore_path(&pipe), r#"{"previous":"runtime-sink"}"#).expect("write");
+    assert_eq!(restore_after_crash(&restore_path(&pipe)), Ok(true));
+    await_graph("restore uses the current full node name", |snap| {
+        snap.configured().as_deref() == Some("runtime-sink.7")
+    });
+    client.destroy(runtime);
+}

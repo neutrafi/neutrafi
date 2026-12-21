@@ -3,6 +3,7 @@
 //! `"previous":"unset"` means no default was configured. Older files without
 //! `pins` still load.
 
+use crate::graph::base_name;
 use crate::LinuxAudioError;
 use serde_json::{json, Value};
 use std::fs;
@@ -39,11 +40,15 @@ pub fn write(path: &Path, saved: &Saved) -> Result<(), LinuxAudioError> {
                 Some((ty, value)) => json!({ "type": ty, "value": value }),
                 None => Value::Null,
             };
-            json!({ "node": pin.node, "name": pin.name, "previous": previous })
+            json!({ "node": pin.node, "name": base_name(&pin.name), "previous": previous })
         })
         .collect();
+    let previous = saved
+        .previous
+        .as_deref()
+        .map_or(UNSET, |name| base_name(name));
     let json = json!({
-        "previous": saved.previous.as_deref().unwrap_or(UNSET),
+        "previous": previous,
         "pins": pins,
     })
     .to_string();
@@ -66,7 +71,7 @@ pub fn read(path: &Path) -> Result<Option<Saved>, LinuxAudioError> {
         .get("previous")
         .and_then(Value::as_str)
         .ok_or_else(|| LinuxAudioError::PipeWire("restore file has no previous".into()))?;
-    let previous = (previous != UNSET).then(|| previous.to_owned());
+    let previous = (previous != UNSET).then(|| base_name(previous).to_owned());
     let mut pins = Vec::new();
     if let Some(items) = json.get("pins").and_then(Value::as_array) {
         for item in items {
@@ -75,11 +80,8 @@ pub fn read(path: &Path) -> Result<Option<Saved>, LinuxAudioError> {
                 .and_then(Value::as_u64)
                 .and_then(|value| u32::try_from(value).ok())
                 .ok_or_else(|| LinuxAudioError::PipeWire("restore pin has no node".into()))?;
-            let name = item
-                .get("name")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
+            let name = item.get("name").and_then(Value::as_str).unwrap_or_default();
+            let name = base_name(name).to_owned();
             let previous = match item.get("previous") {
                 None | Some(Value::Null) => None,
                 Some(value) => {
