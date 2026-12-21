@@ -6,10 +6,11 @@ crate compiles only on Linux (`#![cfg(target_os = "linux")]`); macOS and
 Windows builds never load libpipewire.
 
 Status: the engine, the takeover and restore contract, the sink volume, the
-application moves, the restart recovery and the tests are in place. The
-processing test checks the corrected signal on a private PipeWire. Not measured
-on real hardware yet. The desktop app does not use this crate yet; wiring it in
-is a separate change.
+application moves, the restart recovery, the crash stream pins and the dropout
+counters are in place. The tests run on WirePlumber 0.4.17 with PipeWire 1.0.5
+and WirePlumber 0.5.21 with PipeWire 1.6.12. The processing test checks the
+corrected signal on a private PipeWire. Not measured on real hardware yet. The
+desktop app does not use this crate yet; wiring it in is a separate change.
 
 ## Signal path
 
@@ -86,9 +87,9 @@ The process callbacks run on PipeWire's data thread. They follow
 3. Picks the target (`graph::choose_target`): `previous`, then the effective
    default, then the highest `priority.session` real `Audio/Sink`, ties to the
    lowest node id. None means `NoOutput`.
-4. Writes the restore file (`{"previous":"<name>"}`, or `{"previous":"unset"}`
-   when no default was set) by writing a temp file and renaming it. This happens **before** the
-   default is changed.
+4. Writes the restore file (`{"previous":"<name>","pins":[]}`, or
+   `"previous":"unset"` when no default was set) by writing a temp file and
+   renaming it. This happens **before** the default is changed.
 5. Connects both streams, then sets `default.configured.audio.sink` to
    `{"name":"neutrafi"}`. The setting is written after the streams are up,
    because WirePlumber drops a configured name that does not exist yet.
@@ -103,16 +104,26 @@ While running:
 - When the target sink is removed, the playback stream moves to the
   highest-priority remaining real sink. With none left it keeps running silent
   and reports an empty target.
+- Names kept across time (the restore file `previous`, pin names and
+  `LiveInfo.target`) use the base name without WirePlumber's `.N` suffix.
+  `Graph::sink` resolves a base name to the current full node name only when
+  talking to PipeWire; an exact name match wins over a base match.
 
 `stop` and `Drop`:
 
 - Disconnect the playback stream, restore `previous` (clearing the key when it
-  was unset), delete the restore file, and quit the loop.
+  was unset), delete the restore file when no pins remain, and quit the loop.
+- Restore only the streams whose `target.object` still points at Neutrafi.
+  A stream the user moved elsewhere with a mixer keeps that new route.
 
 `restore_after_crash(path)`:
 
 - If the restore file exists and no `neutrafi` node exists, restores the saved
-  default, deletes the file and returns `Ok(true)`. Otherwise `Ok(false)`.
+  default and every stream pin whose stream node still exists and matches the
+  stored base name, deletes the file and returns `Ok(true)`. Otherwise
+  `Ok(false)`. The file holds `pins` entries with the stream node id, base name
+  and old `target.object` (type and value, or none). A stream that went away is
+  skipped. Old files without `pins` still load.
 
 `probe()` reports the target and rate without changing anything. `available()`
 says whether a PipeWire server answers.
@@ -139,6 +150,12 @@ never applies it to the audio, so the level moves only on the device.
 - The loop guard is `volume::Level`. It writes only a value that differs by
   more than 1e-4 from what the sink holds, and it reports only a change the
   sink made itself. A report before the sink is known is ignored.
+- WirePlumber 0.5 honours `state.restore-props = "false"` on the sink.
+  WirePlumber 0.4's Lua compares against the boolean false, so it ignores a
+  property string. The capture stream also sets `device.routes = "1"`, which
+  matches neither of WirePlumber 0.4's restore interests; the sink is not
+  saved to or restored from the session manager's state. On reconnect, the
+  engine rewrites the known device volume once the new capture stream streams.
 
 ## Application streams
 
@@ -156,6 +173,9 @@ is forgotten, so its move is not written again.
 - Unlinked streams advertise the adapter's generic PCM format list, so only the
   negotiated `Format` param is used for the decision.
 - `LiveInfo::moved_streams` and `passthrough_streams` count the two groups.
+- The restore file holds a pin for each stream the engine moved and saves it
+  before writing the move. A stream the user moves away while running is
+  released from the file and keeps its new route on stop.
 - Passthrough is not tested end to end. A null sink refuses IEC958
   ("no target node available"), so the classifier and the move decision are
   unit tested only. Verify on an IEC958 device before relying on it.
@@ -165,13 +185,27 @@ is forgotten, so its move is not written again.
 The engine survives a WirePlumber restart, which publishes a new `default`
 metadata object.
 
-- `Conn` reports `DefaultsGone` when the metadata global is removed (the
-  engine clears its defaults and moves) and `DefaultsBack` when a metadata
-  global is bound again.
-- On `DefaultsBack` the engine syncs, waits for the values, then reclaims:
-  it writes `default.configured.audio.sink` to `neutrafi` if it is not, writes
-  the moves again with the same values, and reconciles the streams. The restore
-  file keeps the output the user had before the takeover.
+- `Conn` reports `DefaultsGone` when the metadata global is removed and
+  `DefaultsBack` when a metadata global is bound again.
+- On `DefaultsGone` the engine stops retargeting on transient sink removal
+  events. On `DefaultsBack` it waits for a sync, reconnects its own capture and
+  playback streams so a new manager sees fresh nodes, and when the capture
+  stream is back writes `default.configured.audio.sink` to `neutrafi`, reapplies
+  the stream pins, and reconciles the streams. The restore file keeps the
+  output the user had before the takeover.
+- WirePlumber 0.4 does not finish item activation for an existing node whose
+  ports already have the configured format. The test harness resets the port
+  configuration of existing Audio and Stream nodes before starting a new 0.4
+  manager, so existing app streams and fake sinks get fresh ports there too.
+
+## Dropout counters
+
+`dropout_snapshot()` returns `DropoutCounts { overloads, underruns, panics }`
+from relaxed atomics updated only on the data path. An underrun counts a
+playback block whose input is shorter than its output buffer (including an
+empty input); a panic counts one caught from the processor. `overloads` stays
+0 because PipeWire's stream API exposes no xrun or processor-overload count to
+a stream.
 
 ## Running the tests
 
@@ -201,10 +235,11 @@ PipeWire and WirePlumber for each test:
 
 WirePlumber 0.4 (Ubuntu 24.04, `wireplumber` 0.4.17 with PipeWire 1.0.5):
 the harness starts a private session D-Bus (WirePlumber 0.4 exits without
-one) and writes the monitor switches as Lua. Measured in a local
-`ubuntu:24.04` container: the volume tests pass; the application move,
-default-change and restart tests fail. Not diagnosed yet, so 0.4 is not
-supported by the engine.
+one) and writes the monitor switches as Lua. Tests run against 0.4 and 0.5.
+A test client keeps one `default` metadata connection per thread and waits for
+a round trip, because PipeWire 1.0.5 drops metadata events for a bound client
+while another client's bind is pending. `tests/recovery.rs` kills its child
+engine process for the crash restore test.
 
 Coverage: `cargo llvm-cov -p nf-audio-linux --summary-only` (line 88.39 %
 with PipeWire installed). The workspace figure needs `rust/ui/dist`.
