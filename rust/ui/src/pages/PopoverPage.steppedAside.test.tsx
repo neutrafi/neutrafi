@@ -1,9 +1,8 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as api from '@/lib/api'
-import { resetMockBackend } from '@/lib/mock'
+import { resetMockBackend, resetOutputsMock } from '@/lib/mock'
 import { mockState } from '@/lib/mock/mockState'
-import { resetOutputsMock } from '@/lib/outputsApi'
 import { PopoverPage } from './PopoverPage'
 
 describe('PopoverPage stepped aside status', () => {

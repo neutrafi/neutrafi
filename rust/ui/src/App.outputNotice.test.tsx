@@ -1,8 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
-import { resetMockBackend } from '@/lib/mock'
-import { resetOutputsMock } from '@/lib/outputsApi'
+import { resetMockBackend, resetOutputsMock } from '@/lib/mock'
 import * as outputsApi from '@/lib/outputsApi'
 
 const captured = vi.hoisted(() => ({

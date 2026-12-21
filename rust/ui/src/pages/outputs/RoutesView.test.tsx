@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { resetOutputsMock, type OutputsState } from '@/lib/outputsApi'
+import { resetOutputsMock } from '@/lib/mock'
+import type { OutputsState } from '@/lib/outputsApi'
 import * as outputsApi from '@/lib/outputsApi'
 import { OutputsPage } from './OutputsPage'
 
