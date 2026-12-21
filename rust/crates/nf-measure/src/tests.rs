@@ -1,3 +1,4 @@
+mod status;
 use super::fake::{FakeBackend, FakeBehavior, FakeHook};
 use super::*;
 use nf_room::sweep::SweepSpec;
