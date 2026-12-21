@@ -7,6 +7,8 @@ use crate::types::{
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
+use crate::{LINUX_OUTPUT_NODE_NAME, LINUX_SINK_NODE_NAME};
+
 /// Keys in priority order for one app's identity.
 pub(super) const APP_ID_KEYS: [&str; 4] = [
     "pipewire.access.portal.app_id",
@@ -18,6 +20,8 @@ pub(super) const APP_ID_KEYS: [&str; 4] = [
 /// One entry of `pactl -f json list sinks`. Unknown fields are ignored.
 #[derive(Debug, Deserialize)]
 pub(super) struct Sink {
+    #[serde(default)]
+    pub(super) index: Option<u32>,
     pub(super) name: String,
     #[serde(default)]
     pub(super) description: String,
@@ -129,6 +133,9 @@ pub(super) fn ordered_volumes(
 #[derive(Debug, Deserialize)]
 pub(super) struct SinkInput {
     pub(super) index: u32,
+    /// Index of the sink the stream plays to.
+    #[serde(default)]
+    pub(super) sink: Option<u32>,
     #[serde(default)]
     pub(super) corked: bool,
     #[serde(default)]
@@ -175,6 +182,12 @@ impl SinkInput {
             .map(str::to_string)
     }
 
+    /// The engine's output stream: it plays Neutrafi's output to the device,
+    /// so it is not an app.
+    pub(super) fn is_engine_output(&self) -> bool {
+        self.text("node.name") == Some(LINUX_OUTPUT_NODE_NAME)
+    }
+
     pub(super) fn is_self(&self) -> bool {
         if self
             .text("application.process.binary")
@@ -210,7 +223,7 @@ impl SinkInput {
     }
 
     pub(super) fn into_process(self) -> Option<AudioProcess> {
-        if self.is_self() {
+        if self.is_self() || self.is_engine_output() {
             return None;
         }
         let identifier = self.identifier()?;
@@ -233,6 +246,72 @@ impl SinkInput {
             muted: Some(mute),
         })
     }
+}
+
+/// Drops Neutrafi's own sink: it is the system default while the engine runs,
+/// not an output the user can pick.
+pub(super) fn without_neutrafi(mut sinks: Vec<Sink>) -> Vec<Sink> {
+    sinks.retain(|sink| super::pw_format::base_name(&sink.name) != LINUX_SINK_NODE_NAME);
+    sinks
+}
+
+/// The device the live engine plays to: the sink its output stream is
+/// connected to, else the sink its `target.object` names while it is being
+/// relinked. `None` while no output stream exists.
+pub(super) fn live_output_uid(sinks: &[Sink], inputs: &[SinkInput]) -> Option<String> {
+    let output = inputs.iter().find(|input| input.is_engine_output())?;
+    if let Some(index) = output.sink {
+        if let Some(sink) = sinks.iter().find(|sink| sink.index == Some(index)) {
+            return Some(super::pw_format::base_name(&sink.name).to_string());
+        }
+    }
+    let target = output.text("target.object")?;
+    let target = target.trim();
+    if target.is_empty() || target == "-1" || target == LINUX_SINK_NODE_NAME {
+        return None;
+    }
+    let target_base = super::pw_format::base_name(target);
+    sinks
+        .iter()
+        .find(|sink| {
+            sink.name == target
+                || super::pw_format::base_name(&sink.name) == target_base
+                || sink.index.is_some_and(|index| index.to_string() == target)
+                || sink
+                    .properties
+                    .get("object.serial")
+                    .and_then(serde_json::Value::as_str)
+                    == Some(target)
+        })
+        .map(|sink| super::pw_format::base_name(&sink.name).to_string())
+}
+
+/// The Linux default output. While Neutrafi is the default, report the real
+/// device its output stream plays to; during a start, relink or device switch
+/// that stream can be missing, so fall back to its `target.object` and then to
+/// the last known device while that device is still connected.
+pub(super) fn resolve_default_output(
+    default_name: &str,
+    sinks: &[Sink],
+    inputs: &[SinkInput],
+    last_known: Option<&str>,
+) -> Option<String> {
+    let name = super::pw_format::base_name(default_name.trim());
+    if name.is_empty() {
+        return None;
+    }
+    if name != LINUX_SINK_NODE_NAME {
+        return Some(name.to_string());
+    }
+    live_output_uid(sinks, inputs).or_else(|| {
+        last_known
+            .filter(|uid| {
+                sinks
+                    .iter()
+                    .any(|sink| super::pw_format::base_name(&sink.name) == *uid)
+            })
+            .map(str::to_string)
+    })
 }
 
 pub(super) fn parse_sinks(json: &str) -> Result<Vec<Sink>, DeviceError> {

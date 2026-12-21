@@ -14,7 +14,10 @@ mod model;
 mod pw_format;
 
 use format_env::FormatEnv;
-use model::{parse_sink_inputs, parse_sinks, scaled_volumes, scaled_volumes_to, Sink, SinkInput};
+use model::{
+    parse_sink_inputs, parse_sinks, resolve_default_output, scaled_volumes, scaled_volumes_to,
+    without_neutrafi, Sink, SinkInput,
+};
 
 use crate::types::{
     AudioDevice, AudioProcess, DeviceError, DeviceEvent, DeviceMute, DeviceVolume, OutputFormat,
@@ -128,6 +131,10 @@ fn wait_for_stop(stop: &Arc<(Mutex<bool>, Condvar)>, delay: Duration) -> bool {
     *stopped
 }
 
+/// The last real default output seen, while Neutrafi's stream may not be
+/// linked yet. Shared across backend instances, including the measurement one.
+static LAST_OUTPUT: Mutex<Option<String>> = Mutex::new(None);
+
 #[derive(Clone, Debug, Default)]
 pub struct LinuxBackend {
     mixer_seen: OnceLock<()>,
@@ -135,8 +142,11 @@ pub struct LinuxBackend {
 }
 
 impl LinuxBackend {
+    /// Every output except Neutrafi's own sink, which is never a device.
     fn sinks(&self) -> Result<Vec<Sink>, DeviceError> {
-        parse_sinks(&pactl(&["-f", "json", "list", "sinks"])?)
+        Ok(without_neutrafi(parse_sinks(&pactl(&[
+            "-f", "json", "list", "sinks",
+        ])?)?))
     }
 
     /// The sink with this uid (its base name) or its full `node.name`, as
@@ -158,6 +168,7 @@ impl LinuxBackend {
             .into_iter()
             .filter(|input| {
                 !input.is_self()
+                    && !input.is_engine_output()
                     && input
                         .identifier()
                         .is_some_and(|identifier| identifier.eq_ignore_ascii_case(app))
@@ -196,8 +207,28 @@ impl DeviceBackend for LinuxBackend {
     }
 
     fn default_output_uid(&self) -> Result<Option<String>, DeviceError> {
-        let name = pactl(&["get-default-sink"])?.trim().to_string();
-        Ok((!name.is_empty()).then(|| pw_format::base_name(&name).to_string()))
+        let name = pactl(&["get-default-sink"])?;
+        let name = name.trim();
+        if name.is_empty() {
+            return Ok(None);
+        }
+        // Only a Neutrafi default needs the stream lookup; a real sink is direct.
+        let (sinks, inputs) = if pw_format::base_name(name) == crate::LINUX_SINK_NODE_NAME {
+            (self.sinks()?, self.sink_inputs()?)
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        let last = LAST_OUTPUT
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        let resolved = resolve_default_output(name, &sinks, &inputs, last.as_deref());
+        if let Some(uid) = &resolved {
+            *LAST_OUTPUT
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(uid.clone());
+        }
+        Ok(resolved)
     }
 
     fn set_default_output(&self, uid: &str) -> Result<(), DeviceError> {
@@ -434,6 +465,10 @@ impl AppMixer for LinuxBackend {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "linux/tests/neutrafi.rs"]
+mod neutrafi;
 
 #[cfg(test)]
 #[path = "linux/tests/process.rs"]

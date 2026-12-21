@@ -39,6 +39,13 @@ pub use types::{
     FrameRange, OutputFormat, Platform, ProcessAudioCapability, Transport,
 };
 
+/// PipeWire node name of the Linux engine's sink. The desktop crate tests
+/// that this copied name matches `nf_audio_linux::SINK_NODE_NAME`.
+pub const LINUX_SINK_NODE_NAME: &str = "neutrafi";
+/// PipeWire node name of the Linux engine's output stream, matching
+/// `nf_audio_linux::OUTPUT_NODE_NAME`.
+pub const LINUX_OUTPUT_NODE_NAME: &str = "neutrafi-output";
+
 pub fn platform_backend() -> Box<dyn DeviceBackend> {
     #[cfg(target_os = "macos")]
     {
