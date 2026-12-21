@@ -39,7 +39,8 @@ function hostPermissions(): HostPermissions {
     systemAudio: platform === 'mac' ? 'unknown' : 'unsupported',
     platform: platform === 'mac' ? 'macos' : platform === 'win' ? 'windows' : 'linux',
     canOpenSettings: platform === 'mac' || platform === 'win',
-    liveCorrection: platform === 'mac',
+    liveCorrection: platform !== 'win',
+    roomMeasurement: platform !== 'win',
   }
 }
 

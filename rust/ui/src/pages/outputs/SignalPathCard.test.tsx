@@ -64,7 +64,11 @@ function snapshot(enabled: boolean): CorrectionSnapshot {
   } as CorrectionSnapshot
 }
 
-function renderCard(correctionEnabled: boolean | null, volumeKnown = true) {
+function renderCard(
+  correctionEnabled: boolean | null,
+  volumeKnown = true,
+  platform: 'mac' | 'linux' | 'win' = 'mac',
+) {
   vi.mocked(getCorrection).mockResolvedValue(
     correctionEnabled === null
       ? (undefined as unknown as CorrectionSnapshot)
@@ -88,7 +92,7 @@ function renderCard(correctionEnabled: boolean | null, volumeKnown = true) {
   return render(
     <SignalPathCard
       device={device}
-      platform="mac"
+      platform={platform}
       surveyActive={false}
       onState={vi.fn()}
       onNotice={vi.fn()}
@@ -131,6 +135,16 @@ describe('SignalPathCard', () => {
       renderCard(false)
       expect(await screen.findByText('Direct to device')).toBeInTheDocument()
       expect(screen.queryByText('Correction off')).not.toBeInTheDocument()
+    } finally {
+      await setBitPerfectWhenOff(false)
+    }
+  })
+
+  it('shows Direct to device on Linux too, when bit-perfect takes Neutrafi out of the path', async () => {
+    await setBitPerfectWhenOff(true)
+    try {
+      renderCard(false, true, 'linux')
+      expect(await screen.findByText('Direct to device')).toBeInTheDocument()
     } finally {
       await setBitPerfectWhenOff(false)
     }

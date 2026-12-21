@@ -5,10 +5,17 @@ import * as diag from '@/lib/diagnosticsApi'
 import type { useHostPermissions } from '@/hooks/useHostPermissions'
 import { HardwareCheck } from '@/pages/settings/HardwareCheck'
 
-// Linux: the Core Audio checks are not available and must not look like failures.
+// Windows: the measurement-backed checks are not available and must not look like failures.
 vi.mock('@/hooks/useHostPermissions', () => ({
   useHostPermissions: (): ReturnType<typeof useHostPermissions> =>
-    ({ platform: 'linux', microphone: 'unsupported', systemAudio: 'unsupported' }) as never,
+    ({
+      platform: 'windows',
+      microphone: 'unsupported',
+      systemAudio: 'unsupported',
+      canOpenSettings: true,
+      liveCorrection: false,
+      roomMeasurement: false,
+    }) as never,
 }))
 
 vi.mock('@/lib/diagnosticsApi', async (importOriginal) => ({
@@ -21,12 +28,12 @@ vi.mock('@/lib/diagnosticsApi', async (importOriginal) => ({
   })),
 }))
 
-describe('HardwareCheck off macOS', () => {
+describe('HardwareCheck without a measurement backend', () => {
   beforeEach(() => {
     vi.mocked(diag.diagnosticsExportReport).mockClear()
   })
 
-  it('marks the Core Audio checks as not available and disables their buttons', async () => {
+  it('marks the measurement checks as not available and disables their buttons', async () => {
     render(<HardwareCheck />)
 
     expect(await screen.findByRole('heading', { name: 'Sweep playback' })).toBeInTheDocument()
@@ -38,7 +45,7 @@ describe('HardwareCheck off macOS', () => {
     expect(screen.getAllByRole('note').length).toBeGreaterThan(0)
   })
 
-  it('exports the Core Audio checks as skipped with a platform reason', async () => {
+  it('exports the measurement checks as skipped with a platform reason', async () => {
     const user = userEvent.setup()
     render(<HardwareCheck />)
     await waitFor(() => expect(diag.diagnosticsReportPath).toHaveBeenCalled())

@@ -6,12 +6,15 @@ describe('host capabilities', () => {
     window.history.replaceState({}, '', '/')
   })
 
-  it('reports live Correction on macOS and not on Linux or Windows', async () => {
+  it('reports live Correction and room measurement on macOS and Linux, not on Windows', async () => {
     window.history.replaceState({}, '', '/?platform=mac')
     expect((await hostPermissions()).liveCorrection).toBe(true)
+    expect((await hostPermissions()).roomMeasurement).toBe(true)
     window.history.replaceState({}, '', '/?platform=linux')
-    expect((await hostPermissions()).liveCorrection).toBe(false)
+    expect((await hostPermissions()).liveCorrection).toBe(true)
+    expect((await hostPermissions()).roomMeasurement).toBe(true)
     window.history.replaceState({}, '', '/?platform=win')
     expect((await hostPermissions()).liveCorrection).toBe(false)
+    expect((await hostPermissions()).roomMeasurement).toBe(false)
   })
 })

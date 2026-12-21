@@ -26,7 +26,8 @@ function permsFor(platform: string) {
     systemAudio: 'notDetermined',
     platform,
     canOpenSettings: false,
-    liveCorrection: platform === 'macos',
+    liveCorrection: platform !== 'windows',
+    roomMeasurement: platform !== 'windows',
   } as unknown as hostApi.HostPermissions)
 }
 

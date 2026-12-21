@@ -22,6 +22,7 @@ describe('Home room measurement on a system without it', () => {
       platform: 'linux',
       canOpenSettings: false,
       liveCorrection: false,
+      roomMeasurement: false,
     } as unknown as hostApi.HostPermissions)
   })
 
@@ -45,7 +46,7 @@ describe('Home room measurement on a system without it', () => {
     )
     await waitFor(() => expect(screen.getByRole('button', { name: 'Verify now' })).toBeDisabled())
     expect(
-      screen.getByText('Room measurement needs macOS 14.2 or newer in this build.'),
+      screen.getByText('Room measurement needs macOS 14.2 or newer, or PipeWire on Linux.'),
     ).toBeInTheDocument()
   })
 })

@@ -31,8 +31,8 @@ export function SignalPathCard({
   const steps = signalSteps({ device, format: model.format, correction, volume })
   const corrected = correctionOn(correction)
   const bitPerfect = useBitPerfectSetting()
-  // The same rule as the desktop's step-aside: macOS only, setting on, Correction off.
-  const steppedAside = corrected === false && bitPerfect && platform === 'mac'
+  // The same rule as the desktop's step-aside: macOS and Linux, setting on, Correction off.
+  const steppedAside = corrected === false && bitPerfect && platform !== 'win'
 
   return (
     <section

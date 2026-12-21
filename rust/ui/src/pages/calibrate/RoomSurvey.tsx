@@ -83,7 +83,7 @@ export function RoomSurvey({
   )
   const state = useSyncExternalStore(engine.subscribe, engine.getState, engine.getState)
   const host = useHostPermissions()
-  const measurementAvailable = host?.liveCorrection !== false
+  const measurementAvailable = host?.roomMeasurement !== false
   const tracking = useLiveTrackingSession(
     liveLocating(state),
     state.draft.setup.outputSwapped,

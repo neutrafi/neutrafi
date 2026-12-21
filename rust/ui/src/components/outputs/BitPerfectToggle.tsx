@@ -8,6 +8,9 @@ import { setBitPerfectWhenOff } from '@/lib/outputsApi'
 
 const HELP =
   'With Correction off, apps play straight to the device. Neutrafi leaves the audio path, and app controls pause.'
+/** Linux keeps app levels and mute working while Neutrafi steps aside. */
+const HELP_LINUX =
+  'With Correction off, apps play straight to the device. Neutrafi leaves the audio path. App levels and mute still work.'
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -43,7 +46,7 @@ export function BitPerfectToggle() {
     }
   }, [])
 
-  // Only macOS has the live engine that steps aside; elsewhere the switch says why it is off.
+  // The live engine steps aside on macOS and Linux; elsewhere the switch says why it is off.
   const unavailable = perms !== null && perms.liveCorrection === false
   const disabled = perms === null || unavailable || enabled === null || busy
 
@@ -67,7 +70,11 @@ export function BitPerfectToggle() {
           Bit-perfect when Correction is off
         </p>
         <p id={helpId} className="text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
-          {unavailable ? LIVE_CORRECTION_UNAVAILABLE : HELP}
+          {unavailable
+            ? LIVE_CORRECTION_UNAVAILABLE
+            : perms?.platform === 'linux'
+              ? HELP_LINUX
+              : HELP}
         </p>
         {error && (
           <p role="alert" className="text-[11px] text-[var(--nf-color-feedback-danger)]">

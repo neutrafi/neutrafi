@@ -80,7 +80,7 @@ describe('capability rendering', () => {
         <AppLevelRow
           app={app}
           disabled
-          disabledReason="Per-app gain is not available in this build."
+          disabledReason="Per-app gain is not available on this system."
           supportsExclusions
           onLevelChange={vi.fn()}
           onMutedChange={vi.fn()}
@@ -94,6 +94,6 @@ describe('capability rendering', () => {
 
     expect(screen.getByRole('slider', { name: 'Player level' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Mute Player' })).toBeDisabled()
-    expect(screen.getByText('Per-app gain is not available in this build.')).toBeInTheDocument()
+    expect(screen.getByText('Per-app gain is not available on this system.')).toBeInTheDocument()
   })
 })

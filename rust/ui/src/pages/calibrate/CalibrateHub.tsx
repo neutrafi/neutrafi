@@ -105,7 +105,7 @@ function TextButton({
  */
 export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: CalibrateHubProps) {
   const host = useHostPermissions()
-  const canMeasure = host?.liveCorrection !== false
+  const canMeasure = host?.roomMeasurement !== false
   const [discardOpen, setDiscardOpen] = useState(false)
   const [discardError, setDiscardError] = useState<string | null>(null)
   const [discardBusy, setDiscardBusy] = useState(false)

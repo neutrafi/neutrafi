@@ -7,9 +7,11 @@ import {
   hostRequestMicrophone,
   isHostSimulated,
   LIVE_CORRECTION_UNAVAILABLE,
+  NO_MIC_PROMPT_LINUX,
   permissionLabel,
   type HostPermissions,
 } from '@/lib/hostApi'
+import { ROOM_MEASUREMENT_UNAVAILABLE } from '@/lib/measureApi'
 import { useHostPermissions } from '@/hooks/useHostPermissions'
 import { getOutputsState, selectOutput, type AudioDevice } from '@/lib/outputsApi'
 import { getMediaKeysStatus } from '@/lib/volumeApi'
@@ -56,7 +58,7 @@ export function OnboardingWizard() {
   // Granted access only changes its text, so the step list never shifts mid-wizard.
   const steps = STEPS.filter((name) => name !== 'Volume keys' || host?.platform === 'macos')
   const current = steps[step]
-  const canMeasure = host?.liveCorrection !== false
+  const canMeasure = host?.roomMeasurement !== false
   const effectiveChoice = !canMeasure && choice === 'measure' ? 'skip' : choice
 
   const finish = (after?: () => void) => {
@@ -302,11 +304,15 @@ function PermissionsStep() {
               className="text-[11px] text-[var(--nf-color-text-secondary)]"
               data-testid="wizard-mic-status"
             >
-              {perms ? permissionLabel(perms.microphone) : 'Checking…'}
+              {perms
+                ? perms.platform === 'linux'
+                  ? NO_MIC_PROMPT_LINUX
+                  : permissionLabel(perms.microphone)
+                : 'Checking…'}
             </p>
           </div>
           <div className="flex gap-2">
-            {perms?.liveCorrection !== false && perms?.microphone === 'notDetermined' && (
+            {perms?.roomMeasurement !== false && perms?.microphone === 'notDetermined' && (
               <Button size="sm" onClick={() => void allow()} disabled={busy}>
                 Allow microphone
               </Button>
@@ -372,8 +378,8 @@ function CorrectionStep({
     <div data-testid="wizard-step-correction">
       {!canMeasure && (
         <p className="nf-note mb-3 px-3 py-2 text-[12px] leading-[18px]" data-tone="warning">
-          Room measurement needs macOS 14.2 or newer in this build. You can try the demo room in
-          Calibrate, or import a headphone profile.
+          {ROOM_MEASUREMENT_UNAVAILABLE} You can try the demo room in Calibrate, or import a
+          headphone profile.
         </p>
       )}
       <div role="radiogroup" aria-label="How to correct your sound" className="flex flex-col gap-2">

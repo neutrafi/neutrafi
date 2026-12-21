@@ -19,13 +19,14 @@ import type {
   SurveyCheck,
   SweepRoute,
 } from '@/lib/diagnosticsApi'
+import { ROOM_MEASUREMENT_UNAVAILABLE } from '@/lib/measureApi'
 import type { CheckId, Result, Results } from './hardwareCheckModel'
 import { AUDIO_CHECK_IDS, CHANNEL_CHOICES, ORDER, errorText } from './hardwareCheckModel'
 import { CheckCard, LevelSlider, SelectField } from './HardwareCheckParts'
 
 export function HardwareCheck() {
   const host = useHostPermissions()
-  const audioChecksAvailable = host?.platform === 'macos'
+  const audioChecksAvailable = host?.roomMeasurement === true
   // Known only once the platform has loaded; until then nothing is marked unavailable.
   const audioUnavailable = host !== null && !audioChecksAvailable
   const [results, setResults] = useState<Results>({})
@@ -194,7 +195,7 @@ export function HardwareCheck() {
     }
   }
 
-  /** What the report says about each check. Checks that need macOS are skipped here. */
+  /** What the report says about each check. Checks that need a measurement backend are skipped here. */
   const reportChecks = (): CheckInput[] =>
     ORDER.map(({ id, title }) => {
       const result = results[id]
@@ -203,7 +204,7 @@ export function HardwareCheck() {
           id,
           title,
           status: 'skipped',
-          summary: 'Not available on this system. It needs macOS Core Audio.',
+          summary: `Not available on this system. ${ROOM_MEASUREMENT_UNAVAILABLE}`,
         }
       }
       return {
@@ -314,8 +315,7 @@ export function HardwareCheck() {
       >
         {audioUnavailable && (
           <PlatformNote className="mt-3" tone="warning" title="Not available on this system">
-            The hardware check plays audio through Core Audio, so sweep playback and loopback run on
-            macOS.
+            Sweep playback and loopback need room measurement. {ROOM_MEASUREMENT_UNAVAILABLE}
           </PlatformNote>
         )}
         <div className="mt-3 flex flex-wrap items-end gap-3">
@@ -387,8 +387,7 @@ export function HardwareCheck() {
       >
         {audioUnavailable && (
           <PlatformNote className="mt-3" tone="warning" title="Not available on this system">
-            The hardware check plays audio through Core Audio, so sweep playback and loopback run on
-            macOS.
+            Sweep playback and loopback need room measurement. {ROOM_MEASUREMENT_UNAVAILABLE}
           </PlatformNote>
         )}
         <div className="mt-3 flex flex-wrap items-end gap-3">

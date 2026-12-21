@@ -24,10 +24,15 @@ export interface HostPermissions {
   platform: string
   canOpenSettings: boolean
   liveCorrection: boolean
+  roomMeasurement: boolean
 }
 
 /** Shown where Correction cannot run here; the Correction switch says the same. */
-export const LIVE_CORRECTION_UNAVAILABLE = 'Live correction runs on macOS in this build.'
+export const LIVE_CORRECTION_UNAVAILABLE =
+  'Live correction needs macOS 14.2 or newer, or PipeWire on Linux.'
+/** Linux asks no microphone permission, so the row says so instead of offering a prompt. */
+export const NO_MIC_PROMPT_LINUX =
+  'Linux does not ask for microphone access. Room measurement can use it at any time.'
 
 export type PermissionPane = 'microphone' | 'systemAudio' | 'accessibility'
 

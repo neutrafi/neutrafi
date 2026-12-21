@@ -4,6 +4,7 @@ import { useCorrection } from '@/hooks/useCorrection'
 import { useHostPermissions } from '@/hooks/useHostPermissions'
 import { useSystemAudio } from '@/hooks/useSystemAudio'
 import { correctionStatusWord } from '@/lib/correctionStatus'
+import { LIVE_CORRECTION_UNAVAILABLE } from '@/lib/hostApi'
 import { cn } from '@/lib/utils'
 
 interface CorrectionControlsProps {
@@ -201,7 +202,7 @@ export function CorrectionControls({
           )}
           data-testid="correction-unavailable"
         >
-          Live correction runs on macOS in this build.
+          {LIVE_CORRECTION_UNAVAILABLE}
         </p>
       )}
 

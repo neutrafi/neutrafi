@@ -12,7 +12,8 @@ import {
 } from '@/lib/hostApi'
 import { getMediaKeysStatus } from '@/lib/volumeApi'
 import { Row, SettingsCard, SettingsPanel, messageOf } from './SettingsParts'
-import { LIVE_CORRECTION_UNAVAILABLE } from '@/lib/hostApi'
+import { LIVE_CORRECTION_UNAVAILABLE, NO_MIC_PROMPT_LINUX } from '@/lib/hostApi'
+import { ROOM_MEASUREMENT_UNAVAILABLE } from '@/lib/measureApi'
 
 /** Status text: a failed read says Unknown, not Checking forever. */
 function stateText(perms: HostPermissions | null, loadFailed: boolean, state?: PermissionState) {
@@ -99,7 +100,7 @@ export function PermissionsPanel() {
           label="Microphone"
           action={
             <>
-              {perms?.liveCorrection !== false && perms?.microphone === 'notDetermined' && (
+              {perms?.roomMeasurement !== false && perms?.microphone === 'notDetermined' && (
                 <Button size="sm" onClick={() => void allow()} disabled={busy}>
                   Allow microphone
                 </Button>
@@ -112,9 +113,11 @@ export function PermissionsPanel() {
             {stateText(perms, loadFailed, perms?.microphone)}
           </span>
           {' · '}
-          {perms?.liveCorrection === false
-            ? 'Room measurement needs macOS 14.2 or newer in this build.'
-            : 'Used only while you measure your room.'}
+          {perms?.roomMeasurement === false
+            ? ROOM_MEASUREMENT_UNAVAILABLE
+            : perms?.platform === 'linux'
+              ? NO_MIC_PROMPT_LINUX
+              : 'Used only while you measure your room.'}
         </Row>
         <Row
           label="System audio capture"

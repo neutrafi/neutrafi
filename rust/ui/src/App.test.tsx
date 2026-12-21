@@ -203,18 +203,17 @@ describe('App', () => {
     expect(screen.getByTestId('correction-status')).toHaveTextContent(/^Correction on · /)
   })
 
-  it('locks the Correction switch off on Linux with the reason and no audio start', async () => {
+  it('runs Correction on Linux: the switch is live and states no unavailable reason', async () => {
     window.history.replaceState({}, '', '/?platform=linux')
     render(<App />)
     const toggle = await screen.findByRole('switch', { name: 'Correction' })
-    await waitFor(() => expect(screen.getByTestId('status-badge')).toHaveTextContent('Not running'))
-    expect(screen.getByText('Live correction runs on macOS in this build.')).toBeInTheDocument()
-    expect(screen.queryByTestId('audio-start')).not.toBeInTheDocument()
-    // Correction starts on in the mock: it can still be turned off, then the switch locks.
-    expect(toggle).toBeEnabled()
+    await waitFor(() => expect(toggle).toBeEnabled())
+    expect(
+      screen.queryByText('Live correction needs macOS 14.2 or newer, or PipeWire on Linux.'),
+    ).not.toBeInTheDocument()
+    // Turning it off works on Linux as on macOS.
     fireEvent.click(toggle)
     await waitFor(async () => expect((await api.getCorrection()).settings.enabled).toBe(false))
-    await waitFor(() => expect(toggle).toBeDisabled())
     window.history.replaceState({}, '', '/')
   })
 

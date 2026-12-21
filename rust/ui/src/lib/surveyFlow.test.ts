@@ -74,7 +74,9 @@ describe('one adaptive survey flow', () => {
 
   it('blocks setup with the system reason when measurement is unavailable', () => {
     const state = start()
-    expect(continueHint(state, false)).toBe('Room measurement needs macOS 14.2 or newer.')
+    expect(continueHint(state, false)).toBe(
+      'Room measurement needs macOS 14.2 or newer, or PipeWire on Linux.',
+    )
   })
 
   it('keeps Levels for a phone microphone', () => {

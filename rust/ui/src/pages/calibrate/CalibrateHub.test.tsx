@@ -53,18 +53,11 @@ describe('Calibrate start', () => {
     expect(onNavigate).toHaveBeenCalledWith('survey-demo')
   })
 
-  it('on Linux says room measurement is unavailable and keeps the demo room', async () => {
+  it('on Linux offers room measurement with no unavailable reason', async () => {
     window.history.replaceState({}, '', '/?platform=linux')
-    const user = userEvent.setup()
-    const { onNavigate } = renderHub()
-    expect(
-      await screen.findByText(/Room measurement needs macOS 14.2 or newer\./),
-    ).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'import a headphone profile' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Calibrate speakers' })).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Try with a demo room' }))
-    expect(onNavigate).toHaveBeenCalledWith('survey-demo')
-    expect(screen.getByTestId('hub-tile-headphones')).toBeInTheDocument()
+    renderHub()
+    expect(await screen.findByRole('button', { name: 'Calibrate speakers' })).toBeInTheDocument()
+    expect(screen.queryByText(/Room measurement needs macOS/)).not.toBeInTheDocument()
     window.history.replaceState({}, '', '/')
   })
 

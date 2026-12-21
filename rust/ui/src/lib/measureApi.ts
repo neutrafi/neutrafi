@@ -311,7 +311,8 @@ export function normalizeMeasureError(error: unknown): ApiError {
 }
 
 /** Why room measurement is unavailable on this system. */
-export const ROOM_MEASUREMENT_UNAVAILABLE = 'Room measurement needs macOS 14.2 or newer.'
+export const ROOM_MEASUREMENT_UNAVAILABLE =
+  'Room measurement needs macOS 14.2 or newer, or PipeWire on Linux.'
 
 /** The raw backend text behind a device error, shown under a Details disclosure. */
 export function measureErrorDetail(error: unknown): string | null {

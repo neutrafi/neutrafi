@@ -11,6 +11,7 @@ import { useCorrection } from '@/hooks/useCorrection'
 import { useHostPermissions } from '@/hooks/useHostPermissions'
 import { useMasterVolume } from '@/hooks/useMasterVolume'
 import * as api from '@/lib/api'
+import { ROOM_MEASUREMENT_UNAVAILABLE } from '@/lib/measureApi'
 import { formatAge, loadRoomProfile } from '@/lib/survey'
 import { HomeSetupChecklist } from '@/onboarding/HomeSetupChecklist'
 import { calibrateActionPath, navigateTo } from '@/onboarding/navigation'
@@ -119,7 +120,7 @@ export function HomePage({
   onTabChange,
 }: HomePageProps) {
   const { bypassed } = useCorrection()
-  const canMeasure = useHostPermissions()?.liveCorrection !== false
+  const canMeasure = useHostPermissions()?.roomMeasurement !== false
 
   const correctedPoints = useMemo(
     () => appliedResponse(settings, correction?.settings ?? null),
@@ -276,7 +277,7 @@ export function HomePage({
             </div>
             {!canMeasure && (
               <p className="mt-2 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
-                Room measurement needs macOS 14.2 or newer in this build.
+                {ROOM_MEASUREMENT_UNAVAILABLE}
               </p>
             )}
           </section>
@@ -389,7 +390,7 @@ export function ReMeasureNotice({
   profile: Profile | null
   onMeasureAgain: () => void
 }) {
-  const canMeasure = useHostPermissions()?.liveCorrection !== false
+  const canMeasure = useHostPermissions()?.roomMeasurement !== false
   const [dismissed, setDismissed] = useState(false)
   const [reminderMonths] = useReminderMonths()
   const measuredAt = profile ? measuredAtFromProfile(profile) : null

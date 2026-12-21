@@ -17,7 +17,7 @@ import { MIC_FILES, type MicSource } from '@/lib/survey'
 import { useMicImport } from './MicStep'
 import { ChangeSetupSheet } from './ChangeSetupSheet'
 import { ROOM_MEASUREMENT_UNAVAILABLE } from '@/lib/measureApi'
-import { hostOpenSystemSettings } from '@/lib/hostApi'
+import { NO_MIC_PROMPT_LINUX, hostOpenSystemSettings } from '@/lib/hostApi'
 import { useHostPermissions } from '@/hooks/useHostPermissions'
 import { PhoneCalibrationPanel } from './PhoneCalibrationPanel'
 
@@ -488,10 +488,12 @@ export function SetupStep({
                 <p className="mt-0.5 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
                   {authorized
                     ? `${state.inputs.length} input${state.inputs.length === 1 ? '' : 's'} found. Audio is captured locally; nothing is uploaded.`
-                    : !onMac
-                      ? 'Room measurement needs macOS. Neutrafi uses the microphone only for it.'
-                      : denied
-                        ? 'Open System Settings › Privacy & Security › Microphone, enable Neutrafi, then check again.'
+                    : denied
+                      ? 'Open System Settings › Privacy & Security › Microphone, enable Neutrafi, then check again.'
+                      : !onMac
+                        ? host?.platform === 'linux'
+                          ? NO_MIC_PROMPT_LINUX
+                          : ROOM_MEASUREMENT_UNAVAILABLE
                         : 'Allow microphone asks macOS for permission now. Denying it stops the measurement honestly instead of silently skipping the mic.'}
                 </p>
                 <div className="mt-2 flex flex-wrap gap-2">

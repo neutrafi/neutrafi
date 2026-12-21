@@ -86,7 +86,7 @@ describe('onboarding', () => {
     status.mockRestore()
   })
 
-  it('on Linux the wizard offers headphones and skip, not room measurement', async () => {
+  it('on Linux the wizard offers room measurement and says there is no microphone prompt', async () => {
     window.history.replaceState({}, '', '/?platform=linux')
     const user = userEvent.setup()
     render(<OnboardingHost />)
@@ -94,22 +94,20 @@ describe('onboarding', () => {
     await user.click(await screen.findByRole('radio', { name: /Main Output/ }))
     await user.click(screen.getByTestId('wizard-next'))
     expect(await screen.findByTestId('wizard-step-permissions')).toBeInTheDocument()
-    await waitFor(() =>
-      expect(screen.getByTestId('wizard-step-permissions')).not.toHaveTextContent(
-        /Your system asks/,
-      ),
+    expect(screen.getByTestId('wizard-step-permissions')).toHaveTextContent(
+      'Linux does not ask for microphone access.',
     )
+    expect(screen.queryByRole('button', { name: 'Allow microphone' })).not.toBeInTheDocument()
     await user.click(screen.getByTestId('wizard-next'))
-    const step = await screen.findByTestId('wizard-step-correction')
-    expect(step).toHaveTextContent('Room measurement needs macOS 14.2 or newer in this build.')
-    expect(screen.queryByRole('radio', { name: /Measure my room/ })).not.toBeInTheDocument()
+    await screen.findByTestId('wizard-step-correction')
+    expect(screen.getByRole('radio', { name: /Measure my room/ })).toBeInTheDocument()
     expect(screen.getByRole('radio', { name: /Import a headphone profile/ })).toBeInTheDocument()
-    expect(screen.getByRole('radio', { name: /Skip for now/ })).toHaveAttribute(
+    expect(screen.getByRole('radio', { name: /Measure my room/ })).toHaveAttribute(
       'aria-checked',
       'true',
     )
     await user.click(screen.getByTestId('wizard-next'))
-    expect(screen.getByTestId('wizard-finish')).toHaveTextContent(/^Done$/)
+    expect(screen.getByTestId('wizard-finish')).toHaveTextContent(/^Done/)
     window.history.replaceState({}, '', '/')
   })
 

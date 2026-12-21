@@ -69,6 +69,7 @@ export function DropoutsCard() {
   // Core Audio is the macOS engine: only its overload wording applies there.
   const macOS = useHostPermissions()?.platform === 'macos'
   const counts = status?.counts ?? null
+  const available = status?.available ?? false
   const total = counts ? counts.overloads + counts.underruns + counts.panics : 0
 
   return (
@@ -95,11 +96,7 @@ export function DropoutsCard() {
           Could not read the dropout counts.
         </p>
       )}
-      {status && !counts && (
-        <PlatformNote>
-          Not available on this platform. Neutrafi runs its audio engine on macOS only.
-        </PlatformNote>
-      )}
+      {status && !available && <PlatformNote>Not available on this platform yet.</PlatformNote>}
       {counts && (
         <>
           <dl className="grid grid-cols-3 gap-3">

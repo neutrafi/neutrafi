@@ -65,7 +65,7 @@ export const STATUS_TONE: Record<CheckStatus, string> = {
   notRun: 'neutral',
 }
 
-/** Checks that play or record through Core Audio, so they only run on macOS. */
+/** Checks that need a measurement backend (macOS or Linux with PipeWire). */
 export const AUDIO_CHECK_IDS: readonly CheckId[] = ['sweep', 'loopback']
 
 export const CHANNEL_CHOICES: ReadonlyArray<{

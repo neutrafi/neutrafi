@@ -16,9 +16,10 @@ describe('CorrectionControls without live correction', () => {
     vi.mocked(hostApi.hostPermissions).mockResolvedValue({
       microphone: 'notDetermined',
       systemAudio: 'notDetermined',
-      platform: 'linux',
+      platform: 'win',
       canOpenSettings: false,
       liveCorrection: false,
+      roomMeasurement: false,
     } as unknown as hostApi.HostPermissions)
     render(
       <CorrectionProvider enabled={false} onEnabledChange={() => {}}>
@@ -27,7 +28,7 @@ describe('CorrectionControls without live correction', () => {
     )
 
     await waitFor(() =>
-      expect(screen.getByText('Live correction runs on macOS in this build.')).toBeInTheDocument(),
+      expect(screen.getByText(hostApi.LIVE_CORRECTION_UNAVAILABLE)).toBeInTheDocument(),
     )
     expect(screen.getByRole('switch', { name: 'Correction' })).toBeDisabled()
     expect(screen.queryByTestId('audio-start')).not.toBeInTheDocument()

@@ -35,7 +35,7 @@ export function CheckCard({
   result: Result | undefined
   children?: ReactNode
   action?: ReactNode
-  /** The check needs macOS and this system is not macOS. */
+  /** The check needs a platform backend this system does not have. */
   unavailable?: boolean
 }) {
   const status = result?.status ?? 'notRun'
