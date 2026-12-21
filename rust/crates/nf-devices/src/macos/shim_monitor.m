@@ -35,7 +35,6 @@ static AudioObjectID g_volume_device = kAudioObjectUnknown;
 static AudioObjectPropertyAddress g_volume_addresses[8];
 static uint32_t g_volume_count = 0;
 
-
 static void notify_event(uint32_t kind) {
     pthread_mutex_lock(&g_state);
     NFDeviceEventFn callback = g_device_event;
@@ -46,9 +45,8 @@ static void notify_event(uint32_t kind) {
     }
 }
 
-// Volume scalar on main and on channels 1 and 2, VirtualMainVolume, and mute:
-// the same properties shim_volume.m reads and writes, each only when the
-// device has it.
+// The properties shim_volume.m reads and writes, plus the per-channel volumes
+// that VirtualMainVolume combines, each only when the device has it.
 static uint32_t volume_addresses_for(AudioObjectID device, AudioObjectPropertyAddress *out,
                                      uint32_t max) {
     AudioObjectPropertyAddress candidates[] = {
@@ -56,7 +54,7 @@ static uint32_t volume_addresses_for(AudioObjectID device, AudioObjectPropertyAd
          kAudioObjectPropertyElementMain},
         {kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeOutput, 1},
         {kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeOutput, 2},
-        {kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioObjectPropertyScopeGlobal,
+        {kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioObjectPropertyScopeOutput,
          kAudioObjectPropertyElementMain},
         {kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput,
          kAudioObjectPropertyElementMain},
@@ -103,22 +101,15 @@ static void attach_volume_listeners_locked(AudioObjectID device) {
     }
     AudioObjectPropertyAddress addresses[8];
     uint32_t count = volume_addresses_for(device, addresses, 8);
-    uint32_t added = 0;
-    for (; added < count; added++) {
-        if (AudioObjectAddPropertyListener(device, &addresses[added], volume_listener, NULL) !=
-            noErr) {
-            break;
-        }
-    }
-    if (added < count) {
-        for (uint32_t index = 0; index < added; index++) {
-            AudioObjectRemovePropertyListener(device, &addresses[index], volume_listener, NULL);
-        }
-        return;
-    }
     g_volume_device = device;
-    g_volume_count = count;
-    memcpy(g_volume_addresses, addresses, count * sizeof(AudioObjectPropertyAddress));
+    g_volume_count = 0;
+    for (uint32_t index = 0; index < count; index++) {
+        // One property that refuses a listener must not silence the others.
+        if (AudioObjectAddPropertyListener(device, &addresses[index], volume_listener, NULL) ==
+            noErr) {
+            g_volume_addresses[g_volume_count++] = addresses[index];
+        }
+    }
 }
 
 // Caller holds g_ops.

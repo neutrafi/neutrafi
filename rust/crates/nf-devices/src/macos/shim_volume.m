@@ -29,14 +29,16 @@ bool nf_dev_resolve_volume(AudioObjectID device, NFVolumeAddress *out) {
         out->path = "hardware";
         return true;
     }
+    // Outputs with only per-channel volumes have this instead. It exists in the
+    // output scope; the global scope never has it.
     AudioObjectPropertyAddress virtual_address = {
         kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
-        kAudioObjectPropertyScopeGlobal,
+        kAudioObjectPropertyScopeOutput,
         kAudioObjectPropertyElementMain,
     };
     if (AudioObjectHasProperty(device, &virtual_address)) {
         out->selector = kAudioHardwareServiceDeviceProperty_VirtualMainVolume;
-        out->scope = kAudioObjectPropertyScopeGlobal;
+        out->scope = kAudioObjectPropertyScopeOutput;
         out->element = kAudioObjectPropertyElementMain;
         out->path = "virtualMain";
         return true;
@@ -165,12 +167,8 @@ int nf_devices_set_volume(const char *uid, float level, char *err, size_t err_le
             nf_dev_set_error(err, err_len, "Core Audio rejected the volume write");
             return 1;
         }
-        float observed = 0.0f;
-        if (!nf_dev_read_volume(device, &volume, &observed) || !isfinite(observed) ||
-            fabsf(observed - level) > 0.005f) {
-            nf_dev_set_error(err, err_len, "volume read-back did not match the requested level");
-            return 1;
-        }
+        // Devices round to their own steps (a 1 dB USB step is about 1.5 %), so
+        // the caller reads the level the device took instead of expecting ours.
         return 0;
     }
 }
