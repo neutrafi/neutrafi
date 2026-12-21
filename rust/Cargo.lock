@@ -3292,6 +3292,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "nf-windows-effect"
+version = "0.1.0"
+dependencies = [
+ "nf-audio-windows",
+ "nf-correction",
+ "nf-eq",
+ "nf-live",
+ "nf-test-support",
+ "serde",
+ "serde_json",
+ "static_vcruntime",
+ "windows",
+]
+
+[[package]]
 name = "nice-log"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

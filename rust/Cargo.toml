@@ -20,6 +20,7 @@ members = [
     "crates/nf-audio-linux",
     "crates/nf-devices",
     "crates/nf-audio-windows",
+    "crates/nf-windows-effect",
     "apps/desktop",
 ]
 default-members = [

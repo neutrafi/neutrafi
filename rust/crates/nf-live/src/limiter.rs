@@ -6,9 +6,9 @@ use super::safety_clip;
 pub const DEFAULT_LIMITER_CEILING_DBFS: f32 = -0.3;
 
 /// Documented profile range for `safety.limiterCeilingDbfs`, in dBFS.
-pub(super) const MIN_LIMITER_CEILING_DBFS: f32 = -12.0;
+pub const MIN_LIMITER_CEILING_DBFS: f32 = -12.0;
 
-pub(super) const MAX_LIMITER_CEILING_DBFS: f32 = 0.0;
+pub const MAX_LIMITER_CEILING_DBFS: f32 = 0.0;
 
 /// A short polyphase FIR can slightly under-read a true peak between
 /// frequencies, so the target keeps a 0.002 linear guard below the ceiling

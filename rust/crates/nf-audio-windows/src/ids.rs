@@ -118,7 +118,7 @@ impl EffectPaths {
     pub fn new(install_dir: &Path, program_data: &Path, version: &str) -> Self {
         Self {
             install_dir: install_dir.to_path_buf(),
-            data_dir: program_data.join("Neutrafi").join("effect"),
+            data_dir: effect_data_dir(program_data),
             version: version.to_string(),
         }
     }
@@ -161,9 +161,39 @@ impl EffectPaths {
 
     /// Backup file of one output, named by its GUID without braces.
     pub fn backup_file(&self, endpoint_guid: &str) -> PathBuf {
-        let name = endpoint_guid.trim_matches(['{', '}']).to_ascii_lowercase();
-        self.backup_dir().join(format!("{name}.json"))
+        self.backup_dir()
+            .join(format!("{}.json", endpoint_key(endpoint_guid)))
     }
+}
+
+/// File name stem of one output's files: its GUID, lower case, without braces.
+pub fn endpoint_key(endpoint_guid: &str) -> String {
+    endpoint_guid.trim_matches(['{', '}']).to_ascii_lowercase()
+}
+
+/// `%ProgramData%\Neutrafi\effect` for the given ProgramData folder. The effect DLL
+/// has no install folder of its own, so it starts from this.
+pub fn effect_data_dir(program_data: &Path) -> PathBuf {
+    program_data.join("Neutrafi").join("effect")
+}
+
+/// The settings file the app writes for one output. The DLL only reads it.
+pub fn live_settings_path(data_dir: &Path, endpoint_guid: &str) -> PathBuf {
+    data_dir
+        .join("live")
+        .join(format!("{}.json", endpoint_key(endpoint_guid)))
+}
+
+/// The lock file the app holds open for writing, without write sharing, while it runs.
+pub fn live_lock_path(data_dir: &Path, endpoint_guid: &str) -> PathBuf {
+    data_dir
+        .join("live")
+        .join(format!("{}.lock", endpoint_key(endpoint_guid)))
+}
+
+/// The DLL's own log, next to the setup log.
+pub fn effect_log_path(data_dir: &Path) -> PathBuf {
+    data_dir.join("logs").join("effect.log")
 }
 
 #[cfg(test)]

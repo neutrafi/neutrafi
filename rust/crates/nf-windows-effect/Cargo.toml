@@ -1,0 +1,40 @@
+[package]
+name = "nf-windows-effect"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Neutrafi's Windows audio processing object: the correction effect DLL that audiodg.exe loads"
+
+# The installer script expects the DLL under this name.
+[lib]
+name = "NeutrafiEffect"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+nf-audio-windows = { path = "../nf-audio-windows" }
+nf-correction.workspace = true
+nf-eq.workspace = true
+nf-live.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Media_Audio",
+    "Win32_Media_Audio_Apo",
+    "Win32_System_Com",
+    "Win32_Storage_FileSystem",
+    "Win32_UI_Shell_PropertiesSystem",
+] }
+
+[build-dependencies]
+# Already in the tree through tauri-build.
+static_vcruntime = "3.0"
+
+[dev-dependencies]
+nf-test-support.workspace = true
+
+[lints]
+workspace = true

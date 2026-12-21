@@ -91,3 +91,21 @@ fn only_versioned_copies_are_named_for_cleanup() {
     assert!(!is_versioned_copy("NeutrafiEffect.dll"));
     assert!(!is_versioned_copy("Other-0.1.0.dll"));
 }
+
+#[test]
+fn endpoint_files_use_the_bare_lower_case_guid() {
+    let data = Path::new(r"C:\ProgramData").join("Neutrafi").join("effect");
+    assert_eq!(endpoint_key(GUID), "b0a636dc-770c-42ba-b8e9-e86babf5c3f1");
+    assert_eq!(
+        live_settings_path(&data, GUID),
+        data.join("live")
+            .join("b0a636dc-770c-42ba-b8e9-e86babf5c3f1.json")
+    );
+    assert_eq!(
+        live_lock_path(&data, GUID),
+        data.join("live")
+            .join("b0a636dc-770c-42ba-b8e9-e86babf5c3f1.lock")
+    );
+    assert_eq!(effect_log_path(&data), data.join("logs").join("effect.log"));
+    assert_eq!(effect_data_dir(Path::new(r"C:\ProgramData")), data);
+}

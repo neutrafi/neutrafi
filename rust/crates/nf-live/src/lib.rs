@@ -408,6 +408,12 @@ impl LiveChain {
         self.seen_seq
     }
 
+    /// True when the chain only copies its input: the process switch is off and
+    /// its fade has ended, so a silent block needs no processing. Real-time safe.
+    pub fn is_dry(&self) -> bool {
+        self.process_mix == 0.0 && !self.process_enabled.load(Ordering::Relaxed)
+    }
+
     pub fn scratch_len(&self) -> usize {
         self.scratch.len()
     }
