@@ -5,7 +5,13 @@ import {
   subscribeDeviceChanges,
   type AudioDevice,
 } from '@/lib/outputsApi'
-import { getVolume, setVolume, subscribeVolumeChanges, type VolumeChange } from '@/lib/volumeApi'
+import {
+  getVolume,
+  setVolume,
+  subscribeVolumeChanges,
+  toggleMute as toggleMuteCommand,
+  type VolumeChange,
+} from '@/lib/volumeApi'
 import { VolumeThrottle } from '@/lib/volumeThrottle'
 
 type MasterVolumeMode = 'hardware' | 'software'
@@ -22,9 +28,12 @@ export interface MasterVolume {
   device: AudioDevice | null
   /** Why the knob is limited right now, or null when it is live. */
   reason: string | null
+  /** Whether the active output is muted. */
+  muted: boolean
   /** Why the last volume write was refused, or null after a write goes through. */
   writeError: string | null
   setValue: (percent: number) => void
+  toggleMute: () => void
 }
 
 export const SOFTWARE_INACTIVE_REASON =
@@ -47,6 +56,7 @@ export function useMasterVolume(): MasterVolume {
   const [device, setDevice] = useState<AudioDevice | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [level, setLevel] = useState<number | null>(null)
+  const [muted, setMuted] = useState(false)
   const [softwareActive, setSoftwareActive] = useState(false)
   const [draft, setDraft] = useState<number | null>(null)
   const [reportedPath, setReportedPath] = useState<string | null>(null)
@@ -82,6 +92,7 @@ export function useMasterVolume(): MasterVolume {
     const adopt = (change: VolumeChange) => {
       setReportedPath(change.path)
       setLevel(change.level)
+      setMuted(change.muted)
       if (change.deviceId !== deviceIdRef.current) {
         deviceIdRef.current = change.deviceId
         void loadDevice()
@@ -148,6 +159,23 @@ export function useMasterVolume(): MasterVolume {
     throttleRef.current.push(percent)
   }, [])
 
+  const toggleMute = useCallback(() => {
+    void toggleMuteCommand().then(
+      (change) => {
+        if (!change) return
+        setReportedPath(change.path)
+        setLevel(change.level)
+        setMuted(change.muted)
+        setWriteError(null)
+      },
+      (cause: unknown) => {
+        setWriteError(
+          `Couldn't change mute. ${cause instanceof Error ? cause.message : String(cause)}`,
+        )
+      },
+    )
+  }, [])
+
   const reported =
     level !== null
       ? percentOf(level)
@@ -166,7 +194,9 @@ export function useMasterVolume(): MasterVolume {
     path: reportedPath ?? mode,
     device,
     reason,
+    muted,
     writeError,
     setValue,
+    toggleMute,
   }
 }

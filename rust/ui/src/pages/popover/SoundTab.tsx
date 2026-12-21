@@ -131,10 +131,21 @@ export function SoundTab({
             hint=""
             className="mt-[3px]"
           />
-          {master.reason && (
-            <p className="mt-1 text-center text-[11px] leading-[14px] text-[var(--nf-color-text-tertiary)]">
-              {master.reason}
-            </p>
+          {master.muted ? (
+            <div className="mt-1 flex items-center gap-2">
+              <span className="text-[11px] leading-[14px] text-[var(--nf-color-text-tertiary)]">
+                Muted
+              </span>
+              <Button size="sm" variant="secondary" onClick={master.toggleMute}>
+                Unmute
+              </Button>
+            </div>
+          ) : (
+            master.reason && (
+              <p className="mt-1 text-center text-[11px] leading-[14px] text-[var(--nf-color-text-tertiary)]">
+                {master.reason}
+              </p>
+            )
           )}
           {master.writeError && (
             <p

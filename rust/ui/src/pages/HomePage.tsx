@@ -324,9 +324,28 @@ export function HomePage({
               hint=""
               dialClassName="w-[clamp(168px,calc(100vh-570px),236px)]"
             />
-            {master.reason && (
-              <p className="mt-1 max-w-[260px] text-center text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
-                {master.reason}
+            {master.muted ? (
+              <div className="mt-1 flex items-center gap-2">
+                <span className="text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
+                  Muted
+                </span>
+                <Button size="sm" variant="secondary" onClick={master.toggleMute}>
+                  Unmute
+                </Button>
+              </div>
+            ) : (
+              master.reason && (
+                <p className="mt-1 max-w-[260px] text-center text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
+                  {master.reason}
+                </p>
+              )
+            )}
+            {master.writeError && (
+              <p
+                role="alert"
+                className="mt-1 max-w-[260px] text-center text-[11px] leading-[14px] text-[var(--nf-color-feedback-warning)]"
+              >
+                {master.writeError}
               </p>
             )}
           </div>

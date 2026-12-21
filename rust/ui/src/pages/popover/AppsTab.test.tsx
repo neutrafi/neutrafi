@@ -57,8 +57,10 @@ function masterVolume(patch: Partial<MasterVolume> = {}): MasterVolume {
     path: 'software',
     device: null,
     reason: null,
+    muted: false,
     writeError: null,
     setValue: vi.fn(),
+    toggleMute: vi.fn(),
     ...patch,
   }
 }

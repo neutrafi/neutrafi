@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import * as api from '@/lib/api'
-import { mockSetCorrectionFault, resetMockBackend } from '@/lib/mock'
+import { mockInvoke, mockSetCorrectionFault, resetMockBackend } from '@/lib/mock'
 import { resetOutputsMock } from '@/lib/outputsApi'
 import { PopoverPage } from '../PopoverPage'
 import { outputLine } from './SoundTab'
@@ -33,6 +33,17 @@ describe('Sound tab', () => {
     fireEvent.click(await screen.findByRole('menuitemradio', { name: new RegExp(other!.name) }))
     await waitFor(async () => expect((await api.profileList()).activeId).toBe(other!.id))
     await waitFor(() => expect(chip).toHaveTextContent(other!.name))
+  })
+
+  it('shows Muted and Unmute on a muted output in the popover', async () => {
+    await mockInvoke('volume_toggle_mute')
+    render(<PopoverPage />)
+    const unmute = await screen.findByRole('button', { name: 'Unmute' })
+    expect(screen.getByText('Muted')).toBeInTheDocument()
+    fireEvent.click(unmute)
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Unmute' })).not.toBeInTheDocument(),
+    )
   })
 
   it('names the volume path on the output line', () => {

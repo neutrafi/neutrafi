@@ -72,12 +72,18 @@ export function AppsTab({
           disabled={masterDisabled}
           aria-describedby={masterReason ? masterReasonId : undefined}
           aria-label="Everything"
-          aria-valuetext={`${master.value ?? 0} percent`}
+          aria-valuetext={master.muted ? 'Muted' : `${master.value ?? 0} percent`}
           style={{ '--range-progress': `${master.value ?? 0}%` } as CSSProperties}
           onChange={(event) => master.setValue(Number(event.target.value))}
         />
-        <span className="text-right text-[13px] font-semibold tabular-nums">
-          {master.value ?? 0}%
+        <span
+          className={
+            master.muted
+              ? 'text-right text-[12px] font-semibold text-[var(--nf-color-feedback-danger)]'
+              : 'text-right text-[13px] font-semibold tabular-nums'
+          }
+        >
+          {master.muted ? 'Muted' : `${master.value ?? 0}%`}
         </span>
       </div>
 

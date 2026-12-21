@@ -66,6 +66,11 @@ export async function setVolume(level: number): Promise<VolumeChange> {
   return call<VolumeChange>('volume_set', { level })
 }
 
+/** Toggle mute on the active output. */
+export async function toggleMute(): Promise<VolumeChange> {
+  return call<VolumeChange>('volume_toggle_mute')
+}
+
 export async function getMediaKeysStatus(): Promise<MediaKeysStatus> {
   return call<MediaKeysStatus>('media_keys_status')
 }

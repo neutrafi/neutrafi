@@ -7,13 +7,20 @@ import {
   type AudioDevice,
   type OutputsState,
 } from '@/lib/outputsApi'
-import { getVolume, setVolume, subscribeVolumeChanges, type VolumeChange } from '@/lib/volumeApi'
+import {
+  getVolume,
+  setVolume,
+  subscribeVolumeChanges,
+  toggleMute,
+  type VolumeChange,
+} from '@/lib/volumeApi'
 import { SOFTWARE_INACTIVE_REASON, useMasterVolume } from './useMasterVolume'
 
 vi.mock('@/lib/volumeApi', () => ({
   getVolume: vi.fn(),
   setVolume: vi.fn(),
   subscribeVolumeChanges: vi.fn(),
+  toggleMute: vi.fn(),
 }))
 
 vi.mock('@/lib/outputsApi', () => ({
@@ -75,6 +82,9 @@ describe('useMasterVolume', () => {
     vi.mocked(setVolume)
       .mockReset()
       .mockImplementation(async (level) => change({ level }))
+    vi.mocked(toggleMute)
+      .mockReset()
+      .mockImplementation(async () => change({ muted: false }))
     vi.mocked(getOutputsState)
       .mockReset()
       .mockResolvedValue(outputs(output({})))
@@ -220,6 +230,16 @@ describe('useMasterVolume', () => {
     act(() => emitVolume(change({ level: 0.25, deviceName: 'Speakers', deviceId: 'out-2' })))
     await waitFor(() => expect(result.current.device?.name).toBe('Speakers'))
     await waitFor(() => expect(result.current.value).toBe(25))
+  })
+
+  it('reports mute and unmutes with volume_toggle_mute', async () => {
+    vi.mocked(getVolume).mockResolvedValue(change({ muted: true }))
+    const { result } = renderHook(() => useMasterVolume())
+    await waitFor(() => expect(result.current.muted).toBe(true))
+
+    act(() => result.current.toggleMute())
+    await waitFor(() => expect(toggleMute).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(result.current.muted).toBe(false))
   })
 
   it('follows software volume changes for a group', async () => {

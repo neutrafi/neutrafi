@@ -41,6 +41,7 @@
     "allow-tray-apply-profile",
     "allow-tray-open-main",
     "allow-tray-popover-hide",
-    "allow-volume-get"
+    "allow-volume-get",
+    "allow-volume-toggle-mute"
   ]
 }
