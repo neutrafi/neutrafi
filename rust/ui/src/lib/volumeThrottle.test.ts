@@ -60,13 +60,47 @@ describe('VolumeThrottle', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
-  it('does not repeat a value that was already written', async () => {
+  it('does not repeat a value when flush has nothing new', async () => {
     const sink = recorder()
     const throttle = new VolumeThrottle({ intervalMs: 30, commit: sink.commit })
     throttle.push(55)
     await throttle.flush()
-    await throttle.flush(55)
+    await throttle.flush()
     expect(sink.written).toEqual([55])
+  })
+
+  it('sends the same level again after the device changed outside the throttle', async () => {
+    const sink = recorder()
+    const throttle = new VolumeThrottle({ intervalMs: 30, commit: sink.commit })
+    throttle.push(50)
+    await throttle.flush()
+    // Volume keys moved the output to 30 without touching this throttle.
+    throttle.push(50)
+    await throttle.flush()
+    expect(sink.written).toEqual([50, 50])
+  })
+
+  it('retries a refused value and keeps writing after a rejected commit', async () => {
+    const written: number[] = []
+    let fail = true
+    const throttle = new VolumeThrottle({
+      intervalMs: 30,
+      commit: (value) => {
+        written.push(value)
+        if (fail) {
+          fail = false
+          return Promise.reject(new Error('refused'))
+        }
+        return Promise.resolve()
+      },
+    })
+    throttle.push(50)
+    await throttle.flush()
+    throttle.push(50)
+    await throttle.flush()
+    throttle.push(60)
+    await throttle.flush()
+    expect(written).toEqual([50, 50, 60])
   })
 
   it('coalesces a burst that arrives while a write is in flight', async () => {

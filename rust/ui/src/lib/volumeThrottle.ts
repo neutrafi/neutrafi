@@ -24,7 +24,6 @@ export class VolumeThrottle {
   private readonly commit: (value: number) => void | Promise<void>
   private readonly now: () => number
   private latest: number | null = null
-  private lastSent: number | null = null
   private lastWriteAt = Number.NEGATIVE_INFINITY
   private timer: ReturnType<typeof setTimeout> | null = null
   private chain: Promise<void> = Promise.resolve()
@@ -69,7 +68,7 @@ export class VolumeThrottle {
 
   /** The newest value accepted but not yet sent, for tests and diagnostics. */
   get pending(): number | null {
-    return this.latest === this.lastSent ? null : this.latest
+    return this.latest
   }
 
   private clearTimer(): void {
@@ -80,11 +79,12 @@ export class VolumeThrottle {
   }
 
   private sendLatest(): void {
-    if (this.latest === null || this.latest === this.lastSent) return
+    if (this.latest === null) return
     const value = this.latest
-    this.lastSent = value
+    this.latest = null
     this.lastWriteAt = this.now()
-    // Serialise writes so a slow device cannot reorder levels.
-    this.chain = this.chain.then(() => this.commit(value))
+    // Serialise writes so a slow device cannot reorder levels. A rejected
+    // write must not poison the chain for later writes.
+    this.chain = this.chain.then(() => this.commit(value)).catch(() => {})
   }
 }
