@@ -193,9 +193,23 @@ pub(super) fn toggle_correction(app: &AppHandle) {
     }
 }
 
+/// The dialog text and whether to offer the Permissions page for a refused
+/// start. Only the macOS System Audio Recording error adds the hint.
+pub(super) fn processing_failure(message: &str, macos: bool) -> (String, bool) {
+    let about_permission = macos && message.contains("System Audio Recording");
+    if about_permission {
+        (
+            format!("{message}\n\nNeutrafi needs System Audio Recording access to process sound."),
+            true,
+        )
+    } else {
+        (message.to_string(), false)
+    }
+}
+
 /// GLB-16 through the same `start_audio`/`stop_audio` commands the UI uses.
 /// A refused start (for example System Audio Recording denied) stays off and
-/// offers the Permissions page.
+/// offers the Permissions page; any other error shows its own text.
 pub(super) fn spawn_processing(app: &AppHandle, on: bool) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -212,22 +226,30 @@ pub(super) fn spawn_processing(app: &AppHandle, on: bool) {
             report(&app, "Couldn't stop processing.", &message);
             return;
         }
+        let (text, offer_permissions) = processing_failure(&message, cfg!(target_os = "macos"));
         let handle = app.clone();
-        app.dialog()
-            .message(format!(
-                "{message}\n\nNeutrafi needs System Audio Recording access to process sound."
-            ))
-            .title("Couldn't start processing")
-            .kind(MessageDialogKind::Warning)
-            .buttons(MessageDialogButtons::OkCancelCustom(
-                "Open Permissions".to_string(),
-                "Close".to_string(),
-            ))
-            .show(move |open| {
-                if open {
-                    open_main(&handle, Some("settings"), Some("permissions"), None);
-                }
-            });
+        if offer_permissions {
+            app.dialog()
+                .message(text)
+                .title("Couldn't start processing")
+                .kind(MessageDialogKind::Warning)
+                .buttons(MessageDialogButtons::OkCancelCustom(
+                    "Open Permissions".to_string(),
+                    "Close".to_string(),
+                ))
+                .show(move |open| {
+                    if open {
+                        open_main(&handle, Some("settings"), Some("permissions"), None);
+                    }
+                });
+        } else {
+            app.dialog()
+                .message(text)
+                .title("Couldn't start processing")
+                .kind(MessageDialogKind::Warning)
+                .buttons(MessageDialogButtons::Ok)
+                .show(|_| {});
+        }
     });
 }
 
@@ -389,3 +411,21 @@ pub(crate) fn confirm_quit(app: &AppHandle, decided: impl FnOnce(bool) + Send + 
 // ---------------------------------------------------------------------------
 // Popover
 // ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::processing_failure;
+
+    #[test]
+    fn processing_failure_offers_permissions_only_for_the_macos_permission_error() {
+        let permission = "cannot create system audio tap: macOS may be blocking System Audio Recording. Check System Settings > Privacy & Security.";
+        let (text, offer) = processing_failure(permission, true);
+        assert!(offer);
+        assert!(text.contains("Neutrafi needs System Audio Recording access to process sound."));
+        assert!(!processing_failure(permission, false).1);
+        let (text, offer) = processing_failure("another device error", true);
+        assert!(!offer);
+        assert_eq!(text, "another device error");
+        assert!(!text.contains("System Audio Recording access"));
+    }
+}
