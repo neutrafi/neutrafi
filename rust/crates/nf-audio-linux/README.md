@@ -9,8 +9,8 @@ Status: the engine, the takeover and restore contract, the sink volume, the
 application moves, the restart recovery, the crash stream pins and the dropout
 counters are in place. The tests run on WirePlumber 0.4.17 with PipeWire 1.0.5
 and WirePlumber 0.5.21 with PipeWire 1.6.12. The processing test checks the
-corrected signal on a private PipeWire. Not measured on real hardware yet. The
-desktop app does not use this crate yet; wiring it in is a separate change.
+corrected signal on a private PipeWire. The desktop app runs it as its Linux
+live engine. Not measured on real hardware yet.
 
 ## Signal path
 
@@ -200,12 +200,20 @@ metadata object.
 
 ## Dropout counters
 
-`dropout_snapshot()` returns `DropoutCounts { overloads, underruns, panics }`
-from relaxed atomics updated only on the data path. An underrun counts a
-playback block whose input is shorter than its output buffer (including an
-empty input); a panic counts one caught from the processor. `overloads` stays
-0 because PipeWire's stream API exposes no xrun or processor-overload count to
-a stream.
+`dropout_snapshot()` returns `DropoutCounts { underruns, panics }` from
+relaxed atomics updated only on the data path. An underrun counts a playback
+block whose input is shorter than its output buffer (including an empty input);
+a panic counts one caught from the processor. There is no overload count:
+PipeWire's stream API exposes no xrun or processor-overload count to a stream.
+
+Measured in the desktop app on a private PipeWire 1.6.12 (2026-12-22): idle,
+start, stop, output switches, Correction on and off, and PulseAudio clients
+joining and leaving count nothing. One underrun counts when the graph quantum
+grows while a native PipeWire client that does not set `RT_PROCESS` plays, such
+as `pw-play` or `ffplay`. Such a client runs one cycle late, so in the first
+larger cycle it hands over a block of the old size, and the rest of that block
+is silence. A device sink gets the same short block without Neutrafi, so this
+is PipeWire's behaviour for such clients, not a fault of the engine.
 
 ## Running the tests
 
