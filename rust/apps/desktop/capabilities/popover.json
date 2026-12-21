@@ -22,7 +22,6 @@
     "allow-log-ui-error",
     "allow-outputs-device-format",
     "allow-outputs-select-device",
-    "allow-outputs-set-device-volume",
     "allow-outputs-state",
     "allow-profile-create",
     "allow-profile-delete",

@@ -143,14 +143,6 @@ export async function getSoftwareVolume(): Promise<SoftwareVolumeState> {
   return { level: mockSoftwareLevel, active: false }
 }
 
-export async function setSoftwareVolume(level: number): Promise<SoftwareVolumeState> {
-  if (!Number.isFinite(level) || level < 0 || level > 1) {
-    throw new OutputsApiError('software_volume.invalid', 'Software volume must be between 0 and 1.')
-  }
-  mockSoftwareLevel = level
-  return { level, active: false }
-}
-
 /** Mute or unmute the device itself. */
 export async function setDeviceMute(id: string, muted: boolean): Promise<OutputsState> {
   const state = ensureStore()
