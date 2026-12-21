@@ -14,6 +14,7 @@ import { useSystemAudio } from '@/hooks/useSystemAudio'
 import * as api from '@/lib/api'
 import { syncExclusions } from '@/lib/appsApi'
 import { checkSummary } from '@/lib/check'
+import { subscribeOutputNotices } from '@/lib/outputsApi'
 import { correctionStatusWord } from '@/lib/correctionStatus'
 import {
   applyTargetValues,
@@ -77,6 +78,13 @@ function MainWindow() {
   const eq = useEq()
   const correction = useCorrectionStage()
   const { toast, busy } = eq
+  const [outputNotice, setOutputNotice] = useState<DockMessage | null>(null)
+  const [lastToast, setLastToast] = useState(toast)
+  if (toast !== lastToast) {
+    setLastToast(toast)
+    setOutputNotice(null)
+  }
+  const notice = outputNotice ?? toast
   const [activeTab, setActiveTab] = useState<AppTabId>(initialTab)
   const [soundView, setSoundView] = useState<'eq' | 'target'>('eq')
   const [profiles, setProfiles] = useState<ProfileSummary[]>([])
@@ -110,6 +118,21 @@ function MainWindow() {
     // Seed the live tap with the saved DAW exclusions even if the user never
     // opens the Apps page in this run.
     void syncExclusions()
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    let unlisten: (() => void) | undefined
+    void subscribeOutputNotices((message) => {
+      if (!cancelled) setOutputNotice({ text: message, tone: 'muted' })
+    }).then((off) => {
+      if (cancelled) off()
+      else unlisten = off
+    })
+    return () => {
+      cancelled = true
+      unlisten?.()
+    }
   }, [])
 
   useEffect(() => {
@@ -313,7 +336,7 @@ function MainWindow() {
         onMakeHeadphoneActive={onMakeHeadphoneActive}
         eq={eq}
         busy={busy}
-        notice={toast}
+        notice={notice}
       />
       {pendingProfile && (
         <ProfileSwitchDialog
