@@ -16,6 +16,9 @@ mod session;
 mod unknown;
 mod wave;
 
+#[cfg(test)]
+mod tests;
+
 pub use factory::{DllCanUnloadNow, DllGetClassObject};
 
 use crate::log::{EffectLog, EventLog};
