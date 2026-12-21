@@ -92,3 +92,16 @@ fn headphone_text_import_refuses_empty_names_and_unknown_formats() {
     let unknown = headphone_import_text("Hello world".to_string(), "Test Cans".to_string());
     assert!(unknown.is_err());
 }
+
+#[test]
+fn a_profile_list_change_is_announced_only_when_it_succeeded() {
+    let announced = std::cell::Cell::new(false);
+    let saved: Result<u8, &str> = announce_list_change(Ok(1), || announced.set(true));
+    assert_eq!(saved, Ok(1));
+    assert!(announced.get());
+
+    let announced = std::cell::Cell::new(false);
+    let refused: Result<u8, &str> = announce_list_change(Err("refused"), || announced.set(true));
+    assert_eq!(refused, Err("refused"));
+    assert!(!announced.get());
+}

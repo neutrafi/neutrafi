@@ -20,6 +20,18 @@ pub(super) async fn profile_get(
     offload(move || store.get(&id)).await
 }
 
+/// Run the announcement for a profile list change only when the command
+/// succeeded, so a refused save or delete leaves other windows alone.
+pub(super) fn announce_list_change<T, E>(
+    result: Result<T, E>,
+    announce: impl FnOnce(),
+) -> Result<T, E> {
+    if result.is_ok() {
+        announce();
+    }
+    result
+}
+
 #[tauri::command]
 pub(super) async fn profile_save(
     app: AppHandle,
@@ -28,6 +40,9 @@ pub(super) async fn profile_save(
 ) -> Result<Profile, CommandError> {
     let store = store.inner().clone();
     let saved = offload(move || store.save(&profile)).await;
+    let saved = announce_list_change(saved, || {
+        let _ = app.emit(tray::PROFILE_EVENT, ());
+    });
     tray::refresh(&app);
     saved
 }
@@ -44,6 +59,9 @@ pub(super) async fn profile_delete(
         store.list()
     })
     .await;
+    let list = announce_list_change(list, || {
+        let _ = app.emit(tray::PROFILE_EVENT, ());
+    });
     tray::refresh(&app);
     list
 }
@@ -96,6 +114,9 @@ pub(super) async fn profile_create(
 ) -> Result<Profile, CommandError> {
     let store = store.inner().clone();
     let created = offload(move || store.create(&profile)).await;
+    let created = announce_list_change(created, || {
+        let _ = app.emit(tray::PROFILE_EVENT, ());
+    });
     tray::refresh(&app);
     created
 }

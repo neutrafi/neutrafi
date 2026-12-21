@@ -335,6 +335,7 @@ pub async fn room_save_profile(
         };
         crate::correction_commands::emit_correction(&app, &snapshot);
     }
+    let _ = app.emit(crate::tray::PROFILE_EVENT, ());
     crate::tray::refresh(&app);
     Ok(saved)
 }

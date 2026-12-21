@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Switch } from '@/components/ui/switch'
-import { getConfig, setConfigSection } from '@/lib/configApi'
+import { getConfig, setConfigSection, subscribeConfigChanges } from '@/lib/configApi'
 import { eqOnlineSources, NO_SOURCE_REASON, type OnlineSource } from '@/lib/eqOnlineApi'
 import { Row, messageOf } from './SettingsParts'
 
@@ -19,6 +19,21 @@ export function OnlineSearchRow() {
       },
       (e: unknown) => setError(messageOf(e)),
     )
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    let unlisten: (() => void) | null = null
+    void subscribeConfigChanges((snapshot) => {
+      if (!cancelled) setEnabled(snapshot.config.eq.online_search)
+    }).then((off) => {
+      if (cancelled) off()
+      else unlisten = off
+    })
+    return () => {
+      cancelled = true
+      unlisten?.()
+    }
   }, [])
 
   const allowed = sources?.some((source) => source.allowed) ?? false
