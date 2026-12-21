@@ -23,7 +23,7 @@ Each platform applies app levels in its own way. The page tells you when a contr
 
 On Windows, the session volume also changes the app outside Neutrafi, so per-app levels are coarse. On Linux the system mixer applies a boost above 100 % itself, without Neutrafi's limiter.
 
-When Correction is off, saved levels wait and apply when you turn it on. When System Audio Recording is not allowed on macOS, the page pauses per-app levels. The master volume keeps working. See [Privacy](/docs/guide/privacy#permissions-by-platform).
+When Correction is off, saved levels wait and apply when you turn it on. When System Audio Recording is not allowed on macOS, the page pauses per-app levels. The master volume keeps working. On Windows and Linux, an app that is not playing has its level and mute disabled with a note that they start when it plays. Removing an app level returns it to 100 percent and unmuted. See [Privacy](/docs/guide/privacy#permissions-by-platform).
 
 ## Set an app's level
 
@@ -99,7 +99,7 @@ When Correction is off, saved levels wait and apply when you turn it on. When Sy
 
 ## Exclude an app from Correction
 
-Excluded apps keep their original output path. Neutrafi does not apply Correction, EQ or a per-app level to them. Use exclusions for a DAW or a tool that must hear the unprocessed signal. Exclusions are available on macOS only.
+Excluded apps keep their original output path. Neutrafi does not apply Correction, EQ or a per-app level to them. Use exclusions for a DAW or a tool that must hear the unprocessed signal. Exclusions are available on macOS only. On a Mac that cannot apply them, every exclusion control is disabled and names the reason.
 
 <Steps>
 

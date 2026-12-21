@@ -53,7 +53,7 @@ On macOS, Bit-perfect when Correction is off lets apps play straight to the outp
 
 With the switch on and Correction off, Neutrafi leaves the audio path. It stops its system-audio tap, so no processing sits between the app and the device.
 
-- The status reads <Ui>Direct to device</Ui>. The same word shows on the card and in the Correction control.
+- The status reads <Ui>Direct to device</Ui>. The same word shows on the card, in the Correction control and in the tray window.
 - App controls pause. Per-app levels, mutes and exclusions cannot change until you turn Correction on. The Apps tab in the tray window and the Apps page say so.
 - On an output without hardware volume, nothing can change the level while Neutrafi is not processing audio: it has not been started, it stepped aside, or a measurement paused it. The knob is off, and the volume keys and the phone refuse. The window and the volume display say why: the output has no volume control while Neutrafi is out of the audio path. Use the app's volume or your amplifier. On an output with hardware volume, the keys change the device. Mute still works through the output's own mute control, or while Neutrafi processes audio.
 - Turning Correction on, or turning the switch off, sets the path up again. Turning Correction on also starts system audio if it was stopped.
@@ -150,5 +150,5 @@ A change needs the `wireplumber.service` user service. If your session has none,
 The Routes & Compare and Groups views sit beside Devices. You can leave them unused.
 
 - **Routes** map channels of one device. Press <Ui>New route</Ui> to add one. A route with a left-only or right-only mode silences the other channel.
-- **Compare pair** picks exactly two routes. Press <Ui>Switch</Ui> to move between them. Each keeps its own level, the switch fades through silence for 30 ms, and Correction does not change.
+- **Compare pair** keeps up to two routes, saved as you tick them. Press <Ui>Switch</Ui> to move between them; it needs two routes and says so otherwise. Each keeps its own level, the switch fades through silence for 30 ms, and Correction does not change.
 - **Groups** play one mix on several devices. This is experimental and macOS only, and the devices must share a sample rate. Groups can be created and saved, but this build has no multi-device engine. Play and Pause stay disabled, so the page never shows a mix that reached every output.
