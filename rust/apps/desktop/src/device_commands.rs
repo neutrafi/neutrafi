@@ -106,7 +106,6 @@ pub(crate) use apps_state::apply_apps_config;
 use apps_state::apps_config_command;
 pub(crate) use apps_state::apps_state_for;
 use apps_state::build_apps_state;
-pub(crate) use apps_state::emit_apps_changed;
 #[cfg(all(target_os = "macos", test))]
 use apps_state::live_app_controls;
 use apps_state::sync_live_apps;

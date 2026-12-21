@@ -245,11 +245,16 @@ fn reading_apps_state_does_not_touch_the_settings_file() {
     };
     settings.save(&path).expect("seed settings");
     let good = fs::read_to_string(&path).expect("read good");
-    apply_app_change(&path, &service, &apps_config, |_, _, _| Ok(())).expect("read state");
+    let (state, changed) =
+        apply_app_change(&path, &service, &apps_config, |_, _, _| Ok(())).expect("read state");
+    assert!(!changed);
+    assert_eq!(state.apps.len(), 1);
     assert_eq!(fs::read_to_string(&path).unwrap(), good);
 
     fs::write(&path, "not { json").expect("corrupt settings");
-    apply_app_change(&path, &service, &apps_config, |_, _, _| Ok(())).expect("read corrupt state");
+    let (_, changed) = apply_app_change(&path, &service, &apps_config, |_, _, _| Ok(()))
+        .expect("read corrupt state");
+    assert!(!changed);
     assert_eq!(fs::read_to_string(&path).unwrap(), "not { json");
 }
 

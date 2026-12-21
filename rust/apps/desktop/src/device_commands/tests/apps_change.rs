@@ -11,7 +11,7 @@ fn spotify_service() -> DeviceService {
 fn a_changed_app_list_is_saved_and_its_state_returned() {
     let temp = TempDir::new();
     let path = temp.path.join("devices").join("apps.json");
-    let state = apply_app_change(
+    let (state, changed) = apply_app_change(
         &path,
         &spotify_service(),
         &crate::config::AppsConfig::default(),
@@ -21,6 +21,7 @@ fn a_changed_app_list_is_saved_and_its_state_returned() {
         },
     )
     .expect("change");
+    assert!(changed, "a changed list is reported once to listeners");
     assert!(state
         .apps
         .iter()
@@ -33,13 +34,14 @@ fn a_changed_app_list_is_saved_and_its_state_returned() {
 fn an_unchanged_app_list_returns_state_without_writing_a_file() {
     let temp = TempDir::new();
     let path = temp.path.join("apps.json");
-    let state = apply_app_change(
+    let (state, changed) = apply_app_change(
         &path,
         &spotify_service(),
         &crate::config::AppsConfig::default(),
         |_, _, _| Ok(()),
     )
     .expect("no-op change");
+    assert!(!changed, "an unchanged list emits no event");
     assert_eq!(state.platform, nf_devices::Platform::current().as_str());
     assert!(!path.exists(), "nothing changed, so nothing is written");
 }
@@ -109,16 +111,19 @@ fn removing_an_app_returns_it_to_unity_in_the_system_mixer() {
         true,
     )
     .expect("mute");
-    settings.save(&path).expect("save the level before removing it");
+    settings
+        .save(&path)
+        .expect("save the level before removing it");
 
     // The same change `apps_remove` makes to the saved list.
-    let state = apply_app_change(&path, &service, &apps_config, |_, settings, _| {
+    let (state, changed) = apply_app_change(&path, &service, &apps_config, |_, settings, _| {
         settings
             .apps
             .retain(|entry| !entry.identifier.eq_ignore_ascii_case("com.spotify.client"));
         Ok(())
     })
     .expect("remove");
+    assert!(changed);
 
     let process = service
         .backend()
@@ -171,16 +176,21 @@ fn removing_an_idle_app_level_does_not_apply_it_when_it_plays_again() {
         true,
     )
     .expect("mute");
-    settings.save(&path).expect("save the level before removing it");
+    settings
+        .save(&path)
+        .expect("save the level before removing it");
 
-    let state = apply_app_change(&path, &service, &apps_config, |_, settings, _| {
+    let (state, _) = apply_app_change(&path, &service, &apps_config, |_, settings, _| {
         settings
             .apps
             .retain(|entry| !entry.identifier.eq_ignore_ascii_case("com.spotify.client"));
         Ok(())
     })
     .expect("remove");
-    assert!(!state.apps.iter().any(|app| app.identifier == "com.spotify.client"));
+    assert!(!state
+        .apps
+        .iter()
+        .any(|app| app.identifier == "com.spotify.client"));
 
     // The removed saved level is gone, so a fresh session starts at unity.
     let saved = AppsSettings::load(&path).expect("saved");

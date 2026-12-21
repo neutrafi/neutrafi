@@ -362,7 +362,7 @@ pub(super) fn apply_app_change<F>(
     service: &DeviceService,
     apps_config: &crate::config::AppsConfig,
     change: F,
-) -> Result<AppsState, CommandError>
+) -> Result<(AppsState, bool), CommandError>
 where
     F: FnOnce(
         &DeviceService,
@@ -382,9 +382,9 @@ where
         }
         let state = build_apps_state(service, &settings, apps_config)?;
         settings.save(path)?;
-        return Ok(state);
+        return Ok((state, true));
     }
-    build_apps_state(service, &settings, apps_config)
+    Ok((build_apps_state(service, &settings, apps_config)?, false))
 }
 
 pub(super) async fn app_command<F>(app: AppHandle, change: F) -> Result<AppsState, CommandError>
@@ -399,13 +399,17 @@ where
 {
     let path = apps_settings_path(&app)?;
     let config = crate::config::manager(&app);
-    tauri::async_runtime::spawn_blocking(move || {
+    let (state, changed) = tauri::async_runtime::spawn_blocking(move || {
         let _guard = settings_guard();
         let apps_config = config.config().apps;
         apply_app_change(&path, service(), &apps_config, change)
     })
     .await
-    .map_err(|error| CommandError::internal(format!("apps worker failed: {error}")))?
+    .map_err(|error| CommandError::internal(format!("apps worker failed: {error}")))??;
+    if changed {
+        emit_apps_changed(&app);
+    }
+    Ok(state)
 }
 
 pub(crate) async fn apps_state_for(app: AppHandle) -> Result<AppsState, CommandError> {

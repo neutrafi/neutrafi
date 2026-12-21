@@ -215,15 +215,12 @@ pub(crate) async fn set_app_level_target(
     target: String,
     level: f32,
 ) -> Result<AppsState, CommandError> {
-    let event_app = app.clone();
-    let state = app_command(app, move |service, settings, apps_config| {
+    app_command(app, move |service, settings, apps_config| {
         require_per_app_volume(service)?;
         let identifier = resolve_app_identifier(service, settings, apps_config, &target)?;
         set_app_level(service, settings, apps_config, &identifier, level)
     })
-    .await?;
-    emit_apps_changed(&event_app);
-    Ok(state)
+    .await
 }
 
 pub(crate) async fn set_app_muted_target(
@@ -231,8 +228,7 @@ pub(crate) async fn set_app_muted_target(
     target: String,
     muted: Option<bool>,
 ) -> Result<AppsState, CommandError> {
-    let event_app = app.clone();
-    let state = app_command(app, move |service, settings, apps_config| {
+    app_command(app, move |service, settings, apps_config| {
         require_per_app_mute(service)?;
         let identifier = resolve_app_identifier(service, settings, apps_config, &target)?;
         let current = running_process(service, &identifier)
@@ -253,7 +249,5 @@ pub(crate) async fn set_app_muted_target(
             muted.unwrap_or(!current),
         )
     })
-    .await?;
-    emit_apps_changed(&event_app);
-    Ok(state)
+    .await
 }
