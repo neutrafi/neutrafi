@@ -38,6 +38,10 @@ pub fn capture_props() -> PropertiesBox {
         // WirePlumber would re-apply a volume and target saved for this node name.
         "state.restore-props" => "false",
         "state.restore-target" => "false",
+        // WirePlumber 0.4 checks the Lua boolean false, not the string
+        // "false"; a value that matches neither of its restore interests
+        // keeps the saved Neutrafi volume out of its state.
+        "device.routes" => "1",
     }
 }
 
@@ -217,13 +221,13 @@ pub fn write_props(stream: &Stream, volume: &SinkVolume) -> Result<(), LinuxAudi
 pub fn capture_listener(
     stream: &StreamRc,
     rt: Arc<Shared>,
-    on_state: impl FnMut(StreamState) + 'static,
+    on_state: impl FnMut(&Stream, StreamState) + 'static,
     on_params: impl FnMut(&Stream, u32, Option<&Pod>) + 'static,
 ) -> Result<StreamListener<()>, LinuxAudioError> {
     let (mut on_state, mut on_params) = (on_state, on_params);
     stream
         .add_local_listener_with_user_data(())
-        .state_changed(move |_, _, _, new| on_state(new))
+        .state_changed(move |stream, _, _, new| on_state(stream, new))
         .param_changed(move |stream, _, id, param| on_params(stream, id, param))
         .process(move |stream, _| capture_process(stream, &rt))
         .register()

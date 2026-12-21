@@ -5,7 +5,6 @@
 use pipewire::context::ContextRc;
 use pipewire::core::{CoreRc, PW_ID_CORE};
 use pipewire::main_loop::MainLoopRc;
-use pipewire::metadata::{Metadata, MetadataListener};
 use pipewire::node::Node;
 use pipewire::properties::{properties, PropertiesBox};
 use pipewire::registry::{Listener, RegistryRc};
@@ -36,10 +35,6 @@ pub struct Client {
     pub ml: MainLoopRc,
     pub core: CoreRc,
     pub registry: RegistryRc,
-    /// The `default` metadata, bound as soon as the registry announces it. A
-    /// registry sends its globals once per listener, so later lookups would miss it.
-    default: Rc<RefCell<Option<Metadata>>>,
-    _default_listener: Listener,
     _context: ContextRc,
 }
 
@@ -52,24 +47,10 @@ impl Client {
             .connect_rc(None)
             .expect("connect to the private PipeWire");
         let registry = core.get_registry_rc().expect("registry");
-        let default: Rc<RefCell<Option<Metadata>>> = Rc::new(RefCell::new(None));
-        let (slot, bind_from) = (default.clone(), registry.clone());
-        let listener = registry
-            .add_listener_local()
-            .global(move |global| {
-                if global.type_ == ObjectType::Metadata
-                    && global.props.and_then(|p| p.get("metadata.name")) == Some("default")
-                {
-                    *slot.borrow_mut() = bind_from.bind::<Metadata, _>(global).ok();
-                }
-            })
-            .register();
         Self {
             ml,
             core,
             registry,
-            default,
-            _default_listener: listener,
             _context: context,
         }
     }
@@ -96,32 +77,7 @@ impl Client {
 
     /// Sets `default.configured.audio.sink` to `name`, or clears it.
     pub fn set_configured(&self, name: Option<&str>) {
-        self.wait_for_default();
-        let value = name.map(|name| format!(r#"{{"name":"{name}"}}"#));
-        let proxy = self.default.borrow();
-        let proxy = proxy.as_ref().expect("default metadata is bound");
-        match &value {
-            Some(value) => proxy.set_property(
-                0,
-                "default.configured.audio.sink",
-                Some("Spa:String:JSON"),
-                Some(value),
-            ),
-            None => proxy.set_property(0, "default.configured.audio.sink", None, None),
-        }
-        self.sync();
-    }
-
-    /// Waits until the session manager has published the `default` metadata.
-    fn wait_for_default(&self) {
-        for _ in 0..100 {
-            self.sync();
-            if self.default.borrow().is_some() {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        panic!("the default metadata exists");
+        super::meta::with(|meta| meta.set_configured(name));
     }
 
     /// Creates a null sink that lives as long as this client.
@@ -147,28 +103,6 @@ impl Client {
         let _ = self.core.destroy_object(node);
         self.sync();
     }
-}
-
-/// Binds the `default` metadata of `client` and returns the proxy. The
-/// registry listener is dropped once the globals are in.
-fn snapshot_globals(client: &Client, wanted: &str) -> Option<Metadata> {
-    let found: Rc<RefCell<Option<Metadata>>> = Rc::new(RefCell::new(None));
-    let (slot, registry) = (found.clone(), client.registry.clone());
-    let wanted = wanted.to_owned();
-    let _listener: Listener = client
-        .registry
-        .add_listener_local()
-        .global(move |global| {
-            if global.type_ == ObjectType::Metadata
-                && global.props.and_then(|p| p.get("metadata.name")) == Some(wanted.as_str())
-            {
-                *slot.borrow_mut() = registry.bind::<Metadata, _>(global).ok();
-            }
-        })
-        .register();
-    client.sync();
-    client.sync();
-    found.take()
 }
 
 /// The graph as seen by a fresh client, plus the `default` metadata values.
@@ -214,13 +148,12 @@ impl Snapshot {
     }
 }
 
-/// Reads the graph and the `default` metadata through a fresh client.
+/// Reads the graph through a fresh client and the metadata through the
+/// thread's persistent default metadata handle.
 pub fn snapshot() -> Snapshot {
     let client = Client::connect();
     let snap = Rc::new(RefCell::new(Snapshot::default()));
-    let (s, registry) = (snap.clone(), client.registry.clone());
-    let keep: Rc<RefCell<Vec<(Metadata, MetadataListener)>>> = Rc::new(RefCell::new(Vec::new()));
-    let keep2 = keep.clone();
+    let s = snap.clone();
     let _listener = client
         .registry
         .add_listener_local()
@@ -248,34 +181,7 @@ pub fn snapshot() -> Snapshot {
                     }
                 }
                 ObjectType::Metadata if props.get("metadata.name") == Some("default") => {
-                    let Ok(proxy) = registry.bind::<Metadata, _>(global) else {
-                        return;
-                    };
                     s.borrow_mut().default_metadata = true;
-                    let s2 = s.clone();
-                    let listener = proxy
-                        .add_listener_local()
-                        .property(move |subject, key, _, value| {
-                            let mut snap = s2.borrow_mut();
-                            match (key, value) {
-                                (Some("target.object"), Some(value)) if subject != 0 => {
-                                    snap.targets.insert(subject, value.into());
-                                }
-                                (Some("target.object"), None) if subject != 0 => {
-                                    snap.targets.remove(&subject);
-                                }
-                                (Some(key), Some(value)) => {
-                                    snap.defaults.insert(key.into(), value.into());
-                                }
-                                (Some(key), None) => {
-                                    snap.defaults.remove(key);
-                                }
-                                (None, _) => snap.defaults.clear(),
-                            }
-                            0
-                        })
-                        .register();
-                    keep2.borrow_mut().push((proxy, listener));
                 }
                 _ => {}
             }
@@ -283,7 +189,12 @@ pub fn snapshot() -> Snapshot {
         .register();
     client.sync();
     client.sync();
-    let out = snap.borrow().clone();
+    let mut out = snap.borrow().clone();
+    super::meta::with(|meta| {
+        let (defaults, targets) = meta.snapshot();
+        out.defaults = defaults;
+        out.targets = targets;
+    });
     out
 }
 
@@ -497,16 +408,7 @@ impl Client {
     /// Pins a node's stream to a `target.object` value, or unpins it: what
     /// pactl's move does through the default metadata.
     pub fn set_target(&self, subject: u32, value: Option<&str>) {
-        self.wait_for_default();
-        let proxy = self.default.borrow();
-        let proxy = proxy.as_ref().expect("default metadata is bound");
-        match value {
-            Some(value) => {
-                proxy.set_property(subject, "target.object", Some("Spa:Id"), Some(value))
-            }
-            None => proxy.set_property(subject, "target.object", None, None),
-        }
-        self.sync();
+        super::meta::with(|meta| meta.set_target(subject, value));
     }
 }
 

@@ -17,6 +17,7 @@ pub type OnChange = Box<dyn Fn(SinkVolume) + Send>;
 pub struct Link {
     level: Level,
     on_change: Option<OnChange>,
+    settling: bool,
 }
 
 impl Link {
@@ -24,7 +25,24 @@ impl Link {
         Self {
             level: Level::default(),
             on_change,
+            settling: false,
         }
+    }
+
+    /// Ignores the sink's reports until the new stream has its volume back.
+    pub fn begin_settle(&mut self) {
+        self.settling = true;
+    }
+
+    /// Writes the last known volume onto a reconnected sink stream and starts
+    /// listening for the user's changes again. Loop thread only.
+    pub fn end_settle(&mut self, stream: &Stream) {
+        if let Some(volume) = self.level.known() {
+            if let Err(err) = write_props(stream, volume) {
+                tracing::warn!(%err, "could not restore the neutrafi sink volume");
+            }
+        }
+        self.settling = false;
     }
 }
 
@@ -36,6 +54,9 @@ pub fn on_param(link: &RefCell<Link>, stream: &Stream, id: u32, param: Option<&P
     let Some(props) = param.and_then(|pod| read_props(pod.as_bytes())) else {
         return;
     };
+    if link.borrow().settling {
+        return;
+    }
     let report = link.borrow_mut().level.report(props);
     let Some(volume) = report else {
         return;

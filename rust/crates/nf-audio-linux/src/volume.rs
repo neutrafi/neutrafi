@@ -122,6 +122,11 @@ impl Level {
         true
     }
 
+    /// The last value the sink was set to or reported, once known.
+    pub fn known(&self) -> Option<&SinkVolume> {
+        self.known.as_ref()
+    }
+
     /// Merges a report from the sink. Returns the new volume when it is a
     /// change the user made, and `None` for an echo of what the engine set,
     /// for an unchanged value, or while the sink is not yet known.

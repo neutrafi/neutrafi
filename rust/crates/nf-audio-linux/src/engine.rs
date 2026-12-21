@@ -6,6 +6,7 @@
 //! atomics.
 
 mod apps;
+mod recover;
 mod sink_volume;
 
 use crate::conn::{Change, Conn, Defaults};
@@ -92,6 +93,12 @@ struct State {
     live: bool,
     /// True between a restarted session manager and the engine's re-takeover.
     recovering: bool,
+    /// True while the reconnected capture stream still has to publish the
+    /// default again and finish the restart recovery.
+    pending_reclaim: bool,
+    /// Set while a new capture stream waits to be streaming before its Props
+    /// are written back.
+    volume_rewrite: bool,
     stopping: bool,
     stopped: Rc<Cell<bool>>,
     capture: Option<StreamRc>,
@@ -198,7 +205,9 @@ fn start(
     state: &Rc<RefCell<State>>,
     watch: &Rc<RefCell<Watch>>,
 ) -> Result<Listeners, LinuxAudioError> {
-    let listeners = state.borrow_mut().take_over(conn.ml.clone(), watch)?;
+    let listeners = state
+        .borrow_mut()
+        .take_over(conn.ml.clone(), state.clone(), watch)?;
     let timer = {
         let (watch, ml) = (watch.clone(), conn.ml.clone());
         conn.ml.loop_().add_timer(move |_| {
@@ -232,18 +241,27 @@ fn on_change(state: &Rc<RefCell<State>>, change: Change) {
     if st.stopping {
         return;
     }
+    if change == Change::DefaultsGone {
+        if st.live {
+            st.recovering = true;
+        }
+        return;
+    }
     match change {
         Change::Configured(Some(name)) if name != SINK_NODE_NAME && !st.recovering => {
             st.follow(name);
         }
         Change::Configured(_) | Change::DefaultsGone | Change::DefaultsBack => {}
         Change::SinkRemoved(name) => {
-            if st.target.as_deref() == Some(name.as_str()) {
+            if !st.recovering && st.target.as_deref() == Some(name.as_str()) {
                 let next = choose_target(&st.graph.borrow(), None);
                 st.retarget(next);
             }
         }
-        Change::SinkAdded(name) if name == SINK_NODE_NAME => st.reconcile_all(),
+        Change::SinkAdded(name) if name == SINK_NODE_NAME => {
+            st.reapply_moves();
+            st.reconcile_all();
+        }
         Change::SinkAdded(_) => {}
         Change::Stream(id) => st.reconcile(id),
         Change::StreamRemoved(id) => st.forget(id),
@@ -296,6 +314,8 @@ impl State {
             moves: BTreeMap::new(),
             live: false,
             recovering: false,
+            pending_reclaim: false,
+            volume_rewrite: false,
             stopping: false,
             stopped: Rc::new(Cell::new(false)),
             capture: None,
@@ -311,6 +331,7 @@ impl State {
     fn take_over(
         &mut self,
         ml: MainLoopRc,
+        state: Rc<RefCell<State>>,
         watch: &Rc<RefCell<Watch>>,
     ) -> Result<Listeners, LinuxAudioError> {
         let graph = self.graph.clone();
@@ -359,10 +380,16 @@ impl State {
         let capture_listener = {
             let (watch, ml, running) = (watch.clone(), ml.clone(), self.running.clone());
             let volume = self.volume.clone();
+            let state = state.clone();
             capture_listener(
                 &capture,
                 self.shared.clone(),
-                move |new| on_stream_state(&watch, &ml, &running, Side::Capture, new),
+                move |stream, new| {
+                    on_stream_state(&watch, &ml, &running, Side::Capture, &new);
+                    if let Ok(mut state) = state.try_borrow_mut() {
+                        state.on_capture_state(stream, new);
+                    }
+                },
                 move |stream, id, param| sink_volume::on_param(&volume, stream, id, param),
             )?
         };
@@ -375,7 +402,7 @@ impl State {
                 &playback,
                 Render::new(processor, f64::from(rate)),
                 self.shared.clone(),
-                move |new| on_stream_state(&watch, &ml, &running, Side::Playback, new),
+                move |new| on_stream_state(&watch, &ml, &running, Side::Playback, &new),
             )?
         };
         // Playback first, so it is active before capture triggers it.
@@ -396,23 +423,6 @@ impl State {
         self.running.store(true, Ordering::Release);
         self.reconcile_all();
         Ok(())
-    }
-
-    /// After a restart of the session manager: Neutrafi is the default again,
-    /// the moves are written to the new metadata, and the streams are checked.
-    /// The restore file keeps the output the user had before the takeover.
-    fn reclaim(&mut self) {
-        self.recovering = false;
-        if self.stopping {
-            return;
-        }
-        if self.graph.borrow().configured_name().as_deref() != Some(SINK_NODE_NAME) {
-            if let Err(err) = self.defaults.write_configured(Some(SINK_NODE_NAME)) {
-                tracing::warn!(%err, "could not make neutrafi the default again");
-            }
-        }
-        self.reapply_moves();
-        self.reconcile_all();
     }
 
     /// The user picked another output, or Neutrafi did: that sink becomes the
@@ -578,14 +588,14 @@ fn on_stream_state(
     ml: &MainLoopRc,
     running: &AtomicBool,
     side: Side,
-    new: StreamState,
+    new: &StreamState,
 ) {
     let mut watch = watch.borrow_mut();
     match new {
         StreamState::Error(message) => {
             running.store(false, Ordering::Release);
             if !watch.done {
-                watch.error = Some(LinuxAudioError::PipeWire(message));
+                watch.error = Some(LinuxAudioError::PipeWire(message.clone()));
                 watch.done = true;
                 ml.quit();
             }

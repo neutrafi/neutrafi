@@ -2,9 +2,12 @@
 //! socket in a temp folder, with two fake sinks, and kills them on drop, also
 //! after a panic. WirePlumber 0.4 (Ubuntu 24.04) exits without a session bus.
 
+use pipewire::types::ObjectType;
+use std::cell::RefCell;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -16,6 +19,7 @@ static NEXT: AtomicU32 = AtomicU32::new(0);
 pub struct Pipe {
     dir: PathBuf,
     children: Vec<(&'static str, Child)>,
+    wp04: bool,
     _serial: MutexGuard<'static, ()>,
 }
 
@@ -47,6 +51,7 @@ pub fn start() -> Option<Pipe> {
     let mut pipe = Pipe {
         dir: dir.clone(),
         children: Vec::new(),
+        wp04: wireplumber_is_04(),
         _serial: serial,
     };
     let pipewire = Command::new("pipewire")
@@ -104,6 +109,9 @@ impl Pipe {
             let _ = child.kill();
             let _ = child.wait();
         }
+        if self.wp04 {
+            reset_node_ports();
+        }
         let runtime = self.dir.join("run");
         let state = self.dir.join("state");
         let config = self.dir.join("config");
@@ -116,6 +124,94 @@ impl Pipe {
             .expect("spawn the restarted wireplumber");
         self.children.push(("wireplumber", wireplumber));
     }
+}
+
+/// WirePlumber 0.4 does not finish activating an item whose node already has
+/// ports configured with the same format: the format request changes nothing,
+/// so no ports-changed event arrives and the policy waits forever. Give every
+/// existing audio node a different valid port configuration before the new
+/// manager starts, so its configure request changes the ports again.
+fn reset_node_ports() {
+    use pipewire::spa::param::audio::{AudioFormat, AudioInfoRaw};
+    use pipewire::spa::pod::{serialize::PodSerializer, Object, Pod, Property, Value};
+    use pipewire::spa::utils::Id;
+    let client = super::client::Client::connect();
+    let found: Rc<RefCell<Vec<(pipewire::node::Node, String)>>> = Rc::new(RefCell::new(Vec::new()));
+    let (slot, registry) = (found.clone(), client.registry.clone());
+    let listener = client
+        .registry
+        .add_listener_local()
+        .global(move |global| {
+            if global.type_ != ObjectType::Node {
+                return;
+            }
+            let Some(props) = global.props else { return };
+            let class = props.get("media.class").unwrap_or_default();
+            if !class.starts_with("Stream/") && !class.starts_with("Audio/") {
+                return;
+            }
+            if let Ok(node) = registry.bind::<pipewire::node::Node, _>(global) {
+                slot.borrow_mut().push((node, class.to_owned()));
+            }
+        })
+        .register();
+    client.sync();
+    client.sync();
+    let mut info = AudioInfoRaw::new();
+    info.set_format(AudioFormat::F32P);
+    info.set_rate(48_000);
+    info.set_channels(2);
+    let mut position = [0; pipewire::spa::param::audio::MAX_CHANNELS];
+    position[0] = pipewire::spa::sys::SPA_AUDIO_CHANNEL_FL;
+    position[1] = pipewire::spa::sys::SPA_AUDIO_CHANNEL_FR;
+    info.set_position(position);
+    let format = Value::Object(Object {
+        type_: pipewire::spa::sys::SPA_TYPE_OBJECT_Format,
+        id: pipewire::spa::sys::SPA_PARAM_Format,
+        properties: info.into(),
+    });
+    for (node, class) in found.borrow().iter() {
+        let direction = if class.contains("Output") || class.contains("Source") {
+            1
+        } else {
+            0
+        };
+        let value = Value::Object(Object {
+            type_: pipewire::spa::sys::SPA_TYPE_OBJECT_ParamPortConfig,
+            id: pipewire::spa::sys::SPA_PARAM_PortConfig,
+            properties: vec![
+                Property::new(
+                    pipewire::spa::sys::SPA_PARAM_PORT_CONFIG_direction,
+                    Value::Id(Id(direction)),
+                ),
+                Property::new(
+                    pipewire::spa::sys::SPA_PARAM_PORT_CONFIG_mode,
+                    Value::Id(Id(
+                        pipewire::spa::sys::SPA_PARAM_PORT_CONFIG_MODE_passthrough,
+                    )),
+                ),
+                Property::new(
+                    pipewire::spa::sys::SPA_PARAM_PORT_CONFIG_monitor,
+                    Value::Bool(true),
+                ),
+                Property::new(
+                    pipewire::spa::sys::SPA_PARAM_PORT_CONFIG_control,
+                    Value::Bool(false),
+                ),
+                Property::new(
+                    pipewire::spa::sys::SPA_PARAM_PORT_CONFIG_format,
+                    format.clone(),
+                ),
+            ],
+        });
+        let (cursor, _) = PodSerializer::serialize(std::io::Cursor::new(Vec::new()), &value)
+            .expect("port config pod");
+        let bytes = cursor.into_inner();
+        let pod = Pod::from_bytes(&bytes).expect("pod");
+        node.set_param(pipewire::spa::param::ParamType::PortConfig, 0, pod);
+    }
+    client.sync();
+    drop(listener);
 }
 
 impl Drop for Pipe {
@@ -149,6 +245,14 @@ pub fn wait_for(timeout: Duration, mut check: impl FnMut() -> bool) -> Option<()
         std::thread::sleep(Duration::from_millis(50));
     }
     check().then_some(())
+}
+
+fn wireplumber_is_04() -> bool {
+    Command::new("wireplumber")
+        .arg("--version")
+        .output()
+        .map(|out| String::from_utf8_lossy(&out.stdout).contains(" 0.4."))
+        .unwrap_or(false)
 }
 
 fn tools_present() -> Result<(), String> {

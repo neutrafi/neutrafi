@@ -5,5 +5,6 @@
 
 pub mod client;
 pub mod loopback;
+pub mod meta;
 pub mod pipe;
 pub mod session;

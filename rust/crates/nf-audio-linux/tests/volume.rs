@@ -139,3 +139,84 @@ fn start_mirrors_the_device_volume_and_leaves_the_device_alone() {
     );
     session.stop();
 }
+
+#[test]
+fn a_saved_neutrafi_volume_does_not_reset_the_sink_or_the_device() {
+    let Some(pipe) = pipe::start() else { return };
+    wait_for_sinks();
+    let state = pipe.dir().join("state/wireplumber");
+    std::fs::create_dir_all(&state).expect("state folder");
+    std::fs::write(
+        state.join("restore-stream"),
+        "[restore-stream]\n\
+Audio/Sink:media.name:neutrafi:channelMap=FL;FR;\n\
+Audio/Sink:media.name:neutrafi:channelVolumes=0.30000001192093;0.30000001192093;\n\
+Audio/Sink:media.name:neutrafi:mute=false\n\
+Audio/Sink:media.name:neutrafi:volume=1.0\n",
+    )
+    .expect("saved state");
+    let client = Client::connect();
+    client.set_node_volume("fake-speakers", &[0.8, 0.8], false);
+    let device = VolumeWatch::new("fake-speakers").expect("device");
+    pipe::wait_for(Duration::from_secs(5), || {
+        device
+            .current()
+            .is_some_and(|(volumes, _)| volumes.iter().all(|v| (v - 0.8).abs() < 1e-3))
+    })
+    .expect("device at 0.8");
+
+    let (tx, rx) = mpsc::channel();
+    let mut options = options(&pipe);
+    options.on_sink_volume = Some(Box::new(move |volume| {
+        let _ = tx.send(volume);
+    }));
+    let session = LinuxAudioSession::start(Box::new(common::session::Gain(1.0)), options)
+        .expect("start the session");
+    std::thread::sleep(Duration::from_millis(1200));
+    let sink = VolumeWatch::new("neutrafi")
+        .expect("sink")
+        .current()
+        .expect("sink volume");
+    let device = device.current().expect("device volume");
+    assert!(
+        sink.0.iter().all(|v| (v - 0.8).abs() < 1e-3),
+        "the sink showed the saved 0.3: {sink:?}"
+    );
+    assert!(
+        device.0.iter().all(|v| (v - 0.8).abs() < 1e-3),
+        "the device moved to {device:?}"
+    );
+    let reports: Vec<SinkVolume> = rx.try_iter().collect();
+    assert!(reports.is_empty(), "the saved volume reported {reports:?}");
+    session.stop();
+}
+
+#[test]
+fn wireplumber_does_not_save_the_neutrafi_sink_props() {
+    let Some(pipe) = pipe::start() else { return };
+    wait_for_sinks();
+    let (session, rx) = session_with_callback(&pipe);
+    Client::connect().set_node_volume("neutrafi", &[0.3, 0.3], false);
+    expect_report(&rx, &[0.3, 0.3], false);
+    std::thread::sleep(Duration::from_millis(1400));
+    let state = pipe.dir().join("state/wireplumber");
+    if let Ok(entries) = std::fs::read_dir(&state) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if matches!(
+                path.file_name().and_then(|name| name.to_str()),
+                Some("restore-stream" | "stream-properties")
+            ) {
+                let text = std::fs::read_to_string(&path).unwrap_or_default();
+                let sink_saved = text.contains("Audio/Sink:media.name:neutrafi")
+                    || text.contains("Audio/Sink:node.name:neutrafi");
+                assert!(
+                    !sink_saved,
+                    "{} saved the Neutrafi sink: {text}",
+                    path.display()
+                );
+            }
+        }
+    }
+    session.stop();
+}
