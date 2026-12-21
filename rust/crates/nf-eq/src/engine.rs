@@ -174,13 +174,8 @@ impl EqEngine {
                 channels: self.channels,
             });
         }
-        if !self.settings.enabled || self.stages.is_empty() {
-            if self.settings.enabled && self.preamp_linear != 1.0 {
-                for sample in samples.iter_mut() {
-                    let value = finalize_sample(f64::from(*sample) * self.preamp_linear);
-                    *sample = value;
-                }
-            }
+        // Nothing to apply: the samples stay bit-identical.
+        if !self.settings.enabled || (self.stages.is_empty() && self.preamp_linear == 1.0) {
             return Ok(());
         }
 

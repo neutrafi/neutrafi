@@ -125,6 +125,38 @@ fn preamp_only_processing_scales_samples_without_stages() {
 }
 
 #[test]
+fn preamp_only_boost_is_clipped_and_counted() {
+    let eq = GlobalEq {
+        preamp_db: 6.0,
+        ..GlobalEq::default()
+    };
+    let mut engine = engine(eq);
+    let mut samples = [0.8_f32, -0.8, 1.0, -1.0];
+    engine.process_interleaved(&mut samples).unwrap();
+    assert_eq!(samples, [1.0, -1.0, 1.0, -1.0]);
+    assert_eq!(engine.clipped_samples(), 4);
+}
+
+#[test]
+fn preamp_only_sanitizes_non_finite_inputs_and_unity_stays_bit_exact() {
+    let mut boosted = engine(GlobalEq {
+        preamp_db: -6.0,
+        ..GlobalEq::default()
+    });
+    let mut samples = [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 1e-40];
+    boosted.process_interleaved(&mut samples).unwrap();
+    assert_eq!(samples, [0.0, 0.0, 0.0, 0.0]);
+    assert_eq!(boosted.clipped_samples(), 0);
+
+    let mut unity = engine(GlobalEq::default());
+    let mut exact = [f32::NAN, 1.5, -2.0, 0.25];
+    let before = exact;
+    unity.process_interleaved(&mut exact).unwrap();
+    assert_eq!(exact.map(f32::to_bits), before.map(f32::to_bits));
+    assert_eq!(unity.clipped_samples(), 0);
+}
+
+#[test]
 fn buffer_length_must_match_channel_count() {
     let mut engine = engine(GlobalEq::default());
     let mut odd = [0.1_f32, 0.2, 0.3];
