@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- On Linux with PipeWire, Correction runs live. Neutrafi adds a Neutrafi output, makes it the default, moves playing apps into it and passes the sound on to the output you chose. Quitting or stopping puts the default output and the apps back; after a crash, the next start does.
+- On Linux, the system volume and mute, and the Neutrafi output's own slider, set the volume of the real output. The sound is never scaled twice.
+- Room measurement works on Linux with PipeWire.
+- Settings › Diagnostics shows underruns and panics on Linux. PipeWire reports no overloads, so that count is left out instead of showing 0.
 - The tray window has Sound, Apps and Device tabs. Apps is a small mixer with the master volume and a level and mute for each app; Device picks the output and shows its rate, bit depth and buffer.
 - Outputs shows the signal path of the output in use, from the app to the device, with Format controls for sample rate, buffer size and bit depth in that card and in each other output's Format section. They change the device on macOS and Linux; Windows shows them read-only and opens its Sound settings. A bit-depth change asks first. On Linux every Format change asks first, because Neutrafi saves it as a WirePlumber rule and restarts the sound server; Default removes Neutrafi's setting, and an output that is not an ALSA device (such as Bluetooth) shows them read-only with the reason.
 - On macOS, Bit-perfect when Correction is off (in the signal path card, or `bit_perfect_when_off` under `[outputs]`) takes Neutrafi out of the audio path while Correction is off. The status reads Direct to device and app controls pause. On an output without hardware volume, the volume keys change nothing and say why.
@@ -112,6 +116,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- An output without a hardware volume control on Linux or Windows shows System volume, and the signal path says that the system mixer changes the samples. It used to say Hardware volume.
+- Pressing Next on the output step of setup marks Choose your output as done on the Home checklist.
+- Setup and Settings › Permissions say that Linux asks no permission for system audio.
+- An Equalizer APO preamp line followed by other text is refused, instead of read as the preamp alone with the rest lost.
 - Finishing, leaving or discarding a measurement on the desktop now reaches every joined phone, which leaves the old step and says that the measurement ended.
 - A Profile, volume or Correction change from the phone updates Home, the tray, its window and other phones at once.
 - After a desktop restart, a resumed phone measurement finds the positions it had already measured and continues at the next one.
