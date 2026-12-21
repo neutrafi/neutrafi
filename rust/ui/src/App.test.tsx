@@ -5,7 +5,26 @@ import App from './App'
 import * as api from './lib/api'
 import { getConfig } from './lib/configApi'
 import { resetMockBackend } from './lib/mock'
+import { seedProfiles } from './lib/profiles'
+import { addMonths } from './lib/reminder'
 import { STORAGE_KEY } from './lib/theme'
+import type { Profile } from './types'
+
+function roomProfile(id: string, name: string, monthsAgo: number): Profile {
+  const base = structuredClone(seedProfiles()[0])
+  if (base.correction.mode !== 'room') throw new Error('expected a room seed profile')
+  base.id = id
+  base.name = name
+  base.provenance = [
+    {
+      source: base.correction.path,
+      licence: 'user-supplied measurement; source terms apply',
+      retrievedAt: addMonths(new Date(), -monthsAgo).toISOString(),
+      sha256: 'a'.repeat(64),
+    },
+  ]
+  return base
+}
 
 describe('App', () => {
   beforeEach(() => {
@@ -197,6 +216,25 @@ describe('App', () => {
     await waitFor(async () => expect((await api.getCorrection()).settings.enabled).toBe(false))
     await waitFor(() => expect(toggle).toBeDisabled())
     window.history.replaceState({}, '', '/')
+  })
+
+  it('updates the re-measure reminder when the profile switches on Home', async () => {
+    const user = userEvent.setup()
+    window.localStorage.removeItem('neutrafi.reminderSnoozedUntil')
+    const oldRoom = roomProfile('old-room', 'Old room', 4)
+    const newRoom = roomProfile('new-room', 'New room', 1)
+    await api.profileSave(oldRoom)
+    await api.profileSave(newRoom)
+    await api.profileActivate(oldRoom.id)
+    render(<App />)
+
+    expect(await screen.findByTestId('re-measure-notice')).toHaveTextContent('Old room')
+
+    await user.click(screen.getByTestId('profile-chip'))
+    await user.click(await screen.findByRole('menuitemradio', { name: /New room/ }))
+    await waitFor(() => expect(screen.getByTestId('profile-chip')).toHaveTextContent('New room'))
+
+    expect(screen.queryByTestId('re-measure-notice')).not.toBeInTheDocument()
   })
 
   it('persists appearance in the config file and keeps a first-paint cache', async () => {

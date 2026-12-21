@@ -44,6 +44,7 @@ interface HomePageProps {
   targetPreset: TargetPresetId
   profileName: string
   profileMeta: string
+  profileId?: string | null
   onTabChange: (tab: AppTabId) => void
   sampleRate: number
 }
@@ -114,6 +115,7 @@ export function HomePage({
   targetPreset,
   profileName,
   profileMeta,
+  profileId,
   onTabChange,
 }: HomePageProps) {
   const { bypassed } = useCorrection()
@@ -128,17 +130,21 @@ export function HomePage({
   const room = useMemo(() => loadRoomProfile(), [])
   const roomOk = room !== null && !room.stale
   // The re-measure reminder reads the measurement date off the profile
-  // document; this page receives only its display name.
-  const [activeProfile, setActiveProfile] = useState<Profile | null>(null)
+  // document; re-read it when the active profile changes and drop late answers.
+  const [loadedProfile, setLoadedProfile] = useState<{
+    profileId: string | null | undefined
+    profile: Profile
+  } | null>(null)
   useEffect(() => {
     let cancelled = false
     void (async () => {
       try {
         const list = await api.profileList()
+        if (cancelled) return
         const id = list.activeId
         if (!id) return
         const profile = await api.profileGet(id)
-        if (!cancelled) setActiveProfile(profile)
+        if (!cancelled) setLoadedProfile({ profileId, profile })
       } catch {
         // No profile document: nothing to remind about.
       }
@@ -146,7 +152,9 @@ export function HomePage({
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [profileId])
+  const activeProfile =
+    loadedProfile && loadedProfile.profileId === profileId ? loadedProfile.profile : null
   const [chartBox, chartHeight] = useBoxHeight<HTMLDivElement>(220)
   const activePath = volumePathLabel(master.path)
 

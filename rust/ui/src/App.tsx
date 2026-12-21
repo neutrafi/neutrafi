@@ -451,6 +451,7 @@ function MainShell({
           targetPreset={targetPreset}
           profileName={profile.name}
           profileMeta={profile.meta}
+          profileId={activeProfile?.id ?? null}
           onTabChange={onTabChange}
           sampleRate={snapshot.sampleRate}
         />
