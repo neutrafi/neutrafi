@@ -67,6 +67,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- While the output is muted, Home and the menu bar window show Muted with an Unmute button.
+- On an output without its own volume, nothing changes the level while Neutrafi is not processing audio, also when it was never started. The knob is off and says why, and the volume keys and the phone refuse.
+- On macOS, Home says when the volume keys no longer reach Neutrafi because macOS needs Accessibility allowed again, which happens after an update.
 - The plugin's Bypass is now the host's bypass parameter, so a DAW's own bypass button uses Neutrafi's bit-exact pass-through.
 - Headphone correction files may boost and cut up to ±20 dB, was +6 / −12 dB. Room correction limits are unchanged.
 - The phone feature is called Remote everywhere.
@@ -109,6 +112,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- On macOS, the volume keys and the knob no longer report an error when a device rounds the level to its own steps, as many USB outputs do.
+- On macOS, outputs that only have a volume per channel are controlled directly instead of counting as outputs without a volume.
+- The knob, the menu bar, the phone and Night follow volume and mute changes made outside Neutrafi, such as Control Centre, on macOS and Windows.
+- After an output switch, the master knob shows and changes the new output instead of the old one.
+- Setting the same volume again after another change is no longer ignored, and one refused change no longer blocks the ones after it. Home shows why a change was refused.
 - A `neutrafi` command that gets no answer within 30 s says to answer any dialog on the computer and try again, instead of printing a raw socket error.
 - Settings › Privacy says a measurement keeps each position's impulse response, not the raw microphone recording, and for how long.
 - Errors that were hidden now show, with Retry where it helps: an EQ that fails to load blocks the editor, and EQ library loads, Compare, the startup profile load, the shortcuts list, the app picker, the popover profile switch, volume changes and Correction faults say what went wrong. Permissions and Privacy show Unknown or Unavailable instead of Checking forever.
