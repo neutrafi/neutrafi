@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppearanceProvider } from '@/components/AppearanceProvider'
 import * as api from '@/lib/api'
 import { ApiError } from '@/lib/api'
-import { resetMockBackend } from '@/lib/mock'
+import { resetMockBackend, resetOutputsMock } from '@/lib/mock'
+import { getOutputsState, selectOutput } from '@/lib/outputsApi'
 import {
   DRAFT_STORAGE_KEY,
   createDraft,
@@ -28,7 +29,11 @@ vi.mock('@/lib/roomApi', async (importOriginal) => {
 })
 
 const PROFILE_ID = 'room-test'
-const draft = createDraft({ id: 'survey-verify' })
+const initialDraft = createDraft({ id: 'survey-verify' })
+const draft = {
+  ...initialDraft,
+  setup: { ...initialDraft.setup, output: 'Main Output', outputUid: 'out-main' },
+}
 
 function savedProfile(patch: Partial<SavedRoomProfile> = {}): SavedRoomProfile {
   return {
@@ -125,6 +130,7 @@ async function goToCheck(user: ReturnType<typeof userEvent.setup>) {
 beforeEach(async () => {
   window.localStorage.clear()
   resetMockBackend()
+  resetOutputsMock()
   vi.mocked(roomApi.verifyPosition).mockReset()
   vi.mocked(roomApi.roomRedesign).mockReset()
   const actual = await vi.importActual<typeof import('@/lib/roomApi')>('@/lib/roomApi')
@@ -204,6 +210,45 @@ describe('Verify at your seat', () => {
     await user.click(await screen.findByRole('button', { name: 'Start' }))
     await waitFor(() => expect(screen.queryByTestId('verify-blockers')).toBeNull())
     expect(screen.getByTestId('survey-primary')).toBeEnabled()
+  })
+
+  it('offers one button to play on the measured output when another output is active', async () => {
+    const user = userEvent.setup()
+    await saveRoom()
+    await api.profileActivate(PROFILE_ID)
+    await api.startAudio()
+    await selectOutput('out-hdmi')
+    const outputs = await getOutputsState()
+    const active = outputs.devices.find((device) => device.id === outputs.activeOutputId)!
+    vi.mocked(roomApi.verifyPosition).mockResolvedValue({ verification: verification('pass') })
+
+    renderVerify()
+    await goToCheck(user)
+    expect(await screen.findByTestId('verify-blockers')).toHaveTextContent(
+      `Sound plays on ${active.name}, but this room was measured on Main Output.`,
+    )
+    expect(screen.getByTestId('survey-primary')).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Use Main Output' }))
+    await waitFor(() => expect(screen.queryByTestId('verify-blockers')).toBeNull())
+    expect((await getOutputsState()).activeOutputId).toBe('out-main')
+    expect(screen.getByTestId('survey-primary')).toBeEnabled()
+  })
+
+  it('says when the measured output is not connected, with no fix button', async () => {
+    const user = userEvent.setup()
+    await saveRoom()
+    await api.profileActivate(PROFILE_ID)
+    await api.startAudio()
+    resetOutputsMock('mac', 'missing')
+
+    renderVerify()
+    await goToCheck(user)
+    expect(await screen.findByTestId('verify-blockers')).toHaveTextContent(
+      'Main Output is not connected. Connect it to check this room.',
+    )
+    expect(screen.queryByRole('button', { name: /^Use Main Output$/ })).toBeNull()
+    expect(screen.queryByTestId('verify-fix-output')).toBeNull()
+    expect(screen.getByTestId('survey-primary')).toBeDisabled()
   })
 
   it('offers Measure again and Check again when the check measures worse', async () => {

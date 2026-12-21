@@ -126,15 +126,17 @@ export function VerifyCheckStep({
                     className="flex flex-wrap items-center gap-2 text-[12px] leading-[18px]"
                   >
                     <span className="min-w-0 flex-1">{blocker.text}</span>
-                    <Button
-                      size="xs"
-                      variant="secondary"
-                      disabled={check.fixing !== null}
-                      onClick={() => void check.fix(blocker)}
-                      data-testid={`verify-fix-${blocker.kind}`}
-                    >
-                      {check.fixing === blocker.kind ? 'Working…' : blocker.label}
-                    </Button>
+                    {blocker.action && blocker.label ? (
+                      <Button
+                        size="xs"
+                        variant="secondary"
+                        disabled={check.fixing !== null}
+                        onClick={() => void check.fix(blocker)}
+                        data-testid={`verify-fix-${blocker.kind}`}
+                      >
+                        {check.fixing === blocker.kind ? 'Working…' : blocker.label}
+                      </Button>
+                    ) : null}
                   </li>
                 ))}
               </ul>

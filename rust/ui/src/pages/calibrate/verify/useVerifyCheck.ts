@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import * as api from '@/lib/api'
 import { ApiError } from '@/lib/api'
 import { measureErrorCopy } from '@/lib/measureApi'
+import { getOutputsState, selectOutput } from '@/lib/outputsApi'
 import { normalizeRoomTarget } from '@/lib/roomTargets'
 import { adaptDesign } from '@/lib/roomApiAdapt'
 import { cancelSurveyCapture, roomRedesign, verifyPosition } from '@/lib/roomApi'
@@ -14,10 +15,10 @@ import {
 } from '@/lib/survey'
 
 interface VerifyBlocker {
-  kind: 'profile' | 'correction' | 'bypass' | 'audio'
-  action: 'start' | 'restart'
+  kind: 'profile' | 'correction' | 'bypass' | 'audio' | 'output'
+  action: 'start' | 'restart' | 'select' | null
   text: string
-  label: string
+  label: string | null
 }
 
 export interface VerifyCheckState {
@@ -36,8 +37,15 @@ export interface VerifyCheckState {
 }
 
 /** Read what must be true before a sweep measures the saved Correction. */
-async function readVerifyBlockers(profileId: string): Promise<VerifyBlocker[]> {
-  const [list, correction] = await Promise.all([api.profileList(), api.getCorrection()])
+async function readVerifyBlockers(
+  profileId: string,
+  measuredUid: string,
+): Promise<VerifyBlocker[]> {
+  const [list, correction, outputs] = await Promise.all([
+    api.profileList(),
+    api.getCorrection(),
+    getOutputsState(),
+  ])
   let audio: Awaited<ReturnType<typeof api.audioStatus>> | null = null
   try {
     audio = await api.audioStatus()
@@ -83,6 +91,28 @@ async function readVerifyBlockers(profileId: string): Promise<VerifyBlocker[]> {
       text: 'Correction stopped after an error. Restart it before checking.',
       label: 'Restart',
     })
+  }
+  if (measuredUid) {
+    const measured = outputs.devices.find((device) => device.id === measuredUid)
+    const measuredName = measured?.name?.trim() || measuredUid
+    if (!measured || !measured.connected) {
+      blockers.push({
+        kind: 'output',
+        action: null,
+        text: `${measuredName} is not connected. Connect it to check this room.`,
+        label: null,
+      })
+    } else if (outputs.activeOutputId !== measuredUid) {
+      const activeUid = outputs.activeOutputId ?? ''
+      const active = outputs.devices.find((device) => device.id === activeUid)
+      const activeName = active?.name?.trim() || activeUid || 'another output'
+      blockers.push({
+        kind: 'output',
+        action: 'select',
+        text: `Sound plays on ${activeName}, but this room was measured on ${measuredName}.`,
+        label: `Use ${measuredName}`,
+      })
+    }
   }
   return blockers
 }
@@ -149,10 +179,11 @@ export function useVerifyCheck({
     }
   }, [])
 
+  const outputUid = draft.setup.outputUid
   const refresh = useCallback(async () => {
     if (!enabled) return
     try {
-      const next = await readVerifyBlockers(profileId)
+      const next = await readVerifyBlockers(profileId, outputUid)
       if (!mounted.current) return
       setBlockers(next)
       setBlockersLoaded(true)
@@ -162,7 +193,7 @@ export function useVerifyCheck({
       setError(info.message)
       setNeedsNewMeasurement(info.needsNewMeasurement)
     }
-  }, [enabled, profileId])
+  }, [enabled, outputUid, profileId])
 
   const [seenProfile, setSeenProfile] = useState(profileId)
   if (seenProfile !== profileId) {
@@ -202,7 +233,9 @@ export function useVerifyCheck({
           const snapshot = await api.getCorrection()
           await api.setCorrection({ ...snapshot.settings, enabled: true })
         } else if (blocker.kind === 'bypass') await api.correctionSetBypass(false)
-        else if (blocker.action === 'restart') await api.restartAudio()
+        else if (blocker.kind === 'output') {
+          if (blocker.action === 'select') await selectOutput(draftRef.current.setup.outputUid)
+        } else if (blocker.action === 'restart') await api.restartAudio()
         else await api.startAudio()
         await refresh()
       } catch (cause) {
@@ -236,7 +269,7 @@ export function useVerifyCheck({
     setError(null)
     setNeedsNewMeasurement(false)
     try {
-      const fresh = await readVerifyBlockers(profileId)
+      const fresh = await readVerifyBlockers(profileId, draftRef.current.setup.outputUid)
       if (!mounted.current || id !== runId.current) return
       setBlockers(fresh)
       setBlockersLoaded(true)
