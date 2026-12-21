@@ -333,6 +333,30 @@ pub(crate) fn apply_apps_config(app: &AppHandle, apps_config: &crate::config::Ap
     emit_apps_changed(app);
 }
 
+/// Return a removed app to unity in the system mixer. One that is not playing
+/// has no mixer session to reset: the system remembers its level, and the list
+/// shows that level when the app plays again.
+fn reset_removed_system_mixer_levels(
+    service: &DeviceService,
+    original: &AppsSettings,
+    settings: &AppsSettings,
+) {
+    let Some(mixer) = service.backend().app_mixer() else {
+        return;
+    };
+    for removed in &original.apps {
+        if settings
+            .apps
+            .iter()
+            .any(|entry| entry.identifier.eq_ignore_ascii_case(&removed.identifier))
+        {
+            continue;
+        }
+        let _ = mixer.set_app_level(&removed.identifier, 100);
+        let _ = mixer.set_app_mute(&removed.identifier, false);
+    }
+}
+
 pub(super) fn apply_app_change<F>(
     path: &Path,
     service: &DeviceService,
@@ -353,6 +377,8 @@ where
     if changed {
         if service.backend().app_mixer().is_none() {
             sync_live_apps(&settings, apps_config);
+        } else {
+            reset_removed_system_mixer_levels(service, &original, &settings);
         }
         let state = build_apps_state(service, &settings, apps_config)?;
         settings.save(path)?;
