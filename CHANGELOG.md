@@ -112,6 +112,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Choosing an output applies that output's default Profile everywhere: in Outputs, the tray, the phone, a shortcut or after a fallback.
+- Deleting the output route in use counts as choosing the next output, so the fallback no longer jumps back. Deleting a group moves the output only when that group was in use.
+- Removing an app's level on Windows and Linux returns that app to 100 % in the system mixer, and rows whose control is paused say why.
+- App levels, Direct to device and Correction faults update in every window, and the tray header shows Direct to device while Neutrafi is out of the path.
+- Number fields keep what you type until Enter or until you leave the field, then clamp it to the allowed range. Arrow keys apply at once.
+- Compare pair saves every click and keeps at most two outputs.
+- A group that cannot start names the group and the sample rates that do not match.
+- Exclusions are disabled, with the reason, on a Mac that cannot apply them.
+- Messages about output changes show on every page, not only on Outputs.
+- The tray offers the Permissions page only when a permission is the cause of the start error.
+- Profile lists and the online headphone search switch refresh when they change elsewhere.
 - Unsaved Target edits stay when the profile list refreshes, for example after the phone or the menu bar changes a profile.
 - The headroom meter and the Correction state follow a room target change, a saved room profile and Night at a new volume, instead of the old values.
 - An EQ that is only a preamp boost now has the same safety clip and clip count as any other EQ.
