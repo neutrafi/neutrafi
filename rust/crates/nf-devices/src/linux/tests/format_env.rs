@@ -2,8 +2,12 @@
 //! check. Every command answer is canned; no program runs.
 
 use super::super::format_config::Layout;
-use super::super::format_env::{ensure_restartable, layout, parse_version, CommandRunner};
+use super::super::format_env::{
+    config_home, ensure_restartable, layout, parse_version, CommandRunner, SystemRunner,
+};
 use crate::types::DeviceError;
+use std::ffi::OsStr;
+use std::path::Path;
 
 /// A runner that answers every command with one canned result.
 #[derive(Debug)]
@@ -78,6 +82,45 @@ fn an_unreadable_version_is_refused() {
 #[test]
 fn a_loaded_service_can_be_restarted() {
     assert!(ensure_restartable(&answer("loaded\n")).is_ok());
+}
+
+#[test]
+fn the_system_runner_returns_stdout_and_maps_failures() {
+    let runner = SystemRunner;
+    assert_eq!(runner.run("sh", &["-c", "printf hello"]).unwrap(), "hello");
+    let failed = runner
+        .run("sh", &["-c", "printf denied >&2; exit 2"])
+        .unwrap_err();
+    let message = failed.to_string();
+    assert!(
+        message.contains("`sh -c printf denied >&2; exit 2` failed") && message.contains("denied"),
+        "{message}"
+    );
+    let missing = runner.run("nf-devices-no-such-program", &[]).unwrap_err();
+    assert!(missing.is_unsupported(), "{missing:?}");
+    assert!(
+        missing
+            .to_string()
+            .contains("`nf-devices-no-such-program` was not found"),
+        "{missing}"
+    );
+}
+
+#[test]
+fn config_home_prefers_an_absolute_xdg_home_and_falls_back_to_home() {
+    let xdg = Path::new("/tmp/xdg");
+    assert_eq!(
+        config_home(Some(OsStr::new("/tmp/xdg")), Some(OsStr::new("/home/u"))),
+        Some(xdg.to_path_buf())
+    );
+    assert_eq!(
+        config_home(
+            Some(OsStr::new("relative/xdg")),
+            Some(OsStr::new("/home/u"))
+        ),
+        Some(Path::new("/home/u/.config").to_path_buf())
+    );
+    assert_eq!(config_home(None, None), None);
 }
 
 #[test]

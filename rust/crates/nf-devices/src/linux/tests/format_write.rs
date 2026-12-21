@@ -1,14 +1,16 @@
 //! The Linux format writes against a fake command runner and a temp config
 //! folder. No real config is written, no service restarted, no audio touched.
 
+use super::super::fake_pactl::FakePactl;
 use super::super::format_config::{self, Layout, Rule};
 use super::super::format_env::{CommandRunner, FormatEnv};
 use super::super::format_write::rate_reason;
-use super::super::{LinuxBackend, SystemPactl};
+use super::super::LinuxBackend;
 use crate::service::DeviceBackend;
 use crate::types::DeviceError;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -26,6 +28,8 @@ struct FakeRunner {
     version: String,
     service: String,
     dump: String,
+    after_restart: Option<String>,
+    restarted: AtomicBool,
     calls: Mutex<Vec<String>>,
 }
 
@@ -39,6 +43,24 @@ impl FakeRunner {
             version: version.to_string(),
             service: service.to_string(),
             dump,
+            after_restart: None,
+            restarted: AtomicBool::new(false),
+            calls: Mutex::new(Vec::new()),
+        })
+    }
+
+    fn with_dump_after_restart(
+        version: &str,
+        service: &str,
+        dump: String,
+        after_restart: String,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            version: version.to_string(),
+            service: service.to_string(),
+            dump,
+            after_restart: Some(after_restart),
+            restarted: AtomicBool::new(false),
             calls: Mutex::new(Vec::new()),
         })
     }
@@ -59,8 +81,16 @@ impl CommandRunner for FakeRunner {
             "systemctl --user show -p LoadState --value wireplumber.service" => {
                 Ok(self.service.clone())
             }
-            "systemctl --user restart wireplumber.service" => Ok(String::new()),
-            "pw-dump" => Ok(self.dump.clone()),
+            "systemctl --user restart wireplumber.service" => {
+                self.restarted.store(true, Ordering::Release);
+                Ok(String::new())
+            }
+            "pw-dump" => Ok(self
+                .after_restart
+                .as_ref()
+                .filter(|_| self.restarted.load(Ordering::Acquire))
+                .unwrap_or(&self.dump)
+                .clone()),
             _ => Err(DeviceError::Io(format!("unexpected command `{line}`"))),
         }
     }
@@ -89,6 +119,14 @@ impl Drop for TempHome {
 }
 
 fn backend(runner: &Arc<FakeRunner>, home: &TempHome) -> LinuxBackend {
+    backend_with_pactl(runner, home, &FakePactl::new())
+}
+
+fn backend_with_pactl(
+    runner: &Arc<FakeRunner>,
+    home: &TempHome,
+    pactl: &FakePactl,
+) -> LinuxBackend {
     LinuxBackend {
         mixer_seen: OnceLock::new(),
         format: FormatEnv {
@@ -97,7 +135,7 @@ fn backend(runner: &Arc<FakeRunner>, home: &TempHome) -> LinuxBackend {
             settle: Duration::ZERO,
             attempts: 1,
         },
-        pactl: Arc::new(SystemPactl),
+        pactl: Arc::new(pactl.clone()),
     }
 }
 
@@ -460,4 +498,167 @@ fn an_old_rule_without_stored_lists_offers_what_the_node_offers() {
         error.to_string().contains("does not offer 24-bit"),
         "{error}"
     );
+}
+
+fn pactl_sink(name: &str) -> String {
+    serde_json::json!([{
+        "index": 56,
+        "name": name,
+        "description": "Built-in Audio",
+        "sample_specification": "s32le 2ch 48000Hz",
+        "channel_map": "front-left,front-right",
+        "mute": false,
+        "volume": {"front-left": {"value": 32768}, "front-right": {"value": 32768}},
+        "flags": ["HW_VOLUME_CTRL"],
+        "properties": {"device.bus": "pci"},
+    }])
+    .to_string()
+}
+
+#[test]
+fn a_valid_rate_is_written_read_back_and_zero_removes_it() {
+    let home = TempHome::new("vrate");
+    let runner = FakeRunner::new("0.5.21", "loaded");
+    let pactl = FakePactl::new();
+    pactl.ok("-f json list sinks", pactl_sink(ALSA));
+    pactl.ok("get-default-sink", format!("{ALSA}\n"));
+    let backend = backend_with_pactl(&runner, &home, &pactl);
+
+    let device = backend.set_sample_rate(ALSA, 48_000.0).unwrap();
+    assert_eq!(device.uid, ALSA);
+    let text = fs::read_to_string(conf_path(&home)).unwrap();
+    assert!(text.contains("audio.rate = 48000"), "{text}");
+    assert!(runner.calls().iter().any(|call| call == RESTART));
+
+    let settled = backend.set_sample_rate(ALSA, 0.0).unwrap();
+    assert_eq!(settled.uid, ALSA);
+    assert!(
+        !conf_path(&home).exists(),
+        "the file is removed once no rule value is left"
+    );
+}
+
+#[test]
+fn non_finite_or_tiny_sample_rates_are_refused_before_a_write() {
+    let home = TempHome::new("badrate");
+    let runner = FakeRunner::new("0.5.21", "loaded");
+    let backend = backend(&runner, &home);
+    for rate in [f64::NAN, f64::INFINITY, 0.5, -4.0] {
+        let error = backend.set_sample_rate(ALSA, rate).unwrap_err();
+        assert!(
+            matches!(error, DeviceError::Invalid(_)),
+            "{rate}: {error:?}"
+        );
+    }
+    assert!(!conf_path(&home).exists());
+}
+
+#[test]
+fn unknown_or_missing_bit_depth_formats_are_refused() {
+    let home = TempHome::new("bits");
+    let runner = FakeRunner::with_dump("0.5.21", "loaded", sink_dump(ALSA, &["S32LE", "S16LE"]));
+    let error = backend(&runner, &home).set_bit_depth(ALSA, 8).unwrap_err();
+    assert!(matches!(error, DeviceError::Invalid(_)), "{error:?}");
+
+    let empty = FakeRunner::with_dump(
+        "0.5.21",
+        "loaded",
+        sink_dump_with(ALSA, &[], serde_json::json!({"default": 48000})),
+    );
+    let error = backend(&empty, &home).set_bit_depth(ALSA, 16).unwrap_err();
+    assert!(
+        matches!(error, DeviceError::Unsupported(ref message) if message.contains("sample formats")),
+        "{error:?}"
+    );
+    assert!(!conf_path(&home).exists());
+}
+
+#[test]
+fn a_missing_config_folder_is_refused_before_any_write() {
+    let home = TempHome::new("nohome");
+    let runner = FakeRunner::new("0.5.21", "loaded");
+    let mut backend = backend(&runner, &home);
+    backend.format.config_home = None;
+    let error = backend.set_bit_depth(ALSA, 16).unwrap_err();
+    assert!(error.is_unsupported());
+    assert!(
+        error.to_string().contains("cannot find your config folder"),
+        "{error}"
+    );
+    assert!(!runner.calls().iter().any(|call| call == RESTART));
+}
+
+#[test]
+fn settled_reads_retry_a_vanished_sink_then_report_not_found() {
+    let home = TempHome::new("retry");
+    let runner = FakeRunner::with_dump_after_restart(
+        "0.5.21",
+        "loaded",
+        sink_dump(ALSA, &["S32LE", "S16LE"]),
+        "[]".to_string(),
+    );
+    let mut backend = backend(&runner, &home);
+    backend.format.attempts = 2;
+    let error = backend.set_period(ALSA, 512).unwrap_err();
+    assert!(matches!(error, DeviceError::NotFound(_)), "{error:?}");
+    let dumps = runner
+        .calls()
+        .iter()
+        .filter(|call| call.as_str() == "pw-dump")
+        .count();
+    assert_eq!(dumps, 3, "the write read once and the settle read twice");
+}
+
+#[test]
+fn a_sink_without_reported_channels_reads_them_from_pactl() {
+    let home = TempHome::new("channels");
+    let dump = serde_json::json!([{
+        "id": 0,
+        "type": "PipeWire:Interface:Node",
+        "info": {
+            "props": {
+                "factory.name": "api.alsa.pcm.sink",
+                "media.class": "Audio/Sink",
+                "node.name": ALSA,
+            },
+            "params": {
+                "EnumFormat": [{
+                    "mediaType": "audio",
+                    "mediaSubtype": "raw",
+                    "format": "S32LE",
+                    "rate": 48000,
+                }],
+            },
+        },
+    }])
+    .to_string();
+    let runner = FakeRunner::with_dump("0.5.21", "loaded", dump);
+    let pactl = FakePactl::new();
+    pactl.ok("-f json list sinks", pactl_sink(ALSA));
+    let format = backend_with_pactl(&runner, &home, &pactl)
+        .output_format(ALSA)
+        .unwrap();
+    assert_eq!(format.channels, 2);
+}
+
+#[test]
+fn unreadable_and_unwritable_config_files_are_reported() {
+    let home = TempHome::new("ioerr");
+    let runner = FakeRunner::new("0.5.21", "loaded");
+    let path = conf_path(&home);
+    fs::create_dir_all(&path).unwrap();
+    let backend = self::backend(&runner, &home);
+    let error = backend.set_period(ALSA, 512).unwrap_err();
+    assert!(
+        matches!(error, DeviceError::Io(ref message) if message.contains("90-neutrafi-format.conf")),
+        "{error:?}"
+    );
+    fs::remove_dir_all(&path).unwrap();
+
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let temp = path.with_file_name("90-neutrafi-format.conf.tmp");
+    fs::create_dir_all(&temp).unwrap();
+    let error = backend.set_period(ALSA, 512).unwrap_err();
+    assert!(matches!(error, DeviceError::Io(_)), "{error:?}");
+    fs::remove_dir_all(&temp).unwrap();
 }

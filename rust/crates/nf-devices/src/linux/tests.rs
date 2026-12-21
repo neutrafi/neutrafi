@@ -189,6 +189,8 @@ fn subscribe_lines_map_to_device_events() {
         [None, None]
     );
     assert_eq!(parse_events("Event 'new' on source #12"), [None, None]);
+    assert_eq!(parse_events("Event 'change' on "), [None, None]);
+    assert_eq!(parse_events("Event 'change on sink #1"), [None, None]);
     assert_eq!(parse_events("garbage"), [None, None]);
 }
 

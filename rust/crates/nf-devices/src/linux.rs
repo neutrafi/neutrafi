@@ -495,6 +495,18 @@ impl AppMixer for LinuxBackend {
 }
 
 #[cfg(test)]
+#[path = "linux/tests/fake_pactl.rs"]
+mod fake_pactl;
+
+#[cfg(test)]
+#[path = "linux/tests/fake_pactl_calls.rs"]
+mod fake_pactl_calls;
+
+#[cfg(test)]
+#[path = "linux/tests/fake_pactl_monitor.rs"]
+mod fake_pactl_monitor;
+
+#[cfg(test)]
 mod tests;
 
 #[cfg(test)]
