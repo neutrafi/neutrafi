@@ -29,7 +29,9 @@
 //! desktop shell maps them to Tauri events for the phone-hand-off UI; the
 //! integration tests record them.
 
-use crate::capture_store::{CaptureChannel, CaptureSummary};
+use crate::capture_store::{
+    CaptureChannel, CaptureStore, CaptureStoreError, CaptureSummary, RestoreResult,
+};
 use crate::survey_ingest::{estimate_capture_drift, locate_response, CaptureDrift, DRIFT_WARN_PPM};
 use crate::survey_link::{self, LinkError, SurveyLink};
 use nf_remote_proto::{
@@ -107,6 +109,24 @@ pub use views::SurveyEvent;
 pub use views::SurveyPointStatus;
 pub use views::SurveyPointView;
 pub use views::SurveySnapshot;
+
+/// Load the recordings for a saved survey link from the wizard draft they were
+/// stored under, mapping wizard position ids (`p0`) to phone survey positions
+/// (`pt_001`). Older recordings stored under the survey id already have phone
+/// ids and are kept as they are.
+pub fn restore_linked_captures(
+    captures: &CaptureStore,
+    link: &SurveyLink,
+) -> Result<RestoreResult, CaptureStoreError> {
+    let key = link.draft_id.as_deref().unwrap_or(&link.survey_id);
+    let mut restored = captures.load_survey(key)?;
+    for summary in &mut restored.restored {
+        if let Some(phone_id) = survey_link::phone_point_id(&summary.point_id) {
+            summary.point_id = phone_id;
+        }
+    }
+    Ok(restored)
+}
 
 #[cfg(test)]
 mod tests;

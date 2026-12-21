@@ -159,14 +159,17 @@ pub fn remote_survey_resume(
     let pin = server.pin();
     link.check_resumable(survey_link::now_ms(), &pin)
         .map_err(|error| RemoteError::from(SurveyError::from(error)))?;
-    let restored = state
-        .captures
-        .load_survey(&link.survey_id)
-        .map_err(|error| RemoteError::new(error.code(), error.to_string()))?;
+    let restored =
+        neutrafi_desktop::survey_session::restore_linked_captures(&state.captures, &link)
+            .map_err(|error| RemoteError::new(error.code(), error.to_string()))?;
     manager.surveys.resume(link, &restored.restored, &pin)?;
+    let status = survey_status_for(&manager, &app)?;
+    let restored_positions = status.survey.as_ref().map_or(0, |survey| {
+        survey.points.iter().filter(|point| point.captured).count()
+    });
     Ok(RemoteSurveyResume {
-        status: survey_status_for(&manager, &app)?,
-        restored_positions: restored.restored.len(),
+        status,
+        restored_positions,
         restore_failures: restored.failures,
     })
 }

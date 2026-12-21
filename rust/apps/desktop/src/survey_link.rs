@@ -219,6 +219,17 @@ pub fn draft_point_id(phone_point_id: &str) -> Option<String> {
     number.checked_sub(1).map(|index| format!("p{index}"))
 }
 
+/// Phone survey position id for a wizard position id (`p0` -> `pt_001`).
+/// The inverse of [`draft_point_id`]; `None` for ids that are not wizard positions.
+pub fn phone_point_id(draft_point_id: &str) -> Option<String> {
+    let digits = draft_point_id.strip_prefix('p')?;
+    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let index: usize = digits.parse().ok()?;
+    Some(format!("pt_{:03}", index + 1))
+}
+
 /// Most recently changed unexpired, unfinished survey this phone joined.
 pub fn find_for_device(root: &Path, device_id: &str, now_ms: u64) -> Option<SurveyLink> {
     all(root)
@@ -287,6 +298,11 @@ mod tests {
         assert_eq!(draft_point_id("pt_000"), None);
         assert_eq!(draft_point_id("p0"), None);
         assert_eq!(draft_point_id("pt_x"), None);
+        assert_eq!(phone_point_id("p0").as_deref(), Some("pt_001"));
+        assert_eq!(phone_point_id("p14").as_deref(), Some("pt_015"));
+        assert_eq!(phone_point_id("pt_001"), None);
+        assert_eq!(phone_point_id("p"), None);
+        assert_eq!(phone_point_id("px"), None);
     }
 
     #[test]

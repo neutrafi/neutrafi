@@ -73,12 +73,24 @@ pub(super) async fn a_paired_phone_rejoins_a_resumed_survey_without_a_new_code()
     );
     assert!(restored.restored[0].captured_at_ms.is_some());
 
-    // The wizard re-arms the survey under its original id, as the desktop command does.
+    // The wizard re-arms the survey under its original id, loading the draft's
+    // recordings as the desktop command does and mapping them to phone positions.
     let link = survey_link::find_for_draft(&app_data, draft_id).expect("saved link");
-    let legacy = CaptureStore::with_root(&app_data)
-        .load_survey(&survey_id)
-        .unwrap();
-    hub.resume(link, &legacy.restored, &pin).unwrap();
+    let restored = neutrafi_desktop::survey_session::restore_linked_captures(
+        &CaptureStore::with_root(&app_data),
+        &link,
+    )
+    .unwrap();
+    assert_eq!(restored.restored.len(), 1);
+    assert_eq!(restored.restored[0].point_id, "pt_001");
+    assert_eq!(restored.restored[0].handle, "draft-restart/p0/left");
+    let resumed = hub.resume(link, &restored.restored, &pin).unwrap();
+    assert_eq!(resumed.point_index, 2);
+    assert!(
+        resumed.points[0].captured,
+        "the stored position is restored"
+    );
+    assert!(!resumed.points[1].captured);
 
     // The phone rejoins with its pairing token and waits for the desktop.
     join(&mut phone, &survey_id).await;
