@@ -10,9 +10,12 @@ React UI (rust/ui)  ⇄  Tauri commands (rust/apps/desktop)
                               │
    nf-profile · nf-target · nf-headphone · nf-apo      (documents, import/export)
    nf-room · nf-correction                             (measurement analysis, correction stage)
+   nf-live                                             (live audio chain: Correction, EQ, Check, limiter, software volume)
+   nf-measure                                          (room measurement core, platform-neutral)
    nf-eq                                               (filter engine, shared with the plugin)
    nf-devices                                          (device and per-app audio service)
    nf-audio-macos                                      (Core Audio tap and measurement)
+   nf-audio-linux                                      (PipeWire live engine and measurement)
    nf-remote-server ⇄ nf-remote-proto ⇄ mobile/        (phone companion, local network)
    nf-plugin → plugin-wrapper (VST3, AUv2)             (DAW monitor correction)
 ```
@@ -24,8 +27,10 @@ Each crate has a one-line purpose in [rust/README.md](https://github.com/neutraf
 - `nf-eq` owns the filter model (RBJ biquads, Equalizer APO vocabulary). The desktop and the plugin use the same coefficients.
 - `nf-correction` owns the dedicated Correction stage, so room and headphone correction never leak into the user's EQ. Parameter changes cross to the audio thread as an immutable fixed-size bank through a lock-free triple buffer.
 - `nf-profile` is the versioned Profile document: output binding, correction, EQ, safety and provenance. Newer schema versions are rejected, not reinterpreted. Headphone correction is capped at ±20 dB; room correction is capped at +6 dB boost and −12 dB cut.
+- `nf-live` is the live audio chain, `LiveChain`: Correction, headroom, EQ, Check, the safety limiter and software volume. It has no Tauri or desktop dependency, so any host can run the same chain.
 - `nf-devices` is the platform-neutral device service. macOS has a real backend, Windows uses the MMDevice and endpoint-volume APIs, and Linux uses PipeWire or PulseAudio through `pactl`. Per-app level and mute use private process taps on macOS 14.4 and newer (up to 200 %), the per-stream volume of the sound server on Linux (up to 150 %) and the volume mixer on Windows (up to 100 %). Ducking and exclusions need the macOS taps, and only macOS and Linux can set the output sample rate. On Linux a change writes a WirePlumber config rule and restarts the sound server. A backend returns an explicit Unsupported error for what it cannot do, so the UI states the limitation instead of pretending a control worked.
 - `nf-audio-macos` creates a private system tap, a private aggregate and one IOProc that calls a Rust stereo processor. It also runs the exclusive room measurement, which suspends the live tap while it runs and restores it afterwards. See [the nf-audio-macos README](https://github.com/neutrafi/neutrafi/blob/main/rust/crates/nf-audio-macos/README.md).
+- `nf-audio-linux` is the Linux PipeWire backend. It takes over the default output through the session manager, runs the live chain between a `neutrafi` Audio/Sink and the real device, and supplies the PipeWire room-measurement backend. It restores the default output and stream pins on stop or after a crash. See [the nf-audio-linux README](https://github.com/neutrafi/neutrafi/blob/main/rust/crates/nf-audio-linux/README.md).
 
 ## Desktop shell
 
@@ -41,4 +46,8 @@ Tauri commands return `{ code, message, line? }` errors. Profiles persist under 
 
 ## Live macOS audio path
 
-One private tap, one private aggregate and one IOProc, so Core Audio keeps capture and render on one clock. Stopping the tap restores unprocessed system playback, which can be louder than the attenuated signal. System Audio Recording permission is required. The Windows and Linux graph engine is a planned backend, not implemented.
+One private tap, one private aggregate and one IOProc, so Core Audio keeps capture and render on one clock. Stopping the tap restores unprocessed system playback, which can be louder than the attenuated signal. System Audio Recording permission is required. The Windows graph engine is a planned backend, not implemented.
+
+## Live Linux audio path
+
+`nf-audio-linux` takes over the default output through the PipeWire session manager. A `neutrafi` Audio/Sink receives the applications' audio, and a `neutrafi-output` stream, triggered by that sink's capture callback, plays the processed signal into the real device. The engine writes the previous default and the stream pins it changes to a restore file before changing them, follows user default changes and device removal, and restores the default and live stream pins on stop or after a crash. Stored and compared names use the base name without a WirePlumber `.N` suffix and resolve to the current node name only when talking to PipeWire. The `neutrafi` sink shows the device volume: a change made on it goes back to the caller, which sets the device, and the sink adds no gain of its own. While running, applications' playback streams are pinned to `neutrafi` through the `default` metadata (encoded streams stay on their device; a stream the user moves away keeps its new route on stop), and the engine reconnects its streams and takes the default back after a WirePlumber restart on 0.4 and 0.5. Both streams share one node group, as PipeWire's module-loopback does, so they run in the output device's cycle. Dropout counters count underruns and caught processor panics; there is no overload count because PipeWire streams expose no xrun count. The desktop app runs it as its Linux live engine and installs its room measurement backend. A processing test checks the corrected signal on a private PipeWire. See [the nf-audio-linux README](https://github.com/neutrafi/neutrafi/blob/main/rust/crates/nf-audio-linux/README.md).
