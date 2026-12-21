@@ -258,6 +258,7 @@ impl RemoteServer {
                 // The last joined phone left: a capture it was asked for cannot arrive.
                 self.inner.backend.phone_left(&joined.status.survey_id);
             }
+            self.inner.backend.status_changed();
         }
     }
 }

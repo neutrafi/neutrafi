@@ -129,12 +129,26 @@ export function PairingSheet({
   }, [inline])
 
   useEffect(() => {
-    const timer = window.setInterval(() => {
+    let cancelled = false
+    let unlisten: (() => void) | undefined
+    const update = () => {
       void refresh().catch(() => {
-        // A transient poll failure leaves the last status visible.
+        // A transient refresh failure leaves the last status visible.
       })
-    }, 1_000)
-    return () => window.clearInterval(timer)
+    }
+    void api
+      .subscribeRemoteStatus(update)
+      .then((off) => {
+        if (cancelled) off()
+        else unlisten = off
+      })
+      .catch(() => {
+        // The browser mock and older backends may have no event bridge.
+      })
+    return () => {
+      cancelled = true
+      unlisten?.()
+    }
   }, [refresh])
 
   useEffect(() => {

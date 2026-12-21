@@ -2,8 +2,9 @@ use super::{
     computer_name, live_tracking, AppHandle, AppState, Arc, AtomicU64, CorrectionControl,
     CorrectionEventSink, CorrectionSnapshot, DesktopRemoteBackend, Emitter, KeptTracking, Manager,
     MicStreamChunk, Mutex, NoticeSink, OnceLock, PathBuf, ProfileEventSink, ProfileStore,
-    RemoteActionNotice, RemoteError, RemoteServer, RemoteServerConfig, SurveyEvent, SurveyHub,
-    TrackingNotice, TrackingWorker, VolumeChange, VolumeEventSink, NO_NETWORK_CODE, TRACKING_EVENT,
+    RemoteActionNotice, RemoteError, RemoteServer, RemoteServerConfig, StatusEventSink,
+    SurveyEvent, SurveyHub, TrackingNotice, TrackingWorker, VolumeChange, VolumeEventSink,
+    NO_NETWORK_CODE, TRACKING_EVENT,
 };
 #[cfg(target_os = "macos")]
 use neutrafi_desktop::survey_session::PlaybackReport;
@@ -32,6 +33,15 @@ pub(super) fn should_retry_start(error: &RemoteError, still_waiting: bool) -> bo
 /// Event the desktop UI receives when the phone picks an action on the
 /// remote view; the survey screen applies it as if clicked on the Mac.
 pub const REMOTE_ACTION_EVENT: &str = "remote://action";
+
+/// Event the desktop UI receives when Remote's status changes: pairing,
+/// paired devices, live connections, survey joins, or listener start/error.
+pub const REMOTE_STATUS_EVENT: &str = "remote://status";
+
+/// Tell the desktop UI to re-read Remote status and devices.
+pub(crate) fn emit_status(app: &AppHandle) {
+    let _ = app.emit(REMOTE_STATUS_EVENT, ());
+}
 
 pub(crate) struct RemoteManager {
     pub(super) data_dir: PathBuf,
@@ -462,6 +472,8 @@ pub(crate) async fn start_server(
     let profile_events: ProfileEventSink = Arc::new(move || {
         crate::profile_commands::notify_profile_activated(&profile_app);
     });
+    let status_app = app.clone();
+    let status_events: StatusEventSink = Arc::new(move || emit_status(&status_app));
     let backend = Arc::new(
         DesktopRemoteBackend::new(
             Some(app.clone()),
@@ -472,14 +484,15 @@ pub(crate) async fn start_server(
             crate::device_commands::service().backend(),
             Some(volume_events),
         )
-        .with_profile_events(profile_events),
+        .with_profile_events(profile_events)
+        .with_status_events(status_events),
     );
     RemoteServer::start(config, backend)
         .await
         .map_err(RemoteError::from)
 }
 
-pub(super) fn stop_remote(manager: &RemoteManager) {
+pub(super) fn stop_remote(app: &AppHandle, manager: &RemoteManager) {
     manager.cancel_wait();
     manager.stop_tracking();
     if let Some(server) = manager.current() {
@@ -487,6 +500,7 @@ pub(super) fn stop_remote(manager: &RemoteManager) {
         manager.replace(None);
     }
     manager.set_error(None);
+    emit_status(app);
 }
 
 /// Last `[remote] enabled` value acted on. Pairing and phone surveys start
@@ -536,7 +550,7 @@ pub fn start_on_launch(app: &AppHandle) {
 pub(super) async fn sync_remote_config(app: &AppHandle, enabled: bool) -> Result<(), RemoteError> {
     let manager = manager(app)?;
     if !enabled {
-        stop_remote(&manager);
+        stop_remote(app, &manager);
         return Ok(());
     }
     match start_listener(app, &manager).await {
@@ -574,6 +588,7 @@ async fn start_listener(app: &AppHandle, manager: &Arc<RemoteManager>) -> Result
             manager.replace(Some(server));
             manager.set_error(None);
             manager.cancel_wait();
+            emit_status(app);
             Ok(())
         }
         Err(error) => {
@@ -582,7 +597,11 @@ async fn start_listener(app: &AppHandle, manager: &Arc<RemoteManager>) -> Result
             } else {
                 error.message.clone()
             };
+            let changed = manager.error().as_deref() != Some(message.as_str());
             manager.set_error(Some(message));
+            if changed {
+                emit_status(app);
+            }
             Err(error)
         }
     }

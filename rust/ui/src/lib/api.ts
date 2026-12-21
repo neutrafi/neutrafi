@@ -1,3 +1,4 @@
+import { REMOTE_STATUS_EVENT } from './remoteEvents'
 import { isTauri, transport } from './transport'
 import type {
   AudioStatus,
@@ -153,6 +154,10 @@ export const checkSet = (settings: CheckSettings): Promise<CheckSnapshot> =>
   call<CheckSnapshot>('check_set', { settings })
 
 export const checkClear = (): Promise<CheckSnapshot> => call<CheckSnapshot>('check_clear')
+
+/** Subscribe to Remote status changes from the backend. */
+export const subscribeRemoteStatus = (onChange: () => void): Promise<() => void> =>
+  subscribe<void>(REMOTE_STATUS_EVENT, onChange)
 
 export const remoteStatus = (): Promise<RemoteStatus> => call<RemoteStatus>('remote_status')
 

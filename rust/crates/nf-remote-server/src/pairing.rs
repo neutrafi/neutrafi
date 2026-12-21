@@ -132,6 +132,20 @@ impl PairingManager {
         self.current().is_some()
     }
 
+    /// Clear an expired session; true when one had expired since the last check.
+    pub fn expire_if_due(&self) -> bool {
+        let Ok(mut active) = self.active.lock() else {
+            return false;
+        };
+        let expired = active
+            .as_ref()
+            .is_some_and(|session| Instant::now() >= session.expires_at);
+        if expired {
+            *active = None;
+        }
+        expired
+    }
+
     /// Verify a six-digit manual code.
     pub fn verify_code(&self, code: &str) -> VerifyResult {
         self.verify(|session| constant_time_eq(session.code.as_bytes(), code.as_bytes()))

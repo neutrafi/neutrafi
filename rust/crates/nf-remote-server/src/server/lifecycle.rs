@@ -71,6 +71,10 @@ impl RemoteServer {
         }
 
         let (state_tx, _) = broadcast::channel(64);
+        let status_backend = Arc::clone(&backend);
+        let live = Arc::new(LiveConnections::new(Some(Arc::new(move || {
+            status_backend.status_changed();
+        }))));
         let inner = Arc::new(Inner {
             pairing: PairingManager::new(config.pairing_window),
             config,
@@ -94,7 +98,7 @@ impl RemoteServer {
             auth_windows: Mutex::new(HashMap::new()),
             hello_windows: Mutex::new(HashMap::new()),
             sessions: Mutex::new(HashMap::new()),
-            live: Arc::new(LiveConnections::default()),
+            live,
         });
         let server = Arc::new(Self { inner, local_addr });
         let accept_server = server.clone();
@@ -140,11 +144,16 @@ impl RemoteServer {
             .arm()
             .ok_or(ServerError::PairingUnavailable)?;
         self.update_advertisement(true, self.survey_active());
+        self.inner.backend.status_changed();
         Ok(ticket)
     }
 
     /// Current pairing ticket while the window is open.
     pub fn pairing_status(&self) -> Option<PairingTicket> {
+        if self.inner.pairing.expire_if_due() {
+            self.update_advertisement(false, self.survey_active());
+            self.inner.backend.status_changed();
+        }
         let ticket = self.inner.pairing.current();
         if ticket.is_none() {
             self.update_advertisement(false, self.survey_active());
@@ -183,6 +192,9 @@ impl RemoteServer {
         let revoked = self.inner.devices.revoke(id)?;
         if let Ok(mut sessions) = self.inner.sessions.lock() {
             sessions.retain(|_, session| session.device_id != id);
+        }
+        if revoked {
+            self.inner.backend.status_changed();
         }
         Ok(revoked)
     }

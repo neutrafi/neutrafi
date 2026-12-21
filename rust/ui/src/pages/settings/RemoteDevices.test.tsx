@@ -3,7 +3,12 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { getConfig } from '@/lib/configApi'
 import * as api from '@/lib/api'
-import { mockSetRemoteError, resetMockBackend } from '@/lib/mock'
+import {
+  mockSetRemoteError,
+  resetMockBackend,
+  simulateRemotePhoneJoin,
+  simulateRemotePhoneLeave,
+} from '@/lib/mock'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { RemoteDevices } from '@/pages/settings/RemoteDevices'
 
@@ -77,6 +82,28 @@ describe('RemoteDevices', () => {
     await waitFor(async () => expect((await getConfig()).config.remote.enabled).toBe(true))
     await user.click(screen.getByRole('switch', { name: 'Remote' }))
     await waitFor(async () => expect((await getConfig()).config.remote.enabled).toBe(false))
+  })
+
+  it('follows status, pairing, connections and forget while it stays open', async () => {
+    render(<RemoteDevices />)
+    expect(await screen.findByText('Remote is off')).toBeInTheDocument()
+    expect(await screen.findByText('Studio iPhone')).toBeInTheDocument()
+
+    await api.remoteEnable(true)
+    expect(await screen.findByText('Remote is on')).toBeInTheDocument()
+
+    await api.remoteSurveyStart('Room', 3, [0, 1], 'draft-live')
+    simulateRemotePhoneJoin()
+    expect(await screen.findByTestId('device-connected-dev_preview')).toBeInTheDocument()
+
+    simulateRemotePhoneLeave()
+    await waitFor(() =>
+      expect(screen.queryByTestId('device-connected-dev_preview')).not.toBeInTheDocument(),
+    )
+
+    await api.remoteDevicesRevoke('dev_preview')
+    expect(await screen.findByText(/No phones paired yet/)).toBeInTheDocument()
+    expect(screen.queryByText('Studio iPhone')).not.toBeInTheDocument()
   })
 
   it('shows why Remote failed to start at launch', async () => {

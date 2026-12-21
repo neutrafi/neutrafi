@@ -9,6 +9,7 @@ import { trayCommands } from './tray'
 import { measureCommands } from './measure'
 import { eqOnlineCommands } from './eqOnline'
 import { mockState } from './mockState'
+import { emitMockRemoteStatus } from './mockEvents'
 import { approximateResponse, defaultBand, defaultSettings } from '../eq'
 import { DEFAULT_PROFILE_ID } from '../profiles'
 import { targetResponseDb } from '../target'
@@ -391,32 +392,47 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
       mockState.remoteOn = true
       mockState.remoteError = null
       if (args?.remember === true) setMockRemotePreference(true)
+      emitMockRemoteStatus()
       return remoteStatus() as T
     case 'remote_disable':
       mockState.remoteOn = false
       mockState.remoteError = null
       mockState.remotePairing = null
       if (args?.remember === true) setMockRemotePreference(false)
+      emitMockRemoteStatus()
       return remoteStatus() as T
-    case 'remote_pairing_start':
-      return startRemotePairing() as T
+    case 'remote_pairing_start': {
+      const pairing = startRemotePairing() as T
+      emitMockRemoteStatus()
+      return pairing
+    }
     case 'remote_devices_list':
       return { devices: remoteDeviceRows() } as T
     case 'remote_devices_revoke': {
       const id = String(args?.id ?? '')
       mockState.remoteDevices = mockState.remoteDevices.filter((device) => device.id !== id)
+      emitMockRemoteStatus()
       return { devices: remoteDeviceRows() } as T
     }
-    case 'remote_survey_start':
-      return startRemoteSurvey(
+    case 'remote_survey_start': {
+      const status = startRemoteSurvey(
         typeof args?.name === 'string' ? args.name : undefined,
         typeof args?.pointCount === 'number' ? args.pointCount : undefined,
         typeof args?.draftId === 'string' ? args.draftId : undefined,
       ) as T
-    case 'remote_survey_resume':
-      return resumeRemoteSurvey(String(args?.draftId ?? '')) as T
-    case 'remote_survey_stop':
-      return stopRemoteSurvey() as T
+      emitMockRemoteStatus()
+      return status
+    }
+    case 'remote_survey_resume': {
+      const resumed = resumeRemoteSurvey(String(args?.draftId ?? '')) as T
+      emitMockRemoteStatus()
+      return resumed
+    }
+    case 'remote_survey_stop': {
+      const stopped = stopRemoteSurvey() as T
+      emitMockRemoteStatus()
+      return stopped
+    }
     case 'remote_survey_status':
       return remoteSurveyStatus() as T
     case 'remote_survey_capture':

@@ -45,7 +45,9 @@ mod types;
 pub use types::*;
 
 mod backend;
-use backend::{CorrectionEventSink, DesktopRemoteBackend, ProfileEventSink, VolumeEventSink};
+use backend::{
+    CorrectionEventSink, DesktopRemoteBackend, ProfileEventSink, StatusEventSink, VolumeEventSink,
+};
 
 #[tauri::command]
 pub async fn remote_enable(
@@ -66,7 +68,7 @@ pub fn remote_disable(app: AppHandle, remember: Option<bool>) -> Result<RemoteSt
         set_remote_preference(&app, false)?;
     }
     let manager = manager(&app)?;
-    stop_remote(&manager);
+    stop_remote(&app, &manager);
     status_for(None, &manager, &app)
 }
 

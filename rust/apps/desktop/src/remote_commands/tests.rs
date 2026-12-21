@@ -423,6 +423,20 @@ pub(super) fn backend_switches_profiles_and_applies_their_correction() {
 }
 
 #[test]
+pub(super) fn backend_forwards_status_changes() {
+    let (root, store) = temp_store();
+    let (backend, _, _) = backend_with_correction(&root, store);
+    let changes = Arc::new(Mutex::new(0_usize));
+    let count = Arc::clone(&changes);
+    let backend = backend.with_status_events(Arc::new(move || {
+        *count.lock().unwrap() += 1;
+    }));
+    backend.status_changed();
+    assert_eq!(*changes.lock().unwrap(), 1);
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
 pub(super) fn survey_join_reports_not_active_without_an_active_survey() {
     let (root, store) = temp_store();
     let (backend, _, _) = backend_with_correction(&root, store);

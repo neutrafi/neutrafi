@@ -39,21 +39,31 @@ export function RemoteDevices() {
 
   useEffect(() => {
     let cancelled = false
-    void (async () => {
-      try {
-        const [nextStatus, nextDevices] = await Promise.all([
-          api.remoteStatus(),
-          api.remoteDevicesList(),
-        ])
-        if (cancelled) return
-        setStatus(nextStatus)
-        setDevices(nextDevices.devices)
-      } catch (loadError) {
-        if (!cancelled) setError(errorMessage(loadError))
-      }
-    })()
+    const load = () => {
+      void Promise.all([api.remoteStatus(), api.remoteDevicesList()])
+        .then(([nextStatus, nextDevices]) => {
+          if (cancelled) return
+          setStatus(nextStatus)
+          setDevices(nextDevices.devices)
+        })
+        .catch((loadError: unknown) => {
+          if (!cancelled) setError(errorMessage(loadError))
+        })
+    }
+    load()
+    let unlisten: (() => void) | undefined
+    void api
+      .subscribeRemoteStatus(load)
+      .then((off) => {
+        if (cancelled) off()
+        else unlisten = off
+      })
+      .catch(() => {
+        // The browser mock and older backends may have no event bridge.
+      })
     return () => {
       cancelled = true
+      unlisten?.()
     }
   }, [])
 
@@ -65,8 +75,6 @@ export function RemoteDevices() {
     try {
       const nextStatus = next ? await api.remoteEnable(true) : await api.remoteDisable(true)
       setStatus(nextStatus)
-      const nextDevices = await api.remoteDevicesList()
-      setDevices(nextDevices.devices)
     } catch (toggleError) {
       if (next) {
         // A failed start is shown by the status card beside the switch.
@@ -79,19 +87,9 @@ export function RemoteDevices() {
     }
   }
 
-  /** The sheet turns Remote on and may pair a phone, so re-read both lists. */
-  async function closePairing() {
+  /** The sheet turns Remote on and may pair a phone; its event refreshes both lists. */
+  function closePairing() {
     setPairOpen(false)
-    try {
-      const [nextStatus, nextDevices] = await Promise.all([
-        api.remoteStatus(),
-        api.remoteDevicesList(),
-      ])
-      setStatus(nextStatus)
-      setDevices(nextDevices.devices)
-    } catch (refreshError) {
-      setError(errorMessage(refreshError))
-    }
   }
 
   async function revoke(id: string) {
@@ -295,7 +293,7 @@ export function RemoteDevices() {
           </p>
         </AccessibleDialog>
       ) : null}
-      {pairOpen ? <PairingSheet variant="pair" onClose={() => void closePairing()} /> : null}
+      {pairOpen ? <PairingSheet variant="pair" onClose={closePairing} /> : null}
     </div>
   )
 }

@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { isTauri } from './shell'
-import { mockInvoke } from './mock'
+import { mockInvoke, mockListen } from './mock'
 
 export { isTauri } from './shell'
 
@@ -22,10 +22,11 @@ const tauriTransport: Transport = {
     listen<T>(event, (e) => onEvent(e.payload)),
 }
 
-// The mock has no event source, so subscriptions never fire in the browser.
+// The browser mock emits the same events for its simulated Remote changes.
 const mockTransport: Transport = {
   invoke: (command, args) => mockInvoke(command, args),
-  listen: async () => () => {},
+  listen: async <T>(event: string, onEvent: (payload: T) => void) =>
+    mockListen(event, (payload) => onEvent(payload as T)),
 }
 
 export const transport: Transport = isTauri ? tauriTransport : mockTransport

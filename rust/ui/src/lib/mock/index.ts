@@ -22,6 +22,7 @@ export function mockError(code: string, message: string, line?: number): never {
 }
 
 export { mockCommandNames, mockInvoke } from './mockCommands'
+export { mockListen } from './mockEvents'
 export {
   simulateRemoteLinkExpired,
   simulateRemotePhoneJoin,

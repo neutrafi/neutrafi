@@ -56,6 +56,7 @@ pub struct TestBackend {
     pub(crate) ready: Mutex<Vec<(String, String)>>,
     pub(crate) stream_events: Mutex<Vec<String>>,
     pub(crate) left: Mutex<Vec<String>>,
+    status_changes: Mutex<usize>,
     survey: bool,
 }
 
@@ -107,12 +108,17 @@ impl TestBackend {
             ready: Mutex::new(Vec::new()),
             stream_events: Mutex::new(Vec::new()),
             left: Mutex::new(Vec::new()),
+            status_changes: Mutex::new(0),
             survey: true,
         })
     }
 
     pub(crate) fn calls(&self) -> Vec<String> {
         self.calls.lock().unwrap().clone()
+    }
+
+    pub(crate) fn status_changes(&self) -> usize {
+        *self.status_changes.lock().unwrap()
     }
 }
 
@@ -309,6 +315,10 @@ impl RemoteBackend for TestBackend {
 
     fn phone_left(&self, survey_id: &str) {
         self.left.lock().unwrap().push(survey_id.to_string());
+    }
+
+    fn status_changed(&self) {
+        *self.status_changes.lock().unwrap() += 1;
     }
 
     fn motion_state(&self, survey_id: &str, still: bool) {

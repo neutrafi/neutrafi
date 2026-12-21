@@ -13,6 +13,7 @@ import type {
 } from '../../types'
 import { FILTER_TYPES, GRAPHIC_FREQUENCIES } from '../../types'
 import { mockError } from './index'
+import { resetMockEvents } from './mockEvents'
 import { clone, parseMockApo } from './mockParse'
 import { MOCK_CONFIG_KEY, seedRemoteDevices } from './mockFixtures'
 
@@ -119,6 +120,7 @@ export function initialCorrection(): CorrectionSnapshot {
 
 /** Reset all in-memory backend state (used by Vitest between cases). */
 export function resetMockBackend(): void {
+  resetMockEvents()
   mockState.settings = defaultSettings()
   mockState.audioRunning = false
   mockState.correctionFaulted = false

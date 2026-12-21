@@ -102,6 +102,7 @@ impl RemoteServer {
         }
         self.publish_state();
         self.update_advertisement(self.inner.pairing.is_armed(), true);
+        self.inner.backend.status_changed();
         HandleOutcome::Continue
     }
 

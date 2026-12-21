@@ -109,6 +109,11 @@ pub trait RemoteBackend: Send + Sync + 'static {
     /// desktop asked it for will not arrive.
     fn phone_left(&self, _survey_id: &str) {}
 
+    /// Something shown in the desktop's Remote status changed: a pairing
+    /// window, a paired device, an authenticated connection, or a survey join.
+    /// The desktop can refresh its settings and tray from this.
+    fn status_changed(&self) {}
+
     /// The phone chose `action` on the current remote view (protocol v1.3).
     /// The server has already checked the survey, the revision and that the
     /// view offers the action; `value` matches the action's shape.

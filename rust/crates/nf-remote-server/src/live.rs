@@ -10,9 +10,19 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 /// Authenticated connections right now, keyed by paired device id.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub(crate) struct LiveConnections {
     counts: Mutex<HashMap<String, usize>>,
+    on_change: Option<Arc<dyn Fn() + Send + Sync>>,
+}
+
+impl std::fmt::Debug for LiveConnections {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("LiveConnections")
+            .field("snapshot", &self.snapshot())
+            .finish_non_exhaustive()
+    }
 }
 
 /// A point-in-time view of the registry.
@@ -32,6 +42,19 @@ impl LiveSnapshot {
 }
 
 impl LiveConnections {
+    pub(crate) fn new(on_change: Option<Arc<dyn Fn() + Send + Sync>>) -> Self {
+        Self {
+            counts: Mutex::new(HashMap::new()),
+            on_change,
+        }
+    }
+
+    fn notify(&self) {
+        if let Some(on_change) = &self.on_change {
+            on_change();
+        }
+    }
+
     fn counts(&self) -> MutexGuard<'_, HashMap<String, usize>> {
         // A panic while holding the lock must not leak counts forever.
         self.counts
@@ -40,16 +63,28 @@ impl LiveConnections {
     }
 
     fn connect(&self, device_id: &str) {
-        *self.counts().entry(device_id.to_string()).or_insert(0) += 1;
+        {
+            *self.counts().entry(device_id.to_string()).or_insert(0) += 1;
+        }
+        self.notify();
     }
 
     fn disconnect(&self, device_id: &str) {
-        let mut counts = self.counts();
-        if let Some(count) = counts.get_mut(device_id) {
-            *count = count.saturating_sub(1);
-            if *count == 0 {
-                counts.remove(device_id);
+        let changed = {
+            let mut counts = self.counts();
+            match counts.get_mut(device_id) {
+                Some(count) => {
+                    *count = count.saturating_sub(1);
+                    if *count == 0 {
+                        counts.remove(device_id);
+                    }
+                    true
+                }
+                None => false,
             }
+        };
+        if changed {
+            self.notify();
         }
     }
 

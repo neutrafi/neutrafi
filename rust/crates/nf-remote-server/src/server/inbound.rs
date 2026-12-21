@@ -304,11 +304,25 @@ impl RemoteServer {
                             Err(error) => Err(ServerError::from(error)),
                         }
                     }
-                    VerifyResult::Expired | VerifyResult::Missing => Err(ServerError::Auth(
+                    VerifyResult::Expired => {
+                        self.inner.backend.status_changed();
+                        Err(ServerError::Auth(
+                            ErrorCode::PairingExpired,
+                            "The pairing code expired. Regenerate it on the desktop.",
+                        ))
+                    }
+                    VerifyResult::Missing => Err(ServerError::Auth(
                         ErrorCode::PairingExpired,
                         "The pairing code expired. Regenerate it on the desktop.",
                     )),
-                    VerifyResult::Invalid | VerifyResult::Burned => Err(ServerError::Auth(
+                    VerifyResult::Burned => {
+                        self.inner.backend.status_changed();
+                        Err(ServerError::Auth(
+                            ErrorCode::PairingInvalid,
+                            "That pairing code is not valid. Regenerate it on the desktop.",
+                        ))
+                    }
+                    VerifyResult::Invalid => Err(ServerError::Auth(
                         ErrorCode::PairingInvalid,
                         "That pairing code is not valid. Regenerate it on the desktop.",
                     )),
@@ -342,11 +356,21 @@ impl RemoteServer {
                                 ErrorCode::PairingInvalid,
                                 "That pairing token is not valid. Pair this phone again on the desktop.",
                             )),
-                            VerifyResult::Expired => Err(ServerError::Auth(
-                                ErrorCode::PairingExpired,
-                                "The QR code expired. Generate a new one on the desktop.",
-                            )),
-                            VerifyResult::Invalid | VerifyResult::Burned => Err(ServerError::Auth(
+                            VerifyResult::Expired => {
+                                self.inner.backend.status_changed();
+                                Err(ServerError::Auth(
+                                    ErrorCode::PairingExpired,
+                                    "The QR code expired. Generate a new one on the desktop.",
+                                ))
+                            }
+                            VerifyResult::Burned => {
+                                self.inner.backend.status_changed();
+                                Err(ServerError::Auth(
+                                    ErrorCode::PairingInvalid,
+                                    "That QR token is not valid. Generate a new one on the desktop.",
+                                ))
+                            }
+                            VerifyResult::Invalid => Err(ServerError::Auth(
                                 ErrorCode::PairingInvalid,
                                 "That QR token is not valid. Generate a new one on the desktop.",
                             )),

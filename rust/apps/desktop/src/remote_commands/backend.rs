@@ -15,6 +15,10 @@ pub(super) type VolumeEventSink = Arc<dyn Fn(&VolumeChange) + Send + Sync>;
 /// Sink for the follow-up to a phone profile switch on the desktop.
 pub(super) type ProfileEventSink = Arc<dyn Fn() + Send + Sync>;
 
+/// Sink notified when Remote's pairing, device, connection or survey status
+/// changes, so the desktop UI can re-read it once.
+pub(super) type StatusEventSink = Arc<dyn Fn() + Send + Sync>;
+
 /// Backend implementation over the profile store and the live desktop
 /// controls.
 ///
@@ -35,6 +39,7 @@ pub(super) struct DesktopRemoteBackend {
     pub(super) devices: &'static dyn DeviceBackend,
     pub(super) volume_events: Option<VolumeEventSink>,
     pub(super) profile_events: Option<ProfileEventSink>,
+    pub(super) status_events: Option<StatusEventSink>,
 }
 
 impl DesktopRemoteBackend {
@@ -56,11 +61,17 @@ impl DesktopRemoteBackend {
             devices,
             volume_events,
             profile_events: None,
+            status_events: None,
         }
     }
 
     pub(super) fn with_profile_events(mut self, events: ProfileEventSink) -> Self {
         self.profile_events = Some(events);
+        self
+    }
+
+    pub(super) fn with_status_events(mut self, events: StatusEventSink) -> Self {
+        self.status_events = Some(events);
         self
     }
 
@@ -155,6 +166,12 @@ impl DesktopRemoteBackend {
 }
 
 impl RemoteBackend for DesktopRemoteBackend {
+    fn status_changed(&self) {
+        if let Some(events) = &self.status_events {
+            events();
+        }
+    }
+
     fn state(&self) -> RemoteState {
         let list = self.store.list().unwrap_or(ProfileList {
             profiles: Vec::new(),

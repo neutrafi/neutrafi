@@ -1,4 +1,5 @@
 import { mockState } from './mockState'
+import { emitMockRemoteStatus } from './mockEvents'
 import type { PhoneCaptureRequest } from '../api'
 import type { MeasureCapture, MeasureDone } from '../measureApi'
 import type {
@@ -116,6 +117,7 @@ export function simulateRemotePhoneReconnect(): void {
   if (!mockState.remoteSurvey) return
   mockState.remoteSurvey.phoneJoined = true
   mockState.remoteSurvey.joinRejection = null
+  emitMockRemoteStatus()
 }
 
 /** Browser-mock only: the desktop refuses the reconnecting phone, with a reason. */
@@ -123,6 +125,7 @@ export function simulateRemotePhoneRejected(reason: string): void {
   if (!mockState.remoteSurvey) return
   mockState.remoteSurvey.phoneJoined = false
   mockState.remoteSurvey.joinRejection = reason
+  emitMockRemoteStatus()
 }
 
 /** Browser-mock only: make the saved phone link look older than thirty days. */
@@ -135,6 +138,7 @@ export function simulateRemotePhoneLeave(): void {
   if (!mockState.remoteSurvey) return
   mockState.remoteSurvey.phoneJoined = false
   mockState.mockPhoneCaptureRun += 1
+  emitMockRemoteStatus()
 }
 
 /**
@@ -199,6 +203,7 @@ export async function phoneCapture(request: PhoneCaptureRequest): Promise<Measur
 export function simulateRemotePhoneJoin(): void {
   if (!mockState.remoteSurvey) return
   mockState.remoteSurvey.phoneJoined = true
+  emitMockRemoteStatus()
 }
 
 function currentRemotePairing(): RemotePairing | null {

@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { resetMockBackend } from '@/lib/mock'
+import { resetMockBackend, simulateRemotePhoneJoin } from '@/lib/mock'
 import { PairingSheet } from './PairingSheet'
 
 describe('PairingSheet', () => {
@@ -16,6 +16,13 @@ describe('PairingSheet', () => {
     render(<PairingSheet variant="pair" onClose={() => {}} />)
     expect(await screen.findByText(/the firewall may ask to allow Neutrafi/)).toBeInTheDocument()
     expect(screen.getByText(/Remote needs that access/)).toBeInTheDocument()
+  })
+
+  it('follows a phone connecting without polling', async () => {
+    render(<PairingSheet variant="survey" onClose={() => {}} />)
+    expect(await screen.findByText('Waiting for your phone…')).toBeInTheDocument()
+    simulateRemotePhoneJoin()
+    expect(await screen.findByText('Pixel 8 connected')).toBeInTheDocument()
   })
 
   it('on macOS shows no firewall line and the close button says pairing', async () => {
