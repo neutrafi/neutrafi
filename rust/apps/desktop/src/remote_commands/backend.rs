@@ -201,7 +201,7 @@ impl RemoteBackend for DesktopRemoteBackend {
                 crate::audio_status_for(&app.state::<crate::AppState>()).ok()
             })
             .map(|audio| match audio.effect_state {
-                Some(state) => (Some(state), Some(audio.message)),
+                Some(state) => (Some(state), effect_message(audio.message)),
                 None => (None, None),
             })
             .unwrap_or((None, None));
@@ -408,10 +408,56 @@ impl RemoteBackend for DesktopRemoteBackend {
     }
 }
 
+/// Keeps the protocol's `effectMessage` within 300 bytes without splitting
+/// UTF-8; an empty message is left out and a cut one ends with `…`.
+pub(super) fn effect_message(message: String) -> Option<String> {
+    if message.is_empty() {
+        return None;
+    }
+    if message.len() <= 300 {
+        return Some(message);
+    }
+    let mut clipped = String::new();
+    for character in message.chars() {
+        if clipped.len() + character.len_utf8() + '…'.len_utf8() > 300 {
+            break;
+        }
+        clipped.push(character);
+    }
+    clipped.push('…');
+    Some(clipped)
+}
+
 pub(super) fn profile_kind(kind: &str) -> ProfileKind {
     match kind {
         "room" => ProfileKind::Speaker,
         "headphone" => ProfileKind::Headphone,
         _ => ProfileKind::None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::effect_message;
+
+    #[test]
+    fn effect_message_drops_empty_and_clips_a_long_output_name() {
+        assert_eq!(effect_message(String::new()), None);
+        let short = "Correction is not set up on Speakers.".to_string();
+        assert_eq!(effect_message(short.clone()), Some(short));
+
+        let name = "Very Long Output Name ".repeat(20);
+        let original = format!("Correction is not set up on {name}.");
+        let clipped = effect_message(original).expect("clipped message");
+        assert!(clipped.len() <= 300, "{} bytes", clipped.len());
+        assert!(clipped.chars().count() <= 300);
+        assert!(clipped.ends_with('…'));
+        assert!(clipped.starts_with("Correction is not set up on Very Long"));
+
+        let unicode = format!("Correction is not set up on {}.", "é".repeat(200));
+        let clipped = effect_message(unicode).expect("unicode clipped");
+        assert!(clipped.len() <= 300, "{} bytes", clipped.len());
+        assert!(clipped.ends_with('…'));
+        assert!(std::str::from_utf8(clipped.as_bytes()).is_ok());
     }
 }
