@@ -25,6 +25,7 @@ use crate::AppHandle;
 use model::LiveState;
 #[cfg(windows)]
 pub(crate) use session::WindowsLiveSession;
+use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(windows)]
 use std::sync::Arc;
 #[cfg(windows)]
@@ -35,10 +36,22 @@ pub(crate) use session::LiveInfo;
 #[cfg(any(windows, test))]
 pub(crate) use writer::Notify;
 
+/// Measurement has asked the effect to pass sound through: keep it off even
+/// while settings change, until the measurement restores processing.
+static MEASUREMENT_SUSPENDED: AtomicBool = AtomicBool::new(false);
+
+/// Marks measurement suspension on or off. Set before the measurement
+/// publishes `process: false`; cleared before restore republishes.
+pub(crate) fn set_measurement_suspended(suspended: bool) {
+    MEASUREMENT_SUSPENDED.store(suspended, Ordering::Release);
+}
+
 /// Hands changed correction settings to the writer thread. Called from
 /// `CorrectionControl` while its lock is held, so this only sends a message.
-#[cfg(windows)]
-pub(crate) fn publish_live(params: nf_live::LiveParams) {
+pub(crate) fn publish_live(mut params: nf_live::LiveParams) {
+    if MEASUREMENT_SUSPENDED.load(Ordering::Acquire) {
+        params.process = false;
+    }
     writer::publish_live(params);
 }
 

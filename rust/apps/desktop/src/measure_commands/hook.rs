@@ -129,6 +129,7 @@ impl DesktopLiveTapHook {
     /// The session stays: its effect only passes sound through for the sweep.
     #[cfg(target_os = "windows")]
     fn stop_live(&self) -> Result<(), MeasureError> {
+        crate::windows_audio::set_measurement_suspended(true);
         let state = self.app.state::<AppState>();
         let mut params = state.live_params();
         params.process = false;
@@ -144,6 +145,7 @@ impl DesktopLiveTapHook {
 
     #[cfg(target_os = "windows")]
     fn restart(&self) {
+        crate::windows_audio::set_measurement_suspended(false);
         let state = self.app.state::<AppState>();
         crate::windows_audio::publish_live(state.live_params());
     }
