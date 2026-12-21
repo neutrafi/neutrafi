@@ -127,13 +127,10 @@ pub(crate) fn build_report(
     }
 }
 
-/// One line for the report: the three counts, or why they are missing.
+/// One line for the report: the counts, or why they are missing.
 fn dropouts_label(dropouts: &DropoutStatus) -> String {
     match dropouts.counts {
-        Some(counts) => format!(
-            "{} overloads, {} underruns, {} panics",
-            counts.overloads, counts.underruns, counts.panics
-        ),
+        Some(counts) => counts.to_string(),
         None => "not available on this platform".to_string(),
     }
 }

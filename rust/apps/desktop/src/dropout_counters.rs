@@ -1,9 +1,9 @@
 //! Audio dropout counts since launch: the Settings › Diagnostics row, the
 //! hardware-check report and a log line once a minute while a count moves.
 //!
-//! The counters live in `nf-audio-macos`, which only macOS builds. Linux and
-//! Windows run no Neutrafi audio callbacks, so they report "not available"
-//! and start no log thread.
+//! The counters live in the platform's audio crate: `nf-audio-macos` or
+//! `nf-audio-linux`. Windows runs no Neutrafi audio callbacks in this process,
+//! so it reports "not available" and starts no log thread.
 
 use crate::diagnostics_commands::iso_utc;
 use serde::Serialize;
@@ -15,11 +15,12 @@ pub const LOG_INTERVAL: Duration = Duration::from_secs(60);
 
 static LAUNCHED_SECS: OnceLock<u64> = OnceLock::new();
 
-/// The three kinds of dropout, as the UI and the report show them.
+/// The three kinds of dropout, as the UI and the report show them. `overloads`
+/// is `null` on Linux, where the sound server does not report them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DropoutCount {
-    pub overloads: u64,
+    pub overloads: Option<u64>,
     pub underruns: u64,
     pub panics: u64,
 }
@@ -32,6 +33,15 @@ pub struct DropoutStatus {
     pub available: bool,
     pub launched_at: String,
     pub counts: Option<DropoutCount>,
+}
+
+impl std::fmt::Display for DropoutCount {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if let Some(overloads) = self.overloads {
+            write!(f, "{overloads} overloads, ")?;
+        }
+        write!(f, "{} underruns, {} panics", self.underruns, self.panics)
+    }
 }
 
 fn launched_secs() -> u64 {
@@ -47,13 +57,23 @@ fn launched_secs() -> u64 {
 fn read() -> Option<DropoutCount> {
     let counts = nf_audio_macos::dropout_snapshot();
     Some(DropoutCount {
-        overloads: counts.overloads,
+        overloads: Some(counts.overloads),
         underruns: counts.underruns,
         panics: counts.panics,
     })
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
+fn read() -> Option<DropoutCount> {
+    let counts = nf_audio_linux::dropout_snapshot();
+    Some(DropoutCount {
+        overloads: None,
+        underruns: counts.underruns,
+        panics: counts.panics,
+    })
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn read() -> Option<DropoutCount> {
     None
 }
@@ -73,11 +93,11 @@ pub fn diagnostics_dropouts() -> DropoutStatus {
     status()
 }
 
-/// Record the launch time and, on macOS, start the once-a-minute log line. The
-/// thread only reads atomics and formats a line every 60 seconds.
+/// Record the launch time and, where there are counts, start the once-a-minute
+/// log line. The thread only reads atomics and formats a line every 60 seconds.
 pub fn start() {
     launched_secs();
-    if !cfg!(target_os = "macos") {
+    if read().is_none() {
         return;
     }
     let spawned = std::thread::Builder::new()
@@ -88,12 +108,7 @@ pub fn start() {
                 std::thread::sleep(LOG_INTERVAL);
                 let Some(now) = read() else { return };
                 if now != last {
-                    tracing::info!(
-                        "Audio dropouts since launch: {} overloads, {} underruns, {} panics.",
-                        now.overloads,
-                        now.underruns,
-                        now.panics
-                    );
+                    tracing::info!("Audio dropouts since launch: {now}.");
                     last = now;
                 }
             }
@@ -123,7 +138,7 @@ mod tests {
     #[test]
     fn counts_serialize_in_camel_case() {
         let counts = DropoutCount {
-            overloads: 1,
+            overloads: Some(1),
             underruns: 2,
             panics: 3,
         };
@@ -131,5 +146,26 @@ mod tests {
         assert_eq!(value["overloads"], 1);
         assert_eq!(value["underruns"], 2);
         assert_eq!(value["panics"], 3);
+    }
+
+    #[test]
+    fn overloads_nobody_counts_are_left_out() {
+        let counts = DropoutCount {
+            overloads: None,
+            underruns: 2,
+            panics: 0,
+        };
+        assert_eq!(counts.to_string(), "2 underruns, 0 panics");
+        let value = serde_json::to_value(counts).expect("serialize");
+        assert!(value["overloads"].is_null());
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_platform_with_an_engine_reports_counts() {
+        let status = status();
+        assert!(status.available);
+        let counts = status.counts.expect("counts");
+        assert_eq!(counts.overloads.is_some(), cfg!(target_os = "macos"));
     }
 }

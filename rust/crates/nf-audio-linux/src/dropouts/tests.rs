@@ -6,13 +6,10 @@ fn each_counter_moves_only_its_own_kind() {
     note_underrun();
     let after_underrun = dropout_snapshot();
     assert!(after_underrun.underruns > before.underruns);
-    assert!(after_underrun.overloads >= before.overloads);
     assert!(after_underrun.panics >= before.panics);
     note_panic();
     let after_panic = dropout_snapshot();
     assert!(after_panic.panics > after_underrun.panics);
-    assert!(after_panic.overloads >= before.overloads);
-    assert_eq!(dropout_snapshot().overloads, 0);
 }
 
 #[test]

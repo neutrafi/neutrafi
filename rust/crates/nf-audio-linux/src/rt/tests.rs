@@ -166,7 +166,6 @@ fn short_or_empty_input_counts_underruns_and_a_panic_counts() {
     panicking.render(&faulted, &full, &mut output);
     let after_panic = crate::dropout_snapshot();
     assert!(after_panic.panics > after.panics);
-    assert_eq!(after_panic.overloads, 0);
 }
 
 #[test]

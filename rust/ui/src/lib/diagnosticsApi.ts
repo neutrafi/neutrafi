@@ -136,7 +136,8 @@ export interface ExportResult {
 
 /** Audio dropout counts since launch. `counts` is null where the platform has no audio callbacks. */
 export interface DropoutCount {
-  overloads: number
+  /** Null on Linux, where the sound server does not report overloads. */
+  overloads: number | null
   underruns: number
   panics: number
 }

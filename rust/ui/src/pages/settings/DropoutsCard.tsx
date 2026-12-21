@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { PlatformNote } from '@/components/apps/PlatformNote'
-import { useHostPermissions } from '@/hooks/useHostPermissions'
 import * as diag from '@/lib/diagnosticsApi'
 import type { DropoutCount, DropoutStatus } from '@/lib/diagnosticsApi'
 
@@ -66,11 +65,12 @@ export function DropoutsCard() {
     }
   }, [])
 
-  // Core Audio is the macOS engine: only its overload wording applies there.
-  const macOS = useHostPermissions()?.platform === 'macos'
   const counts = status?.counts ?? null
   const available = status?.available ?? false
-  const total = counts ? counts.overloads + counts.underruns + counts.panics : 0
+  // Linux has no overload count, so the card shows no zero for it.
+  const countsOverloads = counts !== null && counts.overloads !== null
+  const kinds = KINDS.filter(({ key }) => key !== 'overloads' || countsOverloads)
+  const total = counts ? kinds.reduce((sum, { key }) => sum + (counts[key] ?? 0), 0) : 0
 
   return (
     <section
@@ -84,9 +84,9 @@ export function DropoutsCard() {
           Dropouts since launch
         </h3>
         <p className="mt-0.5 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
-          {macOS && 'Overloads: Core Audio missed a processing deadline. '}Underruns: the audio
-          callback ran short of input and played silence. Panics: an audio callback failed and audio
-          passed through uncorrected. A line is written to the log once a minute when a count
+          {countsOverloads && 'Overloads: Core Audio missed a processing deadline. '}Underruns: the
+          audio callback ran short of input and played silence. Panics: an audio callback failed and
+          audio passed through uncorrected. A line is written to the log once a minute when a count
           changes.
           {status ? launchedText(status.launchedAt) : ''}
         </p>
@@ -99,8 +99,8 @@ export function DropoutsCard() {
       {status && !available && <PlatformNote>Not available on this platform yet.</PlatformNote>}
       {counts && (
         <>
-          <dl className="grid grid-cols-3 gap-3">
-            {KINDS.map(({ key, label }) => (
+          <dl className="grid auto-cols-fr grid-flow-col gap-3">
+            {kinds.map(({ key, label }) => (
               <div
                 key={key}
                 className="flex flex-col gap-0.5 rounded-[var(--nf-radius-control)] border border-[var(--nf-color-border-subtle)] px-3 py-2"
