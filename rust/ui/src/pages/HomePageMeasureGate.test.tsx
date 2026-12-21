@@ -4,6 +4,7 @@ import { AppearanceProvider } from '@/components/AppearanceProvider'
 import { CorrectionProvider } from '@/hooks/useCorrection'
 import * as hostApi from '@/lib/hostApi'
 import { defaultSettings } from '@/lib/eq'
+import { ROOM_MEASUREMENT_UNAVAILABLE } from '@/lib/measureApi'
 import { resetMockBackend } from '@/lib/mock'
 import { DEFAULT_TARGET_VALUES } from '@/lib/target'
 import { HomePage } from './HomePage'
@@ -45,8 +46,6 @@ describe('Home room measurement on a system without it', () => {
       </AppearanceProvider>,
     )
     await waitFor(() => expect(screen.getByRole('button', { name: 'Verify now' })).toBeDisabled())
-    expect(
-      screen.getByText('Room measurement needs macOS 14.2 or newer, or PipeWire on Linux.'),
-    ).toBeInTheDocument()
+    expect(screen.getByText(ROOM_MEASUREMENT_UNAVAILABLE)).toBeInTheDocument()
   })
 })

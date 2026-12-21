@@ -7,6 +7,7 @@ import { MIC_BY_DEVICE_KEY } from '@/lib/deviceHints'
 import { CalibrateHub } from './CalibrateHub'
 import * as api from '@/lib/api'
 import { createDraft, saveRefineRecord, saveRoomProfile } from '@/lib/survey'
+import { ROOM_MEASUREMENT_UNAVAILABLE } from '@/lib/measureApi'
 
 function renderHub() {
   const onNavigate = vi.fn()
@@ -189,14 +190,14 @@ describe('CalibrateHub Re-verify', () => {
   })
 
   it('disables Re-verify when room measurement is unavailable here', async () => {
-    window.history.replaceState({}, '', '/?platform=linux')
+    window.history.replaceState({}, '', '/?platform=win')
     saveProfile()
     saveRefineRecord('room-den', { draft: createDraft() })
     render(<CalibrateHub onNavigate={vi.fn()} onDiscardDraft={async () => undefined} />)
 
     await waitFor(() =>
       expect(screen.getByTestId('hub-reverify-reason')).toHaveTextContent(
-        'Room measurement needs macOS 14.2 or newer.',
+        ROOM_MEASUREMENT_UNAVAILABLE,
       ),
     )
     expect(screen.getByRole('button', { name: 'Re-verify' })).toBeDisabled()

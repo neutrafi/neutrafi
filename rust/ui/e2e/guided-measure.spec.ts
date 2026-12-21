@@ -107,6 +107,8 @@ test('cancelling a sweep reports it honestly and allows a retry', async ({ page 
   await startSurvey(page)
   await continueTo(page, 'Find your speakers')
   await continueTo(page, 'Set your levels')
+  await page.getByTestId('level-next').click()
+  await expect(page.getByTestId('level-result')).toHaveAttribute('data-case', 'good')
   await continueTo(page, 'Where do you listen?')
   await continueTo(page, 'Measure')
 

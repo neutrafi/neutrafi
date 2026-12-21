@@ -70,6 +70,8 @@ test('a wired mic measures on the computer without a phone hand-off', async ({ p
   // Setup → Speakers → Levels → Area.
   await continueTo(page, 'Find your speakers')
   await continueTo(page, 'Set your levels')
+  await page.getByTestId('level-next').click()
+  await expect(page.getByTestId('level-result')).toHaveAttribute('data-case', 'good')
   await continueTo(page, 'Where do you listen?')
   // The phone is chosen as the mic in Setup; nothing switches to it midway.
   await expect(page.getByRole('button', { name: 'Continue on phone' })).toHaveCount(0)

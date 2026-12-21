@@ -30,10 +30,15 @@ test('every survey step has no serious or critical violations', async ({ page })
   await startSurvey(page)
   await expect(page.getByRole('heading', { level: 1, name: 'Confirm your setup' })).toBeVisible()
   await expectNoSeriousViolations(page)
-  for (const heading of ['Find your speakers', 'Set your levels', 'Where do you listen?']) {
+  for (const heading of ['Find your speakers', 'Set your levels']) {
     await continueTo(page, heading)
     await expectNoSeriousViolations(page)
   }
+  await page.getByTestId('level-next').click()
+  await expect(page.getByTestId('level-result')).toHaveAttribute('data-case', 'good')
+  await expectNoSeriousViolations(page)
+  await continueTo(page, 'Where do you listen?')
+  await expectNoSeriousViolations(page)
   await continueTo(page, 'Measure')
   await captureSpots(page, 0, 5)
   await expectNoSeriousViolations(page)

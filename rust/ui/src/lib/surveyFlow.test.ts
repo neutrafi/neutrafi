@@ -16,6 +16,7 @@ import {
   type SurveyAction,
   type SurveyState,
 } from '@/lib/survey'
+import { ROOM_MEASUREMENT_UNAVAILABLE } from '@/lib/measureApi'
 
 const apply = (state: SurveyState, ...actions: SurveyAction[]) =>
   actions.reduce(surveyReducer, state)
@@ -74,9 +75,7 @@ describe('one adaptive survey flow', () => {
 
   it('blocks setup with the system reason when measurement is unavailable', () => {
     const state = start()
-    expect(continueHint(state, false)).toBe(
-      'Room measurement needs macOS 14.2 or newer, or PipeWire on Linux.',
-    )
+    expect(continueHint(state, false)).toBe(ROOM_MEASUREMENT_UNAVAILABLE)
   })
 
   it('keeps Levels for a phone microphone', () => {
