@@ -112,6 +112,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Finishing, leaving or discarding a measurement on the desktop now reaches every joined phone, which leaves the old step and says that the measurement ended.
+- A Profile, volume or Correction change from the phone updates Home, the tray, its window and other phones at once.
+- After a desktop restart, a resumed phone measurement finds the positions it had already measured and continues at the next one.
+- Settings › Remote devices and the pairing sheet stay current while they are open: connections, pairing, forgotten phones and a listener that starts late or fails.
+- When the desktop drops out, the phone's Home and Calibrate say so and offer Reconnect, and the controls stay off until it is back.
 - Choosing an output applies that output's default Profile everywhere: in Outputs, the tray, the phone, a shortcut or after a fallback.
 - Deleting the output route in use counts as choosing the next output, so the fallback no longer jumps back. Deleting a group moves the output only when that group was in use.
 - Removing an app's level on Windows and Linux returns that app to 100 % in the system mixer, and rows whose control is paused say why.
