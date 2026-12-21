@@ -70,15 +70,14 @@ pub(super) struct FakeDriver {
 }
 
 impl Driver for FakeDriver {
-    fn switch_output(&mut self, service: &DeviceService, target: &str) -> Result<bool, String> {
+    fn switch_output(&mut self, service: &DeviceService, target: &str) -> Result<(), String> {
         service
             .backend()
             .set_default_output(target)
-            .map(|()| false)
             .map_err(|error| error.to_string())
     }
 
-    fn changed(&mut self, output: bool, _profile: bool, _volume: bool) {
+    fn changed(&mut self, output: bool, _volume: bool) {
         if output {
             self.changed.store(true, Ordering::SeqCst);
         }

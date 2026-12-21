@@ -149,3 +149,53 @@ fn an_unplugged_device_marks_its_routes_unavailable() {
     assert!(state.routes.iter().all(|route| route.unavailable));
     assert!(state.active_output_id.is_none());
 }
+
+#[test]
+fn an_output_change_applies_and_announces_a_newly_active_profile() {
+    let temp = TempDir::new();
+    let store = profiles(&temp);
+    let mut room = store.get("flat").expect("flat");
+    room.id = "room".to_string();
+    room.name = "Room".to_string();
+    store.save(&room).expect("save room");
+    let before = store.active_id().expect("active");
+    store.activate("room").expect("activate room");
+
+    let applied = std::cell::RefCell::new(Vec::new());
+    let notified = std::cell::Cell::new(false);
+    finish_profile_switch(
+        &store,
+        before.as_deref(),
+        |profile| {
+            applied.borrow_mut().push(profile.id.clone());
+            Ok(())
+        },
+        || notified.set(true),
+    )
+    .expect("switch");
+    assert_eq!(*applied.borrow(), vec!["room".to_string()]);
+    assert!(notified.get());
+
+    // No profile change means no apply and no event.
+    let notified = std::cell::Cell::new(false);
+    finish_profile_switch(
+        &store,
+        Some("room"),
+        |_| panic!("unchanged profile must not apply"),
+        || notified.set(true),
+    )
+    .expect("same profile");
+    assert!(!notified.get());
+
+    // A failed apply must not announce the change.
+    let notified = std::cell::Cell::new(false);
+    let error = finish_profile_switch(
+        &store,
+        Some("flat"),
+        |_| Err(CommandError::new("correction.invalid", "broken profile")),
+        || notified.set(true),
+    )
+    .expect_err("apply failed");
+    assert_eq!(error.code, "correction.invalid");
+    assert!(!notified.get());
+}

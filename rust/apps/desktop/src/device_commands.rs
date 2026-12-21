@@ -195,6 +195,8 @@ pub(crate) use output_commands::step_output;
 #[cfg(test)]
 use outputs::build_outputs_state;
 use outputs::finish_output_change;
+#[cfg(test)]
+use outputs::finish_profile_switch;
 pub(crate) use outputs::neighbor_output;
 use outputs::output_command;
 use outputs::output_command_with_store;

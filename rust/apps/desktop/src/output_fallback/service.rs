@@ -41,26 +41,21 @@ pub(super) struct AppDriver {
 }
 
 impl Driver for AppDriver {
-    fn switch_output(&mut self, _service: &DeviceService, target: &str) -> Result<bool, String> {
+    fn switch_output(&mut self, _service: &DeviceService, target: &str) -> Result<(), String> {
         let store = self.app.state::<crate::profile_store::ProfileStore>();
         let profiles = store.inner().clone();
-        let before = profiles.list().ok().and_then(|list| list.active_id);
         let result =
             tauri::async_runtime::block_on(crate::device_commands::select_output_automatic(
                 self.app.clone(),
-                profiles.clone(),
+                profiles,
                 target.to_string(),
             ));
         result.map_err(|error| error.message)?;
-        let after = profiles.list().ok().and_then(|list| list.active_id);
-        Ok(before != after)
+        Ok(())
     }
 
-    fn changed(&mut self, output: bool, profile: bool, volume: bool) {
-        if profile {
-            let _ = self.app.emit(crate::tray::PROFILE_EVENT, ());
-        }
-        if output || profile || volume {
+    fn changed(&mut self, output: bool, volume: bool) {
+        if output || volume {
             let _ = self.app.emit(crate::device_commands::DEVICE_EVENT, ());
             // The phone mirrors the desktop's output list and active output.
             crate::remote_commands::publish_state();
@@ -68,7 +63,7 @@ impl Driver for AppDriver {
         if volume {
             crate::volume_control::emit_current(&self.app, None);
         }
-        if output || profile || volume {
+        if output || volume {
             crate::tray::refresh(&self.app);
         }
     }

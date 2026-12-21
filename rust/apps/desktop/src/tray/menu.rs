@@ -310,31 +310,19 @@ pub async fn apply_profile(app: &AppHandle, id: String) -> Result<(), CommandErr
     crate::activate_profile(app, store, id).await.map(|_| ())
 }
 
-/// Run an output command. Choosing an output can activate that device's
-/// default profile, so tell the main window when the active profile moved.
+/// Run an output command and report a refusal. The shared output path has
+/// already applied and announced any Profile change.
 pub(super) fn output_change<F, Fut>(app: AppHandle, failure: &'static str, change: F)
 where
     F: FnOnce(AppHandle) -> Fut + Send + 'static,
     Fut: std::future::Future<Output = Result<(), String>> + Send,
 {
     tauri::async_runtime::spawn(async move {
-        let before = active_profile_id(&app).await;
         if let Err(message) = change(app.clone()).await {
             report(&app, failure, &message);
         }
-        if active_profile_id(&app).await != before {
-            let _ = app.emit(PROFILE_EVENT, ());
-        }
         refresh(&app);
     });
-}
-
-pub(crate) async fn active_profile_id(app: &AppHandle) -> Option<String> {
-    let store = app.state::<ProfileStore>().inner().clone();
-    tauri::async_runtime::spawn_blocking(move || store.list().ok()?.active_id)
-        .await
-        .ok()
-        .flatten()
 }
 
 /// HOM-09: the same mute the volume keys toggle (hardware when the output has

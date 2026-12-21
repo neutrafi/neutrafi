@@ -251,10 +251,6 @@ fn to_value<T: Serialize>(value: &T) -> Result<Value, CommandError> {
         .map_err(|error| CommandError::internal(format!("could not serialize result: {error}")))
 }
 
-fn active_profile_id(store: &crate::profile_store::ProfileStore) -> Option<String> {
-    store.list().ok().and_then(|list| list.active_id)
-}
-
 fn output_result(state: &device_commands::OutputsState) -> Value {
     match state.active_output() {
         Some((id, name)) => json!({"output": {"id": id, "name": name}}),
@@ -262,14 +258,7 @@ fn output_result(state: &device_commands::OutputsState) -> Value {
     }
 }
 
-fn notify_output_changed(
-    app: &AppHandle,
-    before_profile: Option<String>,
-    store: &crate::profile_store::ProfileStore,
-) {
-    if active_profile_id(store) != before_profile {
-        let _ = app.emit(crate::tray::PROFILE_EVENT, ());
-    }
+fn notify_output_changed(app: &AppHandle) {
     let _ = app.emit("device://changed", ());
     crate::tray::refresh(app);
 }
@@ -408,7 +397,6 @@ pub async fn execute_query(app: &AppHandle, query: Query) -> Result<Value, Comma
 
 async fn output_action(app: &AppHandle, kind: OutputAction) -> Result<Value, CommandError> {
     let store = app_store(app);
-    let before_profile = active_profile_id(&store);
     let state = match kind {
         OutputAction::Set(target) => {
             let state = device_commands::outputs_state_for(app.clone(), store.clone()).await?;
@@ -422,7 +410,7 @@ async fn output_action(app: &AppHandle, kind: OutputAction) -> Result<Value, Com
             device_commands::step_output(app.clone(), store.clone(), false).await?
         }
     };
-    notify_output_changed(app, before_profile, &store);
+    notify_output_changed(app);
     Ok(output_result(&state))
 }
 

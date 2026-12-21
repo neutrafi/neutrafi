@@ -7,10 +7,10 @@ struct RefusingDriver {
 }
 
 impl Driver for RefusingDriver {
-    fn switch_output(&mut self, _service: &DeviceService, _target: &str) -> Result<bool, String> {
+    fn switch_output(&mut self, _service: &DeviceService, _target: &str) -> Result<(), String> {
         Err("refused by the device".to_string())
     }
-    fn changed(&mut self, _output: bool, _profile: bool, _volume: bool) {}
+    fn changed(&mut self, _output: bool, _volume: bool) {}
     fn notice(&mut self, message: &str) {
         self.notices.push(message.to_string());
     }

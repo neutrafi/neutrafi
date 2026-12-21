@@ -90,9 +90,10 @@ pub(super) fn infer_user_chose(before: &Observation, after: &Observation) -> boo
 }
 
 pub trait Driver {
-    /// Switch through the output-set path. Returns whether the active Profile changed.
-    fn switch_output(&mut self, service: &DeviceService, target: &str) -> Result<bool, String>;
-    fn changed(&mut self, output: bool, profile: bool, volume: bool);
+    /// Switch through the output-set path. The shared path announces any
+    /// Profile change to the windows and tray itself.
+    fn switch_output(&mut self, service: &DeviceService, target: &str) -> Result<(), String>;
+    fn changed(&mut self, output: bool, volume: bool);
     fn notice(&mut self, message: &str);
 }
 
@@ -198,7 +199,6 @@ pub fn reconcile_state(
     let action = if execute_action { action } else { None };
 
     let mut output_changed = false;
-    let mut profile_changed = false;
     let mut volume_changed = false;
     match action {
         None => {}
@@ -212,7 +212,7 @@ pub fn reconcile_state(
                 release_mute(state, service, &id, &mut volume_changed);
             }
             match driver.switch_output(service, &target_id) {
-                Ok(changed) => {
+                Ok(()) => {
                     if let Some(at) = switch_back_at {
                         state.follow_switch_backs.push(at);
                     }
@@ -220,7 +220,6 @@ pub fn reconcile_state(
                     if newly_lost.is_none() && before.output(&target_id).is_none() {
                         state.pending_lost = None;
                     }
-                    profile_changed = changed;
                     output_changed = true;
                     driver.notice(&notice);
                 }
@@ -286,6 +285,6 @@ pub fn reconcile_state(
         }
     }
     state.baseline = Some(fresh);
-    driver.changed(output_changed, profile_changed, volume_changed);
+    driver.changed(output_changed, volume_changed);
     false
 }

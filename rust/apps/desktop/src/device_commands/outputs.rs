@@ -229,6 +229,27 @@ where
     output_command_with_store(app, profiles.inner().clone(), change).await
 }
 
+/// Apply the newly active Profile after an output change, then tell the tray
+/// and every window. `notify` runs only when applying the document succeeded.
+pub(super) fn finish_profile_switch(
+    profiles: &ProfileStore,
+    before: Option<&str>,
+    apply: impl FnOnce(&nf_profile::Profile) -> Result<(), CommandError>,
+    notify: impl FnOnce(),
+) -> Result<(), CommandError> {
+    let after = profiles.active_id()?;
+    if after.as_deref() == before {
+        return Ok(());
+    }
+    let Some(id) = after else {
+        return Ok(());
+    };
+    let profile = profiles.get(&id)?;
+    apply(&profile)?;
+    notify();
+    Ok(())
+}
+
 pub(super) fn finish_output_change<F>(
     app: &AppHandle,
     profiles: &ProfileStore,
@@ -240,12 +261,23 @@ where
     let path = device_settings_path(app)?;
     let config = crate::config::manager(app);
     let _guard = settings_guard();
+    let before = profiles.active_id()?;
     let outputs_config = config.config().outputs;
     let mut settings = DeviceSettings::load(&path)?;
     change(service(), &mut settings, profiles)?;
     reconcile_group_playback(app, service(), &mut settings);
     let state = build_outputs_state(service(), &mut settings, profiles, &outputs_config)?;
     settings.save(&path)?;
+    drop(_guard);
+    finish_profile_switch(
+        profiles,
+        before.as_deref(),
+        |profile| crate::correction_commands::apply_profile_document(app, profile).map(|_| ()),
+        || {
+            let _ = app.emit(crate::tray::PROFILE_EVENT, ());
+            crate::tray::refresh(app);
+        },
+    )?;
     Ok(state)
 }
 
