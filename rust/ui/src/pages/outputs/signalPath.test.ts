@@ -120,6 +120,21 @@ describe('signal path steps', () => {
     })
     expect(step(software, 'volume').value).toBe('Muted')
     expect(step(software, 'volume').changesSamples).toBe(true)
+    const system = signalSteps({
+      device,
+      format,
+      correction: null,
+      volume: {
+        level: 0.4,
+        muted: false,
+        path: 'system',
+        deviceName: 'Audient iD14',
+        deviceId: 'usb-id14',
+        adjustable: true,
+      },
+    })
+    expect(step(system, 'volume').changesSamples).toBe(true)
+    expect(step(system, 'volume').line).toContain('system mixer')
   })
 
   it('shows the device bit depth and buffer when they are read', () => {

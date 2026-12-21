@@ -54,10 +54,13 @@ pub(super) fn build_outputs_state(
                 .volume
                 .as_ref()
                 .map(|volume| {
-                    if volume.writable {
-                        "hardware".to_string()
-                    } else {
+                    // "system": the sound server scales the samples, no device control.
+                    if !volume.writable {
                         "read-only".to_string()
+                    } else if volume.path == "system" {
+                        "system".to_string()
+                    } else {
+                        "hardware".to_string()
                     }
                 })
                 .unwrap_or_else(|| "none".to_string());

@@ -129,11 +129,13 @@ export function sampleRateNote(platform: Platform): string {
 }
 
 export function hardwareVolumeLabel(
-  volume: 'hardware' | 'software' | 'read-only' | 'none',
+  volume: 'hardware' | 'system' | 'software' | 'read-only' | 'none',
 ): string {
   switch (volume) {
     case 'hardware':
       return 'Hardware volume'
+    case 'system':
+      return 'System volume'
     case 'software':
       return 'Software only'
     case 'read-only':

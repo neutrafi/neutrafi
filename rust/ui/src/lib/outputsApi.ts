@@ -29,7 +29,7 @@ type Transport =
   | 'pci'
   | 'unknown'
 type DeviceKind = 'output' | 'input'
-type VolumeCapability = 'hardware' | 'software' | 'read-only' | 'none'
+type VolumeCapability = 'hardware' | 'system' | 'software' | 'read-only' | 'none'
 export type RouteMode = 'stereo' | 'swap' | 'mono' | 'left' | 'right'
 export type FallbackPolicy = 'system' | 'priority' | 'builtin' | 'previous' | 'silence'
 

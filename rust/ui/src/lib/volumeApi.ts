@@ -93,9 +93,12 @@ export async function setMediaKeysEnabled(enabled: boolean): Promise<MediaKeysSt
   return call<MediaKeysStatus>('media_keys_set_enabled', { enabled })
 }
 
-/** Label for the volume path shown in the OSD. */
+/**
+ * Label for the volume path shown in the OSD. `system` is the sound server
+ * scaling the samples, so it counts as software volume.
+ */
 export function volumePathLabel(path: string): string {
   if (path === 'usb') return 'USB'
-  if (path === 'software') return 'Software'
+  if (path === 'software' || path === 'system') return 'Software'
   return 'Hardware'
 }

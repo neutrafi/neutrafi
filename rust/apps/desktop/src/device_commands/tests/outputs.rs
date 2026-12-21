@@ -224,3 +224,24 @@ fn outputs_state_names_the_live_device_while_the_engine_relinks() {
         .collect();
     assert_eq!(defaults, ["dev-b"]);
 }
+
+#[test]
+fn a_sound_server_volume_is_named_system_not_hardware() {
+    let temp = TempDir::new();
+    let profiles = profiles(&temp);
+    let mut output = sample_output("dev-a", "Main Output");
+    output.is_default_output = true;
+    if let Some(volume) = output.volume.as_mut() {
+        volume.path = "system".to_string();
+    }
+    let service = service_with(vec![output], Vec::new());
+    let state = build_outputs_state(
+        &service,
+        &mut DeviceSettings::default(),
+        &profiles,
+        &crate::config::OutputsConfig::default(),
+    )
+    .expect("state");
+    assert_eq!(state.devices[0].volume, "system");
+    assert!(state.devices[0].capabilities.volume);
+}
