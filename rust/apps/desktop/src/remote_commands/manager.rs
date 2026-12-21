@@ -1,10 +1,9 @@
 use super::{
     computer_name, live_tracking, AppHandle, AppState, Arc, AtomicU64, CorrectionControl,
     CorrectionEventSink, CorrectionSnapshot, DesktopRemoteBackend, Emitter, KeptTracking, Manager,
-    MicStreamChunk, Mutex, NoticeSink, OnceLock, PathBuf, ProfileStore, RemoteActionNotice,
-    RemoteError, RemoteServer, RemoteServerConfig, SurveyEvent, SurveyHub, TrackingNotice,
-    TrackingWorker, VolumeChange, VolumeEventSink, CORRECTION_EVENT, NO_NETWORK_CODE,
-    TRACKING_EVENT, VOLUME_EVENT,
+    MicStreamChunk, Mutex, NoticeSink, OnceLock, PathBuf, ProfileEventSink, ProfileStore,
+    RemoteActionNotice, RemoteError, RemoteServer, RemoteServerConfig, SurveyEvent, SurveyHub,
+    TrackingNotice, TrackingWorker, VolumeChange, VolumeEventSink, NO_NETWORK_CODE, TRACKING_EVENT,
 };
 #[cfg(target_os = "macos")]
 use neutrafi_desktop::survey_session::PlaybackReport;
@@ -443,12 +442,12 @@ pub(crate) async fn start_server(
 ) -> Result<Arc<RemoteServer>, RemoteError> {
     let event_app = app.clone();
     let events: CorrectionEventSink = Arc::new(move |snapshot: &CorrectionSnapshot| {
-        let _ = event_app.emit(CORRECTION_EVENT, snapshot);
+        crate::correction_commands::emit_correction(&event_app, snapshot);
     });
     let volume_app = app.clone();
     let volume_events: VolumeEventSink = Arc::new(move |change: &VolumeChange| {
-        // The same follow-up as a volume key: keep a software level for the
-        // next launch and update the desktop's volume controls.
+        // The same follow-up as a volume key or the UI: save a software level
+        // for the next launch and publish through the shared volume path.
         if change.path == "software" {
             if let Err(error) =
                 crate::device_commands::save_software_volume(&volume_app, change.level)
@@ -456,18 +455,25 @@ pub(crate) async fn start_server(
                 tracing::warn!("could not save the software volume: {}", error.message);
             }
         }
-        crate::volume_control::remember_broadcast(change);
-        let _ = volume_app.emit(VOLUME_EVENT, change);
+        let pending = change.device_id.as_deref().map(|id| (id, change.level));
+        crate::volume_control::emit_current(&volume_app, pending);
     });
-    let backend = Arc::new(DesktopRemoteBackend::new(
-        Some(app.clone()),
-        store,
-        manager.surveys.clone(),
-        correction,
-        Some(events),
-        crate::device_commands::service().backend(),
-        Some(volume_events),
-    ));
+    let profile_app = app.clone();
+    let profile_events: ProfileEventSink = Arc::new(move || {
+        crate::profile_commands::notify_profile_activated(&profile_app);
+    });
+    let backend = Arc::new(
+        DesktopRemoteBackend::new(
+            Some(app.clone()),
+            store,
+            manager.surveys.clone(),
+            correction,
+            Some(events),
+            crate::device_commands::service().backend(),
+            Some(volume_events),
+        )
+        .with_profile_events(profile_events),
+    );
     RemoteServer::start(config, backend)
         .await
         .map_err(RemoteError::from)

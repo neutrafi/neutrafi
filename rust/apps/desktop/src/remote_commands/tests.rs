@@ -367,6 +367,11 @@ pub(super) fn backend_switches_profiles_and_applies_their_correction() {
     store.save(&headphone).unwrap();
 
     let (backend, control, events) = backend_with_correction(&root, store);
+    let switched = Arc::new(Mutex::new(0_usize));
+    let count = Arc::clone(&switched);
+    let backend = backend.with_profile_events(Arc::new(move || {
+        *count.lock().unwrap() += 1;
+    }));
     let before = backend.state();
     assert_eq!(before.active_profile_id.as_deref(), Some("flat"));
     assert_eq!(
@@ -379,6 +384,11 @@ pub(super) fn backend_switches_profiles_and_applies_their_correction() {
     );
 
     backend.switch_profile("flat").unwrap();
+    assert_eq!(
+        *switched.lock().unwrap(),
+        1,
+        "profile activation is announced"
+    );
     let after = backend.state();
     assert_eq!(after.active_profile_id.as_deref(), Some("flat"));
     assert!(!after.correction_enabled);
@@ -404,6 +414,11 @@ pub(super) fn backend_switches_profiles_and_applies_their_correction() {
     );
 
     assert!(backend.switch_profile("missing").is_err());
+    assert_eq!(
+        *switched.lock().unwrap(),
+        2,
+        "a refused profile change does not announce one"
+    );
     let _ = fs::remove_dir_all(root);
 }
 

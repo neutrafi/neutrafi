@@ -5,9 +5,9 @@
 //! the AGPL-3.0 `nf-remote-server` crate; this module only supplies the desktop
 //! state seam and Tauri command shapes.
 
-use crate::correction_commands::{CorrectionControl, CorrectionSnapshot, CORRECTION_EVENT};
+use crate::correction_commands::{CorrectionControl, CorrectionSnapshot};
 use crate::profile_store::{ProfileList, ProfileStore, StoreError};
-use crate::volume_control::{self, VolumeChange, VOLUME_EVENT};
+use crate::volume_control::{self, VolumeChange};
 use crate::AppState;
 use neutrafi_desktop::capture_store::CaptureChannel;
 use neutrafi_desktop::capture_store::RestoreFailure;
@@ -45,7 +45,7 @@ mod types;
 pub use types::*;
 
 mod backend;
-use backend::{CorrectionEventSink, DesktopRemoteBackend, VolumeEventSink};
+use backend::{CorrectionEventSink, DesktopRemoteBackend, ProfileEventSink, VolumeEventSink};
 
 #[tauri::command]
 pub async fn remote_enable(

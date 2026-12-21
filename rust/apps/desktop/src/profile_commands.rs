@@ -73,9 +73,14 @@ pub(crate) async fn activate_profile(
 ) -> Result<Profile, CommandError> {
     let profile = offload(move || store.activate(&id)).await?;
     crate::correction_commands::apply_profile_document(app, &profile)?;
+    notify_profile_activated(app);
+    Ok(profile)
+}
+
+/// Tell the main window and the tray that the active profile changed.
+pub(crate) fn notify_profile_activated(app: &AppHandle) {
     let _ = app.emit(tray::PROFILE_EVENT, ());
     tray::refresh(app);
-    Ok(profile)
 }
 
 #[tauri::command]

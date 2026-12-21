@@ -12,6 +12,9 @@ pub(super) type CorrectionEventSink = Arc<dyn Fn(&CorrectionSnapshot) + Send + S
 /// Sink for the follow-up to a phone volume or mute change on the desktop.
 pub(super) type VolumeEventSink = Arc<dyn Fn(&VolumeChange) + Send + Sync>;
 
+/// Sink for the follow-up to a phone profile switch on the desktop.
+pub(super) type ProfileEventSink = Arc<dyn Fn() + Send + Sync>;
+
 /// Backend implementation over the profile store and the live desktop
 /// controls.
 ///
@@ -31,6 +34,7 @@ pub(super) struct DesktopRemoteBackend {
     pub(super) events: Option<CorrectionEventSink>,
     pub(super) devices: &'static dyn DeviceBackend,
     pub(super) volume_events: Option<VolumeEventSink>,
+    pub(super) profile_events: Option<ProfileEventSink>,
 }
 
 impl DesktopRemoteBackend {
@@ -51,7 +55,13 @@ impl DesktopRemoteBackend {
             events,
             devices,
             volume_events,
+            profile_events: None,
         }
+    }
+
+    pub(super) fn with_profile_events(mut self, events: ProfileEventSink) -> Self {
+        self.profile_events = Some(events);
+        self
     }
 
     /// Whether the software level and mute reach the output.
@@ -261,6 +271,9 @@ impl RemoteBackend for DesktopRemoteBackend {
                 .map_err(BackendError::internal)?
         };
         self.emit_correction(&snapshot);
+        if let Some(events) = &self.profile_events {
+            events();
+        }
         Ok(())
     }
 
