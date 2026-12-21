@@ -225,8 +225,8 @@ pub fn watch_loop(
             continue;
         };
         if first == DeviceEvent::Volume {
-            on_volume();
             pending = skip_volume(receiver);
+            on_volume();
             continue;
         }
         let mut latest = first;
@@ -253,8 +253,8 @@ pub fn watch_loop(
             match received {
                 None => break,
                 Some(DeviceEvent::Volume) => {
-                    on_volume();
                     pending = skip_volume(receiver);
+                    on_volume();
                 }
                 Some(event) => {
                     latest = event;
@@ -269,7 +269,8 @@ pub fn watch_loop(
 }
 
 /// Drop queued `Volume` duplicates and return the first other event, so a held
-/// key or a knob drag reads the output once per batch.
+/// key or a knob drag reads the output once per batch. Call it before reading:
+/// an event dropped after the read could be a change the read did not see.
 fn skip_volume(receiver: &Receiver<DeviceEvent>) -> Option<DeviceEvent> {
     loop {
         match receiver.try_recv() {
@@ -295,8 +296,9 @@ pub(super) fn drain_quiet(
         }
         let next = match receiver.recv_timeout(left) {
             Ok(DeviceEvent::Volume) => {
+                let other = skip_volume(receiver);
                 on_volume();
-                skip_volume(receiver)
+                other
             }
             Ok(event) => Some(event),
             Err(_) => return,

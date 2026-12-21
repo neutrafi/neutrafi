@@ -244,6 +244,10 @@ pub(super) fn queued_volume_duplicates_are_dropped_and_the_next_event_kept() {
     let (volume_tx, volume_rx) = channel();
     let stop = Arc::new(AtomicBool::new(false));
     let thread_stop = Arc::clone(&stop);
+    // Queued before the watcher runs, so it finds them together.
+    sender.send(DeviceEvent::Volume).unwrap();
+    sender.send(DeviceEvent::Volume).unwrap();
+    sender.send(DeviceEvent::Devices).unwrap();
     let thread = std::thread::spawn(move || {
         crate::output_fallback::watch_loop(
             &receiver,
@@ -259,9 +263,6 @@ pub(super) fn queued_volume_duplicates_are_dropped_and_the_next_event_kept() {
             move || thread_stop.load(Ordering::SeqCst),
         );
     });
-    sender.send(DeviceEvent::Volume).unwrap();
-    sender.send(DeviceEvent::Volume).unwrap();
-    sender.send(DeviceEvent::Devices).unwrap();
     volume_rx
         .recv_timeout(Duration::from_millis(150))
         .expect("volume handled at once");
@@ -277,6 +278,44 @@ pub(super) fn queued_volume_duplicates_are_dropped_and_the_next_event_kept() {
     stop.store(true, Ordering::SeqCst);
     sender.send(DeviceEvent::Volume).unwrap();
     thread.join().expect("watcher thread");
+}
+
+#[test]
+pub(super) fn a_volume_change_during_the_read_is_read_again() {
+    // The change arrives after the watcher read the output, before it waits
+    // again: its event is not a duplicate. Dropping the sender ends the loop.
+    let (sender, receiver) = std::sync::mpsc::channel();
+    sender.send(DeviceEvent::Volume).unwrap();
+    let mut sender = Some(sender);
+    let mut reads = 0;
+    crate::output_fallback::watch_loop(
+        &receiver,
+        || Duration::from_millis(20),
+        |_| {},
+        || {
+            reads += 1;
+            if let Some(sender) = sender.take() {
+                sender.send(DeviceEvent::Volume).unwrap();
+            }
+        },
+        || false,
+        || false,
+        || false,
+    );
+    assert_eq!(reads, 2, "alone");
+
+    let (sender, receiver) = std::sync::mpsc::channel();
+    sender.send(DeviceEvent::Volume).unwrap();
+    let mut sender = Some(sender);
+    let mut reads = 0;
+    let mut latest = DeviceEvent::Devices;
+    crate::output_fallback::service::drain_quiet(&receiver, &mut latest, &mut || {
+        reads += 1;
+        if let Some(sender) = sender.take() {
+            sender.send(DeviceEvent::Volume).unwrap();
+        }
+    });
+    assert_eq!(reads, 2, "during a burst");
 }
 
 #[test]
