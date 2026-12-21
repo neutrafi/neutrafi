@@ -273,10 +273,6 @@ export async function getSoftwareVolume(): Promise<SoftwareVolumeState> {
   return call<SoftwareVolumeState>('software_volume_get')
 }
 
-export async function setSoftwareVolume(level: number): Promise<SoftwareVolumeState> {
-  return call<SoftwareVolumeState>('software_volume_set', { level })
-}
-
 /** Mute or unmute the device itself. */
 export async function setDeviceMute(id: string, muted: boolean): Promise<OutputsState> {
   return call<OutputsState>('outputs_set_device_mute', { deviceId: id, muted })

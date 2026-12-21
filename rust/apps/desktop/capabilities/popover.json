@@ -35,7 +35,7 @@
     "allow-room-release-survey",
     "allow-set-correction",
     "allow-software-volume-get",
-    "allow-software-volume-set",
+    "allow-volume-set",
     "allow-start-audio",
     "allow-stop-audio",
     "allow-tray-apply-profile",

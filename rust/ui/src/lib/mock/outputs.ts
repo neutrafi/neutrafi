@@ -33,13 +33,7 @@ import {
   setGroupPlaying,
   switchAb,
 } from './outputsGroups'
-import {
-  getOutputsState,
-  getSoftwareVolume,
-  setDeviceMute,
-  setDeviceVolume,
-  setSoftwareVolume,
-} from './outputsState'
+import { getOutputsState, getSoftwareVolume, setDeviceMute, setDeviceVolume } from './outputsState'
 
 export const SAMPLE_RATES = [44_100, 48_000, 88_200, 96_000, 192_000] as const
 const PROFILES: ProfileChoice[] = [
@@ -282,8 +276,13 @@ export const outputsCommands: Record<string, (args: Record<string, unknown>) => 
   outputs_set_device_volume: (args) => setDeviceVolume(String(args.deviceId), Number(args.percent)),
   outputs_set_device_mute: (args) => setDeviceMute(String(args.deviceId), Boolean(args.muted)),
   software_volume_get: () => getSoftwareVolume(),
-  software_volume_set: (args) => setSoftwareVolume(Number(args.level)),
   devices_watch_start: () => undefined,
 }
 
-export { resetOutputsMock, stepActiveVolume, toggleActiveMute } from './outputsState'
+export {
+  activeVolume,
+  resetOutputsMock,
+  setActiveVolume,
+  stepActiveVolume,
+  toggleActiveMute,
+} from './outputsState'

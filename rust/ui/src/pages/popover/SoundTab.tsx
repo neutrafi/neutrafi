@@ -11,7 +11,7 @@ import { useSystemAudio } from '@/hooks/useSystemAudio'
 import type { MasterVolume } from '@/hooks/useMasterVolume'
 import * as api from '@/lib/api'
 import { formatAge, loadRoomProfile } from '@/lib/survey'
-import { getVolume, subscribeVolumeChanges, volumePathLabel } from '@/lib/volumeApi'
+import { volumePathLabel } from '@/lib/volumeApi'
 import { MeasureIcon, OutputDeviceIcon } from '@/popover/icons'
 import { openMain, onTrayEvent, applyProfile, TRAY_EVENTS } from '@/popover/trayApi'
 import { calibrateActionPath } from '@/onboarding/navigation'
@@ -73,29 +73,6 @@ function useProfiles() {
   return { profiles, activeId, error, select }
 }
 
-/** The active output's volume path (`usb`, `hardware`, `software`…), or null before the first report. */
-function useVolumePath(): string | null {
-  const [path, setPath] = useState<string | null>(null)
-  useEffect(() => {
-    let off: (() => void) | undefined
-    let cancelled = false
-    void subscribeVolumeChanges((change) => setPath(change.path)).then((unlisten) => {
-      if (cancelled) unlisten()
-      else off = unlisten
-    })
-    void getVolume()
-      .then((current) => {
-        if (!cancelled && current) setPath((previous) => previous ?? current.path)
-      })
-      .catch(() => {})
-    return () => {
-      cancelled = true
-      off?.()
-    }
-  }, [])
-  return path
-}
-
 /**
  * The Sound tab: profile, output, master knob, correction column, headroom and
  * the room strip. This is the popover as it was before the tabs.
@@ -110,7 +87,6 @@ export function SoundTab({
   headroomDb: number | null
 }) {
   const profiles = useProfiles()
-  const volumePath = useVolumePath()
   const room = useMemo(() => loadRoomProfile(), [])
   return (
     <>
@@ -137,7 +113,7 @@ export function SoundTab({
           {outputMissing
             ? 'No output · choose one in Outputs'
             : master.device
-              ? outputLine(master.device.name, volumePath ?? master.mode)
+              ? outputLine(master.device.name, master.path)
               : 'Reading output…'}
         </span>
       </p>

@@ -28,7 +28,12 @@ describe('volume commands mock', () => {
     await mockInvoke('outputs_set_device_mute', { deviceId: 'out-main', muted: true })
     const change = await mockInvoke<VolumeChange>('volume_step', { delta: 0.02 })
     expect(change.level).toBeCloseTo(0.7)
-    expect(change).toMatchObject({ muted: false, path: 'usb', deviceName: 'Main Output' })
+    expect(change).toMatchObject({
+      muted: false,
+      path: 'usb',
+      deviceName: 'Main Output',
+      deviceId: 'out-main',
+    })
     const state = await getOutputsState()
     expect(state.devices.find((device) => device.id === 'out-main')?.muted).toBe(false)
   })
@@ -41,10 +46,35 @@ describe('volume commands mock', () => {
   it('moves software volume for an output without a volume control', async () => {
     await selectOutput('out-builtin')
     const change = await mockInvoke<VolumeChange>('volume_step', { delta: -0.02 })
-    expect(change).toMatchObject({ path: 'software', deviceName: 'MacBook Pro Speakers' })
+    expect(change).toMatchObject({
+      path: 'software',
+      deviceName: 'MacBook Pro Speakers',
+      deviceId: 'out-builtin',
+    })
     expect(change.level).toBeCloseTo(0.98)
     expect(await mockInvoke('software_volume_get')).toMatchObject({ level: change.level })
     expect(await mockInvoke('volume_toggle_mute')).toMatchObject({ path: 'software', muted: true })
+  })
+
+  it('reads and sets the active output volume through volume_get and volume_set', async () => {
+    expect(await mockInvoke<VolumeChange>('volume_get')).toMatchObject({
+      level: 0.68,
+      path: 'usb',
+      deviceId: 'out-main',
+    })
+    expect(await mockInvoke<VolumeChange>('volume_set', { level: 0.42 })).toMatchObject({
+      level: 0.42,
+      deviceId: 'out-main',
+    })
+    await expect(mockInvoke('volume_set', { level: 1.4 })).rejects.toMatchObject({
+      code: 'volume.invalid',
+    })
+    await selectOutput('out-builtin')
+    expect(await mockInvoke<VolumeChange>('volume_set', { level: 0.3 })).toMatchObject({
+      level: 0.3,
+      path: 'software',
+      deviceId: 'out-builtin',
+    })
   })
 
   it('rejects a zero or out-of-range step', async () => {

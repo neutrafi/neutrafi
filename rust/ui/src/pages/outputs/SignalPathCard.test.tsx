@@ -74,7 +74,15 @@ function renderCard(correctionEnabled: boolean | null, volumeKnown = true) {
   vi.mocked(subscribe).mockResolvedValue(() => {})
   vi.mocked(subscribeVolumeChanges).mockResolvedValue(() => {})
   vi.mocked(getVolume).mockResolvedValue(
-    volumeKnown ? { level: 0.68, muted: false, path: 'hardware', deviceName: 'Main Output' } : null,
+    volumeKnown
+      ? {
+          level: 0.68,
+          muted: false,
+          path: 'hardware',
+          deviceName: 'Main Output',
+          deviceId: 'out-main',
+        }
+      : null,
   )
   return render(
     <SignalPathCard

@@ -8,6 +8,8 @@ export interface VolumeChange {
   /** `hardware`, `virtualMain`, `usb` or `software`. */
   path: string
   deviceName: string | null
+  /** The active output, or null when a playing group owns the volume. */
+  deviceId: string | null
 }
 
 export interface MediaKeysStatus {
@@ -57,6 +59,11 @@ export async function subscribeVolumeChanges(
 
 export async function getVolume(): Promise<VolumeChange | null> {
   return call<VolumeChange | null>('volume_get')
+}
+
+/** Set the active output's level. The backend picks the active output. */
+export async function setVolume(level: number): Promise<VolumeChange> {
+  return call<VolumeChange>('volume_set', { level })
 }
 
 export async function getMediaKeysStatus(): Promise<MediaKeysStatus> {

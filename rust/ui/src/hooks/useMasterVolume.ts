@@ -2,11 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   getOutputsState,
   getSoftwareVolume,
-  setDeviceVolume,
-  setSoftwareVolume,
+  subscribeDeviceChanges,
   type AudioDevice,
 } from '@/lib/outputsApi'
-import { getVolume, subscribeVolumeChanges } from '@/lib/volumeApi'
+import { getVolume, setVolume, subscribeVolumeChanges, type VolumeChange } from '@/lib/volumeApi'
 import { VolumeThrottle } from '@/lib/volumeThrottle'
 
 type MasterVolumeMode = 'hardware' | 'software'
@@ -31,25 +30,31 @@ export interface MasterVolume {
 export const SOFTWARE_INACTIVE_REASON =
   'Software volume applies while Neutrafi is processing audio.'
 
+/** Keep the optimistic knob value this long after the last local change. */
+const SETTLE_AFTER_LOCAL_MS = 250
+
+function percentOf(level: number): number {
+  return Math.round(Math.max(0, Math.min(1, level)) * 100)
+}
+
 /**
- * The master knob drives the active output's own volume when the backend
- * reports a device path (`outputs_set_device_volume`). Otherwise it drives
- * Neutrafi's software volume (`software_volume_set`), which applies in the
- * tap path. `volume://changed` keeps it in step with the volume keys and
- * other windows.
+ * The master knob drives the active output's volume through `volume_set`; the
+ * backend chooses the output, so a switch can never write to the old device.
+ * `volume_get` and `volume://changed` carry level, mute and path; the output's
+ * name is reloaded when `deviceId` changes and on `device://changed`.
  */
 export function useMasterVolume(): MasterVolume {
   const [device, setDevice] = useState<AudioDevice | null>(null)
   const [loaded, setLoaded] = useState(false)
-  const [softwareLevel, setSoftwareLevel] = useState(1)
+  const [level, setLevel] = useState<number | null>(null)
   const [softwareActive, setSoftwareActive] = useState(false)
   const [draft, setDraft] = useState<number | null>(null)
   const [reportedPath, setReportedPath] = useState<string | null>(null)
   const [writeError, setWriteError] = useState<string | null>(null)
   const deviceIdRef = useRef<string | null>(null)
-  const modeRef = useRef<MasterVolumeMode>('software')
   const throttleRef = useRef<VolumeThrottle | null>(null)
   const lastLocalRef = useRef(0)
+  const settleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // The backend's path is the truth (a playing group uses software volume even
   // on a writable device); the device flag only covers the moment before it reports.
@@ -60,68 +65,76 @@ export function useMasterVolume(): MasterVolume {
     : device?.volumeWritable
       ? 'hardware'
       : 'software'
-  useEffect(() => {
-    modeRef.current = mode
-  }, [mode])
 
   useEffect(() => {
     let cancelled = false
+    const loadDevice = async () => {
+      try {
+        const state = await getOutputsState()
+        if (cancelled) return
+        const active = state.devices.find((entry) => entry.id === state.activeOutputId) ?? null
+        if (active?.id) deviceIdRef.current = active.id
+        setDevice(active)
+      } catch {
+        // Keep the last known output name when the list cannot be read.
+      }
+    }
+    const adopt = (change: VolumeChange) => {
+      setReportedPath(change.path)
+      setLevel(change.level)
+      if (change.deviceId !== deviceIdRef.current) {
+        deviceIdRef.current = change.deviceId
+        void loadDevice()
+      }
+      // An echo of this knob's own drag must not snap it back mid-gesture.
+      if (Date.now() - lastLocalRef.current > SETTLE_AFTER_LOCAL_MS) setDraft(null)
+    }
     void Promise.all([
-      getOutputsState(),
+      loadDevice(),
       getSoftwareVolume().catch(() => ({ level: 1, active: false })),
       getVolume().catch(() => null),
-    ])
-      .then(([state, software, volume]) => {
-        if (cancelled) return
-        if (volume) setReportedPath(volume.path)
-        const active = state.devices.find((entry) => entry.id === state.activeOutputId) ?? null
-        deviceIdRef.current = active?.id ?? null
-        setDevice(active)
-        setSoftwareLevel(software.level)
-        setSoftwareActive(software.active)
-        setLoaded(true)
-      })
-      .catch(() => {
-        if (!cancelled) setLoaded(true)
-      })
-    let unlisten: (() => void) | undefined
+    ]).then(([, software, volume]) => {
+      if (cancelled) return
+      setSoftwareActive(software.active)
+      if (volume) adopt(volume)
+      setLoaded(true)
+    })
+    let unlistenVolume: (() => void) | undefined
+    let unlistenDevice: (() => void) | undefined
     void subscribeVolumeChanges((change) => {
-      setReportedPath(change.path)
-      if (change.path === 'software') setSoftwareLevel(change.level)
-      else
-        setDevice((current) =>
-          current ? { ...current, volumeLevel: change.level, muted: change.muted } : current,
-        )
-      // An echo of this knob's own drag must not snap it back mid-gesture.
-      if (Date.now() - lastLocalRef.current > 250) setDraft(null)
+      if (!cancelled) adopt(change)
     }).then((off) => {
       if (cancelled) off()
-      else unlisten = off
+      else unlistenVolume = off
+    })
+    void subscribeDeviceChanges(() => {
+      if (!cancelled) void loadDevice()
+    }).then((off) => {
+      if (cancelled) off()
+      else unlistenDevice = off
     })
     return () => {
       cancelled = true
-      unlisten?.()
+      unlistenVolume?.()
+      unlistenDevice?.()
       throttleRef.current?.cancel()
+      if (settleTimerRef.current !== null) clearTimeout(settleTimerRef.current)
     }
   }, [])
 
   const setValue = useCallback((percent: number) => {
     lastLocalRef.current = Date.now()
     setDraft(percent)
+    if (settleTimerRef.current !== null) clearTimeout(settleTimerRef.current)
+    settleTimerRef.current = setTimeout(() => {
+      settleTimerRef.current = null
+      setDraft(null)
+    }, SETTLE_AFTER_LOCAL_MS)
     throttleRef.current ??= new VolumeThrottle({
       intervalMs: 30,
       commit: async (value) => {
         try {
-          if (modeRef.current === 'software') {
-            const next = await setSoftwareVolume(value / 100)
-            setSoftwareLevel(next.level)
-            setSoftwareActive(next.active)
-            setWriteError(null)
-            return
-          }
-          const id = deviceIdRef.current
-          if (!id) return
-          await setDeviceVolume(id, value)
+          await setVolume(value / 100)
           setWriteError(null)
         } catch (cause) {
           // The write was refused; fall back to the last reported level and say why.
@@ -136,10 +149,10 @@ export function useMasterVolume(): MasterVolume {
   }, [])
 
   const reported =
-    mode === 'software'
-      ? Math.round(Math.max(0, Math.min(1, softwareLevel)) * 100)
-      : device?.volumeLevel != null
-        ? Math.round(Math.max(0, Math.min(1, device.volumeLevel)) * 100)
+    level !== null
+      ? percentOf(level)
+      : mode === 'hardware' && device?.volumeLevel != null
+        ? percentOf(device.volumeLevel)
         : null
 
   let reason: string | null = null

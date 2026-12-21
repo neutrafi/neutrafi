@@ -78,7 +78,7 @@ let mockSoftwareLevel = 1
 let mockSoftwareMuted = false
 
 /** The active output's volume as the desktop reports it after a change. */
-function activeVolume(): VolumeChange {
+export function activeVolume(): VolumeChange {
   const state = ensureStore()
   const device = state.devices.find((entry) => entry.id === state.activeOutputId)
   if (device?.volumeWritable) {
@@ -87,6 +87,7 @@ function activeVolume(): VolumeChange {
       muted: Boolean(device.muted),
       path: device.transport === 'usb' ? 'usb' : 'hardware',
       deviceName: device.name,
+      deviceId: device.id,
     }
   }
   return {
@@ -94,7 +95,20 @@ function activeVolume(): VolumeChange {
     muted: mockSoftwareMuted,
     path: 'software',
     deviceName: device?.name ?? null,
+    deviceId: device?.id ?? null,
   }
+}
+
+/** Set the active output's level (0–1), as the master knob does. */
+export function setActiveVolume(level: number): VolumeChange {
+  if (!Number.isFinite(level) || level < 0 || level > 1) {
+    throw new OutputsApiError('volume.invalid', 'Volume must be between 0 and 100 percent.')
+  }
+  const state = ensureStore()
+  const device = state.devices.find((entry) => entry.id === state.activeOutputId)
+  if (device?.volumeWritable) device.volumeLevel = level
+  else mockSoftwareLevel = level
+  return activeVolume()
 }
 
 /** Port of volume_control.rs step_level: the next point on the `delta` grid. */

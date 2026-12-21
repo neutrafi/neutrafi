@@ -1,13 +1,13 @@
 import { ApiError } from '../api'
 import type { MediaKeysStatus } from '../volumeApi'
-import { stepActiveVolume, toggleActiveMute } from './outputs'
+import { activeVolume, setActiveVolume, stepActiveVolume, toggleActiveMute } from './outputs'
 
 let mockEnabled = true
 
 /** Command name to mock handler, merged into the browser mock's dispatch. */
 export const volumeCommands: Record<string, (args: Record<string, unknown>) => unknown> = {
-  // No OS volume in the browser: nothing to report.
-  volume_get: () => null,
+  volume_get: () => activeVolume(),
+  volume_set: (args) => setActiveVolume(Number(args.level)),
   // Steps and mute change the active output's state kept by the outputs mock.
   volume_step: (args) => {
     const delta = Number(args.delta)

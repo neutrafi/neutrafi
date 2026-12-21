@@ -94,7 +94,13 @@ describe('signal path steps', () => {
       device,
       format,
       correction: null,
-      volume: { level: 0.68, muted: false, path: 'hardware', deviceName: 'Main Output' },
+      volume: {
+        level: 0.68,
+        muted: false,
+        path: 'hardware',
+        deviceName: 'Main Output',
+        deviceId: 'out-main',
+      },
     })
     expect(step(hardware, 'volume').value).toBe('68%')
     expect(step(hardware, 'volume').changesSamples).toBe(false)
@@ -102,7 +108,7 @@ describe('signal path steps', () => {
       device,
       format,
       correction: null,
-      volume: { level: 0.5, muted: true, path: 'software', deviceName: null },
+      volume: { level: 0.5, muted: true, path: 'software', deviceName: null, deviceId: null },
     })
     expect(step(software, 'volume').value).toBe('Muted')
     expect(step(software, 'volume').changesSamples).toBe(true)

@@ -14,6 +14,7 @@ import {
 } from '@/lib/outputsApi'
 import { resolvePlatform } from '@/lib/platform'
 import { subscribeConfigChanges } from '@/lib/configApi'
+import { subscribeVolumeChanges } from '@/lib/volumeApi'
 
 type OutputsView = 'devices' | 'routes' | 'groups'
 
@@ -102,6 +103,34 @@ export function OutputsPage() {
       unlistenNotice()
     }
   }, [refresh])
+
+  useEffect(() => {
+    let cancelled = false
+    let unlisten: () => void = () => {}
+    void subscribeVolumeChanges((change) => {
+      const id = change.deviceId
+      if (!id) return
+      setState((current) =>
+        current
+          ? {
+              ...current,
+              devices: current.devices.map((entry) =>
+                entry.id === id
+                  ? { ...entry, volumeLevel: change.level, muted: change.muted }
+                  : entry,
+              ),
+            }
+          : current,
+      )
+    }).then((off) => {
+      if (cancelled) off()
+      else unlisten = off
+    })
+    return () => {
+      cancelled = true
+      unlisten()
+    }
+  }, [])
 
   return (
     <div className="nf-page">

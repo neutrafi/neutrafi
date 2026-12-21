@@ -45,6 +45,8 @@ pub struct VolumeChange {
     /// `hardware`, `virtualMain`, `usb` or `software`.
     pub path: String,
     pub device_name: Option<String>,
+    /// The active output, or null when a playing group owns the volume.
+    pub device_id: Option<String>,
 }
 
 /// The active (default) output and its controls, read once per action.
@@ -104,6 +106,7 @@ impl Active {
                 .map_or_else(|| control.software_muted(), |mute| mute.muted),
             path,
             device_name: self.name.clone(),
+            device_id: self.uid.clone(),
         }
     }
 }
@@ -411,6 +414,11 @@ pub async fn volume_step(app: AppHandle, delta: f32) -> Result<VolumeChange, Com
 }
 
 #[tauri::command]
+pub async fn volume_set(app: AppHandle, level: f32) -> Result<VolumeChange, CommandError> {
+    blocking(move || apply_set_level(&app, level)).await
+}
+
+#[tauri::command]
 pub async fn volume_toggle_mute(app: AppHandle) -> Result<VolumeChange, CommandError> {
     blocking(move || apply_toggle_mute(&app)).await
 }
@@ -598,6 +606,17 @@ mod tests {
     }
 
     #[test]
+    fn a_volume_change_names_the_active_output_and_a_group_has_none() {
+        let backend = output(hardware(0.5), None);
+        let sw = software(1.0);
+        let change = current(&backend, &sw);
+        assert_eq!(change.device_id.as_deref(), Some("out"));
+        assert_eq!(change.device_name.as_deref(), Some("Desk Speakers"));
+        let group = current(&FakeBackend::default(), &sw);
+        assert_eq!(group.device_id, None);
+    }
+
+    #[test]
     fn volume_changes_refuse_only_while_aside_without_hardware_volume() {
         assert!(refuses_volume_change(true, false));
         assert!(!refuses_volume_change(true, true));
@@ -630,6 +649,7 @@ mod tests {
             muted: false,
             path: "usb".to_string(),
             device_name: Some("Desk Speakers".to_string()),
+            device_id: Some("out".to_string()),
         };
         assert!(state_changed(None, &base));
         assert!(!state_changed(Some(&base), &base.clone()));
@@ -648,6 +668,10 @@ mod tests {
             },
             VolumeChange {
                 device_name: Some("Built-in Output".to_string()),
+                ..base.clone()
+            },
+            VolumeChange {
+                device_id: None,
                 ..base.clone()
             },
         ];

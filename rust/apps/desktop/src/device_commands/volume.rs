@@ -45,31 +45,6 @@ pub fn software_volume_get(
     software_volume_state(&state)
 }
 
-/// Set the software volume used when the output has no hardware volume.
-/// The level applies to the live tap at once and is saved for the next launch.
-#[tauri::command]
-pub async fn software_volume_set(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    level: f32,
-) -> Result<SoftwareVolumeState, CommandError> {
-    state
-        .correction
-        .lock()
-        .map_err(|_| CommandError::internal("correction state lock poisoned"))?
-        .set_software_volume(level)
-        .map_err(|message| CommandError::new("software_volume.invalid", message))?;
-    let worker_app = app.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        save_software_volume(&worker_app, level)?;
-        crate::volume_control::emit_current(&worker_app, None);
-        Ok::<(), CommandError>(())
-    })
-    .await
-    .map_err(|error| CommandError::internal(format!("device worker failed: {error}")))??;
-    software_volume_state(&state)
-}
-
 /// Save the software volume for the next launch. Blocking.
 pub(crate) fn save_software_volume(app: &AppHandle, level: f32) -> Result<(), CommandError> {
     let path = device_settings_path(app)?;

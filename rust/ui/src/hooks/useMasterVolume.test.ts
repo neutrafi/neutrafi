@@ -3,21 +3,23 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   getOutputsState,
   getSoftwareVolume,
-  setDeviceVolume,
-  setSoftwareVolume,
+  subscribeDeviceChanges,
   type AudioDevice,
   type OutputsState,
 } from '@/lib/outputsApi'
-import { getVolume, subscribeVolumeChanges, type VolumeChange } from '@/lib/volumeApi'
+import { getVolume, setVolume, subscribeVolumeChanges, type VolumeChange } from '@/lib/volumeApi'
 import { SOFTWARE_INACTIVE_REASON, useMasterVolume } from './useMasterVolume'
 
-vi.mock('@/lib/volumeApi', () => ({ getVolume: vi.fn(), subscribeVolumeChanges: vi.fn() }))
+vi.mock('@/lib/volumeApi', () => ({
+  getVolume: vi.fn(),
+  setVolume: vi.fn(),
+  subscribeVolumeChanges: vi.fn(),
+}))
 
 vi.mock('@/lib/outputsApi', () => ({
   getOutputsState: vi.fn(),
   getSoftwareVolume: vi.fn(),
-  setDeviceVolume: vi.fn(),
-  setSoftwareVolume: vi.fn(),
+  subscribeDeviceChanges: vi.fn(),
 }))
 
 function output(overrides: Partial<AudioDevice>): AudioDevice {
@@ -41,28 +43,45 @@ function outputs(device: AudioDevice): OutputsState {
   return { devices: [device], activeOutputId: device.id } as unknown as OutputsState
 }
 
+function change(overrides: Partial<VolumeChange> = {}): VolumeChange {
+  return {
+    level: 0.5,
+    muted: false,
+    path: 'usb',
+    deviceName: 'Main Output',
+    deviceId: 'out-main',
+    ...overrides,
+  }
+}
+
 describe('useMasterVolume', () => {
-  let emit: (change: VolumeChange) => void = () => {}
+  let emitVolume: (change: VolumeChange) => void = () => {}
+  let emitDevice: () => void = () => {}
 
   beforeEach(() => {
     vi.mocked(subscribeVolumeChanges)
       .mockReset()
       .mockImplementation(async (onChange) => {
-        emit = onChange
+        emitVolume = onChange
         return () => {}
       })
-    vi.mocked(getVolume).mockReset().mockResolvedValue(null)
-    vi.mocked(getOutputsState).mockReset()
-    vi.mocked(getSoftwareVolume).mockReset()
-    vi.mocked(setDeviceVolume)
+    vi.mocked(subscribeDeviceChanges)
       .mockReset()
-      .mockResolvedValue({} as OutputsState)
-    vi.mocked(setSoftwareVolume).mockReset()
+      .mockImplementation(async (onChange) => {
+        emitDevice = onChange
+        return () => {}
+      })
+    vi.mocked(getVolume).mockReset().mockResolvedValue(change())
+    vi.mocked(setVolume)
+      .mockReset()
+      .mockImplementation(async (level) => change({ level }))
+    vi.mocked(getOutputsState)
+      .mockReset()
+      .mockResolvedValue(outputs(output({})))
+    vi.mocked(getSoftwareVolume).mockReset().mockResolvedValue({ level: 1, active: true })
   })
 
-  it('drives the device volume when the output is writable', async () => {
-    vi.mocked(getOutputsState).mockResolvedValue(outputs(output({})))
-    vi.mocked(getSoftwareVolume).mockResolvedValue({ level: 0.2, active: true })
+  it('drives the active output through volume_set without a device id', async () => {
     const { result } = renderHook(() => useMasterVolume())
 
     await waitFor(() => expect(result.current.writable).toBe(true))
@@ -71,16 +90,13 @@ describe('useMasterVolume', () => {
     expect(result.current.reason).toBeNull()
 
     result.current.setValue(30)
-    await waitFor(() => expect(setDeviceVolume).toHaveBeenCalledWith('out-main', 30))
-    expect(setSoftwareVolume).not.toHaveBeenCalled()
+    await waitFor(() => expect(setVolume).toHaveBeenCalledWith(0.3))
   })
 
   it('says why a refused volume write failed, and clears it after the next write', async () => {
-    vi.mocked(getOutputsState).mockResolvedValue(outputs(output({})))
-    vi.mocked(getSoftwareVolume).mockResolvedValue({ level: 0.2, active: true })
-    vi.mocked(setDeviceVolume)
+    vi.mocked(setVolume)
       .mockRejectedValueOnce(new Error('device busy'))
-      .mockResolvedValue(outputs(output({ volumeLevel: 0.4 })))
+      .mockImplementation(async (level) => change({ level }))
     const { result } = renderHook(() => useMasterVolume())
 
     await waitFor(() => expect(result.current.writable).toBe(true))
@@ -89,14 +105,17 @@ describe('useMasterVolume', () => {
 
     result.current.setValue(40)
     await waitFor(() => expect(result.current.writeError).toBeNull())
+    await waitFor(() => expect(setVolume).toHaveBeenLastCalledWith(0.4))
   })
 
-  it('drives the software volume when the output has no hardware level', async () => {
+  it('drives the software path through the same command and says why it is idle', async () => {
     vi.mocked(getOutputsState).mockResolvedValue(
       outputs(output({ volumeWritable: false, volume: 'read-only', volumeLevel: 0.9 })),
     )
+    vi.mocked(getVolume).mockResolvedValue(
+      change({ level: 0.4, path: 'software', deviceName: 'Main Output', deviceId: 'out-main' }),
+    )
     vi.mocked(getSoftwareVolume).mockResolvedValue({ level: 0.4, active: false })
-    vi.mocked(setSoftwareVolume).mockResolvedValue({ level: 0.7, active: false })
     const { result } = renderHook(() => useMasterVolume())
 
     await waitFor(() => expect(result.current.writable).toBe(true))
@@ -105,14 +124,15 @@ describe('useMasterVolume', () => {
     expect(result.current.reason).toBe(SOFTWARE_INACTIVE_REASON)
 
     act(() => result.current.setValue(70))
-    await waitFor(() => expect(setSoftwareVolume).toHaveBeenCalledWith(0.7))
-    expect(setDeviceVolume).not.toHaveBeenCalled()
-    await waitFor(() => expect(result.current.value).toBe(70))
+    await waitFor(() => expect(setVolume).toHaveBeenCalledWith(0.7))
   })
 
   it('clears the reason while Neutrafi is processing audio', async () => {
     vi.mocked(getOutputsState).mockResolvedValue(
       outputs(output({ volumeWritable: false, volume: 'none', volumeLevel: null })),
+    )
+    vi.mocked(getVolume).mockResolvedValue(
+      change({ level: 1, path: 'software', deviceName: 'Main Output', deviceId: 'out-main' }),
     )
     vi.mocked(getSoftwareVolume).mockResolvedValue({ level: 1, active: true })
     const { result } = renderHook(() => useMasterVolume())
@@ -123,74 +143,94 @@ describe('useMasterVolume', () => {
     expect(result.current.reason).toBeNull()
   })
 
-  it('keeps the knob usable when the software volume cannot be read', async () => {
+  it('keeps the knob usable when the volume cannot be read', async () => {
     vi.mocked(getOutputsState).mockResolvedValue(outputs(output({ volumeWritable: false })))
+    vi.mocked(getVolume).mockRejectedValue(new Error('unavailable'))
     vi.mocked(getSoftwareVolume).mockRejectedValue(new Error('unavailable'))
     const { result } = renderHook(() => useMasterVolume())
 
     await waitFor(() => expect(result.current.writable).toBe(true))
     expect(result.current.mode).toBe('software')
-    expect(result.current.value).toBe(100)
+    result.current.setValue(50)
+    await waitFor(() => expect(setVolume).toHaveBeenCalledWith(0.5))
   })
 
   it('follows volume key changes from the backend', async () => {
-    vi.mocked(getOutputsState).mockResolvedValue(outputs(output({})))
-    vi.mocked(getSoftwareVolume).mockResolvedValue({ level: 1, active: true })
     const { result } = renderHook(() => useMasterVolume())
     await waitFor(() => expect(result.current.value).toBe(50))
     await waitFor(() => expect(subscribeVolumeChanges).toHaveBeenCalled())
 
-    expect(result.current.path).toBe('hardware')
-    act(() => emit({ level: 0.5625, muted: false, path: 'usb', deviceName: 'Main Output' }))
+    act(() => emitVolume(change({ level: 0.5625, path: 'usb' })))
     expect(result.current.value).toBe(56)
     expect(result.current.path).toBe('usb')
   })
 
-  it('reports the backend volume path once it is known', async () => {
-    vi.mocked(getOutputsState).mockResolvedValue(outputs(output({})))
-    vi.mocked(getSoftwareVolume).mockResolvedValue({ level: 1, active: true })
-    vi.mocked(getVolume).mockResolvedValue({
-      level: 0.5,
-      muted: false,
-      path: 'usb',
-      deviceName: 'Main Output',
-    })
+  it('reloads the output name and level after a system output switch', async () => {
     const { result } = renderHook(() => useMasterVolume())
-    await waitFor(() => expect(result.current.writable).toBe(true))
-    expect(result.current.mode).toBe('hardware')
-    expect(result.current.path).toBe('usb')
+    await waitFor(() => expect(result.current.device?.name).toBe('Main Output'))
+
+    const hdmi = output({ id: 'out-hdmi', name: 'HDMI Display Audio', volumeLevel: 0.2 })
+    vi.mocked(getOutputsState).mockResolvedValue(outputs(hdmi))
+    act(() =>
+      emitVolume(
+        change({
+          level: 0.2,
+          path: 'hardware',
+          deviceName: 'HDMI Display Audio',
+          deviceId: 'out-hdmi',
+        }),
+      ),
+    )
+    await waitFor(() => expect(result.current.device?.name).toBe('HDMI Display Audio'))
+    expect(result.current.value).toBe(20)
+
+    act(() => result.current.setValue(55))
+    await waitFor(() => expect(setVolume).toHaveBeenCalledWith(0.55))
   })
 
-  it('drives the software volume while the backend reports the software path', async () => {
-    // A playing group: the active device is writable, but the backend routes the knob to software.
-    vi.mocked(getOutputsState).mockResolvedValue(outputs(output({})))
-    vi.mocked(getSoftwareVolume).mockResolvedValue({ level: 0.6, active: true })
-    vi.mocked(getVolume).mockResolvedValue({
-      level: 0.6,
-      muted: false,
-      path: 'software',
-      deviceName: null,
-    })
-    vi.mocked(setSoftwareVolume).mockResolvedValue({ level: 0.3, active: true })
+  it('reloads the output name on device://changed', async () => {
     const { result } = renderHook(() => useMasterVolume())
-
-    await waitFor(() => expect(result.current.writable).toBe(true))
-    expect(result.current.mode).toBe('software')
-    expect(result.current.value).toBe(60)
-
-    act(() => result.current.setValue(30))
-    await waitFor(() => expect(setSoftwareVolume).toHaveBeenCalledWith(0.3))
-    expect(setDeviceVolume).not.toHaveBeenCalled()
+    await waitFor(() => expect(result.current.device?.name).toBe('Main Output'))
+    const renamed = output({ id: 'out-main', name: 'Desk Speakers', volumeLevel: 0.5 })
+    vi.mocked(getOutputsState).mockResolvedValue(outputs(renamed))
+    act(() => emitDevice())
+    await waitFor(() => expect(result.current.device?.name).toBe('Desk Speakers'))
   })
 
-  it('follows software volume changes', async () => {
-    vi.mocked(getOutputsState).mockResolvedValue(outputs(output({ volumeWritable: false })))
-    vi.mocked(getSoftwareVolume).mockResolvedValue({ level: 0.5, active: true })
+  it('keeps the optimistic value mid-drag and settles on what the device took', async () => {
     const { result } = renderHook(() => useMasterVolume())
     await waitFor(() => expect(result.current.value).toBe(50))
+
+    act(() => result.current.setValue(70))
+    expect(result.current.value).toBe(70)
+    // The echo arrives right after the drag: the knob does not snap back yet.
+    act(() => emitVolume(change({ level: 0.6 })))
+    expect(result.current.value).toBe(70)
+    // Once the gesture is over it settles on the level the device took.
+    await waitFor(() => expect(result.current.value).toBe(60))
+  })
+
+  it('shows the new output level after a drag that ends with an output switch', async () => {
+    const { result } = renderHook(() => useMasterVolume())
+    await waitFor(() => expect(result.current.value).toBe(50))
+
+    act(() => result.current.setValue(70))
+    const other = output({ id: 'out-2', name: 'Speakers', volumeLevel: 0.25 })
+    vi.mocked(getOutputsState).mockResolvedValue(outputs(other))
+    act(() => emitVolume(change({ level: 0.25, deviceName: 'Speakers', deviceId: 'out-2' })))
+    await waitFor(() => expect(result.current.device?.name).toBe('Speakers'))
+    await waitFor(() => expect(result.current.value).toBe(25))
+  })
+
+  it('follows software volume changes for a group', async () => {
+    const { result } = renderHook(() => useMasterVolume())
+    await waitFor(() => expect(result.current.writable).toBe(true))
     await waitFor(() => expect(subscribeVolumeChanges).toHaveBeenCalled())
 
-    act(() => emit({ level: 0.4375, muted: false, path: 'software', deviceName: null }))
+    act(() =>
+      emitVolume(change({ level: 0.4375, path: 'software', deviceName: null, deviceId: null })),
+    )
     expect(result.current.value).toBe(44)
+    expect(result.current.mode).toBe('software')
   })
 })

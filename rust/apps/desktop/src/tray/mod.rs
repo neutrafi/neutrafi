@@ -144,6 +144,10 @@ pub fn install(app: &App) -> tauri::Result<()> {
     }
     let listener = handle.clone();
     handle.listen_any(DEVICE_EVENT, move |_| refresh(&listener));
+    let volume_listener = handle.clone();
+    handle.listen_any(crate::volume_control::VOLUME_EVENT, move |_| {
+        refresh(&volume_listener)
+    });
     refresh(handle);
     Ok(())
 }
