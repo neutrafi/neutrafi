@@ -331,6 +331,11 @@ export async function verifyPosition(
     const result = verificationOutcome(after, before)
     const rt60S = analysis.rt60?.rt60S ?? null
     const latencyMs = design.latencyMs
+    const clippedCount = outcomes.filter((outcome) => outcome.capture?.clipped === true).length
+    const clipping =
+      clippedCount === 0
+        ? 'none'
+        : `${clippedCount} capture${clippedCount === 1 ? '' : 's'} clipped`
     const channelCurves =
       design.room.channels && analysis.channels
         ? {
@@ -403,7 +408,7 @@ export async function verifyPosition(
         spatialAfterDb: after.rms200To10kDb,
         rt60S,
         latencyMs,
-        clipping: 'none',
+        clipping,
         note:
           result === 'pass'
             ? `Measured with the saved correction active. 100–300 Hz deviation improved to ${after.rms100To300Db.toFixed(2)} dB (predicted ${predicted.rms100To300Db.toFixed(2)} dB).`
