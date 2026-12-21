@@ -68,6 +68,29 @@ describe('RoomSurvey keyboard and focus', () => {
     expect(screen.getByRole('dialog', { name: 'Exit this measurement?' })).toBeInTheDocument()
   })
 
+  it('asks before Exit measurement while Setup has unsaved phone takes', async () => {
+    const user = userEvent.setup()
+    renderSurvey()
+    await user.click(screen.getByRole('button', { name: 'Report phone takes' }))
+    await user.click(screen.getByRole('button', { name: 'Exit measurement' }))
+
+    expect(
+      screen.getByRole('dialog', { name: 'Leave Setup without saving the phone takes?' }),
+    ).toBeInTheDocument()
+  })
+
+  it('asks before Escape while Setup has unsaved phone takes', async () => {
+    const user = userEvent.setup()
+    renderSurvey()
+    await user.click(screen.getByRole('button', { name: 'Report phone takes' }))
+    fireEvent.keyDown(window, { key: 'Escape' })
+
+    expect(
+      screen.getByRole('dialog', { name: 'Leave Setup without saving the phone takes?' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Exit this measurement?' })).toBeNull()
+  })
+
   it('moves focus to the step heading when the step changes', async () => {
     const user = userEvent.setup()
     const { engine } = renderSurvey()

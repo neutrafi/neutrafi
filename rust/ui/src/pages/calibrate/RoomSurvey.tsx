@@ -112,6 +112,7 @@ export function RoomSurvey({
     if (takesUnsaved && engine.getState().stepIndex === STEP_INDEX.setup) setLeaveAsk(() => go)
     else go()
   }
+  const requestExit = () => leaveStep(() => setCancelOpen(true))
   const [phoneOpen, setPhoneOpen] = useState(false)
   const [phoneNotice, setPhoneNotice] = useState<PhoneResumeNotice | null>(null)
   const phoneAutoRef = useRef(false)
@@ -218,11 +219,11 @@ export function RoomSurvey({
       // A dialog open on top (Change setup, Pair phone) owns its own Escape.
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
       event.preventDefault()
-      setCancelOpen(true)
+      requestExit()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [cancelOpen, engine])
+  }, [cancelOpen, engine, takesUnsaved])
   // Each step's heading takes focus so a keyboard or screen-reader user hears the change.
   useEffect(() => {
     if (shownStepRef.current === state.stepIndex) return
@@ -266,7 +267,7 @@ export function RoomSurvey({
   return (
     <div className="flex min-h-[calc(100vh-52px)] flex-col" data-testid="room-survey">
       <div className="flex flex-wrap items-center gap-3 px-5 pt-3">
-        <Button variant="secondary" size="sm" onClick={() => setCancelOpen(true)}>
+        <Button variant="secondary" size="sm" onClick={requestExit}>
           <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
           Exit measurement
         </Button>
@@ -400,7 +401,7 @@ export function RoomSurvey({
             <SurveyStepBody
               state={state}
               engine={engine}
-              onCancel={() => setCancelOpen(true)}
+              onCancel={requestExit}
               onRefine={onRefine}
               onPairPhone={() => setPhoneOpen(true)}
               measurementAvailable={measurementAvailable}
