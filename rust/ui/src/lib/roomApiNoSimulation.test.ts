@@ -7,9 +7,7 @@ describe('survey analysis without recordings', () => {
     engine.startSurvey()
     await engine.analyze()
     expect(engine.getState().analysis).toBeNull()
-    expect(engine.getState().error).toBe(
-      'No recordings for this survey. Measure the seat again.',
-    )
+    expect(engine.getState().error).toBe('No recordings for this survey. Measure the seat again.')
     engine.dispose()
   })
 })

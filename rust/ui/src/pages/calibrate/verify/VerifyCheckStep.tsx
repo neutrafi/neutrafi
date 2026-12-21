@@ -107,8 +107,7 @@ export function VerifyCheckStep({
         <Panel title="Check at your seat" right="Nothing is saved">
           <p className="text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
             One sweep plays through the saved filter at your main seat and compares the measured
-            response with the target. The filter, recordings and saved measurement stay as they
-            are.
+            response with the target. The filter, recordings and saved measurement stay as they are.
           </p>
           {!check.blockersLoaded ? (
             <p className="nf-meta mt-3">Checking the audio path…</p>

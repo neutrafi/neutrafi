@@ -42,8 +42,7 @@ export const roomCommands: Record<string, (args: Record<string, unknown>) => unk
   room_apply_target: (args) =>
     mockApplyTarget(String(args.profileId), args.roomTarget as RoomTargetSpec),
   room_has_design_input: () => true,
-  room_restore_profile: (args) =>
-    mockRestoreProfile(String(args.profileId), String(args.version)),
+  room_restore_profile: (args) => mockRestoreProfile(String(args.profileId), String(args.version)),
   room_mic_import: (args) => mockMicImport(String(args.text)),
   room_phone_transfer: () =>
     Promise.reject(

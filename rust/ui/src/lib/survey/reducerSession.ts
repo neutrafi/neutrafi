@@ -14,10 +14,7 @@ function startSurvey(): SurveyState {
   }
 }
 
-function verifyStart(
-  _state: SurveyState,
-  action: ActionOf<'verifyStart'>,
-): SurveyState {
+function verifyStart(_state: SurveyState, action: ActionOf<'verifyStart'>): SurveyState {
   const initial = createInitialState(action.draft)
   return {
     ...initial,

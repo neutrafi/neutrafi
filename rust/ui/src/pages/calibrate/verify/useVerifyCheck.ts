@@ -13,7 +13,7 @@ import {
   type VerificationResult,
 } from '@/lib/survey'
 
-export interface VerifyBlocker {
+interface VerifyBlocker {
   kind: 'profile' | 'correction' | 'bypass' | 'audio'
   action: 'start' | 'restart'
   text: string
@@ -36,7 +36,7 @@ export interface VerifyCheckState {
 }
 
 /** Read what must be true before a sweep measures the saved Correction. */
-export async function readVerifyBlockers(profileId: string): Promise<VerifyBlocker[]> {
+async function readVerifyBlockers(profileId: string): Promise<VerifyBlocker[]> {
   const [list, correction] = await Promise.all([api.profileList(), api.getCorrection()])
   let audio: Awaited<ReturnType<typeof api.audioStatus>> | null = null
   try {

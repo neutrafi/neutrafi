@@ -1,12 +1,7 @@
 import type { RefineRecord, SavedRoomProfile } from '@/lib/survey'
 import { ROOM_MEASUREMENT_UNAVAILABLE } from '@/lib/measureApi'
 
-export type VerifyBlockCode =
-  | 'no-profile'
-  | 'demo'
-  | 'unavailable'
-  | 'no-record'
-  | 'no-design'
+type VerifyBlockCode = 'no-profile' | 'demo' | 'unavailable' | 'no-record' | 'no-design'
 
 export interface VerifyBlock {
   code: VerifyBlockCode

@@ -64,7 +64,10 @@ async function saveRoom(profile = savedProfile()) {
   return saved
 }
 
-function verification(outcome: VerificationResult['outcome'], patch: Partial<VerificationResult> = {}) {
+function verification(
+  outcome: VerificationResult['outcome'],
+  patch: Partial<VerificationResult> = {},
+) {
   return {
     outcome,
     rmsBeforeDb: 3.2,
@@ -191,7 +194,9 @@ describe('Verify at your seat', () => {
     expect(roomApi.verifyPosition).not.toHaveBeenCalled()
 
     await user.click(screen.getByRole('button', { name: 'Activate profile' }))
-    await waitFor(() => expect(screen.queryByText('This saved room is not the active profile.')).toBeNull())
+    await waitFor(() =>
+      expect(screen.queryByText('This saved room is not the active profile.')).toBeNull(),
+    )
     await user.click(await screen.findByRole('button', { name: 'Clear bypass' }))
     await waitFor(() => expect(screen.queryByText(/Correction is bypassed/)).toBeNull())
     await user.click(await screen.findByRole('button', { name: 'Turn Correction on' }))

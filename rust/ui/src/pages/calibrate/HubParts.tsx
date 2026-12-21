@@ -4,7 +4,11 @@ import { ROOM_MEASUREMENT_UNAVAILABLE } from '@/lib/measureApi'
 import type { CalibrateRoute } from '@/pages/calibrate/CalibrateHub'
 
 /** Why room measurement is off here, and the imports that do work on this system. */
-export function RoomUnavailableNote({ onNavigate }: { onNavigate: (route: CalibrateRoute) => void }) {
+export function RoomUnavailableNote({
+  onNavigate,
+}: {
+  onNavigate: (route: CalibrateRoute) => void
+}) {
   return (
     <>
       {ROOM_MEASUREMENT_UNAVAILABLE} On this system you can{' '}

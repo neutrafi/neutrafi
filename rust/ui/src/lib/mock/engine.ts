@@ -1,4 +1,4 @@
-import { createDemoDraft, createDraft } from '../survey/draft'
+import { createDemoDraft } from '../survey/draft'
 import { createSurveyEngineCore } from '../survey/engine'
 import type { SurveyEngine, SurveyEngineOptions, SurveyProviders } from '../survey'
 import { buildAnalysis, buildDesign, buildVerification } from './curves'
@@ -29,5 +29,3 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
     providers: { ...defaults, ...options.providers },
   })
 }
-
-export { createDemoDraft, createDraft }

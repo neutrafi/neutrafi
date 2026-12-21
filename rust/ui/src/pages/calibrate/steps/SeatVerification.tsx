@@ -78,7 +78,7 @@ export function SeatVerification({
   )
 }
 
-export function SeatGraph({
+function SeatGraph({
   draft,
   verification,
 }: {
@@ -86,8 +86,7 @@ export function SeatGraph({
   verification: VerificationResult
 }) {
   const curves = verification.curves
-  const hasCurves =
-    Boolean(curves && curves.before.length > 0 && curves.after.length > 0)
+  const hasCurves = Boolean(curves && curves.before.length > 0 && curves.after.length > 0)
   const channels = curves?.channels
   const hasChannels = Boolean(channels?.left || channels?.right)
   return (

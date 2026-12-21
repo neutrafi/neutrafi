@@ -1,13 +1,7 @@
 import { Button } from '@/components/ui/button'
 import { AccessibleDialog } from '@/components/apps/AccessibleDialog'
 
-export function VerifyExitDialog({
-  onClose,
-  onExit,
-}: {
-  onClose: () => void
-  onExit: () => void
-}) {
+export function VerifyExitDialog({ onClose, onExit }: { onClose: () => void; onExit: () => void }) {
   return (
     <AccessibleDialog
       title="Exit this check?"

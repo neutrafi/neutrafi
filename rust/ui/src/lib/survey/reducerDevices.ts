@@ -32,28 +32,27 @@ function devicesLoaded(state: SurveyState, action: ActionOf<'devicesLoaded'>): S
   // Mid-survey, a chosen mic that vanished waits for the person; it is never swapped silently.
   const vanished =
     !current && state.draft.setup.inputUid !== '' && state.stepIndex > STEP_INDEX.setup
-  const setup =
-    verify
-      ? {
+  const setup = verify
+    ? {
+        ...state.draft.setup,
+        ...(current
+          ? {}
+          : {
+              input: selected.name,
+              inputUid: selected.uid,
+              sampleRate: Math.round(selected.nominalSampleRate),
+              inputChannels: selected.inputChannels,
+            }),
+      }
+    : current || vanished
+      ? state.draft.setup
+      : {
           ...state.draft.setup,
-          ...(current
-            ? {}
-            : {
-                input: selected.name,
-                inputUid: selected.uid,
-                sampleRate: Math.round(selected.nominalSampleRate),
-                inputChannels: selected.inputChannels,
-              }),
+          input: selected.name,
+          inputUid: selected.uid,
+          sampleRate: Math.round(selected.nominalSampleRate),
+          inputChannels: selected.inputChannels,
         }
-      : current || vanished
-        ? state.draft.setup
-        : {
-            ...state.draft.setup,
-            input: selected.name,
-            inputUid: selected.uid,
-            sampleRate: Math.round(selected.nominalSampleRate),
-            inputChannels: selected.inputChannels,
-          }
   // Mid-survey, a chosen output that vanished (or was replaced) waits for the person too.
   const outputVanished =
     !verify &&
@@ -70,10 +69,9 @@ function devicesLoaded(state: SurveyState, action: ActionOf<'devicesLoaded'>): S
           ? {}
           : {
               outputUid: action.outputUid || setup.outputUid,
-              output:
-                action.outputUid
-                  ? (outputName ?? (setup.output || 'System output'))
-                  : setup.output,
+              output: action.outputUid
+                ? (outputName ?? (setup.output || 'System output'))
+                : setup.output,
               outputChannels: action.outputChannels ?? setup.outputChannels,
               outputPair: setup.outputPair ?? 0,
             }),
