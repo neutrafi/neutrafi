@@ -188,8 +188,8 @@ same `apps.per_app_unsupported` error as the UI.
   commands and `status` do not need a display. It connects, sends `hello`,
   sends one query or action with id `1`, and exits.
 * `status` and `quit` never start the app. With no endpoint, `status` reports
-  that Neutrafi is not running and exits `1`; `quit` fails with the same
-  message.
+  that Neutrafi is not running and exits `3`; `quit` fails with the same
+  message and exit code.
 * Every other CLI command starts the app hidden in the tray when no endpoint
   answers (`--hidden`), waits up to about 10 seconds for the socket, then
   sends the request. On Linux the child starts in its own session with null
