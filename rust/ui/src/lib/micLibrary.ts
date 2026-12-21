@@ -46,10 +46,13 @@ export function loadMicLibrary(): MicLibrary {
     const raw = window.localStorage.getItem(MIC_LIBRARY_KEY)
     const parsed = raw ? (JSON.parse(raw) as Partial<MicLibrary>) : null
     const mics = Array.isArray(parsed?.mics) ? parsed.mics.filter(isSavedMic) : []
+    const savedDefault = parsed?.defaultId
     const defaultId =
-      parsed?.defaultId && mics.some((mic) => mic.id === parsed.defaultId)
-        ? parsed.defaultId
-        : (mics[0]?.id ?? null)
+      savedDefault === null
+        ? null
+        : typeof savedDefault === 'string' && mics.some((mic) => mic.id === savedDefault)
+          ? savedDefault
+          : (mics[0]?.id ?? null)
     return { mics, defaultId }
   } catch {
     return { mics: [], defaultId: null }
@@ -108,11 +111,16 @@ export function removeMic(id: string): MicLibrary {
   return next
 }
 
-export function setDefaultMic(id: string): MicLibrary {
+export function setDefaultMic(id: string | null): MicLibrary {
   const library = loadMicLibrary()
   const next: MicLibrary = {
     mics: library.mics,
-    defaultId: library.mics.some((mic) => mic.id === id) ? id : (library.mics[0]?.id ?? null),
+    defaultId:
+      id === null
+        ? null
+        : library.mics.some((mic) => mic.id === id)
+          ? id
+          : (library.mics[0]?.id ?? null),
   }
   saveMicLibrary(next)
   notifyChanged()

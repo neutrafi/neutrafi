@@ -138,7 +138,8 @@ export function PhoneCalibrationPanel({
       fileName,
       calibrationText: result.fileText,
     })
-    if (before) setDefaultMic(before)
+    // Restore even an absent default: the phone file must not become the wired default.
+    setDefaultMic(before)
     if (await importText(result.fileText, fileName)) {
       setTakes([])
       setResult(null)

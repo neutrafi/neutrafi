@@ -131,6 +131,38 @@ describe('PhoneCalibrationPanel', () => {
     expect(importText).toHaveBeenCalledWith(FILE_TEXT, saved.fileName)
   })
 
+  it('does not make the phone calibration the wired default on a fresh library', async () => {
+    vi.mocked(recordCalibrationTake)
+      .mockResolvedValueOnce('h1')
+      .mockResolvedValueOnce('h2')
+      .mockResolvedValueOnce('h3')
+      .mockResolvedValueOnce('h4')
+      .mockResolvedValueOnce('h5')
+      .mockResolvedValueOnce('h6')
+    vi.mocked(roomPhoneTransfer).mockResolvedValue({
+      fileText: FILE_TEXT,
+      points: [
+        { hz: 100, db: 1 },
+        { hz: 1000, db: 0 },
+      ],
+      spreadDb: 0.5,
+      repeatDb: 0.2,
+      takes: 3,
+    })
+
+    renderPanel()
+    expect(loadMicLibrary().defaultId).toBeNull()
+    for (let index = 0; index < 6; index += 1) {
+      await waitFor(() => expect(screen.getByTestId('phone-cal-record')).toBeEnabled())
+      fireEvent.click(screen.getByTestId('phone-cal-record'))
+    }
+    fireEvent.click(await screen.findByTestId('phone-cal-make'))
+    fireEvent.click(await screen.findByTestId('phone-cal-save'))
+
+    await waitFor(() => expect(loadMicLibrary().mics).toHaveLength(1))
+    expect(loadMicLibrary().defaultId).toBeNull()
+  })
+
   it('asks for a measurement mic when none is connected', () => {
     renderPanel({ state: phoneState({ inputs: [] }) })
 

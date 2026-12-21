@@ -1,5 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { addMic, loadMicLibrary, MIC_LIBRARY_KEY, removeMic, type SavedMic } from '@/lib/micLibrary'
+import {
+  addMic,
+  loadMicLibrary,
+  MIC_LIBRARY_KEY,
+  removeMic,
+  setDefaultMic,
+  type SavedMic,
+} from '@/lib/micLibrary'
 
 function micInput(model: string, calibrationText: string): Omit<SavedMic, 'id' | 'addedAt'> {
   return {
@@ -55,6 +62,13 @@ describe('micLibrary', () => {
     const empty = removeMic(afterRemove.mics[0].id)
     expect(empty).toEqual({ mics: [], defaultId: null })
     expect(loadMicLibrary()).toEqual({ mics: [], defaultId: null })
+  })
+
+  it('keeps an explicit empty default after a phone calibration', () => {
+    const saved = addMic(micInput('Phone', 'phone text'))
+    expect(saved.defaultId).toBe(saved.mics[0].id)
+    setDefaultMic(null)
+    expect(loadMicLibrary().defaultId).toBeNull()
   })
 
   it('reads corrupt JSON as an empty library without throwing', () => {
