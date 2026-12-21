@@ -7,6 +7,7 @@
 use crate::{AppHandle, AppState, Manager};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use tauri::Emitter;
 
 /// True while the setting and Correction ask Neutrafi to step aside. Read by
 /// the status and Apps commands and by `start_audio`, which refuses to start.
@@ -68,7 +69,7 @@ fn apply(app: &AppHandle) {
         Err(_) => return,
     };
     let aside = steps_aside(setting, correction_on, cfg!(target_os = "macos"));
-    STEPPED_ASIDE.store(aside, Ordering::Release);
+    let previous = STEPPED_ASIDE.swap(aside, Ordering::AcqRel);
     if aside {
         if crate::live_tap_running(&app.state::<AppState>()) {
             RESUME.store(true, Ordering::Release);
@@ -81,6 +82,12 @@ fn apply(app: &AppHandle) {
         {
             tracing::warn!("Could not restart system audio: {}", error.message);
         }
+    }
+    // Without running audio nothing else tells the windows and the tray.
+    if previous != aside {
+        let _ = app.emit(crate::tray::AUDIO_EVENT, ());
+        crate::device_commands::emit_apps_changed(app);
+        crate::tray::refresh(app);
     }
 }
 

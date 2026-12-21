@@ -98,6 +98,7 @@ use app_levels::set_app_muted;
 pub(crate) use app_levels::set_app_muted_target;
 use app_levels::validate_identifier;
 use apps_state::app_command;
+pub(crate) use apps_state::emit_apps_changed;
 #[cfg(test)]
 use apps_state::app_level_status;
 #[cfg(test)]

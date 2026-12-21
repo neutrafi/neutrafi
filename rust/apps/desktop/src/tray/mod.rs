@@ -45,7 +45,6 @@ const POPOVER_WINDOW: &str = "popover";
 /// main window re-reads its profile state on this event.
 pub const PROFILE_EVENT: &str = "profile://changed";
 /// The live system-audio tap started or stopped.
-#[cfg(target_os = "macos")]
 pub const AUDIO_EVENT: &str = "audio://changed";
 /// Ask the main window to switch tab: `{ tab, section? }`.
 pub const NAVIGATE_EVENT: &str = "app://navigate";
