@@ -1,6 +1,6 @@
 ---
-title: Install Neutrafi from source on macOS
-description: Build and run the Neutrafi desktop app from source on macOS 14.2+ with Rust, Node 22+, and Xcode Command Line Tools, and allow System Audio Recording.
+title: Install Neutrafi from source
+description: Build and run the Neutrafi desktop app from source on macOS 14.2+ or Linux with PipeWire, and allow System Audio Recording on macOS.
 ---
 
 There are no signed or notarized builds yet. You must build Neutrafi from source.
@@ -13,7 +13,7 @@ Neutrafi is an alpha. Public-release qualification and multi-device hardware tes
 
 - A current stable Rust toolchain.
 - Node 22+ and npm.
-- The live system-audio path and the AU wrapper need macOS 14.2+ with Xcode or Command Line Tools.
+- The live system-audio path and the AU wrapper need macOS 14.2+ with Xcode or Command Line Tools. On Linux, live Correction and room measurement need PipeWire.
 - If `~/.cargo` is not writable, set `CARGO_HOME` to a writable directory.
 
 These requirements come from [BUILDING.md](https://github.com/neutrafi/neutrafi/blob/main/BUILDING.md).
@@ -78,6 +78,8 @@ npm run tauri:build      # bundled desktop app
 </Steps>
 
 ## Allow System Audio Recording
+
+This section is for macOS. On Linux, Neutrafi asks no permission for system audio or the microphone.
 
 <Steps>
 

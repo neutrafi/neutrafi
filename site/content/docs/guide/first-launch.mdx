@@ -3,7 +3,7 @@ title: First launch
 description: Go through the setup wizard the first time the desktop app opens, and run it again later from Settings.
 ---
 
-The setup wizard opens once when you start the desktop app for the first time. It asks five short questions, and every step can be skipped. Nothing changes your sound except the output you choose. Everything stays on this computer.
+The setup wizard opens once when you start the desktop app for the first time. It has a few short steps, and every step can be skipped. Nothing changes your sound except the output you choose. Everything stays on this computer.
 
 <Clip name="first-launch" caption="The setup wizard: choose an output, check permissions, allow the volume keys on macOS, choose how to correct your sound, then finish." />
 
@@ -23,7 +23,7 @@ The wizard opens by itself until you finish it or press <Ui>Skip setup</Ui>. Eit
 
 <Step>
 
-**Allow access.** The step shows the microphone status and says what system audio access is for. Press <Ui>Allow microphone</Ui> to answer macOS's prompt now, or leave it for later. The microphone is used only when you measure your room. macOS asks for system audio the first time Neutrafi starts correcting. Press <Ui>Next</Ui>.
+**Allow access.** The step shows the microphone status and says what system audio access is for. On macOS, press <Ui>Allow microphone</Ui> to answer macOS's prompt now, or leave it for later. The microphone is used only when you measure your room. macOS asks for system audio the first time Neutrafi starts correcting. On Linux, Neutrafi does not ask for microphone access; room measurement can use it at any time. It also does not ask for system audio access: apps play to Neutrafi, which passes the sound on to your output. Press <Ui>Next</Ui>.
 
 </Step>
 
@@ -37,7 +37,7 @@ The wizard opens by itself until you finish it or press <Ui>Skip setup</Ui>. Eit
 
 **Correct your sound.** Choose one option:
 
-- <Ui>Measure my room</Ui> starts a room measurement, which takes about 10 minutes. It needs macOS 14.2 or newer in this build.
+- <Ui>Measure my room</Ui> starts a room measurement, which takes about 10 minutes. It needs macOS 14.2 or newer, or PipeWire on Linux.
 - <Ui>Import a headphone profile</Ui> opens the headphone import when you finish.
 - <Ui>Skip for now</Ui> keeps your sound as it is. The Home checklist reminds you.
 

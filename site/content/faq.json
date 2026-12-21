@@ -6,8 +6,8 @@
   },
   {
     "q": "Which platforms does it run on today?",
-    "a": "The desktop app's live system-audio path uses a macOS Core Audio tap and needs macOS 14.2+ with Xcode or Command Line Tools. The phone companion targets iOS and Android, and the VST3 and AUv2 plugin wrappers are macOS-only in this build. A Windows and Linux system-audio backend is not part of this slice.",
-    "source": "README.md, BUILDING.md, rust/README.md, rust/crates/nf-plugin/README.md, mobile/README.md, site/content/docs/guide/phone.mdx"
+    "a": "The desktop app's live system-audio path uses a macOS 14.2+ Core Audio tap on macOS and PipeWire on Linux. The phone companion targets iOS and Android, and the VST3 and AUv2 plugin wrappers are macOS-only in this build. A Windows system-audio backend is not part of this slice.",
+    "source": "README.md, BUILDING.md, ARCHITECTURE.md, rust/README.md, rust/crates/nf-plugin/README.md, mobile/README.md, site/content/docs/guide/phone.mdx"
   },
   {
     "q": "Is there a download or installer?",
@@ -21,7 +21,7 @@
   },
   {
     "q": "What do I need to measure my room?",
-    "a": "You need the desktop app and a phone on the same local network, or a wired microphone on your Mac. You can upload a microphone calibration file or continue uncalibrated. A phone without a calibration file corrects the bass range from 20 to 350 Hz.",
+    "a": "You need the desktop app and a phone on the same local network, or a wired microphone on your computer. You can upload a microphone calibration file or continue uncalibrated. A phone without a calibration file corrects the bass range from 20 to 350 Hz.",
     "source": "site/content/docs/guide/measure-your-room.mdx, docs/protocol/LOCAL_PROTOCOL.md"
   },
   {

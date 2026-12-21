@@ -95,13 +95,13 @@ Read [BUILDING.md](https://github.com/neutrafi/neutrafi/blob/main/BUILDING.md) f
 
 <Step>
 
-**Start playback in an app before you press <Ui>Start</Ui>.** Core Audio can wait for the first tapped frame when the system is idle.
+**On macOS, start playback in an app before you press <Ui>Start</Ui>.** Core Audio can wait for the first tapped frame when the system is idle.
 
 </Step>
 
 <Step>
 
-**Grant System Audio Recording permission on macOS.** The live path uses a macOS Core Audio tap.
+**On macOS, grant System Audio Recording permission. On Linux, no permission is asked.** The live path uses a macOS Core Audio tap there and PipeWire on Linux. On Linux, apps play to Neutrafi, which passes the sound on to your output.
 
 </Step>
 
@@ -505,7 +505,7 @@ Open <Ui>Settings</Ui>, then choose <Ui>Diagnostics</Ui>. The card <Ui>Dropouts 
 
 <Step>
 
-Read the counts. <Ui>Overloads</Ui> means Core Audio missed a deadline, <Ui>Underruns</Ui> means the input ran short and silence played, and <Ui>Panics</Ui> means audio passed through uncorrected. Overloads are shown on macOS only.
+Read the counts. <Ui>Overloads</Ui> means Core Audio missed a deadline and is shown on macOS only. <Ui>Underruns</Ui> means the input ran short and silence played, and <Ui>Panics</Ui> means audio passed through uncorrected. On Linux the card shows <Ui>Underruns</Ui> and <Ui>Panics</Ui> only, because PipeWire reports no overloads.
 
 </Step>
 
@@ -619,6 +619,8 @@ Use `log_level = "info"` to return to the default.
 </Step>
 
 </Steps>
+
+On Linux, after a crash the sound keeps playing on the real output. The next start restores the saved default output.
 
 ## Report a problem
 

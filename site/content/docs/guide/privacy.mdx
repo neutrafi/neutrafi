@@ -1,6 +1,6 @@
 ---
 title: Privacy, permissions, and local-only audio
-description: Learn how Neutrafi handles macOS Core Audio permissions, no accounts or telemetry, in-memory audio processing, and pinned-TLS local network communication.
+description: Learn how Neutrafi handles macOS Core Audio and Linux PipeWire permissions, no accounts or telemetry, in-memory audio processing, and pinned-TLS local network communication.
 ---
 
 Neutrafi has no account, no analytics, no crash uploader and no remote configuration. Playback audio is processed in memory, no audio is uploaded, and room measurement recordings stay on this computer.
@@ -32,7 +32,7 @@ Neutrafi asks for access only when a feature needs it. Change any answer later i
 | Firewall prompt | When Remote starts, if Windows Defender Firewall asks about private networks | Lets a phone on your private network reach this computer. | If you block it, phones cannot connect. The pairing sheet says Remote needs the firewall to allow Neutrafi. |
 | Login item | No prompt. Set by <Ui>Open at login</Ui> in <Ui>Settings</Ui> › <Ui>General</Ui>. | Starts Neutrafi hidden in the tray when you sign in. | Neutrafi does not start at sign-in. |
 
-Windows builds in this alpha do not use the microphone or System Audio Recording. Room measurement and live Correction are macOS-only in this build, so <Ui>Settings</Ui> › <Ui>Permissions</Ui> shows them as not available.
+Windows builds in this alpha do not use the microphone or System Audio Recording. Room measurement and live Correction need macOS 14.2 or newer, or PipeWire on Linux, so <Ui>Settings</Ui> › <Ui>Permissions</Ui> shows them as not available on Windows.
 
 ### Linux
 
@@ -42,7 +42,7 @@ Windows builds in this alpha do not use the microphone or System Audio Recording
 | PipeWire or PulseAudio | No prompt. Neutrafi uses the `pactl` command, which talks to PipeWire's PulseAudio server or to PulseAudio. For Format changes it also runs `pw-dump` to read each output's format, and `systemctl --user restart wireplumber.service` after a change. | Lists outputs, sets their volume, and reads and sets the format of each output. | Without `pactl` the output list and volume controls show an error. Install `pulseaudio-utils` or `libpulse` as the error says. Without `pw-dump` the Format controls show an error. |
 | File dialogs (desktop portal) | When you open or save a file | Uses your desktop's file dialog through the XDG desktop portal. | Nothing to grant in Neutrafi; the dialog belongs to your desktop. |
 
-On Linux this build has no live Correction and no room measurement, so there is no audio capture permission to grant.
+On Linux, Neutrafi does not ask for microphone access. Room measurement can use the microphone at any time. It also does not ask for system audio access: apps play to Neutrafi, which passes the sound on to your output.
 
 ## Keep your data local
 
@@ -62,7 +62,7 @@ On Linux this build has no live Correction and no room measurement, so there is 
 
 <Step>
 
-**Keep playback in memory.** The system-audio path uses a macOS Core Audio tap. Playback audio stays in memory. Room measurement recordings are saved locally so you can resume a measurement, as described below.
+**Keep playback in memory.** The system-audio path uses a macOS Core Audio tap on macOS and PipeWire on Linux. Playback audio stays in memory. Room measurement recordings are saved locally so you can resume a measurement, as described below.
 
 </Step>
 
@@ -209,7 +209,7 @@ From [SECURITY.md](https://github.com/neutrafi/neutrafi/blob/main/SECURITY.md) a
 
 ### Audio and microphone
 
-- The system-audio path uses a macOS Core Audio tap.
+- The system-audio path uses a macOS Core Audio tap on macOS and PipeWire on Linux.
 - Playback audio stays in memory.
 - Every room measurement capture is saved locally as described above.
 - The phone companion talks only to a desktop on the local network.
