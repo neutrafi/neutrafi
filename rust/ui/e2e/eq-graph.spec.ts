@@ -88,6 +88,7 @@ test('inspector clamps typed values to the engine limits and says so', async ({ 
 test('double-clicking a node resets its gain; adds up to 16 bands', async ({ page }) => {
   await page.getByRole('button', { name: 'Add band' }).click()
   await page.getByLabel('Gain (dB)').fill('6')
+  await page.getByLabel('Gain (dB)').press('Enter')
   await expect(page.getByTestId('eq-node-0')).toHaveAttribute('aria-valuenow', '6')
   await page.getByTestId('eq-node-0').dblclick()
   await expect(page.getByLabel('Gain (dB)')).toHaveValue('0')

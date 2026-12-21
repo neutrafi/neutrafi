@@ -1,7 +1,7 @@
 import { Pause, Play, Trash2, TriangleAlert, Volume2, VolumeX } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Input } from '@/components/ui/input'
+import { NumberInput } from '@/components/ui/number-input'
 import { StatusBadge } from '@/components/StatusBadge'
 import type { OutputGroup, OutputRoute } from '@/lib/outputsApi'
 
@@ -127,8 +127,7 @@ export function GroupCard({
                 <span className="sr-only">
                   Trim for {route?.name ?? 'destination'} in {group.name}
                 </span>
-                <Input
-                  type="number"
+                <NumberInput
                   className="w-20 px-2 text-right text-[12.5px] tabular-nums"
                   min={-24}
                   max={0}
@@ -136,9 +135,7 @@ export function GroupCard({
                   value={destination.trimDb}
                   disabled={disabled || unavailable}
                   aria-label={`Trim for ${route?.name ?? 'destination'} in ${group.name}`}
-                  onChange={(event) =>
-                    onDestinationTrim(destination.routeId, Number(event.target.value))
-                  }
+                  onCommit={(trimDb) => onDestinationTrim(destination.routeId, trimDb)}
                 />
                 dB
               </label>

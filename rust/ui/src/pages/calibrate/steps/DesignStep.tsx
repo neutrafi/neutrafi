@@ -4,6 +4,7 @@ import { AlertTriangle, Check, Loader2, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
+import { NumberInput } from '@/components/ui/number-input'
 import { Slider } from '@/components/ui/slider'
 import { ResponseCurve } from '@/components/ResponseCurve'
 import { channelDelayFor, curveSummary, mockRoomCurve, strengthCorrection } from '@/lib/survey'
@@ -222,16 +223,13 @@ export function DesignStep({ state, engine }: StepProps) {
                 <div key={String(key)}>
                   <FieldLabel htmlFor={`design-${String(key)}`}>{String(label)}</FieldLabel>
                   <div className="mt-1 flex items-center gap-1">
-                    <Input
+                    <NumberInput
                       id={`design-${String(key)}`}
-                      type="number"
                       min={Number(min)}
                       max={Number(max)}
                       step={0.5}
                       value={correction[key as 'boostLfDb' | 'boostHfDb' | 'cutDb']}
-                      onChange={(event) =>
-                        setCorrection({ [key as string]: Number(event.target.value) })
-                      }
+                      onCommit={(value) => setCorrection({ [key as string]: value })}
                       className="h-8 font-mono text-[11px]"
                     />
                     <span className="font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">

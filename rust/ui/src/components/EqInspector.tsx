@@ -3,6 +3,7 @@ import { useId, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
+import { isStepEvent, parseNumberDraft } from '@/components/ui/number-input'
 import {
   Select,
   SelectContent,
@@ -172,7 +173,7 @@ interface NumberFieldProps {
   onCommit: (value: number) => void
 }
 
-/** Typed numeric input. Out-of-range values are clamped and the limit is shown. */
+/** Typed text applies on Enter or blur, a step at once. Out-of-range values are clamped and the limit is shown. */
 function NumberField({
   label,
   unit,
@@ -189,12 +190,18 @@ function NumberField({
   const [draft, setDraft] = useState<string | null>(null)
   const [clampNote, setClampNote] = useState<string | null>(null)
 
-  const apply = (text: string) => {
-    if (text.trim() === '') return
-    const result = clampField(field, Number(text))
-    if (!result.valid) return
-    setClampNote(result.clamped ? `Limit ${low} to ${high}${unit ? ` ${unit}` : ''}` : null)
-    onCommit(result.value)
+  const check = (text: string) => {
+    const result = clampField(field, parseNumberDraft(text) ?? NaN)
+    setClampNote(
+      result.valid && result.clamped ? `Limit ${low} to ${high}${unit ? ` ${unit}` : ''}` : null,
+    )
+    return result
+  }
+  const commit = (text: string | null) => {
+    if (text === null) return
+    setDraft(null)
+    const result = check(text)
+    if (result.valid) onCommit(result.value)
   }
 
   return (
@@ -213,17 +220,15 @@ function NumberField({
         disabled={disabled}
         value={draft ?? shown}
         onChange={(event) => {
-          setDraft(event.target.value)
-          apply(event.target.value)
-        }}
-        onBlur={() => {
-          setDraft(null)
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') {
-            apply((event.target as HTMLInputElement).value)
-            setDraft(null)
+          if (isStepEvent(event)) commit(event.target.value)
+          else {
+            setDraft(event.target.value)
+            check(event.target.value)
           }
+        }}
+        onBlur={() => commit(draft)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') commit(draft)
         }}
         className="h-8 px-2.5 text-[12.5px] tabular-nums"
       />

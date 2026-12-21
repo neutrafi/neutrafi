@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { AlertTriangle, ArrowLeft, Check, CircleAlert } from 'lucide-react'
 import { CorrectionControls } from '@/components/CorrectionControls'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { NumberInput } from '@/components/ui/number-input'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { useCheck } from '@/hooks/useCheck'
@@ -168,16 +168,13 @@ export function ComparePage({ onBack }: { onBack: () => void }) {
                   Reference cut
                 </label>
                 <div className="mt-2 flex items-center gap-2">
-                  <Input
+                  <NumberInput
                     id="compare-reference-db"
-                    type="number"
                     min={MIN_CHECK_OFFSET_DB}
                     max={-1}
                     step={1}
                     value={referenceDb}
-                    onChange={(event) => {
-                      const value = Number(event.target.value)
-                      if (!Number.isFinite(value)) return
+                    onCommit={(value) => {
                       const next = Math.min(-1, Math.max(MIN_CHECK_OFFSET_DB, Math.round(value)))
                       setReferenceDb(next)
                       if (settings.referenceLevel) update({ referenceDb: next })

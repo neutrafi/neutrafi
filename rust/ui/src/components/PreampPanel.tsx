@@ -1,5 +1,5 @@
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { NumberInput } from '@/components/ui/number-input'
 import { Slider } from '@/components/ui/slider'
 import { formatDb } from '@/lib/eq'
 
@@ -34,17 +34,13 @@ export function PreampPanel({ preampDb, suggestedDb, onChange, onAuto }: PreampP
         className="min-w-[140px] max-w-[320px] flex-1"
       />
       <div className="flex items-center gap-1.5">
-        <Input
-          type="number"
+        <NumberInput
           min={-24}
           max={24}
           step={0.1}
           value={formatDb(preampDb)}
           aria-label="Preamp dB"
-          onChange={(event) => {
-            const value = Number(event.target.value)
-            if (Number.isFinite(value)) onChange(value)
-          }}
+          onCommit={onChange}
           className="h-8 w-[68px] px-2 text-center text-[13px] font-semibold tabular-nums"
         />
         <span className="text-[12px] text-[var(--nf-color-text-secondary)]">dB</span>
