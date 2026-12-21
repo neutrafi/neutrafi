@@ -45,6 +45,19 @@ impl SettingsError {
             Self::Invalid(key) => format!("settings value {key} is invalid"),
         }
     }
+
+    /// Stable short kind for the effect's state file, never file content.
+    pub fn kind(&self) -> String {
+        match self {
+            Self::Missing => "missing".to_string(),
+            Self::TooLarge => "too_large".to_string(),
+            Self::NotPlainFile => "not_plain_file".to_string(),
+            Self::Unreadable => "unreadable".to_string(),
+            Self::BadJson => "bad_json".to_string(),
+            Self::WrongVersion => "wrong_version".to_string(),
+            Self::Invalid(key) => format!("invalid:{key}"),
+        }
+    }
 }
 
 /// Plays nothing: the chain's state before any settings are accepted.
@@ -89,6 +102,19 @@ pub fn parse(bytes: &[u8]) -> Result<LiveParams, SettingsError> {
 pub struct Stamp {
     pub(crate) len: u64,
     pub(crate) modified: Option<SystemTime>,
+}
+
+impl Stamp {
+    /// Short tag of the file this stamp describes: its length and modified
+    /// time in milliseconds since the Unix epoch, hexadecimal. Nothing from
+    /// the file's content enters the state file.
+    pub fn tag(self) -> String {
+        let millis = self
+            .modified
+            .and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok())
+            .map_or(0, |elapsed| elapsed.as_millis());
+        format!("{:x}:{millis:x}", self.len)
+    }
 }
 
 /// One output's settings file.

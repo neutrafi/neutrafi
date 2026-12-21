@@ -9,7 +9,7 @@ use crate::worker::Worker;
 use std::ffi::c_void;
 use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicPtr, AtomicU32, Ordering};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use windows::core::{IUnknown_Vtbl, GUID};
 
 /// Objects alive now. `DllCanUnloadNow` reads it.
@@ -92,6 +92,8 @@ pub struct Apo {
     /// Written and freed only by the lock and unlock calls, never by the callback.
     pub(super) render: AtomicPtr<Render>,
     pub(super) control: Mutex<Control>,
+    /// Set by a panicking `APOProcess`; the worker reports it and stops processing.
+    pub(super) faulted: Arc<AtomicBool>,
 }
 
 static INNER_VTBL: IUnknown_Vtbl = IUnknown_Vtbl {
@@ -139,6 +141,7 @@ pub(super) fn new_apo(kind: Kind, outer: *mut c_void) -> *mut Apo {
         max_frames: AtomicU32::new(0),
         render: AtomicPtr::new(ptr::null_mut()),
         control: Mutex::new(Control::default()),
+        faulted: Arc::new(AtomicBool::new(false)),
     }));
     // SAFETY: `owner` came from Box::into_raw just above and no other pointer to it exists yet.
     unsafe {

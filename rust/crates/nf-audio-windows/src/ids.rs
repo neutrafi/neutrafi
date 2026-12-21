@@ -155,6 +155,11 @@ impl EffectPaths {
         self.data_dir.join("logs")
     }
 
+    /// Per-output state files the effect DLL writes; created by setup.
+    pub fn state_dir(&self) -> PathBuf {
+        self.data_dir.join("state")
+    }
+
     pub fn log_file(&self) -> PathBuf {
         self.logs_dir().join("setup.log")
     }
@@ -189,6 +194,13 @@ pub fn live_lock_path(data_dir: &Path, endpoint_guid: &str) -> PathBuf {
     data_dir
         .join("live")
         .join(format!("{}.lock", endpoint_key(endpoint_guid)))
+}
+
+/// The state file the effect DLL writes for one output. The app only reads it.
+pub fn effect_state_path(data_dir: &Path, endpoint_guid: &str) -> PathBuf {
+    data_dir
+        .join("state")
+        .join(format!("{}.json", endpoint_key(endpoint_guid)))
 }
 
 /// The DLL's own log, next to the setup log.

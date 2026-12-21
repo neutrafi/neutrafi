@@ -19,6 +19,7 @@ pub mod ids;
 pub mod measurement;
 pub mod plan;
 pub mod sddl;
+pub mod state;
 pub mod value;
 
 #[cfg(windows)]
@@ -31,3 +32,4 @@ pub use effect::{
 pub use error::{EffectError, Result};
 pub use host::{Audio, DeviceState, Files, Host, Output, Registry};
 pub use ids::EffectPaths;
+pub use state::{parse_state, EffectState, SettingsStatus, StateError, MAX_STATE_BYTES};

@@ -22,8 +22,11 @@ mod log;
 mod paths;
 mod render;
 mod settings;
+mod state;
 mod supervisor;
 mod worker;
+
+pub use settings::{parse, SettingsError};
 
 #[cfg(test)]
 mod alloc_guard;

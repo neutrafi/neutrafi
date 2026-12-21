@@ -75,7 +75,13 @@ pub(super) fn lock(
     if owner.kind == Kind::Endpoint {
         match control.endpoint.clone() {
             None => log_event("locked without an endpoint: sound passes through"),
-            Some(key) => match session::start(&key, input.rate, channels, max) {
+            Some(key) => match session::start(
+                &key,
+                input.rate,
+                channels,
+                max,
+                std::sync::Arc::clone(&owner.faulted),
+            ) {
                 Ok((render, worker)) => {
                     control.worker = Some(worker);
                     render_ptr = Box::into_raw(Box::new(render));

@@ -107,5 +107,10 @@ fn endpoint_files_use_the_bare_lower_case_guid() {
             .join("b0a636dc-770c-42ba-b8e9-e86babf5c3f1.lock")
     );
     assert_eq!(effect_log_path(&data), data.join("logs").join("effect.log"));
+    assert_eq!(
+        effect_state_path(&data, GUID),
+        data.join("state")
+            .join("b0a636dc-770c-42ba-b8e9-e86babf5c3f1.json")
+    );
     assert_eq!(effect_data_dir(Path::new(r"C:\ProgramData")), data);
 }

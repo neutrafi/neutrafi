@@ -18,6 +18,9 @@ const DATA_FOLDER_GRANTS: [&str; 3] = [
 ];
 /// The `live` folder adds BUILTIN\Users modify, so per-output settings can be written from the app.
 const LIVE_FOLDER_GRANTS: [&str; 1] = ["*S-1-5-32-545:(OI)(CI)M"];
+/// The `state` folder lets the audio service (LOCAL SERVICE, inherited) write
+/// and BUILTIN\Users only read what the effect reports.
+const STATE_FOLDER_GRANTS: [&str; 1] = ["*S-1-5-32-545:(OI)(CI)R"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SetupReport {
@@ -97,7 +100,12 @@ fn run<H: Host>(
     log: &Log,
 ) -> Result<SetupReport> {
     journal.step("create the data folder");
-    for dir in [paths.live_dir(), paths.backup_dir(), paths.logs_dir()] {
+    for dir in [
+        paths.live_dir(),
+        paths.state_dir(),
+        paths.backup_dir(),
+        paths.logs_dir(),
+    ] {
         host.create_dir_all(&dir)?;
     }
     log.line(
@@ -113,6 +121,7 @@ fn run<H: Host>(
     };
     host.set_acl(&paths.data_dir, true, &grants(&DATA_FOLDER_GRANTS))?;
     host.set_acl(&paths.live_dir(), false, &grants(&LIVE_FOLDER_GRANTS))?;
+    host.set_acl(&paths.state_dir(), false, &grants(&STATE_FOLDER_GRANTS))?;
     log.line(host, "data folder access set")?;
 
     journal.step("copy the effect DLL");

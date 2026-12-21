@@ -2,6 +2,9 @@
 
 use super::*;
 use crate::fixtures::params;
+use crate::state::StateSink;
+use nf_audio_windows::state::{EffectState, SettingsStatus};
+use std::sync::atomic::{AtomicBool, AtomicU32};
 use std::sync::{Arc, Mutex};
 
 #[derive(Default)]
@@ -12,6 +15,10 @@ struct Shared {
     published: Vec<(bool, u32)>,
     publish_error: Option<String>,
     log: Vec<String>,
+    states: Vec<EffectState>,
+    state_error: Option<String>,
+    clips: Arc<AtomicU32>,
+    fault: Arc<AtomicBool>,
 }
 
 #[derive(Clone)]
@@ -21,6 +28,8 @@ impl Fakes {
     fn new() -> Self {
         Self(Arc::new(Mutex::new(Shared {
             lock: Some(LockState::Held),
+            clips: Arc::new(AtomicU32::new(0)),
+            fault: Arc::new(AtomicBool::new(false)),
             ..Shared::default()
         })))
     }
@@ -47,6 +56,30 @@ impl Fakes {
     }
     fn published(&self) -> Vec<(bool, u32)> {
         self.with(|s| s.published.clone())
+    }
+    fn states(&self) -> Vec<EffectState> {
+        self.with(|s| s.states.clone())
+    }
+    fn last_state(&self) -> Option<EffectState> {
+        self.with(|s| s.states.last().cloned())
+    }
+    fn clips(&self) -> Arc<AtomicU32> {
+        self.with(|s| Arc::clone(&s.clips))
+    }
+    fn fault(&self) -> Arc<AtomicBool> {
+        self.with(|s| Arc::clone(&s.fault))
+    }
+}
+
+impl StateSink for Fakes {
+    fn write_state(&mut self, state: &EffectState) -> Result<(), String> {
+        self.with(|s| {
+            if let Some(error) = s.state_error.clone() {
+                return Err(error);
+            }
+            s.states.push(state.clone());
+            Ok(())
+        })
     }
 }
 
@@ -97,8 +130,14 @@ fn supervisor(fakes: &Fakes) -> Test {
         fakes.clone(),
         fakes.clone(),
         48_000,
+        2,
+        512,
         None,
         None,
+        None,
+        fakes.fault(),
+        fakes.clips(),
+        Box::new(fakes.clone()),
     )
 }
 
@@ -278,8 +317,14 @@ fn an_accepted_start_publishes_nothing_until_the_app_is_seen() {
         fakes.clone(),
         fakes.clone(),
         48_000,
+        2,
+        512,
         accepted,
         stamp,
+        None,
+        fakes.fault(),
+        fakes.clips(),
+        Box::new(fakes.clone()),
     );
     let base = Instant::now();
     tick_at(&mut test, base, 0);
@@ -289,4 +334,105 @@ fn an_accepted_start_publishes_nothing_until_the_app_is_seen() {
         .lines()
         .iter()
         .any(|line| line.contains("settings loaded")));
+}
+
+#[test]
+fn state_reports_lock_ready_live_and_unlock() {
+    let fakes = Fakes::new();
+    let mut test = supervisor(&fakes);
+    let base = Instant::now();
+    tick_at(&mut test, base, 0);
+    let ready = fakes.last_state().expect("locked state");
+    assert!(ready.locked && !ready.processing);
+    assert_eq!(ready.sample_rate, Some(48_000));
+    assert_eq!(ready.channels, Some(2));
+    assert_eq!(ready.block_frames, Some(512));
+    assert_eq!(ready.settings, SettingsStatus::None);
+
+    fakes.set_file(Ok(good()), 10);
+    tick_at(&mut test, base, 100);
+    let live = fakes.last_state().expect("live state");
+    assert!(live.locked && live.processing);
+    assert_eq!(live.settings, SettingsStatus::Accepted);
+    assert_eq!(live.settings_stamp.as_deref(), Some("a:0"));
+
+    test.unlock();
+    let unlocked = fakes.last_state().expect("unlocked state");
+    assert!(!unlocked.locked && !unlocked.processing);
+}
+
+#[test]
+fn a_refused_file_is_reported_with_its_kind_and_stamp() {
+    let fakes = Fakes::new();
+    fakes.set_file(Err(SettingsError::BadJson), 11);
+    let mut test = supervisor(&fakes);
+    tick_at(&mut test, Instant::now(), 0);
+    let state = fakes.last_state().expect("state");
+    assert_eq!(state.settings, SettingsStatus::Refused);
+    assert_eq!(state.settings_error.as_deref(), Some("bad_json"));
+    assert_eq!(state.settings_stamp.as_deref(), Some("b:0"));
+    assert!(!state.processing);
+}
+
+#[test]
+fn a_fault_stops_processing_and_is_reported_once() {
+    let fakes = Fakes::new();
+    fakes.set_file(Ok(good()), 10);
+    let mut test = supervisor(&fakes);
+    let base = Instant::now();
+    tick_at(&mut test, base, 0);
+    assert_eq!(fakes.published(), vec![(true, 1)]);
+    fakes.fault().store(true, Ordering::Release);
+    tick_at(&mut test, base, 1000);
+    assert_eq!(fakes.published().last(), Some(&(false, 1)));
+    let state = fakes.last_state().expect("state");
+    assert!(!state.processing);
+    assert_eq!(state.fault.as_deref(), Some(FAULT_TEXT));
+    // Restarting rewrites the settings file; an accepted newer file clears the fault.
+    fakes.set_file(Ok(good()), 11);
+    tick_at(&mut test, base, 1100);
+    assert_eq!(fakes.published().last(), Some(&(true, 1)));
+    assert_eq!(fakes.last_state().expect("state").fault, None);
+}
+
+#[test]
+fn clip_count_is_reported_at_most_once_a_second() {
+    let fakes = Fakes::new();
+    fakes.set_file(Ok(good()), 10);
+    let mut test = supervisor(&fakes);
+    let base = Instant::now();
+    tick_at(&mut test, base, 0);
+    fakes.clips().store(2, Ordering::Relaxed);
+    tick_at(&mut test, base, 100);
+    assert_eq!(fakes.last_state().expect("state").clips, 2);
+    fakes.clips().store(5, Ordering::Relaxed);
+    tick_at(&mut test, base, 500);
+    assert_eq!(
+        fakes.last_state().expect("state").clips,
+        2,
+        "not twice within one second"
+    );
+    tick_at(&mut test, base, 1100);
+    assert_eq!(fakes.last_state().expect("state").clips, 5);
+}
+
+#[test]
+fn a_failed_state_write_is_retried_and_logged_once() {
+    let fakes = Fakes::new();
+    fakes.with(|s| s.state_error = Some("disk full".to_string()));
+    fakes.set_file(Ok(good()), 10);
+    let mut test = supervisor(&fakes);
+    let base = Instant::now();
+    tick_at(&mut test, base, 0);
+    tick_at(&mut test, base, 100);
+    assert!(fakes.states().is_empty());
+    let count = fakes
+        .lines()
+        .iter()
+        .filter(|line| line.contains("could not write the effect state"))
+        .count();
+    assert_eq!(count, 1);
+    fakes.with(|s| s.state_error = None);
+    tick_at(&mut test, base, 200);
+    assert!(!fakes.states().is_empty());
 }

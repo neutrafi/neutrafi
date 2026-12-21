@@ -275,6 +275,11 @@ extern "system" fn apo_process(
         unsafe { process_block(this, num_in, pp_in, num_out, pp_out) };
     }));
     if result.is_err() {
+        if !this.is_null() {
+            // SAFETY: `this` is the engine's live interface pointer for the call; the flag is shared
+            // with the worker, which reports the fault on its thread. No file or OS call here.
+            unsafe { (*owner_of(this)).faulted.store(true, Ordering::Release) };
+        }
         // SAFETY: as above; the output array is only written to set its flags.
         unsafe { set_flags(pp_out, num_out, BUFFER_SILENT) };
     }

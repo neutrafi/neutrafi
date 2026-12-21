@@ -8,8 +8,10 @@ use super::{DllGetClassObject, BUFFER_VALID, CLSID_ENDPOINT, CLSID_MODE, CLSID_S
 use crate::fixtures::{params, TempDir};
 use crate::paths::data_dir;
 use nf_audio_windows::ids::{
-    live_lock_path, live_settings_path, ENDPOINT_EFFECT_CLSID, MODE_HOST_CLSID, STREAM_HOST_CLSID,
+    effect_state_path, live_lock_path, live_settings_path, ENDPOINT_EFFECT_CLSID, MODE_HOST_CLSID,
+    STREAM_HOST_CLSID,
 };
+use nf_audio_windows::state::{parse_state, SettingsStatus};
 use std::ffi::c_void;
 use std::fs::{self, File, OpenOptions};
 use std::mem::{size_of, ManuallyDrop};
@@ -169,11 +171,26 @@ fn factory_object(clsid: &GUID) -> IUnknown {
 }
 
 fn write_settings(path: &Path, process: bool, preamp_db: f32) {
-    fs::write(
-        path,
-        serde_json::to_vec(&params(process, preamp_db)).expect("json"),
-    )
-    .expect("write settings");
+    let bytes = serde_json::to_vec(&params(process, preamp_db)).expect("json");
+    crate::fsx::write_atomic(path, &bytes).expect("write settings");
+}
+
+fn wait_state(path: &Path, mut wanted: impl FnMut(&nf_audio_windows::state::EffectState) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        if let Ok(bytes) = fs::read(path) {
+            if let Ok(state) = parse_state(&bytes) {
+                if wanted(&state) {
+                    return;
+                }
+            }
+        }
+        assert!(
+            Instant::now() < deadline,
+            "state file did not reach the wanted state"
+        );
+        sleep(Duration::from_millis(20));
+    }
 }
 
 /// Holds the lock file the way the app does: no sharing, so the DLL's probe sees the app.
@@ -311,7 +328,9 @@ fn effect_runs_in_process() {
     let device = format!("{{0.0.0.00000000}}.{ENDPOINT}");
     let settings = live_settings_path(&data_dir(), ENDPOINT);
     let lock_path = live_lock_path(&data_dir(), ENDPOINT);
+    let state_path = effect_state_path(&data_dir(), ENDPOINT);
     fs::create_dir_all(settings.parent().expect("live folder")).expect("live folder");
+    fs::create_dir_all(state_path.parent().expect("state folder")).expect("state folder");
 
     // No settings file: sound passes through bit for bit.
     let mut session = Session::open(&CLSID_ENDPOINT, &device);
@@ -324,7 +343,7 @@ fn effect_runs_in_process() {
     }
     drop(session);
 
-    // Settings with -6 dB preamp while the app holds its lock: about -6.02 dB after the fade.
+    // Settings with -6 dB EQ preamp while the app holds its lock: about -6.02 dB after the fade.
     write_settings(&settings, true, -6.0);
     let lock = hold_lock(&lock_path);
     let mut session = Session::open(&CLSID_ENDPOINT, &device);
@@ -334,6 +353,20 @@ fn effect_runs_in_process() {
         (gain + 6.02).abs() < 0.1,
         "preamp -6 dB: measured {gain:.3} dB"
     );
+    wait_state(&state_path, |state| {
+        state.locked
+            && state.processing
+            && state.settings == SettingsStatus::Accepted
+            && state.sample_rate == Some(RATE)
+            && state.channels == Some(2)
+            && state.block_frames == Some(MAX_FRAMES)
+    });
+
+    // A measurement writes the same settings with process off: the effect reports stopped processing.
+    write_settings(&settings, false, -6.0);
+    wait_state(&state_path, |state| !state.processing);
+    write_settings(&settings, true, -6.0);
+    wait_state(&state_path, |state| state.processing);
 
     // App closed (lock released): back to bit-identical within 1 s.
     drop(lock);
@@ -349,7 +382,9 @@ fn effect_runs_in_process() {
         );
         sleep(Duration::from_millis(10));
     }
+    wait_state(&state_path, |state| !state.processing);
     drop(session);
+    wait_state(&state_path, |state| !state.locked && !state.processing);
 
     // Stream and mode hosts never process, even while the app runs.
     let lock = hold_lock(&lock_path);

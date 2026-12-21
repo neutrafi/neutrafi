@@ -1,5 +1,5 @@
-//! The worker thread: runs the supervisor every [`TICK`] until it is stopped.
-//! It never touches an audio buffer.
+//! The worker thread: runs the supervisor every [`TICK`] until it is stopped,
+//! then reports unlock. It never touches an audio buffer.
 
 use crate::liveness::LockProbe;
 use crate::log::EventLog;
@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::Instant;
 
-/// A running worker. Dropping it stops the thread and waits for it.
+/// A running worker. Dropping it stops the thread, reports unlock and waits.
 pub struct Worker {
     stop: Arc<AtomicBool>,
     handle: Option<JoinHandle<()>>,
@@ -32,12 +32,15 @@ impl Worker {
             .spawn(move || {
                 while !flag.load(Ordering::Acquire) {
                     // A panic must not unwind into audiodg; the chain keeps its last settings.
-                    let _ = panic::catch_unwind(AssertUnwindSafe(|| {
-                        supervisor.tick(Instant::now());
-                    }));
+                    let outcome =
+                        panic::catch_unwind(AssertUnwindSafe(|| supervisor.tick(Instant::now())));
+                    if outcome.is_err() {
+                        supervisor.note_fault();
+                    }
                     // `stop` unparks, so unlocking a stream never waits out a tick.
                     thread::park_timeout(TICK);
                 }
+                supervisor.unlock();
             })?;
         Ok(Self {
             stop,
@@ -45,7 +48,7 @@ impl Worker {
         })
     }
 
-    /// Stops the thread and waits for it to finish its current tick.
+    /// Stops the thread, waits for its current tick and reports unlock.
     pub fn stop(&mut self) {
         self.stop.store(true, Ordering::Release);
         if let Some(handle) = self.handle.take() {

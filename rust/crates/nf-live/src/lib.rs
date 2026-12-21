@@ -159,6 +159,11 @@ impl LiveChain {
         chain
     }
 
+    /// Adopts the runtime's clip counter; a host with its own watcher reads it.
+    pub fn clip_counter(&self) -> Arc<AtomicU32> {
+        Arc::clone(&self.clip_blocks)
+    }
+
     /// Run before the first callback (allocation is fine here).
     pub fn prepare(&mut self, sample_rate: f64, max_frames: usize) {
         let rate = sample_rate.round() as u32;
