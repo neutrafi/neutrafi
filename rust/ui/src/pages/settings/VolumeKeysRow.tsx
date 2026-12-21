@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
-import { subscribeConfigChanges } from '@/lib/configApi'
+import { useMediaKeysStatus } from '@/hooks/useMediaKeysStatus'
 import { hostOpenSystemSettings } from '@/lib/hostApi'
-import { getMediaKeysStatus, setMediaKeysEnabled, type MediaKeysStatus } from '@/lib/volumeApi'
+import { setMediaKeysEnabled, type MediaKeysStatus } from '@/lib/volumeApi'
 import { Row, messageOf } from './SettingsParts'
 
 function volumeKeysText(status: MediaKeysStatus): string {
@@ -16,46 +16,9 @@ function volumeKeysText(status: MediaKeysStatus): string {
 
 /** Settings › General: let Neutrafi handle the keyboard volume keys. */
 export function VolumeKeysRow() {
-  const [status, setStatus] = useState<MediaKeysStatus | null>(null)
+  const { status, error: loadError, setStatus } = useMediaKeysStatus()
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-
-  const refresh = useCallback(
-    () =>
-      getMediaKeysStatus()
-        .then(setStatus)
-        .catch((e: unknown) => setError(messageOf(e))),
-    [],
-  )
-
-  useEffect(() => {
-    void refresh()
-    // Access granted in System Settings shows up when the user comes back.
-    window.addEventListener('focus', refresh)
-    return () => window.removeEventListener('focus', refresh)
-  }, [refresh])
-
-  useEffect(() => {
-    let cancelled = false
-    let unlisten: (() => void) | null = null
-    void subscribeConfigChanges(() => {
-      if (!cancelled) void refresh()
-    }).then((off) => {
-      if (cancelled) off()
-      else unlisten = off
-    })
-    return () => {
-      cancelled = true
-      unlisten?.()
-    }
-  }, [refresh])
-
-  const waiting = status?.enabled === true && !status.active
-  useEffect(() => {
-    if (!waiting) return
-    const timer = window.setInterval(() => void refresh(), 3000)
-    return () => window.clearInterval(timer)
-  }, [waiting, refresh])
 
   if (status?.platform === 'linux') {
     return (
@@ -85,6 +48,8 @@ export function VolumeKeysRow() {
       setError(messageOf(e))
     }
   }
+
+  const shownError = error ?? loadError
 
   return (
     <Row
@@ -117,9 +82,9 @@ export function VolumeKeysRow() {
           Neutrafi watches the volume keys with a keyboard hook and reads no other keys.
         </span>
       )}
-      {error && (
+      {shownError && (
         <span role="alert" className="block text-[var(--nf-color-feedback-danger)]">
-          {error}
+          {shownError}
         </span>
       )}
     </Row>

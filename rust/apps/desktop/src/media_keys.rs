@@ -20,7 +20,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
-use tauri::{App, AppHandle, Manager, WindowEvent};
+use tauri::{App, AppHandle, Emitter, Manager, WindowEvent};
+
+/// The volume-key permission or tap status changed.
+pub const MEDIA_KEYS_EVENT: &str = "media-keys://changed";
 
 // macOS and Windows have media-key backends; Linux only compiles the unit tests.
 #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
@@ -178,7 +181,7 @@ fn fine_from_state(alt: i16, shift: i16) -> bool {
     alt as u16 & DOWN != 0 && shift as u16 & DOWN != 0
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MediaKeysStatus {
     pub(crate) enabled: bool,
@@ -187,6 +190,17 @@ pub struct MediaKeysStatus {
     /// The tap or hook is installed and receiving keys.
     pub(crate) active: bool,
     pub(crate) platform: &'static str,
+}
+
+/// Whether a status change needs the tray and windows updated.
+fn status_changed(previous: &MediaKeysStatus, next: &MediaKeysStatus) -> bool {
+    previous.enabled != next.enabled
+        || previous.trusted != next.trusted
+        || previous.active != next.active
+}
+
+fn emit_status(app: &AppHandle, status: MediaKeysStatus) {
+    let _ = app.emit(MEDIA_KEYS_EVENT, status);
 }
 
 fn status() -> MediaKeysStatus {
@@ -288,17 +302,18 @@ pub fn install(app: &App) {
     std::thread::Builder::new()
         .name("neutrafi-volume-keys-trust".into())
         .spawn(move || {
-            let mut was_active = status().active;
+            let mut last = status();
             loop {
                 std::thread::sleep(Duration::from_secs(3));
                 if ENABLED.load(Ordering::Relaxed) {
                     refresh();
                 }
-                // The tray's Accessibility item follows the tap.
-                let active = status().active;
-                if active != was_active {
-                    was_active = active;
+                // The tray's Accessibility item and every volume-keys user follow the tap.
+                let current = status();
+                if status_changed(&last, &current) {
+                    last = current;
                     crate::tray::refresh(&tray_app);
+                    emit_status(&tray_app, current);
                 }
             }
         })
@@ -312,6 +327,7 @@ pub(crate) fn apply_config(app: &AppHandle, enabled: bool) {
     }
     ENABLED.store(enabled, Ordering::Relaxed);
     refresh();
+    emit_status(app, status());
     crate::tray::refresh(app);
 }
 
@@ -346,7 +362,9 @@ pub async fn media_keys_set_enabled(
         }
         crate::device_commands::save_media_keys_prompted_build(&app, prompted_build)?;
         refresh();
-        Ok(status())
+        let current = status();
+        emit_status(&app, current);
+        Ok(current)
     })
     .await
     .map_err(|error| CommandError::internal(format!("volume key worker failed: {error}")))?

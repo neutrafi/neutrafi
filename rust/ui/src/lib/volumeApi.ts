@@ -23,6 +23,7 @@ export interface MediaKeysStatus {
 }
 
 const VOLUME_EVENT = 'volume://changed'
+const MEDIA_KEYS_EVENT = 'media-keys://changed'
 /** The OSD starts fading its content before the window hides. */
 const OSD_FADE_EVENT = 'volume://fade'
 /** A failed volume key or shortcut, shown in the OSD in place of the volume. */
@@ -73,6 +74,17 @@ export async function toggleMute(): Promise<VolumeChange> {
 
 export async function getMediaKeysStatus(): Promise<MediaKeysStatus> {
   return call<MediaKeysStatus>('media_keys_status')
+}
+
+/** Subscribe to volume-key permission or tap status changes. */
+export async function subscribeMediaKeysChanges(
+  onChange: (status: MediaKeysStatus) => void,
+): Promise<() => void> {
+  try {
+    return await subscribe<MediaKeysStatus>(MEDIA_KEYS_EVENT, onChange)
+  } catch {
+    return () => {}
+  }
 }
 
 export async function setMediaKeysEnabled(enabled: boolean): Promise<MediaKeysStatus> {

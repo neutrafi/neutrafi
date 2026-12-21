@@ -5,6 +5,7 @@ import { CorrectionControls } from '@/components/CorrectionControls'
 import { HeadroomMeter } from '@/components/Meters'
 import { headroomDetail } from '@/components/headroomDetail'
 import { ResponseCurve } from '@/components/ResponseCurve'
+import { VolumeKeysNotice } from '@/components/VolumeKeysNotice'
 import { VolumeKnob } from '@/components/VolumeKnob'
 import { useCorrection } from '@/hooks/useCorrection'
 import { useHostPermissions } from '@/hooks/useHostPermissions'
@@ -158,6 +159,8 @@ export function HomePage({
       <div className="grid min-h-full gap-4 md:grid-cols-[minmax(0,1fr)_clamp(300px,33vw,372px)] md:gap-x-5">
         <div className="flex min-w-0 flex-col gap-4">
           <HomeSetupChecklist />
+
+          <VolumeKeysNotice />
 
           <ReMeasureNotice
             profile={activeProfile}

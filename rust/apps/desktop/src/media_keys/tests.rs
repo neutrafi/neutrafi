@@ -158,6 +158,33 @@ pub(super) fn repeats_use_the_middle_interval_after_400_ms_held() {
     );
 }
 
+#[test]
+pub(super) fn status_changes_cover_trust_and_the_live_tap() {
+    let base = MediaKeysStatus {
+        enabled: true,
+        trusted: true,
+        active: true,
+        platform: "macos",
+    };
+    assert!(!status_changed(&base, &base));
+    for next in [
+        MediaKeysStatus {
+            enabled: false,
+            ..base
+        },
+        MediaKeysStatus {
+            trusted: false,
+            ..base
+        },
+        MediaKeysStatus {
+            active: false,
+            ..base
+        },
+    ] {
+        assert!(status_changed(&base, &next));
+    }
+}
+
 #[cfg(not(any(target_os = "macos", windows)))]
 #[test]
 pub(super) fn linux_has_no_media_key_backend() {
