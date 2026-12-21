@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getConfig } from '@/lib/configApi'
 import { defaultUserConfig, type ConfigSnapshot } from '@/lib/configTypes'
-import { LIVE_CORRECTION_UNAVAILABLE } from '@/lib/hostApi'
+import { BIT_PERFECT_UNAVAILABLE, LIVE_CORRECTION_UNAVAILABLE } from '@/lib/hostApi'
 import { setBitPerfectWhenOff } from '@/lib/outputsApi'
 import { useHostPermissions } from '@/hooks/useHostPermissions'
 import { BitPerfectToggle } from './BitPerfectToggle'
@@ -26,6 +26,9 @@ function snapshot(bitPerfectWhenOff: boolean): ConfigSnapshot {
 
 const mac = { liveCorrection: true } as ReturnType<typeof useHostPermissions>
 const linux = { liveCorrection: false } as ReturnType<typeof useHostPermissions>
+const windows = { liveCorrection: true, bitPerfect: false, platform: 'windows' } as ReturnType<
+  typeof useHostPermissions
+>
 
 describe('BitPerfectToggle', () => {
   beforeEach(() => {
@@ -67,6 +70,18 @@ describe('BitPerfectToggle', () => {
     expect(toggle).toBeDisabled()
     expect(screen.getByText(LIVE_CORRECTION_UNAVAILABLE)).toBeInTheDocument()
     expect(toggle).toHaveAccessibleDescription(LIVE_CORRECTION_UNAVAILABLE)
+  })
+
+  it('is disabled on Windows with its own capability reason', async () => {
+    vi.mocked(useHostPermissions).mockReturnValue(windows)
+    vi.mocked(getConfig).mockResolvedValue(snapshot(false))
+    render(<BitPerfectToggle />)
+    const toggle = await screen.findByRole('switch', {
+      name: 'Bit-perfect when Correction is off',
+    })
+    expect(toggle).toBeDisabled()
+    expect(screen.getByText(BIT_PERFECT_UNAVAILABLE)).toBeInTheDocument()
+    expect(toggle).toHaveAccessibleDescription(BIT_PERFECT_UNAVAILABLE)
   })
 
   it('shows the save error and keeps the old value', async () => {

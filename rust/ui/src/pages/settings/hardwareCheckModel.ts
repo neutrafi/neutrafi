@@ -65,7 +65,7 @@ export const STATUS_TONE: Record<CheckStatus, string> = {
   notRun: 'neutral',
 }
 
-/** Checks that need a measurement backend (macOS or Linux with PipeWire). */
+/** Checks that need the installed measurement backend and live correction. */
 export const AUDIO_CHECK_IDS: readonly CheckId[] = ['sweep', 'loopback']
 
 export const CHANNEL_CHOICES: ReadonlyArray<{

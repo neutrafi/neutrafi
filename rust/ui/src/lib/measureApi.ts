@@ -1,4 +1,5 @@
 import { ApiError, call, subscribe } from './api'
+import { resolvePlatform } from './platform'
 import { isTauri } from './shell'
 // eslint-disable-next-line no-restricted-imports -- browser preview measurement client
 import { BrowserMeasurementClient } from './mock/measure'
@@ -312,8 +313,7 @@ export function normalizeMeasureError(error: unknown): ApiError {
 }
 
 /** Why room measurement is unavailable on this system. */
-export const ROOM_MEASUREMENT_UNAVAILABLE =
-  'Room measurement needs macOS 14.2 or newer, or PipeWire on Linux.'
+export const ROOM_MEASUREMENT_UNAVAILABLE = 'Room measurement is not available on this system.'
 
 /** The raw backend text behind a device error, shown under a Details disclosure. */
 export function measureErrorDetail(error: unknown): string | null {
@@ -326,7 +326,9 @@ export function measureErrorCopy(error: unknown): string {
   const apiError = normalizeMeasureError(error)
   switch (apiError.code) {
     case 'measure.permission':
-      return 'Microphone access is not granted. Open System Settings › Privacy & Security › Microphone, enable Neutrafi, then try again.'
+      return resolvePlatform() === 'win'
+        ? 'Microphone access is blocked. Open Settings › Privacy & security › Microphone, allow microphone access, then try again.'
+        : 'Microphone access is not granted. Open System Settings › Privacy & Security › Microphone, enable Neutrafi, then try again.'
     case 'measure.cancelled':
       return 'Measurement cancelled. The device was released and playback restored; nothing was saved for this position.'
     case 'measure.busy':

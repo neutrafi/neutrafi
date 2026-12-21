@@ -46,6 +46,28 @@ describe('CorrectionControls', () => {
     vi.useRealTimers()
   })
 
+  it('shows the Windows ready notice before the first sound', async () => {
+    window.history.replaceState({}, '', '/?platform=win&mockEffect=ready')
+    render(<Harness />)
+    expect(await screen.findByTestId('effect-message')).toHaveTextContent(
+      'Ready. Correction starts with the next sound.',
+    )
+    await waitFor(() =>
+      expect(screen.getByTestId('correction-status')).toHaveTextContent('Correction on'),
+    )
+    window.history.replaceState({}, '', '/')
+  })
+
+  it('shows the Windows refused message with Restart correction', async () => {
+    window.history.replaceState({}, '', '/?platform=win&mockEffect=refused')
+    render(<Harness />)
+    expect(await screen.findByTestId('correction-fault')).toHaveTextContent(
+      'Windows refused the correction settings (bad_json). Restart correction to try again.',
+    )
+    expect(screen.getByTestId('correction-restart')).toBeInTheDocument()
+    window.history.replaceState({}, '', '/')
+  })
+
   it('says Not running until the system-audio path starts', async () => {
     render(<Harness />)
     await waitFor(() =>

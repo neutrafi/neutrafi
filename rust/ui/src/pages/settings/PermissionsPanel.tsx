@@ -16,6 +16,7 @@ import {
   LIVE_CORRECTION_UNAVAILABLE,
   NO_MIC_PROMPT_LINUX,
   NO_SYSTEM_AUDIO_PROMPT_LINUX,
+  WINDOWS_MIC_PRIVACY,
 } from '@/lib/hostApi'
 import { ROOM_MEASUREMENT_UNAVAILABLE } from '@/lib/measureApi'
 
@@ -83,7 +84,7 @@ export function PermissionsPanel() {
   const settingsButton = (pane: PermissionPane, shown: boolean) =>
     perms?.canOpenSettings && shown ? (
       <Button size="sm" variant="secondary" onClick={() => void open(pane)}>
-        Open System Settings
+        {perms.platform === 'windows' ? 'Open Settings' : 'Open System Settings'}
       </Button>
     ) : null
   const micNeedsAsk = perms?.microphone === 'denied' || perms?.microphone === 'notDetermined'
@@ -104,11 +105,13 @@ export function PermissionsPanel() {
           label="Microphone"
           action={
             <>
-              {perms?.roomMeasurement !== false && perms?.microphone === 'notDetermined' && (
-                <Button size="sm" onClick={() => void allow()} disabled={busy}>
-                  Allow microphone
-                </Button>
-              )}
+              {perms?.roomMeasurement !== false &&
+                perms?.microphone === 'notDetermined' &&
+                perms?.platform !== 'windows' && (
+                  <Button size="sm" onClick={() => void allow()} disabled={busy}>
+                    Allow microphone
+                  </Button>
+                )}
               {settingsButton('microphone', micNeedsAsk)}
             </>
           }
@@ -121,7 +124,9 @@ export function PermissionsPanel() {
             ? ROOM_MEASUREMENT_UNAVAILABLE
             : perms?.platform === 'linux'
               ? NO_MIC_PROMPT_LINUX
-              : 'Used only while you measure your room.'}
+              : perms?.platform === 'windows'
+                ? WINDOWS_MIC_PRIVACY
+                : 'Used only while you measure your room.'}
         </Row>
         <Row
           label="System audio capture"
@@ -135,11 +140,13 @@ export function PermissionsPanel() {
             ? stateText(perms, loadFailed)
             : perms.liveCorrection === false
               ? LIVE_CORRECTION_UNAVAILABLE
-              : perms.platform === 'macos'
-                ? 'macOS asks the first time Neutrafi starts correcting other apps, and offers no way to check beforehand.'
-                : perms.platform === 'linux'
-                  ? NO_SYSTEM_AUDIO_PROMPT_LINUX
-                  : 'Needed to correct the sound other apps play.'}
+              : perms.platform === 'windows'
+                ? 'Windows loads the Neutrafi effect in its audio service. It asks for no system audio permission.'
+                : perms.platform === 'macos'
+                  ? 'macOS asks the first time Neutrafi starts correcting other apps, and offers no way to check beforehand.'
+                  : perms.platform === 'linux'
+                    ? NO_SYSTEM_AUDIO_PROMPT_LINUX
+                    : 'Needed to correct the sound other apps play.'}
         </Row>
         {perms?.platform === 'macos' && (
           <Row

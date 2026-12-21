@@ -9,6 +9,7 @@ import {
   LIVE_CORRECTION_UNAVAILABLE,
   NO_MIC_PROMPT_LINUX,
   NO_SYSTEM_AUDIO_PROMPT_LINUX,
+  WINDOWS_MIC_PRIVACY,
   permissionLabel,
   type HostPermissions,
 } from '@/lib/hostApi'
@@ -317,19 +318,23 @@ function PermissionsStep() {
               {perms
                 ? perms.platform === 'linux'
                   ? NO_MIC_PROMPT_LINUX
-                  : permissionLabel(perms.microphone)
+                  : perms.platform === 'windows'
+                    ? `${permissionLabel(perms.microphone)} · ${WINDOWS_MIC_PRIVACY}`
+                    : permissionLabel(perms.microphone)
                 : 'Checking…'}
             </p>
           </div>
           <div className="flex gap-2">
-            {perms?.roomMeasurement !== false && perms?.microphone === 'notDetermined' && (
-              <Button size="sm" onClick={() => void allow()} disabled={busy}>
-                Allow microphone
-              </Button>
-            )}
+            {perms?.roomMeasurement !== false &&
+              perms?.microphone === 'notDetermined' &&
+              perms?.platform !== 'windows' && (
+                <Button size="sm" onClick={() => void allow()} disabled={busy}>
+                  Allow microphone
+                </Button>
+              )}
             {perms?.canOpenSettings && perms.microphone !== 'authorized' && (
               <Button size="sm" variant="secondary" onClick={() => void open('microphone')}>
-                Open System Settings
+                {perms.platform === 'windows' ? 'Open Settings' : 'Open System Settings'}
               </Button>
             )}
           </div>
@@ -344,10 +349,12 @@ function PermissionsStep() {
                 ? LIVE_CORRECTION_UNAVAILABLE
                 : perms?.platform === 'linux'
                   ? NO_SYSTEM_AUDIO_PROMPT_LINUX
-                  : 'Your system asks the first time Neutrafi starts correcting. It cannot be checked before that.'}
+                  : perms?.platform === 'windows'
+                    ? 'Windows loads the Neutrafi effect in its audio service. There is no system audio permission prompt.'
+                    : 'Your system asks the first time Neutrafi starts correcting. It cannot be checked before that.'}
             </p>
           </div>
-          {perms?.canOpenSettings && (
+          {perms?.canOpenSettings && perms?.platform !== 'windows' && (
             <Button size="sm" variant="secondary" onClick={() => void open('systemAudio')}>
               Open System Settings
             </Button>

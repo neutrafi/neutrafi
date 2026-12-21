@@ -67,6 +67,8 @@ export function useSystemAudio() {
     void (async () => {
       try {
         await api.subscribe('audio://changed', () => void refreshStatus())
+        // The Windows effect state and external setup follow device changes too.
+        await api.subscribe('device://changed', () => void refreshStatus())
       } catch {
         // Browser preview and the mock backend have no Tauri event bridge.
       }

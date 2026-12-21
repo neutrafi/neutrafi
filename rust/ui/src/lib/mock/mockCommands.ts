@@ -255,6 +255,9 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
       return mockMakeBand(args ?? {}) as T
     case 'audio_status':
       return audioStatus() as T
+    case 'effect_setup':
+      mockState.effectState = null
+      return undefined as T
     case 'start_audio':
       mockState.audioRunning = true
       return audioStatus() as T

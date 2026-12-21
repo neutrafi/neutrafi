@@ -1,6 +1,7 @@
 import { Cable, CircleAlert, FlaskConical, Info, RefreshCw, Volume2, X } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { MockPlatformSwitch } from '@/components/apps/MockPlatformSwitch'
+import { EffectSetupNotice } from '@/components/EffectSetupNotice'
 import { Button } from '@/components/ui/button'
 import { DevicesView } from '@/pages/outputs/DevicesView'
 import { GroupsView } from '@/pages/outputs/GroupsView'
@@ -162,6 +163,8 @@ export function OutputsPage() {
           })}
         </div>
       </div>
+
+      <EffectSetupNotice />
 
       {notice && (
         <div role="status" aria-live="polite" className="nf-note mt-3 items-center">

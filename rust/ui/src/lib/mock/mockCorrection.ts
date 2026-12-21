@@ -1,4 +1,5 @@
 import { mockState } from './mockState'
+import { resolvePlatform } from '../platform'
 import { defaultSettings, usesGain } from '../eq'
 import { DEFAULT_PROFILE_ID, seedProfiles } from '../profiles'
 import { IDLE_CHECK, MAX_CHECK_OFFSET_DB, MIN_CHECK_OFFSET_DB, TRANSLATION_DEVICES } from '../check'
@@ -138,6 +139,7 @@ export function resetMockBackend(): void {
   mockState.eqEntryId = null
   mockState.eqAudition = null
   mockState.audioRunning = false
+  mockState.effectState = null
   mockState.correctionFaulted = false
   mockState.profiles = seedProfiles()
   mockState.activeProfileId = DEFAULT_PROFILE_ID
@@ -195,6 +197,75 @@ export function mockSetCorrectionFault(faulted: boolean): void {
 }
 
 export function audioStatus(): AudioStatus {
+  if (resolvePlatform() === 'win') {
+    const query = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search)
+    const effectState =
+      mockState.effectState ??
+      query?.get('mockEffect') ??
+      (mockState.audioRunning ? 'live' : 'ready')
+    const outputName = 'Speakers'
+    const setupOutputId = '{0.0.0.00000000}.{aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa}'
+    switch (effectState) {
+      case 'not_set_up':
+      case 'not_installed':
+        return {
+          running: false,
+          sampleRate: 0,
+          bufferFrames: 0,
+          message: `Correction is not set up on ${outputName}.`,
+          correctionFaulted: false,
+          effectState,
+          setupOutputId,
+          setupOutputName: outputName,
+        }
+      case 'live':
+        return {
+          running: true,
+          sampleRate: 48000,
+          bufferFrames: 512,
+          message: 'System audio is routed through Neutrafi.',
+          correctionFaulted: false,
+          effectState: 'live',
+        }
+      case 'refused':
+        return {
+          running: true,
+          sampleRate: 48000,
+          bufferFrames: 0,
+          message:
+            'Windows refused the correction settings (bad_json). Restart correction to try again.',
+          correctionFaulted: true,
+          effectState: 'refused',
+        }
+      case 'fault':
+        return {
+          running: true,
+          sampleRate: 48000,
+          bufferFrames: 0,
+          message: 'Correction stopped after an internal error. Restart correction to try again.',
+          correctionFaulted: true,
+          effectState: 'fault',
+        }
+      case 'not_loaded':
+        return {
+          running: true,
+          sampleRate: 48000,
+          bufferFrames: 0,
+          message: 'Windows has not loaded the effect on this output.',
+          correctionFaulted: true,
+          effectState: 'not_loaded',
+        }
+      default:
+        return {
+          running: true,
+          sampleRate: 48000,
+          bufferFrames: 0,
+          message: 'Ready. Correction starts with the next sound.',
+          correctionFaulted: false,
+          effectState: 'ready',
+        }
+    }
+  }
   return mockState.audioRunning
     ? {
         running: true,

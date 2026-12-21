@@ -23,17 +23,23 @@ export interface HostPermissions {
   canOpenSettings: boolean
   liveCorrection: boolean
   roomMeasurement: boolean
+  /** Whether Correction off can step Neutrafi out of the audio path. */
+  bitPerfect?: boolean
 }
 
 /** Shown where Correction cannot run here; the Correction switch says the same. */
-export const LIVE_CORRECTION_UNAVAILABLE =
-  'Live correction needs macOS 14.2 or newer, or PipeWire on Linux.'
+export const LIVE_CORRECTION_UNAVAILABLE = 'Live correction is not available on this system.'
 /** Linux asks no microphone permission, so the row says so instead of offering a prompt. */
 export const NO_MIC_PROMPT_LINUX =
   'Linux does not ask for microphone access. Room measurement can use it at any time.'
 /** Linux has no system audio prompt: Neutrafi becomes the output apps play to. */
 export const NO_SYSTEM_AUDIO_PROMPT_LINUX =
   'Linux does not ask for system audio access. Apps play to Neutrafi, which passes the sound on to your output.'
+/** Windows keeps microphone access in its Privacy settings; no prompt is shown per app. */
+export const WINDOWS_MIC_PRIVACY =
+  'Windows microphone access is in Settings › Privacy & security › Microphone.'
+/** Shown on a platform where Correction off cannot bypass the live path. */
+export const BIT_PERFECT_UNAVAILABLE = 'Bit-perfect is not available on this system.'
 
 export type PermissionPane = 'microphone' | 'systemAudio' | 'accessibility'
 

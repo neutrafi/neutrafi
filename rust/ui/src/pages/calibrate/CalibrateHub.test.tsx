@@ -6,6 +6,7 @@ import { saveMicLibrary } from '@/lib/micLibrary'
 import { MIC_BY_DEVICE_KEY } from '@/lib/deviceHints'
 import { CalibrateHub } from './CalibrateHub'
 import * as api from '@/lib/api'
+import * as hostApi from '@/lib/hostApi'
 import { createDraft, saveRefineRecord, saveRoomProfile } from '@/lib/survey'
 import { ROOM_MEASUREMENT_UNAVAILABLE } from '@/lib/measureApi'
 
@@ -190,7 +191,15 @@ describe('CalibrateHub Re-verify', () => {
   })
 
   it('disables Re-verify when room measurement is unavailable here', async () => {
-    window.history.replaceState({}, '', '/?platform=win')
+    const host = vi.spyOn(hostApi, 'hostPermissions').mockResolvedValue({
+      microphone: 'unsupported',
+      systemAudio: 'unsupported',
+      platform: 'windows',
+      canOpenSettings: true,
+      liveCorrection: false,
+      roomMeasurement: false,
+      bitPerfect: false,
+    })
     saveProfile()
     saveRefineRecord('room-den', { draft: createDraft() })
     render(<CalibrateHub onNavigate={vi.fn()} onDiscardDraft={async () => undefined} />)
@@ -201,7 +210,7 @@ describe('CalibrateHub Re-verify', () => {
       ),
     )
     expect(screen.getByRole('button', { name: 'Re-verify' })).toBeDisabled()
-    window.history.replaceState({}, '', '/')
+    host.mockRestore()
   })
 
   it('shows a missing measured value as missing instead of a number', () => {

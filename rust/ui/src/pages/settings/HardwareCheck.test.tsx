@@ -97,20 +97,18 @@ describe('HardwareCheck', () => {
     expect(within(cardFor('sweep')).getByTestId('check-status')).toHaveTextContent('Pass')
   })
 
-  it('disables sweep playback and loopback on Windows with the platform note', async () => {
+  it('keeps sweep playback and loopback available on Windows', async () => {
     window.history.replaceState({}, '', '/?platform=win')
+    const user = userEvent.setup()
     render(<HardwareCheck />)
-    await waitFor(() =>
-      expect(
-        within(cardFor('sweep')).getByText(/Room measurement needs macOS 14.2/),
-      ).toBeInTheDocument(),
-    )
-    expect(within(cardFor('sweep')).getByRole('button', { name: 'Play left' })).toBeDisabled()
-    expect(within(cardFor('sweep')).getByRole('button', { name: 'Play both' })).toBeDisabled()
-    expect(within(cardFor('loopback')).getByRole('button', { name: 'Run' })).toBeDisabled()
+    await user.click(within(cardFor('devices')).getByRole('button', { name: 'Run' }))
+    await within(cardFor('devices')).findByText('Desk speakers')
+    expect(within(cardFor('sweep')).getByRole('button', { name: 'Play left' })).toBeEnabled()
+    expect(within(cardFor('sweep')).getByRole('button', { name: 'Play both' })).toBeEnabled()
+    expect(within(cardFor('loopback')).getByRole('button', { name: 'Run' })).toBeEnabled()
     expect(
-      within(cardFor('loopback')).getByText(/Room measurement needs macOS 14.2/),
-    ).toBeInTheDocument()
+      screen.queryByText(/Room measurement is not available on this system/),
+    ).not.toBeInTheDocument()
     window.history.replaceState({}, '', '/')
   })
 

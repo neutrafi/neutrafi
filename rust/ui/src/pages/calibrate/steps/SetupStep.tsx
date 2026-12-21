@@ -17,7 +17,7 @@ import { MIC_FILES, type MicSource } from '@/lib/survey'
 import { useMicImport } from './MicStep'
 import { ChangeSetupSheet } from './ChangeSetupSheet'
 import { ROOM_MEASUREMENT_UNAVAILABLE } from '@/lib/measureApi'
-import { NO_MIC_PROMPT_LINUX, hostOpenSystemSettings } from '@/lib/hostApi'
+import { NO_MIC_PROMPT_LINUX, WINDOWS_MIC_PRIVACY, hostOpenSystemSettings } from '@/lib/hostApi'
 import { useHostPermissions } from '@/hooks/useHostPermissions'
 import { PhoneCalibrationPanel } from './PhoneCalibrationPanel'
 
@@ -492,33 +492,40 @@ export function SetupStep({
                       : !onMac
                         ? host?.platform === 'linux'
                           ? NO_MIC_PROMPT_LINUX
-                          : ROOM_MEASUREMENT_UNAVAILABLE
+                          : host?.platform === 'windows'
+                            ? WINDOWS_MIC_PRIVACY
+                            : ROOM_MEASUREMENT_UNAVAILABLE
                         : 'Allow microphone asks macOS for permission now. Denying it stops the measurement honestly instead of silently skipping the mic.'}
                 </p>
                 <div className="mt-2 flex flex-wrap gap-2">
-                  <Button
-                    size="sm"
-                    onClick={() =>
-                      denied ? void engine.loadDevices() : void engine.requestPermission()
-                    }
-                    disabled={checking || authorized}
-                    data-testid="permission-request"
-                  >
-                    {denied ? 'Check again' : 'Allow microphone'}
-                  </Button>
-                  {denied && host?.canOpenSettings && (
+                  {host?.platform !== 'windows' && (
                     <Button
                       size="sm"
-                      variant="secondary"
                       onClick={() =>
-                        void hostOpenSystemSettings('microphone').catch((error: unknown) =>
-                          setSettingsError(error instanceof Error ? error.message : String(error)),
-                        )
+                        denied ? void engine.loadDevices() : void engine.requestPermission()
                       }
+                      disabled={checking || authorized}
+                      data-testid="permission-request"
                     >
-                      Open System Settings
+                      {denied ? 'Check again' : 'Allow microphone'}
                     </Button>
                   )}
+                  {(denied || (host?.platform === 'windows' && !authorized)) &&
+                    host?.canOpenSettings && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() =>
+                          void hostOpenSystemSettings('microphone').catch((error: unknown) =>
+                            setSettingsError(
+                              error instanceof Error ? error.message : String(error),
+                            ),
+                          )
+                        }
+                      >
+                        {host?.platform === 'windows' ? 'Open Settings' : 'Open System Settings'}
+                      </Button>
+                    )}
                   <Button
                     variant="ghost"
                     size="sm"

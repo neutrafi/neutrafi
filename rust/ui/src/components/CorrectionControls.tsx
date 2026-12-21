@@ -42,6 +42,11 @@ export function CorrectionControls({
   const { canRun, perms, turn } = useMainSwitch()
   const faulted = audio.correctionFaulted === true
   const steppedAside = audio.steppedAside === true
+  const effectState = audio.effectState ?? ''
+  const effectFault =
+    effectState === 'refused' || effectState === 'fault' || effectState === 'not_loaded'
+  const needsSetup = effectState === 'not_set_up' || effectState === 'not_installed'
+  const faultText = effectFault ? audio.message : CORRECTION_FAULT_MESSAGE
 
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.key !== ' ' && event.key !== 'Enter') return
@@ -61,7 +66,7 @@ export function CorrectionControls({
     faulted,
     steppedAside,
   })
-  const pathIdle = enabled && !audio.running
+  const pathIdle = enabled && !audio.running && !needsSetup
 
   const statusLine = compact ? (
     <p
@@ -181,7 +186,7 @@ export function CorrectionControls({
 
       {faulted && (
         <p role="alert" className="nf-note mt-2" data-tone="danger" data-testid="correction-fault">
-          {CORRECTION_FAULT_MESSAGE}{' '}
+          {faultText}{' '}
           <button
             type="button"
             disabled={busy}
@@ -191,6 +196,19 @@ export function CorrectionControls({
           >
             {busy ? 'Restarting…' : 'Restart correction'}
           </button>
+        </p>
+      )}
+
+      {effectState === 'ready' && (
+        <p
+          role="status"
+          className={cn(
+            'font-mono text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]',
+            !compact && 'mt-1 text-[11px]',
+          )}
+          data-testid="effect-message"
+        >
+          {audio.message}
         </p>
       )}
 

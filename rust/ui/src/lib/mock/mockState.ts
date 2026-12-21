@@ -35,6 +35,7 @@ export interface MockState {
   /** The EQ the A/B plays in place of `settings`. */
   eqAudition: GlobalEq | null
   audioRunning: boolean
+  effectState: string | null
   correctionFaulted: boolean
   profiles: Profile[]
   activeProfileId: string | null
@@ -66,6 +67,7 @@ export const mockState: MockState = {
   eqEntryId: null,
   eqAudition: null,
   audioRunning: false,
+  effectState: null,
   correctionFaulted: false,
   profiles: seedProfiles(),
   activeProfileId: DEFAULT_PROFILE_ID,

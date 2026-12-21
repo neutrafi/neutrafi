@@ -124,7 +124,7 @@ describe('Confirm your setup', () => {
     const state = setupState()
     const engine = createMockSurveyEngine({ persist: false })
     render(<SetupStep state={state} engine={engine} measurementAvailable={false} />)
-    expect(screen.getByText(/Room measurement needs macOS 14.2 or newer/)).toBeInTheDocument()
+    expect(screen.getByText(/Room measurement is not available on this system/)).toBeInTheDocument()
     expect(screen.queryByTestId('permission-status')).not.toBeInTheDocument()
   })
 

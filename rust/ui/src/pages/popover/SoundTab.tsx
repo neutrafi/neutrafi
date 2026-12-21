@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from 'react'
 import { CORRECTION_FAULT_MESSAGE } from '@/components/CorrectionControls'
+import { EffectSetupNotice } from '@/components/EffectSetupNotice'
 import { correctionStatus } from '@/lib/correctionStatus'
 import { HeadroomMeter } from '@/components/Meters'
 import { ProfileChip } from '@/components/ProfileChip'
@@ -91,6 +92,7 @@ export function SoundTab({
   const room = useMemo(() => loadRoomProfile(), [])
   return (
     <>
+      <EffectSetupNotice />
       <ProfileChip
         activeId={profiles.activeId}
         profiles={profiles.profiles}
@@ -221,6 +223,11 @@ function PopoverCorrection() {
 
   const running = audio.running
   const faulted = audio.correctionFaulted === true
+  const effectState = audio.effectState ?? ''
+  const effectFault =
+    effectState === 'refused' || effectState === 'fault' || effectState === 'not_loaded'
+  const needsSetup = effectState === 'not_set_up' || effectState === 'not_installed'
+  const faultText = effectFault ? audio.message : CORRECTION_FAULT_MESSAGE
   // The same words as the glossary and the spoken status.
   const shown = correctionStatus({
     enabled,
@@ -272,7 +279,7 @@ function PopoverCorrection() {
           role="alert"
           className="mt-1 text-[11px] leading-[14px] text-[var(--nf-color-feedback-danger)]"
         >
-          {CORRECTION_FAULT_MESSAGE}{' '}
+          {faultText}{' '}
           <button
             type="button"
             disabled={busy}
@@ -285,7 +292,17 @@ function PopoverCorrection() {
         </p>
       )}
 
-      {perms !== null && (!canRun || (enabled && !audio.running)) && (
+      {effectState === 'ready' && (
+        <p
+          role="status"
+          className="mt-1 text-[11px] leading-[14px] text-[var(--nf-color-text-tertiary)]"
+          data-testid="effect-message"
+        >
+          {audio.message}
+        </p>
+      )}
+
+      {perms !== null && (!canRun || (enabled && !audio.running && !needsSetup)) && (
         <p className="mt-1 text-[11px] leading-[14px] text-[var(--nf-color-text-tertiary)]">
           {!canRun ? (
             LIVE_CORRECTION_UNAVAILABLE

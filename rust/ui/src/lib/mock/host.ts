@@ -35,12 +35,18 @@ function hostPermissions(): HostPermissions {
   const platform = resolvePlatform()
   const asked = query().get('mockMic') as PermissionState | null
   return {
-    microphone: platform === 'mac' ? (mockMic ?? asked ?? 'notDetermined') : 'unsupported',
+    microphone:
+      platform === 'mac'
+        ? (mockMic ?? asked ?? 'notDetermined')
+        : platform === 'win'
+          ? (mockMic ?? asked ?? 'authorized')
+          : 'unsupported',
     systemAudio: platform === 'mac' ? 'unknown' : 'unsupported',
     platform: platform === 'mac' ? 'macos' : platform === 'win' ? 'windows' : 'linux',
     canOpenSettings: platform === 'mac' || platform === 'win',
-    liveCorrection: platform !== 'win',
-    roomMeasurement: platform !== 'win',
+    liveCorrection: true,
+    roomMeasurement: true,
+    bitPerfect: platform !== 'win',
   }
 }
 

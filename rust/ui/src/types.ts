@@ -59,6 +59,11 @@ export interface AudioStatus {
   correctionFaulted?: boolean
   /** Bit-perfect when Correction is off: Neutrafi is out of the audio path (macOS). */
   steppedAside?: boolean
+  /** Windows: what the effect is doing. */
+  effectState?: string
+  /** Windows: output the Set up button acts on when correction is not set up. */
+  setupOutputId?: string
+  setupOutputName?: string
 }
 
 export type ProfileKind = 'room' | 'headphone' | 'flat'

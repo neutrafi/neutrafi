@@ -105,6 +105,10 @@ export const stopAudio = (): Promise<AudioStatus> => call<AudioStatus>('stop_aud
 
 export const restartAudio = (): Promise<AudioStatus> => call<AudioStatus>('restart_audio')
 
+/** Run the elevated Windows effect setup for one output. */
+export const effectSetup = (outputId: string): Promise<void> =>
+  call<void>('effect_setup', { outputId })
+
 export const profileList = (): Promise<ProfileList> => call<ProfileList>('profile_list')
 
 export const profileGet = (id: string): Promise<Profile> => call<Profile>('profile_get', { id })
