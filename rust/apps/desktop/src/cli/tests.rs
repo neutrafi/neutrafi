@@ -160,6 +160,7 @@ pub(super) fn parses_shortcut_action_commands_with_quotes_and_refuses_the_rest()
 pub(super) fn wrong_usage_is_a_clap_error_with_exit_code_two() {
     for args in [
         vec!["neutrafi", "volume", "set", "101"],
+        vec!["neutrafi", "volume", "set", "101", "--json"],
         vec!["neutrafi", "volume", "up", "0"],
         vec!["neutrafi", "mute", "maybe"],
         vec!["neutrafi", "app", "mute", "Spotify"],
