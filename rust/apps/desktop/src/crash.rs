@@ -61,14 +61,19 @@ pub fn write_file(dir: &Path, unix_secs: u64, text: &str) -> io::Result<PathBuf>
     Ok(path)
 }
 
-/// Whether the panicking thread is inside a macOS audio callback. Other
-/// targets have no such callbacks.
+/// Whether the panicking thread is inside a macOS or Linux audio callback.
+/// Other targets have no such callbacks.
 #[cfg(target_os = "macos")]
 fn on_audio_thread() -> bool {
     nf_audio_macos::in_audio_callback()
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
+fn on_audio_thread() -> bool {
+    nf_audio_linux::in_audio_callback()
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn on_audio_thread() -> bool {
     false
 }

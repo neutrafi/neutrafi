@@ -1,8 +1,17 @@
 use super::{capture_store, Arc, CorrectionControl, GlobalEq, Mutex};
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 use crate::correction_commands;
+#[cfg(target_os = "linux")]
+use nf_audio_linux::StereoProcessor;
 #[cfg(target_os = "macos")]
-use nf_audio_macos::{MacAudioSession, StereoProcessor};
+use nf_audio_macos::StereoProcessor;
+
+/// The platform's live session: the output takeover and its audio callbacks.
+#[cfg(target_os = "macos")]
+pub(crate) type LiveSession = nf_audio_macos::MacAudioSession;
+/// The platform's live session: the PipeWire takeover of the default output.
+#[cfg(target_os = "linux")]
+pub(crate) type LiveSession = nf_audio_linux::LinuxAudioSession;
 
 pub(crate) struct AppState {
     pub(super) settings: Mutex<GlobalEq>,
@@ -11,8 +20,8 @@ pub(crate) struct AppState {
     pub(crate) correction: Arc<Mutex<CorrectionControl>>,
     /// Live survey IRs kept on the desktop side; only handles cross IPC.
     pub(crate) captures: Arc<capture_store::CaptureStore>,
-    #[cfg(target_os = "macos")]
-    pub(super) live: Mutex<Option<MacAudioSession>>,
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    pub(super) live: Mutex<Option<LiveSession>>,
 }
 
 impl Default for AppState {
@@ -21,7 +30,7 @@ impl Default for AppState {
             settings: Mutex::new(GlobalEq::default()),
             correction: Arc::new(Mutex::new(CorrectionControl::default())),
             captures: Arc::new(capture_store::CaptureStore::new()),
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
             live: Mutex::new(None),
         }
     }
@@ -40,10 +49,10 @@ impl AppState {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) struct LiveEqProcessor(nf_live::LiveChain);
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 impl LiveEqProcessor {
     /// The EQ comes from the runtime, which the control side built from its
     /// current EQ at the session rate.
@@ -52,7 +61,7 @@ impl LiveEqProcessor {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 impl StereoProcessor for LiveEqProcessor {
     fn prepare(&mut self, sample_rate: f64, max_frames: usize) {
         self.0.prepare(sample_rate, max_frames);

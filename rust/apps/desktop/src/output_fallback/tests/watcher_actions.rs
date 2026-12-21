@@ -287,3 +287,44 @@ fn an_owned_mute_on_an_output_that_cannot_be_read_is_kept_for_later() {
     assert_eq!(state.muted_by_us.as_deref(), Some("gone-output"));
     assert!(!volume_changed);
 }
+
+#[test]
+fn an_engine_relink_keeps_the_real_output_and_never_mutes_or_switches_it() {
+    let mut a = sample_output("dev-a", "Desk A");
+    a.is_default_output = true;
+    a.mute = Some(DeviceMute {
+        muted: false,
+        writable: true,
+    });
+    let mut b = sample_output("dev-b", "Desk B");
+    b.mute = Some(DeviceMute {
+        muted: false,
+        writable: true,
+    });
+    let fake = FakeBackend::with_devices(vec![a, b]);
+    let service = DeviceService::new(Box::new(fake.clone()));
+    let preferences = OutputsConfig {
+        follow_system_output: false,
+        fallback: FallbackPolicy::Silence,
+        ..OutputsConfig::default()
+    };
+    // The backend reports the device Neutrafi plays to while its stream is
+    // relinking; the watcher sees an unchanged output.
+    let mut state = WatcherState {
+        baseline: observe(&service),
+        previous: Some("dev-a".to_string()),
+        ..WatcherState::default()
+    };
+    let mut driver = FakeDriver::default();
+    assert!(!reconcile_state(
+        &mut state,
+        &service,
+        &preferences,
+        false,
+        &mut driver
+    ));
+    assert_eq!(fake.default_output_uid().unwrap().as_deref(), Some("dev-a"));
+    assert!(!fake.get_mute("dev-a").unwrap().unwrap().muted);
+    assert!(driver.notices.lock().unwrap().is_empty());
+    assert!(!driver.changed.load(Ordering::SeqCst));
+}

@@ -33,8 +33,11 @@ pub struct HostPermissions {
     pub platform: String,
     /// True when `host_open_system_settings` can open a privacy pane here.
     pub can_open_settings: bool,
-    /// Live correction and room measurement need macOS 14.2 or newer in this build.
+    /// Live correction: macOS 14.2 or newer, or a PipeWire server on Linux.
     pub live_correction: bool,
+    /// Room measurement: macOS 14.2 or newer, or a PipeWire server on Linux.
+    /// Windows gets it in a later task.
+    pub room_measurement: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -184,9 +187,11 @@ pub fn host_permissions() -> HostPermissions {
         platform: platform_name().to_string(),
         can_open_settings: cfg!(any(target_os = "macos", windows)),
         live_correction: live_correction_supported(),
+        room_measurement: room_measurement_supported(),
     }
 }
 
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 fn version_at_least(version: &str, major: u32, minor: u32) -> bool {
     let mut parts = version.trim().split('.');
     let parsed_major = parts.next().and_then(|part| part.parse::<u32>().ok());
@@ -201,6 +206,7 @@ fn version_at_least(version: &str, major: u32, minor: u32) -> bool {
     }
 }
 
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 fn macos_version() -> Option<String> {
     if cfg!(target_os = "macos") {
         std::process::Command::new("/usr/bin/sw_vers")
@@ -216,10 +222,35 @@ fn macos_version() -> Option<String> {
 }
 
 /// Read once: the tray and toggles ask often, and the OS version cannot change.
+/// On Linux only a positive answer is kept: the sound server may start later.
 pub(crate) fn live_correction_supported() -> bool {
-    static SUPPORTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *SUPPORTED
-        .get_or_init(|| macos_version().is_some_and(|version| version_at_least(&version, 14, 2)))
+    #[cfg(target_os = "linux")]
+    {
+        static PIPEWIRE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if PIPEWIRE.load(std::sync::atomic::Ordering::Relaxed) {
+            return true;
+        }
+        let available = nf_audio_linux::available();
+        PIPEWIRE.store(available, std::sync::atomic::Ordering::Relaxed);
+        available
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        static SUPPORTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *SUPPORTED.get_or_init(|| {
+            macos_version().is_some_and(|version| version_at_least(&version, 14, 2))
+        })
+    }
+}
+
+/// Room measurement runs on the platforms with a measurement backend installed.
+/// Windows keeps saying it is unavailable until its backend is wired.
+pub(crate) fn room_measurement_supported() -> bool {
+    room_measurement_supported_for(platform_name(), live_correction_supported())
+}
+
+fn room_measurement_supported_for(platform: &str, live_correction: bool) -> bool {
+    matches!(platform, "macos" | "linux") && live_correction
 }
 
 /// Deep link target for an OS privacy pane. `None` means "not supported here".
@@ -393,6 +424,14 @@ mod tests {
             assert!(settings_link("systemAudio").is_none());
             assert!(settings_link("sound").is_some());
         }
+    }
+
+    #[test]
+    fn room_measurement_is_off_on_windows_even_if_live_correction_is_on() {
+        assert!(!room_measurement_supported_for("windows", true));
+        assert!(room_measurement_supported_for("macos", true));
+        assert!(room_measurement_supported_for("linux", true));
+        assert!(!room_measurement_supported_for("linux", false));
     }
 
     #[test]

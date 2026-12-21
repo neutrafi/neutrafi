@@ -31,23 +31,17 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
-#[cfg(target_os = "macos")]
 use std::sync::Mutex;
-#[cfg(target_os = "macos")]
 use std::time::Duration;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager, State};
 
-#[cfg(target_os = "macos")]
 use crate::measure_commands::build_hook;
-#[cfg(target_os = "macos")]
-use nf_audio_macos::SweepSpec;
-#[cfg(target_os = "macos")]
 use nf_measure::{
     play_sweep, CancelToken, MeasureConfig, MeasurementResult, MeasurementSession, OutputRoute,
     PlaybackOptions, SessionEvent, SessionOptions, SweepPlaybackConfig,
 };
-#[cfg(target_os = "macos")]
+use nf_room::SweepSpec;
 use std::sync::mpsc::RecvTimeoutError;
 
 mod correction;
@@ -103,19 +97,15 @@ pub use export::diagnostics_report_link;
 pub use export::diagnostics_report_path;
 pub use loopback::__cmd__diagnostics_loopback;
 pub use loopback::__tauri_command_name_diagnostics_loopback;
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[cfg(test)]
 pub(crate) use loopback::arrival_from_samples;
 pub use loopback::diagnostics_loopback;
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[cfg(test)]
 pub(crate) use loopback::summarize_loopback;
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[cfg(test)]
 pub(crate) use loopback::validate_loopback_request;
 #[cfg(test)]
 pub use loopback::ChannelArrival;
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[cfg(test)]
 pub use loopback::LoopbackRequest;
 pub use phone::__cmd__diagnostics_phone_link;
@@ -145,25 +135,16 @@ pub use sweep::__cmd__diagnostics_play_sweep;
 pub use sweep::__cmd__diagnostics_stop_audio;
 pub use sweep::__tauri_command_name_diagnostics_play_sweep;
 pub use sweep::__tauri_command_name_diagnostics_stop_audio;
-#[cfg(target_os = "macos")]
 use sweep::check_sweep_spec;
 pub use sweep::diagnostics_play_sweep;
 pub use sweep::diagnostics_stop_audio;
-#[cfg(not(target_os = "macos"))]
-use sweep::unsupported;
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[cfg(test)]
 pub(crate) use sweep::validate_sweep_request;
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[cfg(test)]
 pub use sweep::SweepRequest;
-#[cfg(target_os = "macos")]
 use sweep_run::attach;
-#[cfg(target_os = "macos")]
 use sweep_run::request_stop;
-#[cfg(target_os = "macos")]
 use sweep_run::stop_requested;
-#[cfg(target_os = "macos")]
 use sweep_run::RunGuard;
 pub(crate) use system::iso_utc;
 #[cfg_attr(any(target_os = "macos", windows), allow(dead_code))]
@@ -175,24 +156,15 @@ use system::unix_millis;
 use system::unix_secs;
 
 /// Lowest level the check sweeps may play at, in dBFS.
-// macOS hardware checks and the cross-platform unit tests read these limits.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub const SWEEP_LEVEL_MIN_DBFS: f32 = -60.0;
 /// Highest level the check sweeps may play at. Deliberately far below full scale.
-// macOS hardware checks and the cross-platform unit tests read these limits.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub const SWEEP_LEVEL_MAX_DBFS: f32 = -12.0;
 /// Largest per-channel arrival difference the Correction "Align arrival times"
 /// control can compensate. Larger values are reported as a warning.
-// macOS hardware checks and the cross-platform unit tests read these limits.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub const ARRIVAL_LIMIT_MS: f64 = 20.0;
 /// Below this SNR the arrival timing is not trusted.
-// macOS hardware checks and the cross-platform unit tests read these limits.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub const SNR_MIN_DB: f64 = 20.0;
 const CHECK_SAMPLE_RATE: u32 = 48_000;
-#[cfg(target_os = "macos")]
 const CHECK_DURATION_S: f64 = 2.0;
 const VOLUME_STEP: f32 = 0.01;
 const VOLUME_TOLERANCE: f32 = 0.005;

@@ -3021,6 +3021,7 @@ dependencies = [
  "gtk",
  "hound",
  "nf-apo",
+ "nf-audio-linux",
  "nf-audio-macos",
  "nf-cli",
  "nf-correction",

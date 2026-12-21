@@ -1,22 +1,15 @@
-#[cfg(target_os = "macos")]
 use super::job::measure_error;
-#[cfg(target_os = "macos")]
 use crate::capture_store::CaptureChannel;
-#[cfg(target_os = "macos")]
 use crate::CommandError;
-#[cfg(target_os = "macos")]
-use nf_audio_macos::SweepSpec;
-#[cfg(target_os = "macos")]
 use nf_measure::{
     InputDevice, LevelCheckConfig, LevelCheckResult, MeasureConfig, PermissionStatus,
 };
+use nf_room::SweepSpec;
 
 use super::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
-// Deserialized on every platform; only macOS reads the fields.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub struct StartRequest {
     pub output_uid: String,
     #[serde(default)]
@@ -53,8 +46,6 @@ pub struct StartRequest {
 /// Survey position/channel a measurement belongs to.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
-// Deserialized on every platform; only macOS reads the fields.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub struct CaptureTargetRequest {
     pub survey_id: String,
     pub point_id: String,
@@ -64,7 +55,6 @@ pub struct CaptureTargetRequest {
     pub channel: String,
 }
 
-#[cfg(target_os = "macos")]
 impl CaptureTargetRequest {
     pub(super) fn validate(&self) -> Result<(), CommandError> {
         if self.survey_id.trim().is_empty() || self.point_id.trim().is_empty() {
@@ -89,8 +79,6 @@ impl CaptureTargetRequest {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
-// Deserialized on every platform; only macOS reads the fields.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub struct LevelCheckRequest {
     pub output_uid: String,
     #[serde(default)]
@@ -159,7 +147,6 @@ pub struct LevelCheckDto {
     pub bands: nf_room::BandLevels,
 }
 
-#[cfg(target_os = "macos")]
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProgressDto {
@@ -171,7 +158,6 @@ pub struct ProgressDto {
     pub message: String,
 }
 
-#[cfg(target_os = "macos")]
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LevelDto {
@@ -252,7 +238,6 @@ pub struct DoneDto {
 /// Small capture payload returned to the UI after a stored measurement.
 pub type CaptureSummaryDto = crate::capture_store::CaptureSummary;
 
-#[cfg(target_os = "macos")]
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ErrorDto {
@@ -265,7 +250,6 @@ pub struct ErrorDto {
 // Command implementations
 // ---------------------------------------------------------------------------
 
-#[cfg(target_os = "macos")]
 impl StartRequest {
     pub(super) fn into_config(self) -> Result<MeasureConfig, CommandError> {
         let sample_rate = self.sample_rate.unwrap_or(48_000);
@@ -299,7 +283,6 @@ impl StartRequest {
     }
 }
 
-#[cfg(target_os = "macos")]
 impl LevelCheckRequest {
     pub(super) fn into_config(self) -> Result<LevelCheckConfig, CommandError> {
         let config = LevelCheckConfig {
@@ -316,7 +299,6 @@ impl LevelCheckRequest {
     }
 }
 
-#[cfg(target_os = "macos")]
 impl From<InputDevice> for InputDeviceDto {
     fn from(device: InputDevice) -> Self {
         Self {
@@ -332,7 +314,6 @@ impl From<InputDevice> for InputDeviceDto {
     }
 }
 
-#[cfg(target_os = "macos")]
 impl From<PermissionStatus> for PermissionDto {
     fn from(status: PermissionStatus) -> Self {
         Self {
@@ -342,7 +323,6 @@ impl From<PermissionStatus> for PermissionDto {
     }
 }
 
-#[cfg(target_os = "macos")]
 impl From<LevelCheckResult> for LevelCheckDto {
     fn from(result: LevelCheckResult) -> Self {
         Self {

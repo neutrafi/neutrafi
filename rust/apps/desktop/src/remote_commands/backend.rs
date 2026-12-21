@@ -387,19 +387,11 @@ impl RemoteBackend for DesktopRemoteBackend {
                 let reason = reason.to_string();
                 let manager = Arc::clone(manager);
                 std::thread::spawn(move || {
-                    #[cfg(target_os = "macos")]
-                    {
-                        let key = (session.survey_id.clone(), session.channels);
-                        if let Some(kept) = session.end_keeping(&reason) {
-                            if let Ok(mut slot) = manager.kept_tracking.lock() {
-                                *slot = Some((key.0, key.1, kept));
-                            }
+                    let key = (session.survey_id.clone(), session.channels);
+                    if let Some(kept) = session.end_keeping(&reason) {
+                        if let Ok(mut slot) = manager.kept_tracking.lock() {
+                            *slot = Some((key.0, key.1, kept));
                         }
-                    }
-                    #[cfg(not(target_os = "macos"))]
-                    {
-                        let _ = &manager;
-                        session.end(&reason);
                     }
                 });
             }

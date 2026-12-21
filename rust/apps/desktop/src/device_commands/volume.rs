@@ -177,13 +177,20 @@ pub fn devices_watch_start(app: AppHandle) -> Result<(), CommandError> {
             move |latest| {
                 reconcile_after_device_change(&event_app);
                 crate::volume_control::emit_current_from_watcher(&volume_app);
+                // Linux: the Neutrafi sink shows the device's volume too.
+                #[cfg(target_os = "linux")]
+                crate::linux_audio::mirror_device(&event_app);
                 if let Err(error) = event_app.emit(DEVICE_EVENT, latest) {
                     tracing::warn!("device event emit failed: {error}");
                 }
                 // Connected phones follow output list and default changes.
                 crate::remote_commands::publish_state();
             },
-            move || crate::volume_control::emit_current_from_watcher(&watched_volume_app),
+            move || {
+                crate::volume_control::emit_current_from_watcher(&watched_volume_app);
+                #[cfg(target_os = "linux")]
+                crate::linux_audio::mirror_device(&watched_volume_app);
+            },
             move || crate::output_fallback::reconcile_stable(&reconcile_app),
             crate::output_fallback::survey_running,
             || false,

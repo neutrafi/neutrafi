@@ -5,8 +5,6 @@ use super::*;
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-// Deserialized on every platform; only macOS reads the fields.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub struct LoopbackRequest {
     pub input_uid: String,
     #[serde(default)]
@@ -33,8 +31,6 @@ pub struct ChannelArrival {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-// Built only by the macOS loopback check; tests cover the summary everywhere.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub struct LoopbackVerdict {
     pub status: String,
     pub summary: String,
@@ -57,8 +53,6 @@ pub struct LoopbackCheck {
 }
 
 /// Convert one take's delays (in samples) and metrics into a channel arrival.
-// Only the macOS loopback check calls this; the unit tests cover it everywhere.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn arrival_from_samples(
     direct_delay_samples: f64,
     snr_db: Option<f64>,
@@ -84,8 +78,6 @@ pub(crate) fn arrival_from_samples(
 /// Clipping, a signal too quiet to use, or an SNR under [`SNR_MIN_DB`] fails
 /// the check because the timing is not trustworthy. An arrival difference over
 /// [`ARRIVAL_LIMIT_MS`] is a warning: it is a real room or placement property.
-// Only the macOS loopback check calls this; the unit tests cover it everywhere.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn summarize_loopback(left: &ChannelArrival, right: &ChannelArrival) -> LoopbackVerdict {
     let latency =
         |arrival: &ChannelArrival| arrival.loopback_delay_ms.unwrap_or(arrival.direct_delay_ms);
@@ -141,8 +133,6 @@ pub(crate) fn summarize_loopback(left: &ChannelArrival, right: &ChannelArrival) 
     }
 }
 
-// Only the macOS loopback check calls this; the unit tests cover it everywhere.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn validate_loopback_request(request: &LoopbackRequest) -> Result<(), CommandError> {
     if request.input_uid.trim().is_empty() || request.output_uid.trim().is_empty() {
         return Err(CommandError::new(
@@ -167,7 +157,6 @@ pub(crate) fn validate_loopback_request(request: &LoopbackRequest) -> Result<(),
     Ok(())
 }
 
-#[cfg(target_os = "macos")]
 fn wait_for_result(session: &MeasurementSession) -> Result<MeasurementResult, CommandError> {
     loop {
         match session.recv_timeout(Duration::from_millis(200)) {
@@ -186,7 +175,6 @@ fn wait_for_result(session: &MeasurementSession) -> Result<MeasurementResult, Co
     }
 }
 
-#[cfg(target_os = "macos")]
 fn arrival_from_result(result: &MeasurementResult) -> Result<ChannelArrival, CommandError> {
     let take = result.takes.first().ok_or_else(|| {
         CommandError::new(
@@ -205,7 +193,6 @@ fn arrival_from_result(result: &MeasurementResult) -> Result<ChannelArrival, Com
     ))
 }
 
-#[cfg(target_os = "macos")]
 fn stopped_loopback() -> LoopbackCheck {
     LoopbackCheck {
         status: "skipped".to_string(),
@@ -222,7 +209,6 @@ fn stopped_loopback() -> LoopbackCheck {
 /// Measure left and right in turn through the selected input, then judge the
 /// arrivals. Each channel gets its own exclusive session so the live tap is
 /// suspended and restored around each one.
-#[cfg(target_os = "macos")]
 fn run_loopback(app: &AppHandle, request: &LoopbackRequest) -> Result<LoopbackCheck, CommandError> {
     let mut arrivals = Vec::with_capacity(2);
     for channel in [request.left_channel, request.right_channel] {
@@ -280,22 +266,14 @@ pub async fn diagnostics_loopback(
     app: AppHandle,
     request: LoopbackRequest,
 ) -> Result<LoopbackCheck, CommandError> {
-    #[cfg(target_os = "macos")]
-    {
-        validate_loopback_request(&request)?;
-        let guard = RunGuard::begin()?;
-        tauri::async_runtime::spawn_blocking(move || {
-            let _guard = guard;
-            run_loopback(&app, &request)
-        })
-        .await
-        .map_err(|error| CommandError::internal(format!("loopback worker failed: {error}")))?
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (app, request);
-        Err(unsupported())
-    }
+    validate_loopback_request(&request)?;
+    let guard = RunGuard::begin()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = guard;
+        run_loopback(&app, &request)
+    })
+    .await
+    .map_err(|error| CommandError::internal(format!("loopback worker failed: {error}")))?
 }
 
 // ---------------------------------------------------------------------------

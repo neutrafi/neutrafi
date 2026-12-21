@@ -231,7 +231,9 @@ pub(super) fn build_apps_state(
         platform: service.platform().as_str(),
         permission: "granted",
         processing_enabled: true,
-        stepped_aside: crate::bit_perfect::stepped_aside(),
+        // Linux keeps app levels and mute working while stepped aside: PipeWire
+        // holds each stream's volume, so Neutrafi is not needed for them.
+        stepped_aside: crate::bit_perfect::stepped_aside() && !cfg!(target_os = "linux"),
         ducking_enabled: apps_config.ducking,
         duck_level: u32::from(apps_config.duck_level.min(100)),
         apps,

@@ -116,12 +116,19 @@ fn system_info_reports_this_architecture_and_a_non_empty_version() {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
 #[test]
-fn audio_checks_say_they_need_macos_off_macos() {
-    let error = unsupported();
-    let value = serde_json::to_value(&error).expect("serialize");
-    assert_eq!(value["code"], "diagnostics.unsupported");
-    assert!(value["message"].as_str().unwrap().contains("macOS"));
+fn stopping_audio_when_nothing_plays_is_a_no_op() {
     assert!(!diagnostics_stop_audio());
+}
+
+#[test]
+fn hardware_check_runs_its_sweep_and_holds_one_run_at_a_time() {
+    let spec = super::sweep::check_sweep_spec();
+    assert_eq!(spec.start_hz, 20.0);
+    assert_eq!(spec.end_hz, 20_000.0);
+    assert_eq!(spec.sample_rate, 48_000);
+    let first = super::sweep_run::RunGuard::begin().expect("first run");
+    assert!(super::sweep_run::RunGuard::begin().is_err());
+    drop(first);
+    assert!(super::sweep_run::RunGuard::begin().is_ok());
 }

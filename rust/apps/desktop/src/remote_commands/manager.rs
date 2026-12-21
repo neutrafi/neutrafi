@@ -6,12 +6,9 @@ use super::{
     SurveyEvent, SurveyHub, TrackingNotice, TrackingWorker, VolumeChange, VolumeEventSink,
     NO_NETWORK_CODE, TRACKING_EVENT,
 };
-#[cfg(target_os = "macos")]
 use neutrafi_desktop::survey_session::PlaybackReport;
 use std::sync::atomic::Ordering::SeqCst;
-#[cfg(target_os = "macos")]
 use std::sync::atomic::{AtomicBool, Ordering};
-#[cfg(target_os = "macos")]
 use std::time::Duration;
 
 /// Default remote data directory under the app-data folder.
@@ -73,17 +70,14 @@ pub(super) struct TrackingSession {
     pub(super) worker: TrackingWorker,
     pub(super) server: std::sync::Weak<RemoteServer>,
     /// The click train; `None` while a survey sweep plays.
-    #[cfg(target_os = "macos")]
     pub(super) clicks: Option<nf_measure::ClickTrainPlayer>,
     /// Output channels of the left and right speakers, to restart the clicks.
-    #[cfg(target_os = "macos")]
     pub(super) channels: [u16; 2],
 }
 
 impl TrackingSession {
     /// Stop the clicks, finish the worker with `reason` and clear the phone's dot.
     pub(super) fn end(self, reason: &str) {
-        #[cfg(target_os = "macos")]
         if let Some(clicks) = self.clicks {
             stop_clicks(clicks);
         }
@@ -94,9 +88,7 @@ impl TrackingSession {
     }
 
     /// Like [`Self::end`], returning the locating state when the grille was found.
-    #[cfg(target_os = "macos")]
     pub(super) fn end_keeping(self, reason: &str) -> Option<KeptTracking> {
-        #[cfg(target_os = "macos")]
         if let Some(clicks) = self.clicks {
             stop_clicks(clicks);
         }
@@ -119,7 +111,6 @@ impl RemoteManager {
         surveys.set_capture_sink(Arc::new(move |capture| {
             crate::capture_store::store_phone_capture(&capture_store, capture)
         }));
-        #[cfg(target_os = "macos")]
         {
             let playback_app = app.clone();
             surveys.set_playback_sink(Arc::new(move |settings, keep_live_processing, stop| {
@@ -214,7 +205,6 @@ impl RemoteManager {
 
     /// Stop the clicks for a sweep, keeping the worker, the grille result and
     /// the phone's mic stream. Returns the paused session's stream.
-    #[cfg(target_os = "macos")]
     pub(super) fn pause_clicks(&self) -> Option<(String, u32)> {
         let (clicks, stream) = {
             let mut slot = self.tracking.lock().ok()?;
@@ -234,7 +224,6 @@ impl RemoteManager {
 
     /// Restart the clicks after a sweep and resume locating, if the session
     /// paused for it still runs. Ends the session when the clicks fail.
-    #[cfg(target_os = "macos")]
     pub(super) fn resume_clicks(&self, app: &AppHandle, (survey_id, stream_no): (String, u32)) {
         let paused = |session: &TrackingSession| {
             session.survey_id == survey_id
@@ -317,7 +306,6 @@ impl RemoteManager {
 /// is suspended through the same hook the local measurement path uses and
 /// restored before this returns, unless `keep_live_processing` asks a
 /// verification sweep to measure through it.
-#[cfg(target_os = "macos")]
 pub(super) fn play_survey_sweep(
     app: &AppHandle,
     settings: neutrafi_desktop::survey_session::SweepSettings,
@@ -336,7 +324,7 @@ pub(super) fn play_survey_sweep(
         output_uid,
         output_channel: 0,
         sample_rate: settings.sample_rate_hz,
-        sweep_spec: nf_audio_macos::SweepSpec {
+        sweep_spec: nf_room::SweepSpec {
             start_hz: settings.start_hz,
             end_hz: settings.end_hz,
             duration_s: settings.duration_s,
@@ -662,7 +650,6 @@ pub(super) fn tracking_sink(
 }
 
 /// Stop the clicks, logging how playback ended.
-#[cfg(target_os = "macos")]
 pub(crate) fn stop_clicks(clicks: nf_measure::ClickTrainPlayer) {
     if let Err(error) = clicks.stop() {
         tracing::warn!("click playback ended with an error: {error}");
@@ -670,7 +657,6 @@ pub(crate) fn stop_clicks(clicks: nf_measure::ClickTrainPlayer) {
 }
 
 /// Loop the click train on the default output, with live processing suspended.
-#[cfg(target_os = "macos")]
 pub(crate) fn start_clicks(
     app: &AppHandle,
     [left_channel, right_channel]: [u16; 2],

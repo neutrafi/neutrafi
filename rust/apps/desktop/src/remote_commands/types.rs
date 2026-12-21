@@ -171,8 +171,6 @@ pub struct PhoneCaptureRequest {
 /// `room_phone_level_check` input.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
-// Deserialized on every platform; only macOS reads the fields.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub struct PhoneLevelRequest {
     /// Output channel for the burst; the default output's first when absent.
     pub output_channel: Option<u16>,

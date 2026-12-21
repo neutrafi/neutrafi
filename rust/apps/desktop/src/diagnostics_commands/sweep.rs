@@ -5,8 +5,6 @@ use super::*;
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-// Deserialized on every platform; only macOS reads the fields.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub struct SweepRequest {
     pub output_uid: String,
     /// Output channels to carry the sweep: `[left]`, `[right]` or `[left, right]`.
@@ -24,8 +22,6 @@ pub struct SweepOutcome {
     pub duration_ms: u32,
 }
 
-// Only the macOS sweep check calls this; the unit tests cover it everywhere.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn validate_sweep_request(request: &SweepRequest) -> Result<(), CommandError> {
     if request.output_uid.trim().is_empty() {
         return Err(CommandError::new(
@@ -56,7 +52,6 @@ pub(crate) fn validate_sweep_request(request: &SweepRequest) -> Result<(), Comma
 }
 
 /// The quiet 20 Hz to 20 kHz sweep used by every hardware check.
-#[cfg(target_os = "macos")]
 pub(super) fn check_sweep_spec() -> SweepSpec {
     SweepSpec {
         start_hz: 20.0,
@@ -67,7 +62,6 @@ pub(super) fn check_sweep_spec() -> SweepSpec {
     }
 }
 
-#[cfg(target_os = "macos")]
 fn route_for(channels: &[u16]) -> OutputRoute {
     match channels {
         [single] => OutputRoute::Channel(*single),
@@ -75,7 +69,6 @@ fn route_for(channels: &[u16]) -> OutputRoute {
     }
 }
 
-#[cfg(target_os = "macos")]
 fn play_check_sweep(app: &AppHandle, request: &SweepRequest) -> Result<SweepOutcome, CommandError> {
     let token = CancelToken::new();
     attach(token.clone());
@@ -114,43 +107,20 @@ pub async fn diagnostics_play_sweep(
     app: AppHandle,
     request: SweepRequest,
 ) -> Result<SweepOutcome, CommandError> {
-    #[cfg(target_os = "macos")]
-    {
-        validate_sweep_request(&request)?;
-        let guard = RunGuard::begin()?;
-        tauri::async_runtime::spawn_blocking(move || {
-            let _guard = guard;
-            play_check_sweep(&app, &request)
-        })
-        .await
-        .map_err(|error| CommandError::internal(format!("playback worker failed: {error}")))?
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (app, request);
-        Err(unsupported())
-    }
+    validate_sweep_request(&request)?;
+    let guard = RunGuard::begin()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = guard;
+        play_check_sweep(&app, &request)
+    })
+    .await
+    .map_err(|error| CommandError::internal(format!("playback worker failed: {error}")))?
 }
 
 /// Stop the sweep or loopback run that is in progress, if any.
 #[tauri::command]
 pub fn diagnostics_stop_audio() -> bool {
-    #[cfg(target_os = "macos")]
-    {
-        request_stop()
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        false
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
-pub(super) fn unsupported() -> CommandError {
-    CommandError::new(
-        "diagnostics.unsupported",
-        "The hardware check plays audio through Core Audio, so it runs on macOS.",
-    )
+    request_stop()
 }
 
 // ---------------------------------------------------------------------------

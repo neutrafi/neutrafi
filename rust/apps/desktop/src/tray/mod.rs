@@ -168,7 +168,6 @@ pub fn sync(app: &AppHandle, _snapshot: &CorrectionSnapshot) {
 }
 
 /// Called by `start_audio`/`stop_audio` after the live tap changed.
-#[cfg(target_os = "macos")]
 pub fn audio_changed(app: &AppHandle) {
     let _ = app.emit(AUDIO_EVENT, ());
     refresh(app);

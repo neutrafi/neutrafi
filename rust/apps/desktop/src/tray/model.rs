@@ -58,7 +58,7 @@ pub struct TrayState {
     pub bypassed: bool,
     /// The live system-audio tap runs.
     pub processing: bool,
-    /// Live processing exists on this platform (macOS in this slice).
+    /// Live processing exists on this platform (macOS and Linux).
     pub processing_supported: bool,
     /// Name of the route the A/B switch would move to, when a pair is set.
     pub ab_target: Option<String>,
@@ -627,7 +627,7 @@ mod tests {
 
     #[test]
     fn platforms_without_live_processing_do_not_claim_live() {
-        // Unknown device list (Windows/Linux in this slice) and no live tap.
+        // Unknown device list (Windows) and no live tap.
         let mut state = TrayState {
             processing_supported: false,
             outputs_known: false,

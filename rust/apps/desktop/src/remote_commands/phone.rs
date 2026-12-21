@@ -1,9 +1,6 @@
-#[cfg(target_os = "macos")]
 use super::manager::manager;
-#[cfg(target_os = "macos")]
 use super::types::{PhoneLevelDto, PhoneLevelRequest};
 use super::{Duration, PhoneCaptureDone, RemoteError, RemoteManager, SurveyError};
-#[cfg(target_os = "macos")]
 use tauri::AppHandle;
 
 /// How long a phone capture may take from the request to the stored IR: the
@@ -61,7 +58,6 @@ pub(super) fn phone_done(done: PhoneCaptureDone) -> crate::measure_commands::Don
     }
 }
 
-#[cfg(target_os = "macos")]
 pub(super) fn phone_level_check_blocking(
     app: &AppHandle,
     request: &PhoneLevelRequest,

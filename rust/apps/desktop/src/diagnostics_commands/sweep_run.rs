@@ -1,6 +1,5 @@
-//! macOS check-sweep run tracking: one active run, its guard and the stop flag.
+//! Check-sweep run tracking: one active run, its guard and the stop flag.
 
-#[cfg(target_os = "macos")]
 #[allow(clippy::wildcard_imports)]
 use super::*;
 
@@ -8,21 +7,17 @@ use super::*;
 // Shared run slot: one diagnostic audio job at a time, with a Stop handle.
 // ---------------------------------------------------------------------------
 
-#[cfg(target_os = "macos")]
 #[derive(Default)]
 struct ActiveRun {
     stop_requested: bool,
     token: Option<CancelToken>,
 }
 
-#[cfg(target_os = "macos")]
 static ACTIVE: Mutex<Option<ActiveRun>> = Mutex::new(None);
 
 /// Marks an audio check as running; releases the slot on drop.
-#[cfg(target_os = "macos")]
 pub(super) struct RunGuard;
 
-#[cfg(target_os = "macos")]
 impl RunGuard {
     pub(super) fn begin() -> Result<Self, CommandError> {
         let mut slot = ACTIVE
@@ -39,7 +34,6 @@ impl RunGuard {
     }
 }
 
-#[cfg(target_os = "macos")]
 impl Drop for RunGuard {
     fn drop(&mut self) {
         if let Ok(mut slot) = ACTIVE.lock() {
@@ -49,7 +43,6 @@ impl Drop for RunGuard {
 }
 
 /// Hand the running playback or session to the Stop control.
-#[cfg(target_os = "macos")]
 pub(super) fn attach(token: CancelToken) {
     if let Ok(mut slot) = ACTIVE.lock() {
         if let Some(run) = slot.as_mut() {
@@ -61,7 +54,6 @@ pub(super) fn attach(token: CancelToken) {
     }
 }
 
-#[cfg(target_os = "macos")]
 pub(super) fn stop_requested() -> bool {
     ACTIVE
         .lock()
@@ -70,7 +62,6 @@ pub(super) fn stop_requested() -> bool {
         .unwrap_or(false)
 }
 
-#[cfg(target_os = "macos")]
 pub(super) fn request_stop() -> bool {
     let Ok(mut slot) = ACTIVE.lock() else {
         return false;

@@ -27,7 +27,6 @@ use nf_remote_server::{
     profile_not_available, BackendError, CaptureOutcome, CapturedPoint, MicStreamChunk,
     PairedDevice, RemoteBackend, RemoteServer, RemoteServerConfig, ServerError, SurveySession,
 };
-#[cfg(target_os = "macos")]
 use phone::phone_level_check_blocking;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -346,31 +345,19 @@ pub fn room_tracking_start(
             nf_remote_proto::MAX_MIC_STREAM_SECONDS,
         )
         .map_err(|error| RemoteError::new("remote.tracking.stream", error.to_string()))?;
-    #[cfg(target_os = "macos")]
-    {
-        let clicks = start_clicks(&app, channels, nf_remote_proto::MIC_STREAM_SAMPLE_RATE_HZ)
-            .inspect_err(|_| {
-                server.stop_mic_stream(&survey.survey_id, stream_no);
-            })?;
-        *slot = Some(TrackingSession {
-            survey_id: survey.survey_id,
-            stream_no,
-            worker,
-            server: Arc::downgrade(&server),
-            clicks: Some(clicks),
-            channels,
-        });
-        Ok(())
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (channels, worker, &mut slot);
-        server.stop_mic_stream(&survey.survey_id, stream_no);
-        Err(RemoteError::new(
-            "remote.tracking.unsupported",
-            "Locating the phone needs click playback, which this platform lacks.",
-        ))
-    }
+    let clicks = start_clicks(&app, channels, nf_remote_proto::MIC_STREAM_SAMPLE_RATE_HZ)
+        .inspect_err(|_| {
+            server.stop_mic_stream(&survey.survey_id, stream_no);
+        })?;
+    *slot = Some(TrackingSession {
+        survey_id: survey.survey_id,
+        stream_no,
+        worker,
+        server: Arc::downgrade(&server),
+        clicks: Some(clicks),
+        channels,
+    });
+    Ok(())
 }
 
 /// Record a hold at a speaker's grille: 0 left, 1 right.
@@ -413,22 +400,11 @@ pub async fn room_phone_level_check(
     app: AppHandle,
     request: PhoneLevelRequest,
 ) -> Result<PhoneLevelDto, RemoteError> {
-    #[cfg(target_os = "macos")]
-    {
-        tauri::async_runtime::spawn_blocking(move || phone_level_check_blocking(&app, &request))
-            .await
-            .map_err(|error| {
-                RemoteError::new("remote.level", format!("level worker failed: {error}"))
-            })?
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (app, request);
-        Err(RemoteError::new(
-            "remote.level.unsupported",
-            "Checking the level with the phone needs macOS.",
-        ))
-    }
+    tauri::async_runtime::spawn_blocking(move || phone_level_check_blocking(&app, &request))
+        .await
+        .map_err(|error| {
+            RemoteError::new("remote.level", format!("level worker failed: {error}"))
+        })?
 }
 
 /// Show the survey step on the phone (protocol v1.3 `remote_view`). A no-op

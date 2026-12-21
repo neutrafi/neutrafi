@@ -38,7 +38,7 @@ fn require_per_app_volume(service: &DeviceService) -> Result<(), CommandError> {
         capability
             .detail
             .clone()
-            .unwrap_or_else(|| "Per-app gain is not available in this build.".to_string()),
+            .unwrap_or_else(|| "Per-app gain is not available on this system.".to_string()),
     ))
 }
 
@@ -52,7 +52,7 @@ fn require_per_app_mute(service: &DeviceService) -> Result<(), CommandError> {
         capability
             .detail
             .clone()
-            .unwrap_or_else(|| "Per-app mute is not available in this build.".to_string()),
+            .unwrap_or_else(|| "Per-app mute is not available on this system.".to_string()),
     ))
 }
 

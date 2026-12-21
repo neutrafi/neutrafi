@@ -19,6 +19,8 @@ mod glass;
 mod host_commands;
 mod issue_link;
 mod launch_at_login;
+#[cfg(target_os = "linux")]
+mod linux_audio;
 #[cfg(test)]
 mod live_chain_tests;
 mod local_ipc;
@@ -73,7 +75,7 @@ pub(crate) use app_state::LiveEqProcessor;
 pub(crate) use command_error::CommandError;
 #[cfg(target_os = "macos")]
 pub(crate) use command_error::CORRECTION_FAULT_NOTICE;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) use eq_commands::current_settings;
 
 mod eq_commands;
@@ -82,6 +84,8 @@ pub(crate) use eq_commands::{
 };
 
 mod audio_commands;
+#[cfg(target_os = "linux")]
+pub(crate) use audio_commands::stop_on_exit;
 pub(crate) use audio_commands::{
     audio_status, audio_status_for, live_tap_running, restart_audio, start_audio, stop_audio,
 };
@@ -102,6 +106,8 @@ fn main() {
     // Measurement needs its platform backend before the app or a CLI command can measure.
     #[cfg(target_os = "macos")]
     nf_measure::install_platform(&nf_audio_macos::PLATFORM);
+    #[cfg(target_os = "linux")]
+    nf_measure::install_platform(&nf_audio_linux::measurement::PLATFORM);
     let args = cli::filter_platform_args(std::env::args_os().collect());
     if cli::is_gui_invocation(&args) {
         // Only the app writes the log file; CLI commands report to the terminal.
@@ -137,6 +143,9 @@ fn run_gui(hidden: bool) {
                 .build(),
         )
         .setup(move |app| {
+            // Before anything else touches audio: undo a takeover a crash left behind.
+            #[cfg(target_os = "linux")]
+            linux_audio::recover_after_crash(app.handle());
             let config = config::install(app.handle());
             app.manage(config);
             dropout_counters::start();
@@ -444,6 +453,9 @@ fn run_gui(hidden: bool) {
         .run(|app, event| {
             // `run` exits the process without returning, so flush the log here.
             if matches!(event, tauri::RunEvent::Exit) {
+                // The default output goes back before the process ends.
+                #[cfg(target_os = "linux")]
+                stop_on_exit(app);
                 logging::shutdown();
             }
             tray::on_run_event(app, event);

@@ -4,23 +4,18 @@
 //! here weights or selects captures.
 
 use crate::remote_commands::RemoteError;
-#[cfg(target_os = "macos")]
 use neutrafi_desktop::live_tracking::{NoticeSink, TrackingSetup, TRACKING_EVENT};
 use neutrafi_desktop::live_tracking::{
     TrackingWorker, DEFAULT_EAR_HEIGHT_M, DEFAULT_SPEAKER_HEIGHT_M,
 };
 use serde::Deserialize;
-#[cfg(target_os = "macos")]
 use std::sync::Arc;
 use std::sync::Mutex;
-#[cfg(target_os = "macos")]
 use tauri::Emitter;
 use tauri::{AppHandle, Manager};
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-// Deserialized on every platform; only macOS reads the fields.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub struct WiredTrackingRequest {
     pub output_uid: String,
     pub input_uid: String,
@@ -39,14 +34,10 @@ pub struct WiredTrackingRequest {
 
 struct WiredSession {
     worker: TrackingWorker,
-    #[cfg(target_os = "macos")]
     input: nf_measure::LiveInput,
     /// The click train; `None` while a wired sweep plays.
-    #[cfg(target_os = "macos")]
     clicks: Option<nf_measure::ClickTrainPlayer>,
-    #[cfg(target_os = "macos")]
     channels: [u16; 2],
-    #[cfg(target_os = "macos")]
     sample_rate: u32,
 }
 
@@ -69,14 +60,11 @@ fn take_session(app: &AppHandle) -> Option<WiredSession> {
 }
 
 fn end_session(session: WiredSession, reason: &str) {
-    #[cfg(target_os = "macos")]
-    {
-        if let Some(clicks) = session.clicks {
-            crate::remote_commands::stop_clicks(clicks);
-        }
-        if let Err(error) = session.input.stop() {
-            tracing::warn!("wired live input ended with an error: {error}");
-        }
+    if let Some(clicks) = session.clicks {
+        crate::remote_commands::stop_clicks(clicks);
+    }
+    if let Err(error) = session.input.stop() {
+        tracing::warn!("wired live input ended with an error: {error}");
     }
     session.worker.end(reason);
 }
@@ -110,14 +98,12 @@ pub fn hold(app: &AppHandle, speaker: usize) -> bool {
 }
 
 /// Clicks stopped for a wired sweep or level check; dropping it restarts them.
-#[cfg(target_os = "macos")]
 pub struct SweepPause {
     app: Option<AppHandle>,
 }
 
 /// Stop the clicks and pause locating while the measurement engine plays.
 /// A no-op guard when no wired session runs.
-#[cfg(target_os = "macos")]
 pub fn pause_for_sweep(app: &AppHandle) -> SweepPause {
     let clicks = app.try_state::<WiredTracking>().and_then(|state| {
         let mut slot = state.0.lock().ok()?;
@@ -137,7 +123,6 @@ pub fn pause_for_sweep(app: &AppHandle) -> SweepPause {
     SweepPause { app: None }
 }
 
-#[cfg(target_os = "macos")]
 impl Drop for SweepPause {
     fn drop(&mut self) {
         if let Some(app) = self.app.take() {
@@ -148,7 +133,6 @@ impl Drop for SweepPause {
 
 /// Restart the clicks after a sweep and resume locating. Ends the session
 /// when the clicks cannot restart.
-#[cfg(target_os = "macos")]
 fn resume(app: &AppHandle) {
     let Some(state) = app.try_state::<WiredTracking>() else {
         return;
@@ -208,53 +192,43 @@ pub fn room_tracking_start_wired(
         ));
     }
     stop(&app);
-    #[cfg(target_os = "macos")]
-    {
-        let channels = channels_for(request.output_pair, request.swapped);
-        let setup = TrackingSetup {
+    let channels = channels_for(request.output_pair, request.swapped);
+    let setup = TrackingSetup {
+        sample_rate: request.sample_rate,
+        speaker_height_m: heights[0],
+        ear_height_m: heights[1],
+    };
+    let events = app.clone();
+    let sink: NoticeSink = Arc::new(move |notice| {
+        let _ = events.emit(TRACKING_EVENT, notice);
+    });
+    let worker = TrackingWorker::start(setup, sink)?;
+    let input = nf_measure::start_live_input(
+        &nf_measure::LiveInputConfig {
+            output_uid: request.output_uid,
+            input_uid: request.input_uid,
+            input_channel: request.input_channel,
             sample_rate: request.sample_rate,
-            speaker_height_m: heights[0],
-            ear_height_m: heights[1],
-        };
-        let events = app.clone();
-        let sink: NoticeSink = Arc::new(move |notice| {
-            let _ = events.emit(TRACKING_EVENT, notice);
-        });
-        let worker = TrackingWorker::start(setup, sink)?;
-        let input = nf_measure::start_live_input(
-            &nf_measure::LiveInputConfig {
-                output_uid: request.output_uid,
-                input_uid: request.input_uid,
-                input_channel: request.input_channel,
-                sample_rate: request.sample_rate,
-            },
-            None,
-            Box::new(worker.chunk_sender()),
-        )
-        .map_err(|error| RemoteError::new("remote.tracking.input", error.to_string()))?;
-        // On failure `input` drops here, which stops the stream.
-        let clicks = crate::remote_commands::start_clicks(&app, channels, request.sample_rate)?;
-        let state = app.state::<WiredTracking>();
-        let mut slot = state.0.lock().map_err(|_| {
-            RemoteError::new("remote.tracking", "The tracking state is unavailable.")
-        })?;
-        *slot = Some(WiredSession {
-            worker,
-            input,
-            clicks: Some(clicks),
-            channels,
-            sample_rate: request.sample_rate,
-        });
-        Ok(())
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (channels_for, request);
-        Err(RemoteError::new(
-            "remote.tracking.unsupported",
-            "Live locating with a wired mic needs the macOS measurement engine.",
-        ))
-    }
+        },
+        None,
+        Box::new(worker.chunk_sender()),
+    )
+    .map_err(|error| RemoteError::new("remote.tracking.input", error.to_string()))?;
+    // On failure `input` drops here, which stops the stream.
+    let clicks = crate::remote_commands::start_clicks(&app, channels, request.sample_rate)?;
+    let state = app.state::<WiredTracking>();
+    let mut slot = state
+        .0
+        .lock()
+        .map_err(|_| RemoteError::new("remote.tracking", "The tracking state is unavailable."))?;
+    *slot = Some(WiredSession {
+        worker,
+        input,
+        clicks: Some(clicks),
+        channels,
+        sample_rate: request.sample_rate,
+    });
+    Ok(())
 }
 
 #[cfg(test)]

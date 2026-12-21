@@ -123,12 +123,17 @@ pub async fn diagnostics_app_exclusion(
     state: State<'_, AppState>,
     identifier: Option<String>,
 ) -> Result<AppExclusionCheck, CommandError> {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     let live_tap_running = state
         .live
         .lock()
         .map(|live| live.is_some())
         .unwrap_or(false);
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    let live_tap_running = {
+        let _ = &state;
+        false
+    };
     #[cfg(target_os = "macos")]
     let excluded_in_live_tap = identifier.as_ref().is_some_and(|id| {
         nf_audio_macos::excluded_bundles()
@@ -136,10 +141,7 @@ pub async fn diagnostics_app_exclusion(
             .any(|bundle| bundle.eq_ignore_ascii_case(id.trim()))
     });
     #[cfg(not(target_os = "macos"))]
-    let (live_tap_running, excluded_in_live_tap) = {
-        let _ = &state;
-        (false, false)
-    };
+    let excluded_in_live_tap = false;
     tauri::async_runtime::spawn_blocking(move || -> Result<AppExclusionCheck, CommandError> {
         let backend = device_commands::service().backend();
         let capability = backend.process_capability();

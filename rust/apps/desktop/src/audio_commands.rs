@@ -1,16 +1,23 @@
+#[cfg(target_os = "linux")]
+use super::Manager;
 use super::{AppHandle, AppState, AudioStatus, CommandError, State};
 #[cfg(target_os = "macos")]
 use crate::app_state::LiveEqProcessor;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+use crate::app_state::LiveSession;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 use crate::eq_commands::current_settings;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 use crate::tray;
-#[cfg(target_os = "macos")]
-use nf_audio_macos::MacAudioSession;
+
+/// Plain reason where live system audio cannot run. The UI has the same text.
+#[cfg_attr(any(target_os = "macos", target_os = "linux"), allow(dead_code))]
+const LIVE_CORRECTION_UNAVAILABLE: &str =
+    "Live correction needs macOS 14.2 or newer, or PipeWire on Linux.";
 
 /// True while the live system-audio tap runs. Software volume reaches the output only then.
 pub(crate) fn live_tap_running(state: &AppState) -> bool {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
         state
             .live
@@ -19,15 +26,61 @@ pub(crate) fn live_tap_running(state: &AppState) -> bool {
             .and_then(|live| live.as_ref().map(|session| session.is_running()))
             .unwrap_or(false)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         let _ = state;
         false
     }
 }
 
+/// Starts the macOS tap session around the live chain.
 #[cfg(target_os = "macos")]
-pub(super) fn mac_audio_status(state: &AppState) -> Result<AudioStatus, CommandError> {
+pub(crate) fn start_session(
+    _app: &AppHandle,
+    runtime: crate::correction_commands::CorrectionRuntime,
+) -> Result<LiveSession, String> {
+    nf_audio_macos::MacAudioSession::start(Box::new(LiveEqProcessor::new(runtime)))
+        .map_err(|error| format!("{error}"))
+}
+
+/// Starts the Linux session with the restore file, the device's volume and
+/// the sink's volume callback.
+#[cfg(target_os = "linux")]
+pub(crate) fn start_session(
+    app: &AppHandle,
+    runtime: crate::correction_commands::CorrectionRuntime,
+) -> Result<LiveSession, String> {
+    crate::linux_audio::start_session(app, runtime)
+}
+
+/// The status message for a live session. Linux names any bitstream that
+/// bypasses the correction, because it is not corrected.
+#[cfg(target_os = "macos")]
+fn live_message(_info: &nf_audio_macos::LiveInfo) -> String {
+    if nf_audio_macos::app_taps_degraded() {
+        "System audio is routed through Neutrafi. Per-app levels are off: the app taps could not start."
+    } else {
+        "System audio is routed through Neutrafi."
+    }
+    .to_string()
+}
+
+/// The status message for a live session. Linux names any bitstream that
+/// bypasses the correction, because it is not corrected.
+#[cfg(target_os = "linux")]
+fn live_message(info: &nf_audio_linux::LiveInfo) -> String {
+    let base = "System audio is routed through Neutrafi.";
+    match info.passthrough_streams {
+        0 => base.to_string(),
+        1 => format!("{base} One app sends a bitstream straight to the device, uncorrected."),
+        count => {
+            format!("{base} {count} apps send a bitstream straight to the device, uncorrected.")
+        }
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(super) fn live_audio_status(state: &AppState) -> Result<AudioStatus, CommandError> {
     let correction_latency_samples = state
         .correction
         .lock()
@@ -53,12 +106,7 @@ pub(super) fn mac_audio_status(state: &AppState) -> Result<AudioStatus, CommandE
                 buffer_frames: info.buffer_frames,
                 latency_samples,
                 latency_ms,
-                message: if nf_audio_macos::app_taps_degraded() {
-                    "System audio is routed through Neutrafi. Per-app levels are off: the app taps could not start."
-                } else {
-                    "System audio is routed through Neutrafi."
-                }
-                .to_string(),
+                message: live_message(&info),
                 correction_faulted: session.faulted(),
                 stepped_aside: crate::bit_perfect::stepped_aside(),
             })
@@ -81,7 +129,7 @@ pub(crate) async fn start_audio(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<AudioStatus, CommandError> {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
         if crate::bit_perfect::blocks_start(&app) {
             return Err(CommandError::new(
@@ -95,13 +143,13 @@ pub(crate) async fn start_audio(
             .map_err(|_| CommandError::internal("live audio lock poisoned"))?
             .is_some()
         {
-            return mac_audio_status(state.inner());
+            return live_audio_status(state.inner());
         }
         let settings = current_settings(&state)?;
         if let Ok(mut control) = state.correction.lock() {
             control.set_eq(settings);
         }
-        let probe = tauri::async_runtime::spawn_blocking(MacAudioSession::probe)
+        let probe = tauri::async_runtime::spawn_blocking(LiveSession::probe)
             .await
             .map_err(|error| CommandError::internal(format!("audio worker failed: {error}")))?
             .map_err(|error| CommandError::new("audio.start", format!("{error}")))?;
@@ -121,22 +169,22 @@ pub(crate) async fn start_audio(
             crate::volume_control::emit_current(&sync_app, None)
         })
         .await;
-        let started = tauri::async_runtime::spawn_blocking(move || {
-            MacAudioSession::start(Box::new(LiveEqProcessor::new(runtime)))
-        })
-        .await
-        .map_err(|error| CommandError::internal(format!("audio worker failed: {error}")))?;
+        let start_app = app.clone();
+        let started =
+            tauri::async_runtime::spawn_blocking(move || start_session(&start_app, runtime))
+                .await
+                .map_err(|error| CommandError::internal(format!("audio worker failed: {error}")))?;
         let session = match started {
             Ok(session) => session,
-            Err(error) => {
+            Err(message) => {
                 if let Ok(mut control) = state.correction.lock() {
                     control.clear_session();
                 }
-                return Err(CommandError::new("audio.start", format!("{error}")));
+                return Err(CommandError::new("audio.start", message));
             }
         };
-        // Core Audio may have settled on a rate other than the probe's; have
-        // the control side rebuild bank, EQ and headroom at the live rate.
+        // The audio device may have settled on a rate other than the probe's;
+        // have the control side rebuild bank, EQ and headroom at the live rate.
         if let Ok(mut control) = state.correction.lock() {
             control.refresh_after_start();
         }
@@ -145,14 +193,14 @@ pub(crate) async fn start_audio(
             .lock()
             .map_err(|_| CommandError::internal("live audio lock poisoned"))? = Some(session);
         tray::audio_changed(&app);
-        mac_audio_status(state.inner())
+        live_audio_status(state.inner())
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         let _ = (app, state);
         Err(CommandError::new(
             "audio.unsupported",
-            "Live system audio is implemented for macOS in this slice.",
+            LIVE_CORRECTION_UNAVAILABLE,
         ))
     }
 }
@@ -162,7 +210,7 @@ pub(crate) fn stop_audio(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<AudioStatus, CommandError> {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
         if let Some(session) = state
             .live
@@ -171,20 +219,34 @@ pub(crate) fn stop_audio(
             .take()
         {
             session.stop();
+            #[cfg(target_os = "linux")]
+            crate::linux_audio::session_ended();
             tray::audio_changed(&app);
         }
         if let Ok(mut control) = state.correction.lock() {
             control.clear_session();
         }
-        mac_audio_status(state.inner())
+        live_audio_status(state.inner())
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         let _ = (app, state);
         Err(CommandError::new(
             "audio.unsupported",
-            "Live system audio is implemented for macOS in this slice.",
+            LIVE_CORRECTION_UNAVAILABLE,
         ))
+    }
+}
+
+/// Stops a running Linux session when the app quits, so the default output
+/// goes back before the process ends. The restore file covers a crash.
+#[cfg(target_os = "linux")]
+pub(crate) fn stop_on_exit(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let taken = state.live.lock().ok().and_then(|mut live| live.take());
+    if let Some(session) = taken {
+        session.stop();
+        crate::linux_audio::session_ended();
     }
 }
 
@@ -193,7 +255,7 @@ pub(super) async fn restart_audio(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<AudioStatus, CommandError> {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
         if let Some(session) = state
             .live
@@ -202,28 +264,30 @@ pub(super) async fn restart_audio(
             .take()
         {
             session.stop();
+            #[cfg(target_os = "linux")]
+            crate::linux_audio::session_ended();
         }
         if let Ok(mut control) = state.correction.lock() {
             control.clear_session();
         }
         start_audio(app, state).await
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         let _ = (app, state);
         Err(CommandError::new(
             "audio.unsupported",
-            "Live system audio is implemented for macOS in this slice.",
+            LIVE_CORRECTION_UNAVAILABLE,
         ))
     }
 }
 
 pub(crate) fn audio_status_for(state: &AppState) -> Result<AudioStatus, CommandError> {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
-        mac_audio_status(state)
+        live_audio_status(state)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         let _ = state;
         Ok(AudioStatus {
@@ -232,7 +296,7 @@ pub(crate) fn audio_status_for(state: &AppState) -> Result<AudioStatus, CommandE
             buffer_frames: 0,
             latency_samples: 0,
             latency_ms: 0.0,
-            message: "Live system audio is implemented for macOS in this slice.".to_string(),
+            message: LIVE_CORRECTION_UNAVAILABLE.to_string(),
             correction_faulted: false,
             stepped_aside: false,
         })
@@ -242,4 +306,36 @@ pub(crate) fn audio_status_for(state: &AppState) -> Result<AudioStatus, CommandE
 #[tauri::command]
 pub(super) fn audio_status(state: State<'_, AppState>) -> Result<AudioStatus, CommandError> {
     audio_status_for(state.inner())
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    fn info(passthrough_streams: u32) -> nf_audio_linux::LiveInfo {
+        nf_audio_linux::LiveInfo {
+            sample_rate: 48_000.0,
+            buffer_frames: 256,
+            target: "alsa_output.test".to_string(),
+            target_description: "Test output".to_string(),
+            moved_streams: 1,
+            passthrough_streams,
+        }
+    }
+
+    #[test]
+    fn live_message_names_passthrough_bitstream_apps() {
+        assert_eq!(
+            live_message(&info(0)),
+            "System audio is routed through Neutrafi."
+        );
+        assert_eq!(
+            live_message(&info(1)),
+            "System audio is routed through Neutrafi. One app sends a bitstream straight to the device, uncorrected."
+        );
+        assert_eq!(
+            live_message(&info(3)),
+            "System audio is routed through Neutrafi. 3 apps send a bitstream straight to the device, uncorrected."
+        );
+    }
 }

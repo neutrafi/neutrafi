@@ -199,3 +199,28 @@ fn an_output_change_applies_and_announces_a_newly_active_profile() {
     assert_eq!(error.code, "correction.invalid");
     assert!(!notified.get());
 }
+
+#[test]
+fn outputs_state_names_the_live_device_while_the_engine_relinks() {
+    let temp = TempDir::new();
+    let profiles = profiles(&temp);
+    let mut live = sample_output("dev-b", "Desk B");
+    live.is_default_output = true;
+    let service = service_with(vec![sample_output("dev-a", "Desk A"), live], Vec::new());
+    let mut settings = DeviceSettings::default();
+    let state = build_outputs_state(
+        &service,
+        &mut settings,
+        &profiles,
+        &crate::config::OutputsConfig::default(),
+    )
+    .expect("state");
+    assert_eq!(state.active_output_id.as_deref(), Some("dev-b"));
+    let defaults: Vec<&str> = state
+        .devices
+        .iter()
+        .filter(|device| device.default_output)
+        .map(|device| device.id.as_str())
+        .collect();
+    assert_eq!(defaults, ["dev-b"]);
+}

@@ -1,4 +1,4 @@
-//! Bit-perfect when Correction is off (macOS). With the setting on and
+//! Bit-perfect when Correction is off (macOS and Linux). With the setting on and
 //! Correction off, Neutrafi stops its live engine, which releases the tap and
 //! the aggregate device, so apps reach the output without Neutrafi in the
 //! path. Turning Correction on, or the setting off, starts the engine again
@@ -24,17 +24,20 @@ pub(crate) fn resumes(stopped_by_step_aside: bool, aside: bool) -> bool {
     stopped_by_step_aside && !aside
 }
 
+/// Whether this platform runs a live engine that can step aside: macOS and Linux.
+pub(crate) const LIVE_ENGINE: bool = cfg!(any(target_os = "macos", target_os = "linux"));
+
 /// The step-aside rule. Pure so every platform runs the same check.
-pub(crate) fn steps_aside(setting: bool, correction_on: bool, macos: bool) -> bool {
-    setting && !correction_on && macos
+pub(crate) fn steps_aside(setting: bool, correction_on: bool, live_engine: bool) -> bool {
+    setting && !correction_on && live_engine
 }
 
 pub(crate) fn stepped_aside() -> bool {
     STEPPED_ASIDE.load(Ordering::Acquire)
 }
 
-// Only the macOS `start_audio` calls this.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+// Only the macOS and Linux `start_audio` call this.
+#[cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
 /// Whether `start_audio` must refuse. Reads the setting and Correction now, not
 /// the flag `sync` sets later, so a Correction switch-on never races its own start.
 pub(crate) fn blocks_start(app: &AppHandle) -> bool {
@@ -46,7 +49,7 @@ pub(crate) fn blocks_start(app: &AppHandle) -> bool {
         Ok(control) => control.is_enabled(),
         Err(_) => return false,
     };
-    steps_aside(setting, correction_on, cfg!(target_os = "macos"))
+    steps_aside(setting, correction_on, LIVE_ENGINE)
 }
 
 /// Move the live path to match the setting and Correction. Runs on a blocking
@@ -68,7 +71,7 @@ fn apply(app: &AppHandle) {
         Ok(control) => control.is_enabled(),
         Err(_) => return,
     };
-    let aside = steps_aside(setting, correction_on, cfg!(target_os = "macos"));
+    let aside = steps_aside(setting, correction_on, LIVE_ENGINE);
     let previous = STEPPED_ASIDE.swap(aside, Ordering::AcqRel);
     if aside {
         if crate::live_tap_running(&app.state::<AppState>()) {
@@ -104,7 +107,7 @@ pub async fn outputs_set_bit_perfect_when_off(
 
 #[cfg(test)]
 mod tests {
-    use super::{resumes, steps_aside};
+    use super::{resumes, steps_aside, LIVE_ENGINE};
 
     #[test]
     fn leaving_step_aside_restarts_only_a_tap_it_stopped() {
@@ -114,11 +117,19 @@ mod tests {
     }
 
     #[test]
-    fn steps_aside_only_on_macos_with_setting_on_and_correction_off() {
+    fn steps_aside_only_with_a_live_engine_setting_on_and_correction_off() {
         assert!(steps_aside(true, false, true));
         assert!(!steps_aside(false, false, true));
         assert!(!steps_aside(true, true, true));
         assert!(!steps_aside(true, false, false));
         assert!(!steps_aside(false, true, false));
+    }
+
+    #[test]
+    fn linux_and_macos_step_aside_and_windows_does_not() {
+        assert_eq!(
+            LIVE_ENGINE,
+            cfg!(any(target_os = "macos", target_os = "linux"))
+        );
     }
 }
