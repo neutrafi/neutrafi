@@ -24,7 +24,7 @@ The Sound tab holds the profile, the output and the master volume.
 
 - The profile chip shows the active Profile. Choose another one to switch to it.
 - The line under the profile names the output and how its volume is set, such as hardware volume.
-- The knob sets the master volume.
+- The knob sets the master volume. While the output is muted it shows <Ui>Muted</Ui> with an <Ui>Unmute</Ui> button.
 - <Ui>Correction</Ui> turns Correction on or off. When system audio is idle, press <Ui>Start</Ui> under the switch.
 - <Ui>Hold to bypass</Ui> plays the original sound while you hold it. Press and hold the `B` key does the same. Hold it longer than half a second to keep it bypassed, then press it again to restore. Correction stays on.
 - The room line shows <Ui>No room measured yet</Ui> or the date of the last measurement. Press <Ui>Measure</Ui> or <Ui>Verify</Ui> to open Calibrate in the main window.
@@ -52,5 +52,5 @@ Choosing an output here is the same as choosing it on the Outputs page. The sess
 
 ## Limits
 
-- On an output without hardware volume, the master volume is refused while Neutrafi is out of the audio path. The window says why.
+- On an output without hardware volume, the master level is refused while Neutrafi is not processing audio. The window says why. Mute uses the output's own mute if it has one.
 - On Linux there is no tray window; use the tray menu or `neutrafi` commands.

@@ -55,7 +55,7 @@ With the switch on and Correction off, Neutrafi leaves the audio path. It stops 
 
 - The status reads <Ui>Direct to device</Ui>. The same word shows on the card and in the Correction control.
 - App controls pause. Per-app levels, mutes and exclusions cannot change until you turn Correction on. The Apps tab in the tray window and the Apps page say so.
-- On an output without hardware volume, the volume keys change nothing, and the volume display, when it is on, says why: the output has no volume control while Neutrafi is out of the audio path. Use the app's volume or your amplifier. On an output with hardware volume, the keys change the device.
+- On an output without hardware volume, the volume keys, the knob and the phone refuse to change the level while Neutrafi is not processing audio: when Correction is off, system audio is idle or stepped aside, or a measurement paused it. The volume display and the window say why: the output has no volume control while Neutrafi is out of the audio path. Use the app's volume or your amplifier. On an output with hardware volume, the keys change the device. Mute still works through the output's own mute control, or while Neutrafi processes audio.
 - Turning Correction on, or turning the switch off, sets the path up again. Turning Correction on also starts system audio if it was stopped.
 
 Neutrafi does not call this state Bit-perfect. It cannot read each app's sample rate yet, so it cannot tell that the path is bit-exact. The status word is Direct to device until that changes.
