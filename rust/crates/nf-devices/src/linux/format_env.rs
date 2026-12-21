@@ -3,6 +3,7 @@
 
 use super::format_config::Layout;
 use crate::types::DeviceError;
+use std::ffi::OsStr;
 use std::fmt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -68,10 +69,15 @@ impl Default for FormatEnv {
 
 /// The XDG rule: an absolute `XDG_CONFIG_HOME`, else `$HOME/.config`.
 fn config_home_from_env() -> Option<PathBuf> {
-    let xdg = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute());
-    xdg.or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
+    config_home(
+        std::env::var_os("XDG_CONFIG_HOME").as_deref(),
+        std::env::var_os("HOME").as_deref(),
+    )
+}
+
+fn config_home(xdg: Option<&OsStr>, home: Option<&OsStr>) -> Option<PathBuf> {
+    let xdg = xdg.map(PathBuf::from).filter(|path| path.is_absolute());
+    xdg.or_else(|| home.map(|home| PathBuf::from(home).join(".config")))
 }
 
 /// The major.minor version in `wireplumber --version` output, such as

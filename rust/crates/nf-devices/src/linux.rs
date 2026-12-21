@@ -23,6 +23,7 @@ use crate::types::{
     AudioDevice, AudioProcess, DeviceError, DeviceEvent, DeviceMute, DeviceVolume, OutputFormat,
     Platform, ProcessAudioCapability,
 };
+use std::fmt;
 use std::io::{self, BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
 use std::sync::{mpsc, Arc, Condvar, Mutex, OnceLock};
@@ -86,14 +87,29 @@ fn pactl_command() -> Command {
     command
 }
 
-fn pactl(args: &[&str]) -> Result<String, DeviceError> {
-    let output = pactl_command().args(args).output().map_err(spawn_error)?;
-    if !output.status.success() {
-        return Err(command_error(
-            String::from_utf8_lossy(&output.stderr).trim(),
-        ));
+/// Runs one `pactl` command with `LC_ALL=C`. Tests replace it.
+pub(super) trait PactlRunner: fmt::Debug + Send + Sync {
+    fn run(&self, args: &[&str]) -> Result<String, DeviceError>;
+
+    /// Starts `pactl subscribe` with piped stdout. Tests replace it.
+    fn subscribe(&self) -> io::Result<Child> {
+        spawn_subscribe()
     }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+#[derive(Debug)]
+pub(super) struct SystemPactl;
+
+impl PactlRunner for SystemPactl {
+    fn run(&self, args: &[&str]) -> Result<String, DeviceError> {
+        let output = pactl_command().args(args).output().map_err(spawn_error)?;
+        if !output.status.success() {
+            return Err(command_error(
+                String::from_utf8_lossy(&output.stderr).trim(),
+            ));
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
 }
 
 fn spawn_subscribe() -> io::Result<Child> {
@@ -135,18 +151,29 @@ fn wait_for_stop(stop: &Arc<(Mutex<bool>, Condvar)>, delay: Duration) -> bool {
 /// linked yet. Shared across backend instances, including the measurement one.
 static LAST_OUTPUT: Mutex<Option<String>> = Mutex::new(None);
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct LinuxBackend {
     mixer_seen: OnceLock<()>,
     format: FormatEnv,
+    pactl: Arc<dyn PactlRunner>,
+}
+
+impl Default for LinuxBackend {
+    fn default() -> Self {
+        Self {
+            mixer_seen: OnceLock::new(),
+            format: FormatEnv::default(),
+            pactl: Arc::new(SystemPactl),
+        }
+    }
 }
 
 impl LinuxBackend {
     /// Every output except Neutrafi's own sink, which is never a device.
     fn sinks(&self) -> Result<Vec<Sink>, DeviceError> {
-        Ok(without_neutrafi(parse_sinks(&pactl(&[
-            "-f", "json", "list", "sinks",
-        ])?)?))
+        Ok(without_neutrafi(parse_sinks(
+            &self.pactl.run(&["-f", "json", "list", "sinks"])?,
+        )?))
     }
 
     /// The sink with this uid (its base name) or its full `node.name`, as
@@ -159,7 +186,7 @@ impl LinuxBackend {
     }
 
     fn sink_inputs(&self) -> Result<Vec<SinkInput>, DeviceError> {
-        parse_sink_inputs(&pactl(&["-f", "json", "list", "sink-inputs"])?)
+        parse_sink_inputs(&self.pactl.run(&["-f", "json", "list", "sink-inputs"])?)
     }
 
     fn app_inputs(&self, app: &str) -> Result<Vec<SinkInput>, DeviceError> {
@@ -207,7 +234,7 @@ impl DeviceBackend for LinuxBackend {
     }
 
     fn default_output_uid(&self) -> Result<Option<String>, DeviceError> {
-        let name = pactl(&["get-default-sink"])?;
+        let name = self.pactl.run(&["get-default-sink"])?;
         let name = name.trim();
         if name.is_empty() {
             return Ok(None);
@@ -233,7 +260,9 @@ impl DeviceBackend for LinuxBackend {
 
     fn set_default_output(&self, uid: &str) -> Result<(), DeviceError> {
         let sink = self.sink(uid)?;
-        pactl(&["set-default-sink", &sink.name]).map(|_| ())
+        self.pactl
+            .run(&["set-default-sink", &sink.name])
+            .map(|_| ())
     }
 
     fn get_volume(&self, uid: &str) -> Result<Option<DeviceVolume>, DeviceError> {
@@ -253,7 +282,7 @@ impl DeviceBackend for LinuxBackend {
             .collect();
         let mut args = vec!["set-sink-volume", sink.name.as_str()];
         args.extend(values.iter().map(String::as_str));
-        pactl(&args)?;
+        self.pactl.run(&args)?;
         self.get_volume(uid)?
             .ok_or_else(|| DeviceError::Unsupported(format!("`{uid}` exposes no volume control")))
     }
@@ -264,7 +293,8 @@ impl DeviceBackend for LinuxBackend {
 
     fn set_mute(&self, uid: &str, muted: bool) -> Result<DeviceMute, DeviceError> {
         let sink = self.sink(uid)?;
-        pactl(&["set-sink-mute", &sink.name, if muted { "1" } else { "0" }])?;
+        self.pactl
+            .run(&["set-sink-mute", &sink.name, if muted { "1" } else { "0" }])?;
         Ok(self.sink(uid)?.device_mute())
     }
 
@@ -317,7 +347,8 @@ impl DeviceBackend for LinuxBackend {
     }
 
     fn monitor(&self) -> Result<DeviceMonitor, DeviceError> {
-        let mut first = spawn_subscribe().map_err(spawn_error)?;
+        let pactl = Arc::clone(&self.pactl);
+        let mut first = pactl.subscribe().map_err(spawn_error)?;
         let Some(first_stdout) = first.stdout.take() else {
             let _ = first.kill();
             let _ = first.wait();
@@ -359,7 +390,7 @@ impl DeviceBackend for LinuxBackend {
                     if wait_for_stop(&thread_stop, delay) {
                         break;
                     }
-                    match spawn_subscribe() {
+                    match pactl.subscribe() {
                         Ok(mut child) => {
                             let stdout = child.stdout.take();
                             let mut alive = stdout.is_some();
@@ -431,7 +462,7 @@ impl AppMixer for LinuxBackend {
             let mut args = vec!["set-sink-input-volume".to_string(), input.index.to_string()];
             args.extend(values);
             let args: Vec<&str> = args.iter().map(String::as_str).collect();
-            match pactl(&args) {
+            match self.pactl.run(&args) {
                 Ok(_) => succeeded += 1,
                 Err(error) => last_error = Some(error),
             }
@@ -450,7 +481,7 @@ impl AppMixer for LinuxBackend {
         let mut last_error = None;
         for input in inputs {
             let index = input.index.to_string();
-            match pactl(&["set-sink-input-mute", &index, value]) {
+            match self.pactl.run(&["set-sink-input-mute", &index, value]) {
                 Ok(_) => succeeded += 1,
                 Err(error) => last_error = Some(error),
             }

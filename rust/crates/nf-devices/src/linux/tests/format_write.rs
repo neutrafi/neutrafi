@@ -4,7 +4,7 @@
 use super::super::format_config::{self, Layout, Rule};
 use super::super::format_env::{CommandRunner, FormatEnv};
 use super::super::format_write::rate_reason;
-use super::super::LinuxBackend;
+use super::super::{LinuxBackend, SystemPactl};
 use crate::service::DeviceBackend;
 use crate::types::DeviceError;
 use std::fs;
@@ -97,6 +97,7 @@ fn backend(runner: &Arc<FakeRunner>, home: &TempHome) -> LinuxBackend {
             settle: Duration::ZERO,
             attempts: 1,
         },
+        pactl: Arc::new(SystemPactl),
     }
 }
 
