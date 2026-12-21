@@ -56,14 +56,22 @@ export function ExclusionsPanel({
   const [busy, setBusy] = useState(false)
   const [pendingRemove, setPendingRemove] = useState<Exclusion | null>(null)
   const inputId = useId()
-  const supported = supportsExclusions(state.platform)
+  const platformSupported = supportsExclusions(state.platform)
+  const supported = platformSupported && state.capabilities?.exclusions === true
   // Stepped aside, the live tap is stopped, so exclusions cannot take effect.
   const steppedAside = state.steppedAside === true
   const blocked = !supported || steppedAside
   const platformNote = exclusionsNote(state.platform)
   const applied = state.capabilities ? state.capabilities.exclusionsApplied : false
+  const disabledReason = steppedAside
+    ? STEPPED_ASIDE_REASON
+    : !supported
+      ? (state.capabilities?.detail ??
+        platformNote ??
+        'This build cannot exclude apps from the live tap.')
+      : undefined
   const statusOf = (app: Exclusion): ExclusionStatus =>
-    app.status ?? (applied ? 'applied' : 'unsupported')
+    app.status ?? (supported && applied ? 'applied' : 'unsupported')
 
   const exclude = async (value: string, name?: string) => {
     if (busy || blocked) return
@@ -110,14 +118,13 @@ export function ExclusionsPanel({
         </PlatformNote>
       )}
 
-      {!applied && supported && (
+      {platformSupported && !applied && (
         <PlatformNote tone="warning" title="Exclusions are not applied on this macOS">
-          {state.capabilities?.detail ??
-            'This build cannot exclude processes from the system tap. The list is saved for a newer build.'}
+          {state.capabilities?.detail ?? 'This build cannot exclude processes from the system tap.'}
         </PlatformNote>
       )}
 
-      {applied && (
+      {supported && applied && (
         <p className="nf-meta px-1 leading-4">
           The live tap leaves these process objects out of capture. An app that is not running is
           excluded as soon as it starts.
@@ -169,8 +176,8 @@ export function ExclusionsPanel({
                   variant="ghost"
                   size="icon-sm"
                   aria-label={`Remove ${app.name} exclusion`}
-                  disabled={busy || steppedAside}
-                  title={steppedAside ? STEPPED_ASIDE_REASON : undefined}
+                  disabled={busy || blocked}
+                  title={disabledReason}
                   onClick={() => setPendingRemove(app)}
                 >
                   <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -201,6 +208,7 @@ export function ExclusionsPanel({
             placeholder="Identifier, e.g. com.cockos.reaper"
             value={identifier}
             disabled={blocked || busy}
+            title={disabledReason}
             aria-describedby={`${inputId}-help`}
             onChange={(event) => {
               setIdentifier(event.target.value)
@@ -211,7 +219,7 @@ export function ExclusionsPanel({
             type="submit"
             variant="secondary"
             disabled={blocked || busy || !identifier.trim()}
-            title={steppedAside ? STEPPED_ASIDE_REASON : undefined}
+            title={disabledReason}
           >
             {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
             Exclude
@@ -220,7 +228,7 @@ export function ExclusionsPanel({
         <p id={`${inputId}-help`} className="nf-meta mt-2 leading-4">
           Applies to the live tap immediately when the app is running. Duplicate IDs are a no-op.
         </p>
-        {supported && (
+        {platformSupported && (
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <span className="nf-group-label mr-1">Quick add</span>
             {QUICK_ADD.map((app) => (
@@ -229,8 +237,8 @@ export function ExclusionsPanel({
                 type="button"
                 variant="secondary"
                 size="sm"
-                disabled={busy || steppedAside}
-                title={steppedAside ? STEPPED_ASIDE_REASON : undefined}
+                disabled={busy || blocked}
+                title={disabledReason}
                 onClick={() => void exclude(app.identifier, app.name)}
               >
                 {app.name}
