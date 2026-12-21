@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- On Windows, Correction runs live through Neutrafi's audio effect on the default output. It follows output changes, and Home, the tray, the CLI and Remote show what the effect is doing.
+- Room measurement works on Windows. A sweep pauses live Correction, and Verify keeps it on.
+- Set up the Windows effect on an output from Home, Outputs, the tray or `neutrafi effect setup --output`. The app explains the administrator prompt first.
 - Verify measures the saved Correction at your seat: a Setup step, then a Check step with the measured before and after numbers and curves. It refuses while another output plays and offers to switch to the measured one, and says when the measured output is not connected.
 - On Linux with PipeWire, Correction runs live. Neutrafi adds a Neutrafi output, makes it the default, moves playing apps into it and passes the sound on to the output you chose. Quitting or stopping puts the default output and the apps back; after a crash, the next start does.
 - On Linux, the system volume and mute, and the Neutrafi output's own slider, set the volume of the real output. The sound is never scaled twice.
@@ -73,6 +76,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - The phone app is built with Expo 58.1 and React Native 0.88.2.
+- On Windows, Settings › Permissions points to the microphone privacy settings, and live Correction, room measurement and Bit-perfect say why when they are not available.
 - Verify updates the saved room profile only after a finished check, and changes nothing when it is cancelled or fails.
 - While the output is muted, Home and the menu bar window show Muted with an Unmute button.
 - On an output without its own volume, nothing changes the level while Neutrafi is not processing audio, also when it was never started. The knob is off and says why, and the volume keys and the phone refuse.
