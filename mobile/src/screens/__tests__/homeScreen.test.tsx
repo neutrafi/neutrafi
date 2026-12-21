@@ -154,6 +154,66 @@ describe('HomeScreen', () => {
     expect(text(root)).toContain('Connecting')
   })
 
+  it('offers Reconnect after a drop keeps the last desktop snapshot', () => {
+    mockApp.phase = 'ready'
+    mockApp.connection = 'offline'
+    mockApp.snapshot = CONNECTED
+    mockApp.retryAt = Date.now() + 30_000
+    const root = mount()
+
+    const reconnect = nodes(root).find(
+      (node) =>
+        node.props.accessibilityLabel === 'Reconnect' ||
+        node.children.some((child) => child === 'Reconnect'),
+    )
+    expect(reconnect).toBeDefined()
+    expect(text(root)).toContain('Showing the last state from Studio desktop')
+    expect(text(root)).toContain('Reconnecting… next try at')
+    expect(text(root)).toContain('Desktop offline')
+    const byLabel = (label: string) =>
+      nodes(root).find((node) => node.props.accessibilityLabel === label)
+    expect(byLabel('Mute')?.props.accessibilityState).toMatchObject({ disabled: true })
+    expect(byLabel('Volume')?.props.accessibilityState).toMatchObject({ disabled: true })
+    expect(byLabel('Correction')?.props.accessibilityState).toMatchObject({ disabled: true })
+    expect(byLabel('Output USB DAC. Change output.')?.props.accessibilityState).toMatchObject({
+      disabled: true,
+    })
+
+    fire(root, 'Hold to bypass correction', 'onPressIn')
+    fire(root, 'Hold to bypass correction', 'onPressOut')
+    expect(mockApp.bypassHold).not.toHaveBeenCalled()
+    expect(mockApp.bypassRelease).not.toHaveBeenCalled()
+
+    fire(root, 'Reconnect')
+    expect(mockApp.reconnect).toHaveBeenCalledTimes(1)
+  })
+
+  it('closes an open picker when the desktop drops', () => {
+    mockApp.phase = 'ready'
+    mockApp.connection = 'connected'
+    mockApp.snapshot = CONNECTED
+    const root = mount()
+    fire(root, 'Output USB DAC. Change output.')
+    expect(text(root)).toContain('Speakers')
+
+    mockApp.connection = 'offline'
+    mockApp.retryAt = Date.now() + 5_000
+    act(() => {
+      root.render(
+        <SafeAreaProvider
+          initialMetrics={{
+            frame: { x: 0, y: 0, width: 390, height: 844 },
+            insets: { top: 0, left: 0, right: 0, bottom: 0 },
+          }}
+        >
+          <HomeScreen />
+        </SafeAreaProvider>,
+      )
+    })
+    expect(text(root)).not.toContain('Use Speakers')
+    expect(text(root)).toContain('Desktop offline')
+  })
+
   it('shows the desktop state and sends mute, bypass and tab changes', () => {
     mockApp.phase = 'ready'
     mockApp.connection = 'connected'

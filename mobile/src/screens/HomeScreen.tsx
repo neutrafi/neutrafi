@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import Svg, { Path } from 'react-native-svg'
 
-import { Notice } from '../components/Notice'
+import { Notice, useAnnouncement } from '../components/Notice'
 import { ProfilePicker } from '../components/ProfilePicker'
 import { VolumeKnob } from '../components/VolumeKnob'
 import {
@@ -20,6 +20,7 @@ import {
   Title,
   Toggle,
 } from '../components/ui'
+import { retryText } from '../state/reconnectText'
 import { useApp } from '../state/AppState'
 import {
   bypassActivate,
@@ -29,17 +30,6 @@ import {
   type BypassGesture,
 } from '../state/bypassLatch'
 import { useTheme } from '../theme/ThemeProvider'
-
-/** Clock time of the next automatic reconnect try, for the offline copy. */
-function retryText(retryAt: number | null): string | null {
-  if (retryAt === null) return null
-  const time = new Date(retryAt).toLocaleTimeString([], {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  })
-  return `Reconnecting… next try at ${time}`
-}
 
 // Filled icon paths from the Neutrafi icon set (settings, volume-2, mute, chevron-down).
 // Re-copy a path when its icon changes.
@@ -107,6 +97,13 @@ export function HomeScreen() {
   const gesture = useRef<BypassGesture>(initialBypassGesture)
   const desktopLabel = mode === 'mock' ? 'Demo desktop' : desktopName || 'Desktop'
   const retryLine = connection === 'offline' ? retryText(retryAt) : null
+  const offlineLine =
+    connection === 'connecting'
+      ? 'Reconnecting to your desktop.'
+      : retryLine
+        ? `Desktop offline. ${retryLine}`
+        : 'Desktop offline.'
+  useAnnouncement(connection === 'connected' ? null : offlineLine)
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- close the picker when the desktop disconnects, once per transition
@@ -177,17 +174,20 @@ export function HomeScreen() {
   }
 
   const onBypassIn = () => {
+    if (!controlsEnabled) return
     const next = bypassPressIn(gesture.current, Date.now())
     gesture.current = next.state
     if (next.send === 'hold') bypassHold()
     else if (next.send === 'release') bypassRelease()
   }
   const onBypassOut = () => {
+    if (!controlsEnabled) return
     const next = bypassPressOut(gesture.current, Date.now())
     gesture.current = next.state
     if (next.send === 'release') bypassRelease()
   }
   const onBypassActivate = () => {
+    if (!controlsEnabled) return
     const next = bypassActivate(gesture.current)
     gesture.current = next.state
     if (next.send === 'hold') bypassHold()
@@ -258,6 +258,23 @@ export function HomeScreen() {
       </View>
 
       {notice ? <Notice text={notice} onDismiss={clearNotice} /> : null}
+
+      {!controlsEnabled ? (
+        <View accessibilityLiveRegion="polite">
+          <Card style={{ gap: 10 }}>
+            <View style={{ gap: 3 }}>
+              <SectionTitle>
+                {connection === 'connecting' ? 'Reconnecting to your desktop…' : 'Desktop offline'}
+              </SectionTitle>
+              <Body muted style={{ fontSize: 13, lineHeight: 18 }}>
+                Showing the last state from {desktopLabel}. Controls are off until it reconnects.
+              </Body>
+            </View>
+            {retryLine ? <Meta>{retryLine}</Meta> : null}
+            <Button label="Reconnect" height={44} onPress={() => void reconnect()} />
+          </Card>
+        </View>
+      ) : null}
 
       <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
         <Pressable
