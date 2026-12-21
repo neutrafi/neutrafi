@@ -37,9 +37,6 @@ use std::time::Duration;
 const START_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long the start waits for the capture stream to stream.
 const STREAM_START_TIMEOUT: Duration = Duration::from_secs(2);
-/// How long the graph gets to show a written sink volume, and how often it is written.
-const SINK_VOLUME_WAIT: Duration = Duration::from_millis(500);
-const SINK_VOLUME_WRITES: usize = 3;
 
 /// Messages the control side sends to the session thread.
 pub enum Command {
@@ -138,7 +135,6 @@ pub fn run(
         // WirePlumber drops a configured default that names no node.
         await_streaming(&conn, &state);
         state.borrow_mut().finish_start()?;
-        settle_sink_volume(&conn, &state);
         Ok(listeners)
     });
     let listeners = match outcome {
@@ -186,37 +182,6 @@ fn await_streaming(conn: &Conn, state: &Rc<RefCell<State>>) {
             .loop_()
             .iterate(pipewire::loop_::Timeout::Finite(Duration::from_millis(10)));
     }
-}
-
-/// The sink can drop a volume written as it starts. Waits for the graph to
-/// show the volume the engine set and writes it again when it does not show
-/// it in time, at most `SINK_VOLUME_WRITES` times.
-fn settle_sink_volume(conn: &Conn, state: &Rc<RefCell<State>>) {
-    let (volume, graph) = {
-        let st = state.borrow();
-        let volume = st.volume.borrow().wanted();
-        (volume, st.graph.clone())
-    };
-    let Some(volume) = volume else {
-        return;
-    };
-    for _ in 0..SINK_VOLUME_WRITES {
-        let deadline = std::time::Instant::now() + SINK_VOLUME_WAIT;
-        while std::time::Instant::now() < deadline {
-            let shown = graph
-                .borrow()
-                .sink(SINK_NODE_NAME)
-                .and_then(|sink| sink.volume.clone());
-            if shown.is_some_and(|shown| shown.same(&volume)) {
-                return;
-            }
-            conn.ml
-                .loop_()
-                .iterate(pipewire::loop_::Timeout::Finite(Duration::from_millis(10)));
-        }
-        state.borrow().write_volume(&volume);
-    }
-    tracing::warn!("the neutrafi sink did not show the mirrored volume");
 }
 
 /// Runs the loop until `stopped` is set.

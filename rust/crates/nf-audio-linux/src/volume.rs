@@ -122,11 +122,6 @@ impl Level {
         true
     }
 
-    /// The volume the engine last set, or `None` before it set one.
-    pub fn wanted(&self) -> Option<&SinkVolume> {
-        self.known.as_ref()
-    }
-
     /// Merges a report from the sink. Returns the new volume when it is a
     /// change the user made, and `None` for an echo of what the engine set,
     /// for an unchanged value, or while the sink is not yet known.

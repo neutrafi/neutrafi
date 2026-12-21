@@ -20,10 +20,6 @@ pub struct Link {
 }
 
 impl Link {
-    pub fn wanted(&self) -> Option<SinkVolume> {
-        self.level.wanted().cloned()
-    }
-
     pub fn new(on_change: Option<OnChange>) -> Self {
         Self {
             level: Level::default(),
@@ -65,21 +61,13 @@ impl State {
     /// Writes `volume` on the sink, unless it already holds it. Never calls the
     /// caller back: the caller set it.
     pub(super) fn set_volume(&self, volume: SinkVolume) {
-        if self.capture.is_none() {
-            return;
-        }
-        if !self.volume.borrow_mut().level.set(volume.clone()) {
-            return;
-        }
-        self.write_volume(&volume);
-    }
-
-    /// Writes `volume` on the capture stream, whether or not it is news.
-    pub(super) fn write_volume(&self, volume: &SinkVolume) {
         let Some(capture) = self.capture.as_ref() else {
             return;
         };
-        if let Err(err) = write_props(capture, volume) {
+        if !self.volume.borrow_mut().level.set(volume.clone()) {
+            return;
+        }
+        if let Err(err) = write_props(capture, &volume) {
             tracing::warn!(%err, "could not set the neutrafi sink volume");
         }
     }

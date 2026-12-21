@@ -35,6 +35,9 @@ pub fn capture_props() -> PropertiesBox {
         *keys::NODE_GROUP => group.as_str(),
         *keys::NODE_LINK_GROUP => group.as_str(),
         "audio.position" => "[ FL FR ]",
+        // WirePlumber would re-apply a volume and target saved for this node name.
+        "state.restore-props" => "false",
+        "state.restore-target" => "false",
     }
 }
 
@@ -52,6 +55,8 @@ pub fn playback_props(target: &str) -> PropertiesBox {
         *keys::NODE_DONT_RECONNECT => "true",
         "node.dont-fallback" => "true",
         *keys::STREAM_DONT_REMIX => "true",
+        "state.restore-props" => "false",
+        "state.restore-target" => "false",
     }
 }
 
