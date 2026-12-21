@@ -5,6 +5,7 @@ import { PlatformNote } from '@/components/apps/PlatformNote'
 import { GroupCard } from '@/components/outputs/GroupCard'
 import { EmptyState } from '@/components/EmptyState'
 import { Button } from '@/components/ui/button'
+import { kHz } from './formatModel'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import {
@@ -206,19 +207,28 @@ export function GroupsView({
         </PlatformNote>
       )}
 
-      {state.groups.some((group) => group.error) && (
-        <div role="alert" className="nf-note mt-3 flex-wrap items-center" data-tone="danger">
-          <TriangleAlert aria-hidden="true" />
-          <span className="min-w-0 flex-1 text-[var(--nf-color-text-primary)]">
-            Devices disagree on sample rate: 48.0 kHz and 44.1 kHz. Studio pair can’t start until
-            both devices share a rate.
-          </span>
-          <Button type="button" variant="secondary" size="sm" onClick={() => void onReload()}>
-            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-            Rescan devices
-          </Button>
-        </div>
-      )}
+      {state.groups.map((group) => {
+        const mismatch = group.error
+        if (!mismatch) return null
+        return (
+          <div
+            key={group.id}
+            role="alert"
+            className="nf-note mt-3 flex-wrap items-center"
+            data-tone="danger"
+          >
+            <TriangleAlert aria-hidden="true" />
+            <span className="min-w-0 flex-1 text-[var(--nf-color-text-primary)]">
+              Devices disagree on sample rate for {group.name}: {kHz(mismatch.rates[0])} and{' '}
+              {kHz(mismatch.rates[1])}. {group.name} can’t start until both devices share a rate.
+            </span>
+            <Button type="button" variant="secondary" size="sm" onClick={() => void onReload()}>
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              Rescan devices
+            </Button>
+          </div>
+        )
+      })}
 
       {state.groups.length === 0 ? (
         <div className="mt-3">
