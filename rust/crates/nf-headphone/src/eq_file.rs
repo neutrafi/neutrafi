@@ -76,6 +76,12 @@ pub fn detect_eq_format(text: &str) -> Result<EqFileFormat, ImportError> {
         .filter(|line| !line.is_empty())
         .collect();
     let Some(first) = lines.first() else {
+        if text
+            .lines()
+            .any(|raw| raw.trim() == "# Flat / no active EQ")
+        {
+            return Ok(EqFileFormat::Apo);
+        }
         return Err(ImportError::Message("the file is empty".to_string()));
     };
     let ini_section = first.len() > 2
@@ -133,9 +139,13 @@ pub fn detect_eq_format(text: &str) -> Result<EqFileFormat, ImportError> {
     } else if csv {
         Ok(EqFileFormat::Csv)
     } else if preamp {
-        Err(ImportError::Message(
-            "file contains only a Preamp line; expected filters or values".to_string(),
-        ))
+        if nf_apo::parse(text).is_ok_and(|eq| eq.is_flat()) {
+            Ok(EqFileFormat::AutoEq)
+        } else {
+            Err(ImportError::Message(
+                "file contains only a Preamp line; expected filters or values".to_string(),
+            ))
+        }
     } else {
         Err(ImportError::Message(
             "unrecognised file: expected an Equalizer APO, REW, AutoEQ, GraphicEQ or two-column \
@@ -169,7 +179,10 @@ pub fn import_eq_text(text: &str, source: &str) -> Result<EqImport, ImportError>
         (eq, Vec::new(), points.len(), Vec::new(), correction)
     } else {
         let report = nf_apo::parse_report(&prepare_apo_text(text, format))?;
-        if report.filter_lines.is_empty() && report.graphic_points == 0 {
+        // Our own flat exports hold no filters. A file whose lines were all
+        // skipped is not one of them.
+        let flat = report.eq.is_flat() && report.skipped.is_empty();
+        if report.filter_lines.is_empty() && report.graphic_points == 0 && !flat {
             return Err(ImportError::Message(
                 "found no filters or GraphicEQ in this file".to_string(),
             ));
@@ -553,6 +566,43 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn flat_eq_exports_can_be_imported_again() {
+        let eq = GlobalEq::default();
+        for format in [
+            EqExportFormat::Apo,
+            EqExportFormat::AutoEq,
+            EqExportFormat::GraphicEq,
+            EqExportFormat::Csv,
+        ] {
+            let text = export_eq(&eq, format).expect("export");
+            let imported = import_eq_text(&text, "flat.txt")
+                .unwrap_or_else(|error| panic!("{format:?} export must import: {error}\n{text}"));
+            assert!(imported.eq.is_flat(), "{format:?}");
+        }
+    }
+
+    #[test]
+    fn empty_and_non_eq_text_keep_their_messages() {
+        assert_eq!(
+            detect_eq_format("").unwrap_err().to_string(),
+            "the file is empty"
+        );
+        assert!(detect_eq_format("hello there")
+            .unwrap_err()
+            .to_string()
+            .starts_with("unrecognised file"));
+    }
+
+    #[test]
+    fn a_file_with_only_skipped_lines_is_not_a_flat_eq() {
+        let text = "Preamp: 0 dB\nConvolution: room.wav\n";
+        assert_eq!(
+            import_eq_text(text, "room.txt").unwrap_err().to_string(),
+            "found no filters or GraphicEQ in this file"
+        );
     }
 
     #[test]
