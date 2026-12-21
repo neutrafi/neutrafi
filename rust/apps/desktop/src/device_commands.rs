@@ -208,6 +208,8 @@ pub use route_commands::__tauri_command_name_outputs_save_route;
 pub use route_commands::outputs_delete_route;
 pub use route_commands::outputs_save_route;
 use routes::activate_device_profile;
+#[cfg(test)]
+use route_commands::route_was_active;
 use routes::apply_route_id;
 use routes::default_route_for;
 use routes::output_device;

@@ -2,6 +2,14 @@
 
 #[allow(clippy::wildcard_imports)]
 use super::*;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
+/// Deleting the route in use changes the output, so it counts as a user choice
+/// and the fallback watcher must not switch it back.
+pub(super) fn route_was_active(active_route_id: Option<&str>, deleted: &str) -> bool {
+    active_route_id == Some(deleted)
+}
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -123,7 +131,9 @@ pub async fn outputs_delete_route(
     profiles: State<'_, ProfileStore>,
     id: String,
 ) -> Result<OutputsState, CommandError> {
-    output_command(app, profiles, move |service, settings, profiles| {
+    let switched = Arc::new(AtomicBool::new(false));
+    let switched_flag = Arc::clone(&switched);
+    let state = output_command(app.clone(), profiles, move |service, settings, profiles| {
         if settings.routes.len() <= 1 {
             return Err(CommandError::new(
                 "outputs.last_route",
@@ -146,7 +156,8 @@ pub async fn outputs_delete_route(
         settings
             .groups
             .retain(|group| group.destinations.len() >= 2);
-        if settings.active_route_id.as_deref() == Some(id.as_str()) {
+        if route_was_active(settings.active_route_id.as_deref(), &id) {
+            switched_flag.store(true, Ordering::Relaxed);
             let devices = service.backend().list_devices()?;
             let next = settings
                 .routes
@@ -160,5 +171,9 @@ pub async fn outputs_delete_route(
         }
         Ok(())
     })
-    .await
+    .await?;
+    if switched.load(Ordering::Relaxed) {
+        crate::output_fallback::user_chose(&app);
+    }
+    Ok(state)
 }

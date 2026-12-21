@@ -140,3 +140,10 @@ fn seeding_refuses_an_output_with_fewer_than_two_channels() {
     assert!(error.message.contains('1'), "{}", error.message);
     assert!(settings.routes.is_empty());
 }
+
+#[test]
+fn deleting_the_active_route_counts_as_choosing_the_output() {
+    assert!(route_was_active(Some("route-main"), "route-main"));
+    assert!(!route_was_active(Some("route-other"), "route-main"));
+    assert!(!route_was_active(None, "route-main"));
+}
