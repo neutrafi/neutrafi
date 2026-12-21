@@ -54,6 +54,7 @@ export function VolumeKnob({
   const valueRef = useRef(current)
   const startRef = useRef(current)
   const onChangeRef = useRef(onChange)
+  const disabledRef = useRef(disabled)
 
   useEffect(() => {
     valueRef.current = current
@@ -61,24 +62,28 @@ export function VolumeKnob({
   useEffect(() => {
     onChangeRef.current = onChange
   }, [onChange])
+  useEffect(() => {
+    disabledRef.current = disabled
+  }, [disabled])
 
   const panResponder = useMemo(
     () =>
       // eslint-disable-next-line react-hooks/refs -- PanResponder callbacks run on touch events, not during render
       PanResponder.create({
-        onStartShouldSetPanResponder: () => !disabled,
-        onMoveShouldSetPanResponder: () => !disabled,
+        onStartShouldSetPanResponder: () => !disabledRef.current,
+        onMoveShouldSetPanResponder: () => !disabledRef.current,
         onPanResponderGrant: () => {
           startRef.current = valueRef.current
         },
         onPanResponderMove: (_event, gesture) => {
+          if (disabledRef.current) return
           const next = applyKnobDrag(startRef.current, gesture.dy)
           valueRef.current = next
           onChangeRef.current(Math.round(next))
         },
         onPanResponderTerminationRequest: () => false,
       }),
-    [disabled],
+    [],
   )
 
   const dark = theme.mode === 'dark'
@@ -110,7 +115,7 @@ export function VolumeKnob({
         { name: 'decrement', label: 'Volume down' },
       ]}
       onAccessibilityAction={(event) => {
-        if (disabled) return
+        if (disabledRef.current) return
         const step = event.nativeEvent.actionName === 'increment' ? 1 : -1
         onChange(stepVolume(current, step))
       }}

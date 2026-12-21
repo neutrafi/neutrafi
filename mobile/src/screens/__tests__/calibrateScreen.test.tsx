@@ -10,7 +10,14 @@ const mockApp = {
   phase: 'ready',
   mode: 'network',
   connection: 'connected',
-  snapshot: { volume: 0.5, mute: false, correctionEnabled: true, bypassed: false, profiles: [], headroomDb: 0 },
+  snapshot: {
+    volume: 0.5,
+    mute: false,
+    correctionEnabled: true,
+    bypassed: false,
+    profiles: [],
+    headroomDb: 0,
+  },
   resume: null,
   surveyView: 'ended',
   guidance: null,
@@ -29,7 +36,7 @@ const mockApp = {
   setTab: jest.fn(),
   openPair: jest.fn(),
   reconnect: jest.fn(async () => undefined),
-  notice: null,
+  notice: null as string | null,
   clearNotice: jest.fn(),
   micBlocked: false,
   retryAt: null as number | null,
@@ -159,6 +166,49 @@ describe('CalibrateScreen', () => {
     expect(text(root)).toContain('The measurement ended on the desktop.')
     press(root, 'Done')
     expect(mockApp.dismissSurvey).toHaveBeenCalledTimes(1)
+    act(() => root.unmount())
+  })
+
+  it('offers Reconnect and hides stale survey progress when the desktop drops', async () => {
+    mockApp.surveyView = 'idle'
+    mockApp.connection = 'offline'
+    mockApp.retryAt = Date.now() + 30_000
+    mockApp.snapshot = {
+      volume: 0.5,
+      mute: false,
+      correctionEnabled: true,
+      bypassed: false,
+      profiles: [],
+      headroomDb: 0,
+      output: { deviceId: 'dac', name: 'USB DAC', sampleRateHz: 48_000, channels: 2 },
+      survey: { surveyId: 'srv_1', pointIndex: 2, pointCount: 3, role: 'phone_mic' },
+    } as never
+    mockApp.notice = 'Desktop disconnected'
+    const root = mount()
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(text(root)).toContain('Desktop offline')
+    expect(text(root)).toContain('Showing the last state from Studio desktop')
+    expect(text(root)).toContain('Reconnecting… next try at')
+    expect(text(root)).not.toContain('Point 2 of 3')
+    expect(text(root)).toContain('Desktop disconnected')
+    press(root, 'Reconnect')
+    expect(mockApp.reconnect).toHaveBeenCalledTimes(1)
+
+    const join = (() => {
+      const found: Node[] = []
+      const walk = (node: TestInstance) => {
+        for (const child of node.children) {
+          if (typeof child === 'string') continue
+          found.push(child)
+          walk(child)
+        }
+      }
+      walk(root.container)
+      return found.find((node) => node.props.accessibilityLabel === 'Join survey')
+    })()
+    expect(join?.props.accessibilityState).toMatchObject({ disabled: true })
     act(() => root.unmount())
   })
 })

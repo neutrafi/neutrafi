@@ -24,6 +24,7 @@ import {
   WarningCard,
 } from '../components/ui'
 import { onAppForeground } from '../state/foreground'
+import { retryText } from '../state/reconnectText'
 import { useApp } from '../state/AppState'
 import { useTheme } from '../theme/ThemeProvider'
 import { micPermissionLabel, readMicPermission, type MicReading } from './micPermission'
@@ -105,6 +106,7 @@ export function CalibrateScreen() {
     phase,
     mode,
     connection,
+    desktopName,
     snapshot,
     resume,
     surveyView,
@@ -127,7 +129,9 @@ export function CalibrateScreen() {
     notice,
     clearNotice,
     micBlocked,
+    retryAt,
   } = useApp()
+  const retryLine = connection === 'offline' ? retryText(retryAt) : null
   const [micReading, setMicReading] = useState<MicReading | null>(null)
   // The status line is announced to screen readers as the survey moves on.
   const statusLine =
@@ -184,6 +188,7 @@ export function CalibrateScreen() {
               ? 'This phone is paired, but it cannot reach your desktop right now.'
               : 'A room survey runs on your desktop. It is available once this phone is connected.'}
           </Body>
+          {retryLine ? <Meta>{retryLine}</Meta> : null}
           {offline ? (
             <Button label="Reconnect" height={48} onPress={() => void reconnect()} />
           ) : null}
@@ -452,10 +457,11 @@ export function CalibrateScreen() {
   const mic = micBlocked
     ? { value: 'Off. Turn it on in Settings', allowed: false }
     : micPermissionLabel(micReading)
-  const survey = snapshot.survey
+  const online = connection === 'connected'
+  const survey = online ? snapshot.survey : undefined
   const surveyInfo = survey
     ? { pointIndex: survey.pointIndex, pointCount: survey.pointCount, active: true }
-    : resume
+    : online && resume
       ? {
           pointIndex: resume.pointIndex,
           pointCount: resume.pointCount,
@@ -478,6 +484,23 @@ export function CalibrateScreen() {
         ) : null}
       </View>
       {notice ? <Notice text={notice} onDismiss={clearNotice} /> : null}
+      {!online ? (
+        <View accessibilityLiveRegion="polite">
+          <Card style={{ gap: 10 }}>
+            <View style={{ gap: 3 }}>
+              <SectionTitle>
+                {connection === 'connecting' ? 'Reconnecting to your desktop…' : 'Desktop offline'}
+              </SectionTitle>
+              <Body muted style={{ fontSize: 13, lineHeight: 18 }}>
+                Showing the last state from {desktopName || 'your desktop'}. Controls are off until
+                it reconnects.
+              </Body>
+            </View>
+            {retryLine ? <Meta>{retryLine}</Meta> : null}
+            <Button label="Reconnect" height={44} onPress={() => void reconnect()} />
+          </Card>
+        </View>
+      ) : null}
       {micBlocked ? (
         <Button label="Open Settings" variant="secondary" height={44} onPress={openAppSettings} />
       ) : null}
