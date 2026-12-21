@@ -376,7 +376,13 @@ export function AppsPage() {
                       activity: liveActivity[app.identifier.toLowerCase()] ?? app.activity,
                     }}
                     disabled={levelsDisabled || (capability?.systemMixer === true && !app.playing)}
-                    disabledReason={levelsDisabled ? disabledReason : null}
+                    disabledReason={
+                      levelsDisabled
+                        ? disabledReason
+                        : capability?.systemMixer === true && !app.playing
+                          ? 'Starts when this app plays.'
+                          : null
+                    }
                     supportsExclusions={supportsExclusions(state.platform)}
                     showActivity={
                       isTauri

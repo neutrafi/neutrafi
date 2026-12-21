@@ -55,6 +55,7 @@ export function AppLevelRow({
 }: AppLevelRowProps) {
   const [menuOpen, setMenuOpen] = useState(false)
   const menuId = useId()
+  const reasonId = useId()
   const menuRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const excluded = app.status === 'excluded'
@@ -166,6 +167,7 @@ export function AppLevelRow({
             className="nf-control flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--nf-color-text-primary)] disabled:opacity-45"
             aria-label={app.muted ? `Unmute ${app.name}` : `Mute ${app.name}`}
             aria-pressed={app.muted}
+            aria-describedby={disabledReason ? reasonId : undefined}
             disabled={effectiveDisabled}
             onClick={() => onMutedChange(!app.muted)}
           >
@@ -188,6 +190,7 @@ export function AppLevelRow({
             value={level}
             disabled={effectiveDisabled}
             aria-label={`${app.name} level`}
+            aria-describedby={disabledReason ? reasonId : undefined}
             aria-valuetext={`${level} percent${app.muted ? ', muted' : ''}`}
             style={
               {
@@ -294,7 +297,11 @@ export function AppLevelRow({
         )}
       </div>
 
-      {disabledReason && <p className="nf-meta col-span-2 md:col-span-4">{disabledReason}</p>}
+      {disabledReason && (
+        <p id={reasonId} className="nf-meta col-span-2 md:col-span-4">
+          {disabledReason}
+        </p>
+      )}
     </li>
   )
 }
