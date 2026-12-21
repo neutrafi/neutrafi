@@ -210,7 +210,7 @@ jobs:
     container: archlinux:base
     steps:
       - name: Install packages
-        run: pacman -Syu --noconfirm base-devel clang pipewire wireplumber rustup
+        run: pacman -Syu --noconfirm base-devel clang pipewire pipewire-audio wireplumber rustup
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
