@@ -334,3 +334,148 @@ fn a_second_channel_the_device_lacks_is_an_invalid_config() {
     backend.stop();
     drop(pipe);
 }
+
+#[test]
+fn an_empty_playback_plan_is_refused_before_the_device_opens() {
+    let mut backend = (PLATFORM.playback_backend)();
+    let plan = PlaybackPlan {
+        output_uid: "fake-speakers".to_string(),
+        output_channel: 0,
+        output_route: nf_measure::OutputRoute::Channel(0),
+        sample_rate: 48_000,
+        total_frames: 0,
+        pre_roll_frames: 0,
+        sweep_frames: 0,
+        tail_frames: 0,
+        playback: Vec::new(),
+        second_playback: None,
+        second_channel: 0,
+        looping: false,
+    };
+    match backend.play(&plan, &CancelToken::new()) {
+        Err(MeasureError::InvalidConfig(message)) if message.contains("no frames") => {}
+        other => panic!("an empty plan gave {other:?}"),
+    }
+}
+
+#[test]
+fn a_loop_without_a_second_timeline_repeats_the_first() {
+    let Some(pipe) = pipe::start() else { return };
+    loopback::wait_for_sinks();
+    let mut plan = click_plan(0);
+    plan.second_playback = None;
+    let cancel = CancelToken::new();
+    let worker_cancel = cancel.clone();
+    let before = loop_periods();
+    let player = std::thread::spawn(move || {
+        let mut backend = (PLATFORM.playback_backend)();
+        let outcome = backend.play(&plan, &worker_cancel);
+        backend.stop();
+        outcome
+    });
+    wait_for(EVENT_WAIT, || {
+        loop_periods() >= before + 2 || player.is_finished()
+    })
+    .expect("the loop ran twice");
+    assert!(
+        loop_periods() >= before + 2,
+        "the loop completed only {} periods",
+        loop_periods() - before
+    );
+    cancel.cancel();
+    match player.join().expect("playback thread") {
+        Ok(first) => assert!(first.is_some(), "no first callback time"),
+        Err(other) => panic!("a single-timeline loop gave {other:?}"),
+    }
+    drop(pipe);
+}
+
+#[test]
+fn cancelling_a_one_shot_playback_reports_cancelled() {
+    let Some(pipe) = pipe::start() else { return };
+    loopback::wait_for_sinks();
+    let cancel = CancelToken::new();
+    let worker_cancel = cancel.clone();
+    let mut plan = click_plan(1);
+    plan.looping = false;
+    plan.second_playback = None;
+    plan.total_frames = 480_000;
+    plan.sweep_frames = 480_000;
+    plan.playback = vec![0.0; 480_000];
+    let player = std::thread::spawn(move || {
+        let mut backend = (PLATFORM.playback_backend)();
+        let outcome = backend.play(&plan, &worker_cancel);
+        backend.stop();
+        outcome
+    });
+    wait_for(EVENT_WAIT, || {
+        client::snapshot().id("neutrafi-measure-playback").is_some() || player.is_finished()
+    })
+    .expect("the playback stream appeared");
+    cancel.cancel();
+    match player.join().expect("playback thread") {
+        Err(MeasureError::Cancelled) => {}
+        other => panic!("cancelling one-shot playback gave {other:?}"),
+    }
+    drop(pipe);
+}
+
+#[test]
+fn a_devices_removal_during_playback_is_a_backend_error() {
+    let Some(pipe) = pipe::start() else { return };
+    loopback::wait_for_sinks();
+    install_platform(&PLATFORM);
+    let client = client::Client::connect();
+    let runtime = client.create_sink("runtime-playback", 2000);
+    wait_for(EVENT_WAIT, || {
+        client::snapshot().id("runtime-playback").is_some()
+    })
+    .expect("the runtime sink exists");
+    let player = std::thread::spawn(|| {
+        let mut sweep = SweepPlaybackConfig {
+            output_uid: "runtime-playback".to_string(),
+            ..SweepPlaybackConfig::default()
+        };
+        sweep.sweep_spec.duration_s = 3.0;
+        play_sweep(&sweep, PlaybackOptions::new())
+    });
+    wait_for(EVENT_WAIT, || {
+        client::snapshot().id("neutrafi-measure-playback").is_some()
+    })
+    .expect("the sweep stream appeared");
+    client.destroy(runtime);
+    match player.join().expect("playback thread") {
+        Err(MeasureError::Backend(message)) => {
+            assert!(!message.is_empty(), "a playback failure has a reason");
+        }
+        other => panic!("a removed output gave {other:?}"),
+    }
+    drop(pipe);
+}
+
+#[test]
+fn capture_wait_before_start_and_loopback_errors_are_refused() {
+    let mut capture = (PLATFORM.measurement_backend)();
+    match capture.wait(&CancelToken::new(), &mut |_| {}) {
+        Err(MeasureError::Backend(message)) if message.contains("not started") => {}
+        other => panic!("wait before start gave {other:?}"),
+    }
+    capture.stop();
+    capture.stop();
+
+    let Some((pipe, mic)) = setup() else { return };
+    let mut loopback = config("fake-mic");
+    loopback.loopback_channel = Some(5);
+    match MeasurementSession::start(loopback)
+        .expect("start the session")
+        .wait()
+    {
+        Err(MeasureError::InvalidConfig(message)) => {
+            assert!(message.contains("loopback"), "{message}");
+        }
+        other => panic!("loopback channel 5 gave {other:?}"),
+    }
+    no_measurement_nodes_left();
+    drop(mic);
+    drop(pipe);
+}

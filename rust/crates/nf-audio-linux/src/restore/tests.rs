@@ -78,6 +78,67 @@ fn the_old_file_format_without_pins_still_reads() {
 }
 
 #[test]
+fn malformed_or_truncated_files_are_refused_with_a_reason() {
+    let path = scratch("brokenjson");
+    fs::create_dir_all(path.parent().expect("parent")).expect("dir");
+    fs::write(&path, "{not json").expect("write");
+    let error = read(&path).unwrap_err();
+    assert!(error.to_string().contains("restore file:"), "{error}");
+
+    fs::write(&path, r#"{"previous":"fake","pins":[{"name":"x"}]}"#).expect("write");
+    let error = read(&path).unwrap_err();
+    assert!(error.to_string().contains("no node"), "{error}");
+    remove(&path).expect("remove");
+}
+
+#[test]
+fn a_pin_target_must_carry_both_a_type_and_a_value() {
+    let path = scratch("badtarget");
+    fs::create_dir_all(path.parent().expect("parent")).expect("dir");
+    fs::write(
+        &path,
+        r#"{"previous":"fake","pins":[{"node":1,"name":"app","previous":{"value":"7"}}]}"#,
+    )
+    .expect("write");
+    let error = read(&path).unwrap_err();
+    assert!(error.to_string().contains("no type"), "{error}");
+
+    fs::write(
+        &path,
+        r#"{"previous":"fake","pins":[{"node":1,"name":"app","previous":{"type":"Spa:Id"}}]}"#,
+    )
+    .expect("write");
+    let error = read(&path).unwrap_err();
+    assert!(error.to_string().contains("no value"), "{error}");
+    remove(&path).expect("remove");
+}
+
+#[test]
+fn io_failures_while_reading_removing_or_writing_are_reported() {
+    let dir = scratch("iodir");
+    fs::create_dir_all(&dir).expect("dir");
+    let error = read(&dir).unwrap_err();
+    assert!(error.to_string().contains("restore file:"), "{error}");
+    let error = remove(&dir).unwrap_err();
+    assert!(error.to_string().contains("restore file:"), "{error}");
+
+    let blocker = dir.join("blocker");
+    fs::write(&blocker, b"file").expect("blocker");
+    let under_file = blocker.join("restore.json");
+    let error = write(&under_file, &saved(None, Vec::new())).unwrap_err();
+    assert!(error.to_string().contains("restore file:"), "{error}");
+
+    let taken = dir.join("taken");
+    fs::create_dir_all(&taken).expect("target dir");
+    let error = write(&taken, &saved(None, Vec::new())).unwrap_err();
+    assert!(error.to_string().contains("restore file:"), "{error}");
+    let temp = dir.join("taken.tmp");
+    let _ = fs::remove_file(temp);
+    let _ = fs::remove_file(blocker);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn the_previous_sink_and_pin_name_use_base_names() {
     let path = scratch("base");
     let pins = vec![Pin {
