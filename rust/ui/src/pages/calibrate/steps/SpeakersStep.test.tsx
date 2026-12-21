@@ -108,8 +108,39 @@ describe('SpeakersStep without live locating', () => {
     expect(screen.getByLabelText('Distance L')).toBeInTheDocument()
   })
 
+  it('starts the distance fields empty and requires valid distances before answering', () => {
+    setup({ running: false })
+    const left = screen.getByLabelText('Distance L')
+    const right = screen.getByLabelText('Distance R')
+    const height = screen.getByLabelText('Mic height')
+    expect(left).toHaveValue('')
+    expect(right).toHaveValue('')
+    expect(height).toHaveValue('')
+    expect(screen.getByRole('button', { name: /^Left$/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /^Right$/ })).toBeDisabled()
+    expect(screen.getByTestId('speaker-distance-note')).toHaveTextContent(
+      'Enter the left, right and mic height distances',
+    )
+
+    fireEvent.change(left, { target: { value: '2.10' } })
+    fireEvent.change(right, { target: { value: '2.05' } })
+    fireEvent.change(height, { target: { value: '1.20' } })
+    expect(screen.getByRole('button', { name: /^Left$/ })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /^Right$/ })).toBeEnabled()
+    expect(screen.queryByTestId('speaker-distance-note')).toBeNull()
+
+    fireEvent.change(height, { target: { value: '20' } })
+    expect(screen.getByRole('button', { name: /^Left$/ })).toBeDisabled()
+    expect(screen.getByTestId('speaker-distance-note')).toHaveTextContent(
+      'Distances must be between 0.3 and 10 m.',
+    )
+  })
+
   it('records the person’s answer in the speakers card', () => {
     setup({ running: false })
+    fireEvent.change(screen.getByLabelText('Distance L'), { target: { value: '2.10' } })
+    fireEvent.change(screen.getByLabelText('Distance R'), { target: { value: '2.05' } })
+    fireEvent.change(screen.getByLabelText('Mic height'), { target: { value: '1.20' } })
     fireEvent.click(screen.getByRole('button', { name: /^Left$/ }))
     expect(screen.getByText('Found')).toBeInTheDocument()
     expect(screen.getByText('1 of 2 found')).toBeInTheDocument()

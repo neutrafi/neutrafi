@@ -136,13 +136,26 @@ function SpeakerArt({
   )
 }
 
+const DISTANCE_KEYS = ['left', 'right', 'height'] as const
+
+function distanceValid(value: string): boolean {
+  const trimmed = value.trim()
+  if (trimmed === '') return false
+  const numeric = Number(trimmed)
+  return Number.isFinite(numeric) && numeric >= 0.3 && numeric <= 10
+}
+
 export function SpeakersStep({ state, engine }: StepProps) {
   const tracking = useLiveTracking()
   const phase: SpeakerPhase = speakerPhase(tracking)
   const grille = tracking?.grille ?? null
   const anchors = state.draft.anchors
   const [manualFound, setManualFound] = useState<[boolean, boolean]>([false, false])
-  const [distances, setDistances] = useState({ left: '2.10', right: '2.05', height: '1.20' })
+  const [distances, setDistances] = useState({ left: '', right: '', height: '' })
+  const distancesValid = DISTANCE_KEYS.every((key) => distanceValid(distances[key]))
+  const distanceInvalid = DISTANCE_KEYS.some(
+    (key) => distances[key].trim() !== '' && !distanceValid(distances[key]),
+  )
 
   // A live attempt starts afresh every time locating (re)starts. The holds
   // already requested stay remembered for the attempt.
@@ -283,6 +296,7 @@ export function SpeakersStep({ state, engine }: StepProps) {
                 <Button
                   variant="secondary"
                   size="sm"
+                  disabled={!distancesValid}
                   onClick={() => setManualFound(([, right]) => [true, right])}
                 >
                   Left
@@ -290,6 +304,7 @@ export function SpeakersStep({ state, engine }: StepProps) {
                 <Button
                   variant="secondary"
                   size="sm"
+                  disabled={!distancesValid}
                   onClick={() => setManualFound(([left]) => [left, true])}
                 >
                   Right
@@ -393,6 +408,17 @@ export function SpeakersStep({ state, engine }: StepProps) {
               Entering distances switches to manual locating. Distances are validated 0.3–10 m;
               inconsistent geometry warns but does not block.
             </p>
+            {!distancesValid && (
+              <p
+                role="status"
+                data-testid="speaker-distance-note"
+                className="mt-1 text-[11px] leading-4 text-[var(--nf-color-feedback-warning)]"
+              >
+                {distanceInvalid
+                  ? 'Distances must be between 0.3 and 10 m.'
+                  : 'Enter the left, right and mic height distances to answer the speaker check.'}
+              </p>
+            )}
             <p className="mt-2 nf-well px-2.5 py-2 font-mono text-[11px] text-[var(--nf-color-text-secondary)]">
               Tracking · {anchors.length >= 3 ? '3-D' : '2-D'}
             </p>
