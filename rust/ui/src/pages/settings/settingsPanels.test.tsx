@@ -63,7 +63,7 @@ describe('settings panels', () => {
       ),
     )
     expect(screen.getByTestId('permission-system-audio').parentElement).toHaveTextContent(
-      'Needed to correct the sound other apps play.',
+      'Linux does not ask for system audio access.',
     )
     expect(screen.getByTestId('permission-microphone').parentElement).toHaveTextContent(
       'Linux does not ask for microphone access.',

@@ -8,6 +8,7 @@ import {
   isHostSimulated,
   LIVE_CORRECTION_UNAVAILABLE,
   NO_MIC_PROMPT_LINUX,
+  NO_SYSTEM_AUDIO_PROMPT_LINUX,
   permissionLabel,
   type HostPermissions,
 } from '@/lib/hostApi'
@@ -341,7 +342,9 @@ function PermissionsStep() {
             <p className="text-[11px] text-[var(--nf-color-text-secondary)]">
               {perms?.liveCorrection === false
                 ? LIVE_CORRECTION_UNAVAILABLE
-                : 'Your system asks the first time Neutrafi starts correcting. It cannot be checked before that.'}
+                : perms?.platform === 'linux'
+                  ? NO_SYSTEM_AUDIO_PROMPT_LINUX
+                  : 'Your system asks the first time Neutrafi starts correcting. It cannot be checked before that.'}
             </p>
           </div>
           {perms?.canOpenSettings && (

@@ -33,6 +33,9 @@ export const LIVE_CORRECTION_UNAVAILABLE =
 /** Linux asks no microphone permission, so the row says so instead of offering a prompt. */
 export const NO_MIC_PROMPT_LINUX =
   'Linux does not ask for microphone access. Room measurement can use it at any time.'
+/** Linux has no system audio prompt: Neutrafi becomes the output apps play to. */
+export const NO_SYSTEM_AUDIO_PROMPT_LINUX =
+  'Linux does not ask for system audio access. Apps play to Neutrafi, which passes the sound on to your output.'
 
 export type PermissionPane = 'microphone' | 'systemAudio' | 'accessibility'
 

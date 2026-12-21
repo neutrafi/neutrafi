@@ -12,7 +12,11 @@ import {
 } from '@/lib/hostApi'
 import { getMediaKeysStatus } from '@/lib/volumeApi'
 import { Row, SettingsCard, SettingsPanel, messageOf } from './SettingsParts'
-import { LIVE_CORRECTION_UNAVAILABLE, NO_MIC_PROMPT_LINUX } from '@/lib/hostApi'
+import {
+  LIVE_CORRECTION_UNAVAILABLE,
+  NO_MIC_PROMPT_LINUX,
+  NO_SYSTEM_AUDIO_PROMPT_LINUX,
+} from '@/lib/hostApi'
 import { ROOM_MEASUREMENT_UNAVAILABLE } from '@/lib/measureApi'
 
 /** Status text: a failed read says Unknown, not Checking forever. */
@@ -133,7 +137,9 @@ export function PermissionsPanel() {
               ? LIVE_CORRECTION_UNAVAILABLE
               : perms.platform === 'macos'
                 ? 'macOS asks the first time Neutrafi starts correcting other apps, and offers no way to check beforehand.'
-                : 'Needed to correct the sound other apps play.'}
+                : perms.platform === 'linux'
+                  ? NO_SYSTEM_AUDIO_PROMPT_LINUX
+                  : 'Needed to correct the sound other apps play.'}
         </Row>
         {perms?.platform === 'macos' && (
           <Row
