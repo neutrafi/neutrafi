@@ -85,7 +85,10 @@ fn restoring_previous_after_a_refine_brings_back_filters_target_and_room_files()
         panic!("expected room correction");
     };
     assert_eq!(room.target, Some(old_target));
-    assert_eq!(fs::read(&old_room_path).expect("restored room"), old_room_bytes);
+    assert_eq!(
+        fs::read(&old_room_path).expect("restored room"),
+        old_room_bytes
+    );
     assert_eq!(
         room.sha256,
         sha256_hex(&old_room_bytes),
@@ -100,7 +103,10 @@ fn restoring_previous_after_a_refine_brings_back_filters_target_and_room_files()
     let again = restore_profile_blocking(&temp.path, &store, &first.profile.id, "refined")
         .expect("restore refined");
     assert_eq!(again, refined.profile);
-    assert_eq!(fs::read(&old_room_path).expect("refined room"), new_room_bytes);
+    assert_eq!(
+        fs::read(&old_room_path).expect("refined room"),
+        new_room_bytes
+    );
     let Correction::Room(room) = &again.correction else {
         panic!("expected room correction");
     };
@@ -133,10 +139,13 @@ fn restoring_refuses_a_backup_whose_room_file_does_not_match_its_document() {
         &store,
         "Den",
         analysis,
-        design_toward(&simulated(), RoomTargetSpec {
-            preset: RoomTargetPreset::StudioFlat,
-            ..RoomTargetSpec::default()
-        }),
+        design_toward(
+            &simulated(),
+            RoomTargetSpec {
+                preset: RoomTargetPreset::StudioFlat,
+                ..RoomTargetSpec::default()
+            },
+        ),
         Some(&first.profile.id),
     );
     let backup_room = temp

@@ -11,9 +11,7 @@ use super::*;
 
 fn copy_dir_all(source: &Path, destination: &Path) -> Result<(), RoomCommandError> {
     fs::create_dir_all(destination).map_err(|error| io_error("create profile backup", error))?;
-    for entry in
-        fs::read_dir(source).map_err(|error| io_error("read profile backup", error))?
-    {
+    for entry in fs::read_dir(source).map_err(|error| io_error("read profile backup", error))? {
         let entry = entry.map_err(|error| io_error("read profile backup", error))?;
         let from = entry.path();
         let to = destination.join(entry.file_name());

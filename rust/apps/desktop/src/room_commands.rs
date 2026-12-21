@@ -157,7 +157,6 @@ pub use redesign::__cmd__room_redesign;
 pub use redesign::__tauri_command_name_room_apply_target;
 pub use redesign::__tauri_command_name_room_has_design_input;
 pub use redesign::__tauri_command_name_room_redesign;
-pub use redesign::room_has_design_input;
 #[cfg(test)]
 use redesign::apply_target_blocking;
 #[cfg(test)]
@@ -165,18 +164,19 @@ use redesign::load_design_input;
 #[cfg(test)]
 use redesign::redesign_blocking;
 pub use redesign::room_apply_target;
+pub use redesign::room_has_design_input;
 pub use redesign::room_redesign;
-use restore::backup_previous_profile;
-pub use restore::__cmd__room_restore_profile;
-pub use restore::__tauri_command_name_room_restore_profile;
-#[cfg(test)]
-use restore::restore_profile_blocking;
-pub use restore::room_restore_profile;
 #[cfg(test)]
 use redesign::room_ref_of;
 use redesign::write_design_input;
 #[cfg(test)]
 use redesign::DESIGN_INPUT_FILE;
+pub use restore::__cmd__room_restore_profile;
+pub use restore::__tauri_command_name_room_restore_profile;
+use restore::backup_previous_profile;
+#[cfg(test)]
+use restore::restore_profile_blocking;
+pub use restore::room_restore_profile;
 pub use save::__cmd__room_save_profile;
 pub use save::__tauri_command_name_room_save_profile;
 pub use save::room_save_profile;
