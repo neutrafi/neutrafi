@@ -102,6 +102,7 @@ function MainWindow() {
     setEnabled: setCorrectionEnabled,
     setBypass: setCorrectionBypass,
     applyProfile: applyCorrectionProfile,
+    refresh: refreshCorrection,
   } = correction
 
   useEffect(() => {
@@ -245,8 +246,9 @@ function MainWindow() {
       applyProfile(saved)
       setProfiles((previous) => mergeProfileSummary(previous, saved))
       setProfileError(null)
+      void refreshCorrection()
     },
-    [applyProfile],
+    [applyProfile, refreshCorrection],
   )
 
   const onSaveHeadphoneProfile = useCallback(

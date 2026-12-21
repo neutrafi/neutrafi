@@ -194,14 +194,22 @@ pub async fn room_apply_target(
     let active = store
         .active_id()
         .map_err(|error| RoomCommandError::new("room.redesign.profile", error.to_string()))?;
-    if active.as_deref() == Some(saved.id.as_str()) {
-        let mut control = state
-            .correction
-            .lock()
-            .map_err(|_| RoomCommandError::internal("correction state lock poisoned"))?;
-        control
-            .apply_profile(&saved)
-            .map_err(|message| RoomCommandError::new("room.redesign.correction", message))?;
+    let snapshot = if active.as_deref() == Some(saved.id.as_str()) {
+        let snapshot = {
+            let mut control = state
+                .correction
+                .lock()
+                .map_err(|_| RoomCommandError::internal("correction state lock poisoned"))?;
+            control
+                .apply_profile(&saved)
+                .map_err(|message| RoomCommandError::new("room.redesign.correction", message))?
+        };
+        Some(snapshot)
+    } else {
+        None
+    };
+    if let Some(snapshot) = snapshot {
+        crate::correction_commands::emit_correction(&app, &snapshot);
     }
     // The menu bar ticks the saved target the correction now uses.
     crate::tray::refresh(&app);

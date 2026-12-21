@@ -376,6 +376,22 @@ pub(super) fn night_off_ignores_the_volume() {
 }
 
 #[test]
+pub(super) fn night_volume_reports_whether_the_bank_changed() {
+    let mut control = CorrectionControl::default();
+    assert!(!control.set_night_volume(0.1));
+    control
+        .apply_profile(&night_room_profile(1.0))
+        .expect("apply");
+    assert!(!control.set_night_volume(0.1));
+    assert!(control.set_night_volume(1.0));
+    assert!(!control.set_night_volume(1.0));
+
+    let mut off = CorrectionControl::default();
+    off.apply_profile(&night_room_profile(0.0)).expect("apply");
+    assert!(!off.set_night_volume(0.1));
+}
+
+#[test]
 pub(super) fn night_applies_at_the_current_volume_when_a_profile_loads() {
     let mut control = CorrectionControl::default();
     control.set_night_volume(0.1);

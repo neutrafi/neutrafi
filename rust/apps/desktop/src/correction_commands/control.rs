@@ -389,7 +389,7 @@ impl CorrectionControl {
 
     /// Follow the listening volume for the Night add-on. Rebuilds and publishes
     /// the bank only when Night is on and its strength step changes.
-    pub fn set_night_volume(&mut self, level: f32) {
+    pub fn set_night_volume(&mut self, level: f32) -> bool {
         let before = nf_correction::night_strength(self.night_volume);
         self.night_volume = if level.is_finite() {
             level.clamp(0.0, 1.0)
@@ -398,7 +398,7 @@ impl CorrectionControl {
         };
         let after = nf_correction::night_strength(self.night_volume);
         if self.night_amount <= 0.0 || (after - before).abs() < 1e-6 {
-            return;
+            return false;
         }
         self.sync_live_rate();
         let rebuilt = self
@@ -411,6 +411,9 @@ impl CorrectionControl {
             self.bank = bank;
             self.publish();
             self.refresh_headroom();
+            true
+        } else {
+            false
         }
     }
 

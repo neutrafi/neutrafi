@@ -324,13 +324,16 @@ pub async fn room_save_profile(
     // Apply the new profile's dedicated correction bands immediately only when
     // this save made it active.
     if saved.activated {
-        let mut control = state
-            .correction
-            .lock()
-            .map_err(|_| RoomCommandError::internal("correction state lock poisoned"))?;
-        control
-            .apply_profile(&saved.profile)
-            .map_err(|message| RoomCommandError::new("room.save.correction", message))?;
+        let snapshot = {
+            let mut control = state
+                .correction
+                .lock()
+                .map_err(|_| RoomCommandError::internal("correction state lock poisoned"))?;
+            control
+                .apply_profile(&saved.profile)
+                .map_err(|message| RoomCommandError::new("room.save.correction", message))?
+        };
+        crate::correction_commands::emit_correction(&app, &snapshot);
     }
     crate::tray::refresh(&app);
     Ok(saved)
