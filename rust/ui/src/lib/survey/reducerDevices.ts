@@ -26,38 +26,69 @@ function devicesLoaded(state: SurveyState, action: ActionOf<'devicesLoaded'>): S
         'No microphone inputs were found. Connect a measurement mic or interface and refresh.',
     }
   }
+  const verify = state.verify
   const current = devices.find((device) => device.uid === state.draft.setup.inputUid)
   const selected = current ?? devices.find((device) => device.isDefault) ?? devices[0]
   // Mid-survey, a chosen mic that vanished waits for the person; it is never swapped silently.
   const vanished =
     !current && state.draft.setup.inputUid !== '' && state.stepIndex > STEP_INDEX.setup
   const setup =
-    current || vanished
-      ? state.draft.setup
-      : {
+    verify
+      ? {
           ...state.draft.setup,
-          input: selected.name,
-          inputUid: selected.uid,
-          sampleRate: Math.round(selected.nominalSampleRate),
-          inputChannels: selected.inputChannels,
+          ...(current
+            ? {}
+            : {
+                input: selected.name,
+                inputUid: selected.uid,
+                sampleRate: Math.round(selected.nominalSampleRate),
+                inputChannels: selected.inputChannels,
+              }),
         }
+      : current || vanished
+        ? state.draft.setup
+        : {
+            ...state.draft.setup,
+            input: selected.name,
+            inputUid: selected.uid,
+            sampleRate: Math.round(selected.nominalSampleRate),
+            inputChannels: selected.inputChannels,
+          }
   // Mid-survey, a chosen output that vanished (or was replaced) waits for the person too.
   const outputVanished =
+    !verify &&
     !state.refine &&
     state.stepIndex > STEP_INDEX.setup &&
     setup.outputUid !== '' &&
     (action.outputUid ?? '') !== setup.outputUid
   const outputName =
     action.outputName ?? devices.find((device) => device.uid === action.outputUid)?.name
-  const outputSetup = outputVanished
-    ? setup
-    : {
+  const outputSetup = verify
+    ? {
         ...setup,
-        outputUid: action.outputUid || setup.outputUid,
-        output: action.outputUid ? (outputName ?? (setup.output || 'System output')) : setup.output,
-        outputChannels: action.outputChannels ?? setup.outputChannels,
-        outputPair: outputPairFor(setup, action.outputChannels ?? setup.outputChannels ?? 0),
+        ...(setup.outputUid
+          ? {}
+          : {
+              outputUid: action.outputUid || setup.outputUid,
+              output:
+                action.outputUid
+                  ? (outputName ?? (setup.output || 'System output'))
+                  : setup.output,
+              outputChannels: action.outputChannels ?? setup.outputChannels,
+              outputPair: setup.outputPair ?? 0,
+            }),
       }
+    : outputVanished
+      ? setup
+      : {
+          ...setup,
+          outputUid: action.outputUid || setup.outputUid,
+          output: action.outputUid
+            ? (outputName ?? (setup.output || 'System output'))
+            : setup.output,
+          outputChannels: action.outputChannels ?? setup.outputChannels,
+          outputPair: outputPairFor(setup, action.outputChannels ?? setup.outputChannels ?? 0),
+        }
   const loaded: SurveyState = {
     ...state,
     inputs: devices,

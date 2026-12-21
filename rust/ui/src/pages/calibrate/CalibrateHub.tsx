@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   AlertTriangle,
@@ -23,12 +23,14 @@ import { ProfileManagerSheet } from '@/components/ProfileManagerSheet'
 import { PairingSheet } from '@/components/remote/PairingSheet'
 import { ResponseCurve } from '@/components/ResponseCurve'
 import { hasUnresumableDraft, loadRefineRecord, loadSavedDraft } from '@/lib/survey'
+import { NO_DESIGN_INPUT_REASON, verifyBlockReason } from '@/pages/calibrate/verify/verifyReadiness'
+import * as api from '@/lib/api'
 import { defaultMic, loadMicLibrary } from '@/lib/micLibrary'
 import { HUB_IR_IMPORT, hubRoomModel, mockDraft } from '@/pages/calibrate/calibrateMock'
 import type { HubStateTone } from '@/pages/calibrate/calibrateMock'
 import { useHeadphoneProfiles } from '@/pages/calibrate/useHeadphoneProfiles'
 import { useHostPermissions } from '@/hooks/useHostPermissions'
-import { ROOM_MEASUREMENT_UNAVAILABLE } from '@/lib/measureApi'
+import { RoomUnavailableNote, StatePill, TextButton } from '@/pages/calibrate/HubParts'
 
 export type CalibrateRoute =
   | 'hub'
@@ -45,57 +47,6 @@ interface CalibrateHubProps {
   onNavigate: (route: CalibrateRoute) => void
   onDiscardDraft: () => Promise<void>
   revision?: number
-}
-
-/** Why room measurement is off here, and the imports that do work on this system. */
-function RoomUnavailableNote({ onNavigate }: { onNavigate: (route: CalibrateRoute) => void }) {
-  return (
-    <>
-      {ROOM_MEASUREMENT_UNAVAILABLE} On this system you can{' '}
-      <TextButton onClick={() => onNavigate('headphones')}>import a headphone profile</TextButton>,{' '}
-      <TextButton onClick={() => onNavigate('import-ir')}>import an impulse response</TextButton>,
-      or use EQ.
-    </>
-  )
-}
-
-/** Status pill tone (styles.css .nf-badge): status colours stay fixed, a draft uses the accent. */
-const STATE_TONES: Record<HubStateTone, string> = {
-  done: 'live',
-  partly: 'accent',
-  empty: 'neutral',
-  stale: 'warning',
-  draft: 'accent',
-}
-
-function StatePill({ tone, label }: { tone: HubStateTone; label: string }) {
-  return (
-    <span className="nf-badge !h-5 !gap-1.5 !px-2 !text-[10.5px]" data-tone={STATE_TONES[tone]}>
-      <span className="nf-badge-dot !h-1.5 !w-1.5" aria-hidden="true" />
-      {label}
-    </span>
-  )
-}
-
-/** Accent text button, used for secondary actions inside the rail cards. */
-function TextButton({
-  onClick,
-  children,
-  className = '',
-}: {
-  onClick: () => void
-  children: ReactNode
-  className?: string
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`text-[12px] font-semibold text-[var(--nf-accent-ink)] hover:underline ${className}`}
-    >
-      {children}
-    </button>
-  )
 }
 
 /**
@@ -132,7 +83,34 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
   const stale = measured && room.stale
   const curves = profile?.curves ?? null
   // Refine stays on the profile while its survey is kept.
-  const refinable = profile?.profileId ? loadRefineRecord(profile.profileId) !== null : false
+  const refineRecord = profile?.profileId ? loadRefineRecord(profile.profileId) : null
+  const refinable = refineRecord !== null
+  const baseVerifyBlocked = profile
+    ? verifyBlockReason(profile, refineRecord, canMeasure)
+    : null
+  const verifyProfileId = profile?.profileId ?? null
+  const [designInputMissing, setDesignInputMissing] = useState(false)
+  useEffect(() => {
+    let cancelled = false
+    if (!verifyProfileId || baseVerifyBlocked) {
+      setDesignInputMissing(false)
+      return
+    }
+    void api
+      .roomHasDesignInput(verifyProfileId)
+      .then((available) => {
+        if (!cancelled) setDesignInputMissing(!available)
+      })
+      .catch(() => {
+        // A profile that cannot be read is reported when the check opens.
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [baseVerifyBlocked, revision, verifyProfileId])
+  const verifyBlocked =
+    baseVerifyBlocked ??
+    (designInputMissing ? { code: 'no-design' as const, reason: NO_DESIGN_INPUT_REASON } : null)
 
   const subtitle = !measured
     ? canMeasure
@@ -438,8 +416,31 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
                       ? `Last check didn’t pass · ${profile.rmsDb.toFixed(1)} dB RMS`
                       : `${profile.rmsDb.toFixed(1)} dB RMS from a new seat`}
                   </p>
+                  {verifyBlocked && (
+                    <p
+                      id="hub-reverify-reason"
+                      data-testid="hub-reverify-reason"
+                      className="mt-0.5 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]"
+                    >
+                      {verifyBlocked.reason}{' '}
+                      <TextButton className="inline" onClick={() => onNavigate('survey')}>
+                        New measurement
+                      </TextButton>
+                    </p>
+                  )}
                 </div>
-                <TextButton onClick={() => onNavigate('verify')}>Re-verify</TextButton>
+                {verifyBlocked ? (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled
+                    aria-describedby="hub-reverify-reason"
+                  >
+                    Re-verify
+                  </Button>
+                ) : (
+                  <TextButton onClick={() => onNavigate('verify')}>Re-verify</TextButton>
+                )}
               </div>
             </section>
 

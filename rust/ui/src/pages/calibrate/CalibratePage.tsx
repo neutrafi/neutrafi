@@ -1,11 +1,14 @@
 import { deleteSurvey } from '@/lib/capturePersistence'
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { ArrowLeft } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { useHostPermissions } from '@/hooks/useHostPermissions'
 import { CalibrateHub, type CalibrateRoute } from '@/pages/calibrate/CalibrateHub'
 import { HeadphonesRoute } from '@/pages/calibrate/HeadphonesRoute'
 import { IrImportPage } from '@/pages/calibrate/IrImportPage'
 import { MicrophonePage } from '@/pages/calibrate/MicrophonePage'
 import { RoomSurvey } from '@/pages/calibrate/RoomSurvey'
-import { VerifyPage } from '@/pages/calibrate/VerifyPage'
+import { verifyBlockReason } from '@/pages/calibrate/verify/verifyReadiness'
 import {
   clearSavedDraft,
   loadRefineRecord,
@@ -97,6 +100,8 @@ export function CalibratePage({
   const [revision, setRevision] = useState(0)
   /** Bumped by Refine on All set, so a refine of a refine opens a fresh survey. */
   const [surveyRun, setSurveyRun] = useState(0)
+  const host = useHostPermissions()
+  const measurementAvailable = host?.liveCorrection !== false
 
   useEffect(() => {
     const onPopState = () => setLocation(viewFromLocation())
@@ -105,7 +110,7 @@ export function CalibratePage({
   }, [])
 
   useEffect(() => {
-    onImmersiveChange?.(location.view === 'survey')
+    onImmersiveChange?.(location.view === 'survey' || location.view === 'verify')
     return () => onImmersiveChange?.(false)
   }, [location.view, onImmersiveChange])
 
@@ -160,8 +165,42 @@ export function CalibratePage({
         return <MicrophonePage onBack={() => navigate('hub')} />
       case 'import-ir':
         return <IrImportPage onBack={() => navigate('hub')} />
-      case 'verify':
-        return <VerifyPage onBack={() => navigate('hub')} />
+      case 'verify': {
+        const profile = loadRoomProfile()
+        const record = profile?.profileId ? loadRefineRecord(profile.profileId) : null
+        const block = verifyBlockReason(profile, record, measurementAvailable)
+        const profileId = profile?.profileId
+        if (block || !profile || !record || !profileId) {
+          return (
+            <div className="nf-page">
+              <Button variant="secondary" size="sm" onClick={() => navigate('hub')}>
+                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                Calibrate
+              </Button>
+              <div className="mt-2">
+                <h1 className="text-[28px] font-semibold leading-9 tracking-[-0.03em]">Verify</h1>
+                <p className="mt-1 max-w-[72ch] text-[13px] leading-5 text-[var(--nf-color-text-secondary)]">
+                  {block?.reason ?? 'This saved room cannot be checked.'}
+                </p>
+              </div>
+              <Button className="mt-4" size="sm" onClick={() => navigate('survey')}>
+                New measurement
+              </Button>
+            </div>
+          )
+        }
+        return (
+          <RoomSurvey
+            key={`verify-${profileId}-${surveyRun}`}
+            mode="verify"
+            initialDraft={record.draft}
+            verify={{ profileId, profile }}
+            onExit={() => navigate('hub')}
+            onComplete={() => navigate('hub')}
+            onMeasureAgain={() => navigate('survey')}
+          />
+        )
+      }
       case 'headphones':
         return (
           <HeadphonesRoute
@@ -192,6 +231,7 @@ export function CalibratePage({
     location.refine,
     location.resume,
     location.view,
+    measurementAvailable,
     navigate,
     onMakeActive,
     onSaveAsProfile,

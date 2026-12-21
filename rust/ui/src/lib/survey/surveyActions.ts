@@ -27,6 +27,7 @@ import type {
 
 export type SurveyAction =
   | { type: 'start' }
+  | { type: 'verifyStart'; draft: SurveyDraft; profileId: string }
   | { type: 'resume'; draft?: SurveyDraft | null }
   | {
       type: 'refine'

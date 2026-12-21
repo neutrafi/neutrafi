@@ -111,6 +111,10 @@ export const restoreProfileVersion = (
   version: 'previous' | 'refined',
 ): Promise<Profile> => call<Profile>('room_restore_profile', { profileId, version })
 
+/** Whether a saved room profile still has the design input a check needs. */
+export const roomHasDesignInput = (profileId: string): Promise<boolean> =>
+  call<boolean>('room_has_design_input', { profileId })
+
 /** Write a stored profile to a file chosen in the Save panel. */
 export const profileExport = (id: string, path: string): Promise<void> =>
   call<void>('profile_export', { id, path })

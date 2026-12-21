@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { ChevronLeft, CircleAlert, Smartphone, X } from 'lucide-react'
+import { ChevronLeft } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { AccessibleDialog } from '@/components/apps/AccessibleDialog'
 import { StepRail } from '@/components/calibrate/StepRail'
@@ -10,6 +10,7 @@ import {
   canContinue,
   continueHint,
   loadSavedDraft,
+  type SavedRoomProfile,
   type SurveyDraft,
   type SurveyEngine,
 } from '@/lib/survey'
@@ -25,6 +26,13 @@ import {
   stepHeading,
 } from '@/pages/calibrate/SurveySteps'
 import { SurveyPhases } from '@/pages/calibrate/SurveyPhases'
+import { VerifyCheckStep } from '@/pages/calibrate/verify/VerifyCheckStep'
+import { VerifySetupBody } from '@/pages/calibrate/verify/VerifySetupBody'
+import { useVerifyCheck } from '@/pages/calibrate/verify/useVerifyCheck'
+import type { VerifySetupIssue } from '@/pages/calibrate/verify/VerifyCheckStep'
+import { SurveyNotices } from '@/pages/calibrate/SurveyNotices'
+import { SurveyPhoneTile } from '@/pages/calibrate/SurveyPhoneTile'
+import { VerifyExitDialog } from '@/pages/calibrate/verify/VerifyExitDialog'
 import { cn } from '@/lib/utils'
 import { LiveTrackingProvider, useLiveTrackingSession } from '@/hooks/useLiveTracking'
 import { followPhone, usePhoneSurveySession } from '@/hooks/usePhoneSurveySession'
@@ -45,14 +53,18 @@ import {
 } from '@/lib/remoteView'
 
 interface RoomSurveyProps {
-  mode: 'new' | 'resume' | 'demo' | 'refine'
+  mode: 'new' | 'resume' | 'demo' | 'refine' | 'verify'
   initialDraft?: SurveyDraft | null
   /** Refine mode: the saved profile `initialDraft` adds spots to. */
   refine?: { profileId: string; seatAnchor?: { xM: number; yM: number } | null }
+  /** Verify mode: the saved room profile and the survey it kept. */
+  verify?: { profileId: string; profile: SavedRoomProfile }
   onExit: (keepDraft: boolean) => void
   onComplete: () => void
   /** All set: reopen this survey to add spots to the profile it saved. */
   onRefine?: () => void
+  /** Verify: start a new measurement instead of checking this room. */
+  onMeasureAgain?: () => void
 }
 
 /**
@@ -64,24 +76,37 @@ export function RoomSurvey({
   mode,
   initialDraft,
   refine,
+  verify,
   onExit,
   onComplete,
   onRefine,
+  onMeasureAgain,
 }: RoomSurveyProps) {
+  const verifyMode = mode === 'verify'
+  const [verifyStep, setVerifyStep] = useState<'setup' | 'check'>('setup')
   const [engine] = useState<SurveyEngine>(() =>
     createSurveyEngine({
       tickMs: 45,
       ticks: 8,
+      persist: !verifyMode,
       initialDraft:
         mode === 'resume'
           ? (initialDraft ?? loadSavedDraft())
           : mode === 'refine'
             ? (initialDraft ?? null)
-            : null,
+            : mode === 'verify'
+              ? (initialDraft ?? null)
+              : null,
       refine: mode === 'refine' ? refine : undefined,
+      verify: verifyMode && verify ? { profileId: verify.profileId } : undefined,
     }),
   )
   const state = useSyncExternalStore(engine.subscribe, engine.getState, engine.getState)
+  const verifyCheck = useVerifyCheck({
+    profileId: verify?.profileId ?? '',
+    draft: state.draft,
+    enabled: verifyMode,
+  })
   const host = useHostPermissions()
   const measurementAvailable = host?.roomMeasurement !== false
   const tracking = useLiveTrackingSession(
@@ -91,7 +116,7 @@ export function RoomSurvey({
     wiredMic(state),
   )
   // The paired phone follows each step; Listen and Apply publish their own view.
-  const remoteOn = remoteFollows(state)
+  const remoteOn = remoteFollows(state) && !verifyMode
   const { catalog } = useRoomTargetCatalog()
   const savedTargets = useActiveSavedTargets()
   usePublishRemoteView(surveyRemoteView(state, tracking, catalog, savedTargets), remoteOn)
@@ -102,7 +127,6 @@ export function RoomSurvey({
   useClearRemoteViewOnExit(remoteOn)
   const startedRef = useRef(false)
   const headingRef = useRef<HTMLHeadingElement>(null)
-  const shownStepRef = useRef(state.stepIndex)
   const completedRef = useRef(false)
   const [cancelOpen, setCancelOpen] = useState(false)
   // Phone calibration takes on Setup are lost when Setup is left, so leaving asks first.
@@ -153,7 +177,8 @@ export function RoomSurvey({
   useEffect(() => {
     if (startedRef.current) return
     startedRef.current = true
-    if (mode === 'demo') void engine.startDemo()
+    if (verifyMode) engine.startVerify()
+    else if (mode === 'demo') void engine.startDemo()
     else if (mode === 'resume') engine.resumeSurvey()
     else if (mode === 'refine') engine.refineSurvey()
     else {
@@ -189,6 +214,21 @@ export function RoomSurvey({
     mode === 'demo' || state.demo === true || state.draft.name === 'Demo room (simulated)'
   const phoneMic = state.draft.setup.micSource === 'phone'
   const pair = state.draft.setup.outputPair ?? 0
+  const verifySetupIssue: VerifySetupIssue | null =
+    verifyMode && verifyStep === 'check'
+      ? phoneMic && state.phone !== 'paired'
+        ? {
+            reason: 'Pair the phone before checking.',
+            action: 'Pair phone',
+            run: () => setPhoneOpen(true),
+          }
+        : (() => {
+            const hint = continueHint(state, measurementAvailable)
+            return hint
+              ? { reason: hint, action: 'Back to setup', run: () => setVerifyStep('setup') }
+              : null
+          })()
+      : null
   const phoneSessionError = usePhoneSurveySession(
     phoneMic && state.status === 'active',
     state.status === 'finished',
@@ -200,7 +240,9 @@ export function RoomSurvey({
     },
     (status) => {
       const phone = followPhone(engine, status)
-      const pastSetup = engine.getState().stepIndex > STEP_INDEX.setup
+      const pastSetup = verifyMode
+        ? verifyStep === 'check'
+        : engine.getState().stepIndex > STEP_INDEX.setup
       if (phone === 'none-yet' && pastSetup && !phoneAutoRef.current) {
         phoneAutoRef.current = true
         setPhoneOpen(true)
@@ -208,6 +250,13 @@ export function RoomSurvey({
     },
     resumeRef,
   )
+  useEffect(() => {
+    if (!verifyMode || verifyStep !== 'check' || !phoneMic || state.status !== 'active') return
+    if (state.phone !== 'paired' && !phoneAutoRef.current) {
+      phoneAutoRef.current = true
+      setPhoneOpen(true)
+    }
+  }, [phoneMic, state.phone, state.status, verifyMode, verifyStep])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -225,22 +274,94 @@ export function RoomSurvey({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [cancelOpen, engine, takesUnsaved])
   // Each step's heading takes focus so a keyboard or screen-reader user hears the change.
+  const shownHeadingRef = useRef(state.stepIndex)
   useEffect(() => {
-    if (shownStepRef.current === state.stepIndex) return
-    shownStepRef.current = state.stepIndex
+    const step = verifyMode ? (verifyStep === 'check' ? 1 : 0) : state.stepIndex
+    if (shownHeadingRef.current === step) return
+    shownHeadingRef.current = step
     headingRef.current?.focus()
-  }, [state.stepIndex])
+  }, [state.stepIndex, verifyMode, verifyStep])
 
   // The counter walks the 10 v2 steps, so a skipped step (Levels on a phone)
   // keeps its number and the rail agrees with the header.
-  const stepNumber = state.stepIndex + 1
-  const heading = stepHeading(state)
-  const primary = primaryAction(state, tracking.running && tracking.grille !== null)
+  const stepNumber = verifyMode ? (verifyStep === 'setup' ? 1 : 2) : state.stepIndex + 1
+  const totalSteps = verifyMode ? 2 : SURVEY_STEPS.length
+  const heading = verifyMode
+    ? verifyStep === 'setup'
+      ? 'Confirm your setup'
+      : 'Check at your seat'
+    : stepHeading(state)
+  const verifyPrimary =
+    verifyStep === 'setup'
+      ? {
+          label: 'Continue',
+          disabled:
+            state.busy !== null || !canContinue(state) || !measurementAvailable,
+          action: 'verify-next' as const,
+          hint: continueHint(state, measurementAvailable),
+        }
+      : verifyCheck.busy
+        ? {
+            label: 'Checking…',
+            disabled: true,
+            action: 'verify-busy' as const,
+            hint: 'Hold the mic at your main seat.',
+          }
+        : verifyCheck.result
+          ? { label: 'Done', disabled: false, action: 'verify-done' as const, hint: null }
+          : verifySetupIssue
+            ? {
+                label: 'Check',
+                disabled: true,
+                action: 'verify-run' as const,
+                hint: verifySetupIssue.reason,
+              }
+            : verifyCheck.blockersLoaded && verifyCheck.blockers.length > 0
+              ? {
+                  label: 'Check',
+                  disabled: true,
+                  action: 'verify-run' as const,
+                  hint: verifyCheck.blockers[0].text,
+                }
+              : {
+                  label: verifyCheck.error ? 'Check again' : 'Check',
+                  disabled: !verifyCheck.blockersLoaded,
+                  action: 'verify-run' as const,
+                  hint: null,
+                }
+  const primary = verifyMode
+    ? verifyPrimary
+    : primaryAction(state, tracking.running && tracking.grille !== null)
   const hint = continueHint(state, measurementAvailable)
-  const phoneTile = phoneMic && state.stepIndex > STEP_INDEX.setup && state.status === 'active'
+  const footerHint = verifyMode
+    ? (primary.hint ??
+      (verifyStep === 'setup'
+        ? 'Nothing is saved during this check.'
+        : verifyCheck.busy
+          ? 'Do not move the mic.'
+          : verifyCheck.result
+            ? 'The saved room was updated.'
+            : verifyCheck.error ?? 'Nothing is saved during this check.'))
+    : (primary.hint ?? hint ?? footerNote(state))
+  const phoneTile =
+    phoneMic &&
+    (verifyMode ? verifyStep === 'check' : state.stepIndex > STEP_INDEX.setup) &&
+    state.status === 'active'
 
   const runPrimary = () => {
     switch (primary.action) {
+      case 'verify-next':
+        setVerifyStep('check')
+        return
+      case 'verify-run':
+        void verifyCheck.run()
+        return
+      case 'verify-done':
+        engine.exitSurvey(false)
+        onExit(true)
+        return
+      case 'verify-busy':
+        return
       case 'capture':
         void engine.capturePoint()
         return
@@ -272,52 +393,63 @@ export function RoomSurvey({
           Exit measurement
         </Button>
         <div className="min-w-0">
-          <p className="text-[13px] font-semibold leading-[18px]">Speaker &amp; room measurement</p>
+          <p className="text-[13px] font-semibold leading-[18px]">
+            {verifyMode ? 'Verify at your seat' : 'Speaker & room measurement'}
+          </p>
           <p className="text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
-            {state.draft.name} · {state.draft.seat} · {SURVEY_AREAS[state.draft.area].label}
+            {verifyMode
+              ? `${verify?.profile.name ?? 'Saved room'} · ${verifyStep === 'setup' ? 'Setup' : 'Check'}`
+              : `${state.draft.name} · ${state.draft.seat} · ${SURVEY_AREAS[state.draft.area].label}`}
           </p>
         </div>
         <div className="ml-auto flex items-center gap-2.5">
           <span
             className="nf-badge !text-[11px]"
-            data-tone={state.draftSaveFailed ? 'warning' : undefined}
+            data-tone={!verifyMode && state.draftSaveFailed ? 'warning' : undefined}
             role="status"
           >
             <span className="nf-badge-dot" aria-hidden="true" />
-            {state.draftSaveFailed ? 'Draft not saved' : 'Draft saved'}
+            {verifyMode
+              ? 'Nothing saved'
+              : state.draftSaveFailed
+                ? 'Draft not saved'
+                : 'Draft saved'}
           </span>
           <span className="nf-meta">
-            Step {stepNumber} of {SURVEY_STEPS.length}
+            Step {stepNumber} of {totalSteps}
           </span>
         </div>
       </div>
 
-      <div className="nf-card mx-5 mt-3 space-y-1.5 px-4 py-2.5">
-        <SurveyPhases stepIndex={state.stepIndex} />
-        <StepRail
-          currentIndex={state.stepIndex}
-          maxVisitedIndex={state.stepIndex}
-          onSelect={(index) => leaveStep(() => engine.goToStep(index))}
-          busy={state.busy !== null}
-        />
-      </div>
+      {verifyMode ? (
+        <div className="nf-card mx-5 mt-3 px-4 py-2.5">
+          <p className="text-[12px] text-[var(--nf-color-text-secondary)]">
+            {verifyStep === 'setup'
+              ? 'Setup · confirm the mic and output from the saved measurement'
+              : 'Check · one sweep at your seat against the saved filter'}
+          </p>
+        </div>
+      ) : (
+        <div className="nf-card mx-5 mt-3 space-y-1.5 px-4 py-2.5">
+          <SurveyPhases stepIndex={state.stepIndex} />
+          <StepRail
+            currentIndex={state.stepIndex}
+            maxVisitedIndex={state.stepIndex}
+            onSelect={(index) => leaveStep(() => engine.goToStep(index))}
+            busy={state.busy !== null}
+          />
+        </div>
+      )}
 
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
         <div className="mx-auto w-full max-w-[1120px]">
-          {phoneNotice ? (
-            <p
-              role="status"
-              data-testid="phone-resume-notice"
-              data-tone={phoneNotice.tone}
-              className="nf-notice mb-4 px-3.5 py-2.5 text-[12px] leading-[18px]"
-            >
-              {phoneNotice.text}
-            </p>
-          ) : null}
+          <SurveyNotices state={state} engine={engine} phoneNotice={phoneNotice} />
           <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
             <div>
               <p className="nf-eyebrow">
-                {state.accepted ? 'Done' : `Step ${stepNumber} of ${SURVEY_STEPS.length}`}
+                {state.accepted && !verifyMode
+                  ? 'Done'
+                  : `Step ${stepNumber} of ${totalSteps}`}
               </p>
               <h1
                 ref={headingRef}
@@ -327,133 +459,55 @@ export function RoomSurvey({
                 {heading}
               </h1>
             </div>
-            <span className="nf-meta">{stepContext(state)}</span>
+            <span className="nf-meta">
+              {verifyMode
+                ? verifyStep === 'setup'
+                  ? (verify?.profile.name ?? 'Saved room')
+                  : 'One sweep at the seat'
+                : stepContext(state)}
+            </span>
           </div>
 
-          {state.pendingInput && (
-            <div
-              role="alert"
-              data-tone="warning"
-              className="nf-notice mb-4 flex flex-wrap items-center gap-2.5 px-3.5 py-2.5"
-            >
-              <p className="flex-1 text-[12px] leading-[18px]">
-                {state.pendingInput.from} is no longer connected. Neutrafi would measure with{' '}
-                {state.pendingInput.to.name} instead. Measuring is paused until you confirm.
-              </p>
-              <Button size="sm" onClick={() => engine.setInput(state.pendingInput!.to.uid)}>
-                Use {state.pendingInput.to.name}
-              </Button>
-              <Button variant="ghost" size="sm" onClick={() => engine.keepInputWaiting()}>
-                Keep {state.pendingInput.from}
-              </Button>
-            </div>
-          )}
-          {state.pendingOutput && (
-            <div
-              role="alert"
-              data-tone="warning"
-              className="nf-notice mb-4 flex flex-wrap items-center gap-2.5 px-3.5 py-2.5"
-            >
-              <p className="flex-1 text-[12px] leading-[18px]">
-                {state.pendingOutput.from} is no longer the output. Neutrafi would measure with{' '}
-                {state.pendingOutput.to.name || 'the new output'} instead. Measuring is paused until
-                you confirm.
-              </p>
-              <Button size="sm" onClick={() => engine.confirmOutput()}>
-                Use {state.pendingOutput.to.name || 'the new output'}
-              </Button>
-              <Button variant="ghost" size="sm" onClick={() => engine.keepOutputWaiting()}>
-                Keep {state.pendingOutput.from}
-              </Button>
-            </div>
-          )}
-          {state.error && (
-            <div
-              role="alert"
-              data-tone="warning"
-              className="nf-notice mb-4 flex items-start gap-2.5 px-3.5 py-2.5"
-            >
-              <CircleAlert
-                className="mt-0.5 h-4 w-4 shrink-0 text-[var(--nf-color-feedback-warning)]"
-                aria-hidden="true"
+          {verifyMode ? (
+            verifyStep === 'setup' ? (
+              <VerifySetupBody
+                state={state}
+                engine={engine}
+                measurementAvailable={measurementAvailable}
+                onPhoneTakesChange={setTakesUnsaved}
               />
-              <div className="min-w-0 flex-1">
-                <p className="text-[12px] leading-[18px]">{state.error}</p>
-                {state.errorDetail?.message === state.error && (
-                  <details className="mt-1 text-[11px] leading-4">
-                    <summary className="cursor-pointer select-none font-medium">Details</summary>
-                    <p className="mt-1 break-words font-mono">{state.errorDetail.raw}</p>
-                  </details>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={() => engine.dismissError()}
-                aria-label="Dismiss message"
-                className="-m-1 rounded-full p-1 text-[var(--nf-color-text-secondary)] hover:bg-[var(--nf-color-action-ghost-bg-hover)] hover:text-foreground"
-              >
-                <X className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            </div>
+            ) : (
+              <VerifyCheckStep
+                draft={state.draft}
+                check={verifyCheck}
+                setupIssue={verifySetupIssue}
+                onMeasureAgain={() => {
+                  engine.exitSurvey(false)
+                  if (onMeasureAgain) onMeasureAgain()
+                  else onExit(false)
+                }}
+              />
+            )
+          ) : (
+            <LiveTrackingProvider value={tracking}>
+              <SurveyStepBody
+                state={state}
+                engine={engine}
+                onCancel={requestExit}
+                onRefine={onRefine}
+                onPairPhone={() => setPhoneOpen(true)}
+                measurementAvailable={measurementAvailable}
+                onPhoneTakesChange={setTakesUnsaved}
+              />
+            </LiveTrackingProvider>
           )}
-
-          <LiveTrackingProvider value={tracking}>
-            <SurveyStepBody
-              state={state}
-              engine={engine}
-              onCancel={requestExit}
-              onRefine={onRefine}
-              onPairPhone={() => setPhoneOpen(true)}
-              measurementAvailable={measurementAvailable}
-              onPhoneTakesChange={setTakesUnsaved}
-            />
-          </LiveTrackingProvider>
 
           {phoneTile && (
-            <div className="mt-4 space-y-2">
-              <div
-                className="nf-tile flex flex-wrap items-center justify-between gap-3 px-4 py-3"
-                data-testid="phone-mic-status"
-                data-state={state.phone}
-              >
-                <div className="flex items-center gap-3">
-                  <Smartphone
-                    className={cn(
-                      'h-4 w-4 shrink-0',
-                      state.phone === 'failed'
-                        ? 'text-[var(--nf-color-feedback-warning)]'
-                        : 'text-[var(--nf-color-text-secondary)]',
-                    )}
-                    aria-hidden="true"
-                  />
-                  <div role="status">
-                    <p className="text-[12px] font-medium">
-                      {phoneSessionError
-                        ? 'Phone measurement not started'
-                        : state.phone === 'paired'
-                          ? 'Phone connected'
-                          : state.phone === 'failed'
-                            ? 'Phone disconnected'
-                            : 'Waiting for your phone'}
-                    </p>
-                    <p className="text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
-                      {phoneSessionError ??
-                        (state.phone === 'paired'
-                          ? 'The phone is the measurement microphone. Local network only.'
-                          : state.phone === 'failed'
-                            ? 'Measured spots are saved. Open Neutrafi Remote on the phone to rejoin; measuring continues when it is back.'
-                            : 'A paired phone joins from Neutrafi Remote. A new phone needs the code.')}
-                    </p>
-                  </div>
-                </div>
-                {state.phone !== 'paired' ? (
-                  <Button variant="secondary" size="sm" onClick={() => setPhoneOpen(true)}>
-                    <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
-                    Pair phone
-                  </Button>
-                ) : null}
-              </div>
-            </div>
+            <SurveyPhoneTile
+              state={state}
+              phoneSessionError={phoneSessionError}
+              onPair={() => setPhoneOpen(true)}
+            />
           )}
         </div>
       </div>
@@ -463,8 +517,19 @@ export function RoomSurvey({
           <Button
             variant="secondary"
             size="sm"
-            onClick={() => leaveStep(() => engine.back())}
-            disabled={state.stepIndex === 0 || state.busy !== null || state.accepted === true}
+            onClick={() => {
+              if (verifyMode) {
+                if (verifyStep === 'check') {
+                  verifyCheck.cancel()
+                  setVerifyStep('setup')
+                }
+              } else leaveStep(() => engine.back())
+            }}
+            disabled={
+              verifyMode
+                ? verifyStep === 'setup' || verifyCheck.busy
+                : state.stepIndex === 0 || state.busy !== null || state.accepted === true
+            }
           >
             Back
           </Button>
@@ -472,19 +537,22 @@ export function RoomSurvey({
             className={cn(
               'mx-2 hidden min-w-0 flex-1 text-[11px] leading-4 sm:block',
               // Busy is progress, not a problem: only blockers read in the warning tone.
-              state.busy === null && (primary.hint || hint)
+              (verifyMode
+                ? Boolean(primary.hint) || Boolean(verifySetupIssue)
+                : state.busy === null && Boolean(primary.hint || hint)) &&
+                (verifyMode ? !verifyCheck.busy && !verifyCheck.result : true)
                 ? 'text-[var(--nf-color-feedback-warning)]'
                 : 'text-[var(--nf-color-text-tertiary)]',
             )}
           >
-            {primary.hint ?? hint ?? footerNote(state)}
+            {footerHint}
           </p>
           <Button
             size="sm"
             onClick={runPrimary}
             disabled={
               primary.disabled ||
-              (primary.action === 'next' && !canContinue(state)) ||
+              (!verifyMode && primary.action === 'next' && !canContinue(state)) ||
               (!measurementAvailable && state.stepIndex <= STEP_INDEX.measure)
             }
             data-testid="survey-primary"
@@ -531,47 +599,58 @@ export function RoomSurvey({
           }
         />
       )}
-      {cancelOpen && (
-        <AccessibleDialog
-          title="Exit this measurement?"
-          description={
-            demo
-              ? 'Nothing is playing in the demo room. You can keep the draft and continue later, or discard the points collected so far.'
-              : 'The sweep stops, the device is released and playback returns. You can keep the draft and continue later, or discard the points collected so far.'
-          }
-          onClose={() => setCancelOpen(false)}
-          widthClass="max-w-[460px]"
-          footer={
-            <>
-              <Button variant="ghost" size="sm" onClick={() => setCancelOpen(false)}>
-                Cancel
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => {
-                  setCancelOpen(false)
-                  engine.exitSurvey(true)
-                  onExit(true)
-                }}
-              >
-                Keep draft and exit
-              </Button>
-              <Button
-                variant="destructive"
-                size="sm"
-                onClick={() => {
-                  setCancelOpen(false)
-                  engine.exitSurvey(false)
-                  onExit(false)
-                }}
-              >
-                Discard and exit
-              </Button>
-            </>
-          }
-        />
-      )}
+      {cancelOpen &&
+        (verifyMode ? (
+          <VerifyExitDialog
+            onClose={() => setCancelOpen(false)}
+            onExit={() => {
+              setCancelOpen(false)
+              verifyCheck.cancel()
+              engine.exitSurvey(false)
+              onExit(true)
+            }}
+          />
+        ) : (
+          <AccessibleDialog
+            title="Exit this measurement?"
+            description={
+              demo
+                ? 'Nothing is playing in the demo room. You can keep the draft and continue later, or discard the points collected so far.'
+                : 'The sweep stops, the device is released and playback returns. You can keep the draft and continue later, or discard the points collected so far.'
+            }
+            onClose={() => setCancelOpen(false)}
+            widthClass="max-w-[460px]"
+            footer={
+              <>
+                <Button variant="ghost" size="sm" onClick={() => setCancelOpen(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setCancelOpen(false)
+                    engine.exitSurvey(true)
+                    onExit(true)
+                  }}
+                >
+                  Keep draft and exit
+                </Button>
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  onClick={() => {
+                    setCancelOpen(false)
+                    engine.exitSurvey(false)
+                    onExit(false)
+                  }}
+                >
+                  Discard and exit
+                </Button>
+              </>
+            }
+          />
+        ))}
     </div>
   )
 }

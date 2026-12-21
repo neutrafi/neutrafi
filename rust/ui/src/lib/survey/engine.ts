@@ -45,10 +45,8 @@ import { releaseAddedSpots } from './refineDiscard'
 import type { SurveyAction } from './reducer'
 import type { SimulatedBusy, SurveyEngineOptions } from './engineTypes'
 import { SIMULATED_RUNS } from './engineTypes'
-
 /** Capture errors that mean the audio device went away mid-survey. */
 const DEVICE_GONE_CODES = new Set(['measure.core_audio', 'measure.backend'])
-
 /**
  * Deterministic mock implementation. Every simulated run advances a progress
  * value on a timer, then resolves into the same state the real engine will
@@ -65,7 +63,6 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
   let levelTimer: ReturnType<typeof setInterval> | null = null
   /** Captured IRs stay in memory: never persisted and never rendered raw. */
   const captures = new Map<string, SurveyCapture>()
-
   const emit = () => {
     for (const listener of listeners) listener(state)
   }
@@ -77,7 +74,7 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
     if (!persist) return
     // A refine, or a survey kept for refining, is never a draft to resume: the
     // hub's Discard would free the captures its refine record still needs.
-    if (state.refine || state.accepted) return
+    if (state.refine || state.accepted || state.verify) return
     if (state.status === 'active') draftSaveFailed = !writeJson(DRAFT_STORAGE_KEY, state.draft)
   }
   const commit = (action: SurveyAction) => {
@@ -355,6 +352,15 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
       commit({ type: 'resume', draft: options.initialDraft ?? loadSavedDraft() })
       restoreCaptures()
     },
+    startVerify() {
+      clearTimer()
+      captures.clear()
+      commit({
+        type: 'verifyStart',
+        draft: options.initialDraft ?? createDraft(),
+        profileId: options.verify?.profileId ?? '',
+      })
+    },
     refineSurvey() {
       const draft = options.initialDraft
       if (!options.refine || !draft) return
@@ -463,6 +469,12 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
       clearTimer()
       if (state.busy === 'capture' || state.busy === 'level' || state.busy === 'verify') {
         void providers?.cancelCapture?.(state.draft).catch(() => undefined)
+      }
+      if (state.verify) {
+        // A check never owns the saved draft, refine record or recordings.
+        captures.clear()
+        commit({ type: 'exit', keepDraft: false })
+        return
       }
       const refine = state.refine
       if (refine) {

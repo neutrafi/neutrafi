@@ -72,6 +72,7 @@ export function createInitialState(draft: SurveyDraft = createDraft()): SurveySt
     verification: null,
     verificationOutcome: 'pass',
     savedProfile: null,
+    verify: null,
     lastCapture: null,
     error: null,
     // The browser preview starts usable; the desktop shell waits for the real

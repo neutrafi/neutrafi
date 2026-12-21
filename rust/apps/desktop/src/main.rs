@@ -326,6 +326,7 @@ fn run_gui(hidden: bool) {
             room_commands::room_save_profile,
             room_commands::room_redesign,
             room_commands::room_apply_target,
+            room_commands::room_has_design_input,
             room_commands::room_restore_profile,
             room_commands::room_mic_import,
             room_commands::room_phone_transfer,

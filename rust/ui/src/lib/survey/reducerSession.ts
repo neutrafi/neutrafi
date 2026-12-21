@@ -14,6 +14,20 @@ function startSurvey(): SurveyState {
   }
 }
 
+function verifyStart(
+  _state: SurveyState,
+  action: ActionOf<'verifyStart'>,
+): SurveyState {
+  const initial = createInitialState(action.draft)
+  return {
+    ...initial,
+    status: 'active',
+    stepIndex: STEP_INDEX.setup,
+    verify: { profileId: action.profileId },
+    draft: { ...initial.draft, step: 'setup' },
+  }
+}
+
 function resumeSurvey(_state: SurveyState, action: ActionOf<'resume'>): SurveyState {
   const initial = createInitialState(action.draft ?? createDraft())
   const stepIndex = resumeStepIndex(initial.draft)
@@ -125,6 +139,7 @@ function dismissError(state: SurveyState): SurveyState {
 
 export const sessionActions: ActionGroup<
   | 'start'
+  | 'verifyStart'
   | 'resume'
   | 'refine'
   | 'restored'
@@ -135,6 +150,7 @@ export const sessionActions: ActionGroup<
   | 'dismissError'
 > = {
   start: startSurvey,
+  verifyStart,
   resume: resumeSurvey,
   refine: refineSurvey,
   restored: applyRestored,

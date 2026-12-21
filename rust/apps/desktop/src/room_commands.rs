@@ -152,9 +152,12 @@ use persist::slug;
 use persist::write_capture_measurements;
 use persist::write_ir_sidecar;
 pub use redesign::__cmd__room_apply_target;
+pub use redesign::__cmd__room_has_design_input;
 pub use redesign::__cmd__room_redesign;
 pub use redesign::__tauri_command_name_room_apply_target;
+pub use redesign::__tauri_command_name_room_has_design_input;
 pub use redesign::__tauri_command_name_room_redesign;
+pub use redesign::room_has_design_input;
 #[cfg(test)]
 use redesign::apply_target_blocking;
 #[cfg(test)]

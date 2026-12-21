@@ -1,14 +1,12 @@
-import { Panel, KV, Hint, ProgressBar, SeriesLegend, type StepProps } from './shared'
+import { Panel, KV, Hint, ProgressBar, type StepProps } from './shared'
+import { SeatVerification } from './SeatVerification'
 import { useEffect, useRef, useState } from 'react'
-import { AlertTriangle, Check, CircleAlert, Loader2, Plus } from 'lucide-react'
-import { ResponseCurve } from '@/components/ResponseCurve'
+import { Check, Loader2, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   activePoints,
   isDemoSurvey,
-  curveSummary,
   loadRefineRecord,
-  mockRoomCurve,
   type SurveyState,
   type VerificationResult,
 } from '@/lib/survey'
@@ -34,8 +32,6 @@ import {
 /* ------------------------------------------------------------------ */
 /* Step 10 — Apply: save, activate and check at the seat, then All set */
 /* ------------------------------------------------------------------ */
-
-const GRID = 'grid gap-4 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.4fr)]'
 
 type WorsePick = 'keep' | 'use'
 
@@ -148,68 +144,37 @@ export function ApplyStep({ state, engine, onRefine }: StepProps & { onRefine?: 
   }
 
   const result = state.verification
-  const outcome = seatOutcome(phase, result ?? { rmsBeforeDb: 0, rmsAfterDb: 0 })
-  const Icon =
-    outcome.tone === 'live' ? Check : outcome.tone === 'warning' ? AlertTriangle : CircleAlert
+  if (!result) return <Applying state={state} phase={phase} />
+  const outcome = seatOutcome(phase, result)
   return (
-    <div className={GRID}>
-      <Panel title="Result">
-        <div data-testid="verification-outcome">
-          <span className="nf-badge" data-tone={outcome.tone}>
-            <Icon className="h-3 w-3" aria-hidden="true" />
-            {outcome.pill}
-          </span>
-          {phase === 'verified' ? (
-            <p className="mt-2 flex flex-wrap items-baseline gap-1.5">
-              <span className="font-display text-[28px] font-semibold leading-8 tabular-nums">
-                {result ? `${result.rmsAfterDb.toFixed(1)} dB` : '—'}
-              </span>
-              <span className="text-[11px] text-[var(--nf-color-text-secondary)]">
-                from target at your seat
-              </span>
-            </p>
-          ) : (
-            <>
-              <h3 className="mt-2 text-[13px] font-semibold leading-5">{outcome.title}</h3>
-              <p className="mt-1 text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
-                {outcome.body}
-              </p>
-            </>
-          )}
+    <SeatVerification
+      draft={state.draft}
+      verification={result}
+      phase={phase}
+      outcome={outcome}
+      rows={[
+        { label: 'Before', value: `${result.rmsBeforeDb.toFixed(1)} dB` },
+        { label: 'After', value: `${result.rmsAfterDb.toFixed(1)} dB` },
+        { label: 'Saved to', value: state.draft.name || 'Studio room' },
+      ]}
+      note={result.curves ? 'Measured at the seat with the new filter on.' : undefined}
+    >
+      {phase === 'worse' && (
+        <div className="mt-3 space-y-2" role="radiogroup" aria-label="Which filter to keep">
+          <WorseChoice
+            checked={worsePick !== 'use'}
+            label="Keep previous filter"
+            note="Recommended"
+            onSelect={() => chooseWorse('keep')}
+          />
+          <WorseChoice
+            checked={worsePick === 'use'}
+            label="Use new filter"
+            onSelect={() => chooseWorse('use')}
+          />
         </div>
-        {phase === 'worse' && (
-          <div className="mt-3 space-y-2" role="radiogroup" aria-label="Which filter to keep">
-            <WorseChoice
-              checked={worsePick !== 'use'}
-              label="Keep previous filter"
-              note="Recommended"
-              onSelect={() => chooseWorse('keep')}
-            />
-            <WorseChoice
-              checked={worsePick === 'use'}
-              label="Use new filter"
-              onSelect={() => chooseWorse('use')}
-            />
-          </div>
-        )}
-        {result && (
-          <dl className="mt-3">
-            <KV label="Before" value={`${result.rmsBeforeDb.toFixed(1)} dB`} />
-            <KV label="After" value={`${result.rmsAfterDb.toFixed(1)} dB`} />
-            <KV label="Saved to" value={state.draft.name || 'Studio room'} />
-          </dl>
-        )}
-        {result?.curves ? (
-          <p
-            className="mt-2 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]"
-            data-testid="verification-measured"
-          >
-            Measured at the seat with the new filter on.
-          </p>
-        ) : null}
-      </Panel>
-      <SeatGraph state={state} />
-    </div>
+      )}
+    </SeatVerification>
   )
 }
 
@@ -349,64 +314,6 @@ function WorseChoice({
         )}
       </span>
     </button>
-  )
-}
-
-function SeatGraph({ state }: { state: SurveyState }) {
-  const result = state.verification
-  const curves = result?.curves
-  return (
-    <Panel title="At your seat" right="Before · after · target">
-      {curves?.channels?.left || curves?.channels?.right ? (
-        <div className="grid gap-3 md:grid-cols-2" data-testid="verification-channels">
-          {(state.draft.setup.channelMode === 'both'
-            ? ([['Summed', curves?.channels?.left]] as const)
-            : ([
-                ['Left', curves?.channels?.left],
-                ['Right', curves?.channels?.right],
-              ] as const)
-          ).map(([label, channel]) =>
-            channel ? (
-              <div key={label}>
-                <p className="mb-1 font-mono text-[11px] text-[var(--nf-color-text-secondary)]">
-                  {label}
-                </p>
-                <ResponseCurve
-                  measured={channel.before}
-                  target={channel.target}
-                  response={channel.after}
-                  height={206}
-                  showLegend={false}
-                  ariaLabel={`${label} response at your seat before, after and target`}
-                />
-              </div>
-            ) : null,
-          )}
-        </div>
-      ) : (
-        <ResponseCurve
-          measured={curves?.before ?? mockRoomCurve('before', state.draft.targetValues)}
-          target={curves?.target ?? mockRoomCurve('target', state.draft.targetValues)}
-          response={
-            curves?.after ??
-            (result?.outcome === 'fail'
-              ? mockRoomCurve('before', state.draft.targetValues)
-              : mockRoomCurve('after', state.draft.targetValues))
-          }
-          height={286}
-          summary={curves?.after ? curveSummary(curves.after) : undefined}
-          showLegend={false}
-          ariaLabel="Response at your seat before, after and target"
-        />
-      )}
-      <SeriesLegend
-        items={[
-          { label: 'Before', colour: 'var(--nf-color-chart-series-measured)', dashed: true },
-          { label: 'Target', colour: 'var(--nf-color-chart-series-target)', dashed: true },
-          { label: 'After', colour: 'var(--nf-color-chart-series-corrected)' },
-        ]}
-      />
-    </Panel>
   )
 }
 

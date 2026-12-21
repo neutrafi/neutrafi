@@ -83,6 +83,8 @@ export interface SurveyEngineOptions {
   providers?: SurveyProviders
   /** Refine the saved room profile `profileId`; `initialDraft` is its kept survey. */
   refine?: { profileId: string; seatAnchor?: { xM: number; yM: number } | null }
+  /** Verify a saved room profile from its kept survey; nothing is saved. */
+  verify?: { profileId: string }
 }
 
 /** The busy states the mock engine simulates on a timer. */

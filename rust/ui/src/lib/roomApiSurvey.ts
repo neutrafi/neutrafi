@@ -277,6 +277,7 @@ function rowState(pass: boolean, marginal: boolean): 'pass' | 'marginal' | 'fail
 export async function verifyPosition(
   draft: SurveyDraft,
   design: CorrectionDesign | null,
+  onProgress?: (progress: number) => void,
 ): Promise<SurveyVerificationOutcome> {
   if (!design?.room) {
     throw new ApiError({
@@ -291,110 +292,130 @@ export async function verifyPosition(
   const channels: SurveyChannel[] =
     draft.setup.channelMode === 'both' ? ['both'] : ['left', 'right']
   const outcomes: SurveyCaptureOutcome[] = []
-  for (const channel of channels) {
-    outcomes.push(await capturePosition(draft, verifyPoint, channel, undefined, undefined, true))
-  }
-  const handles = outcomes
-    .map((outcome) => outcome.capture?.handle)
-    .filter((handle): handle is string => Boolean(handle))
-  if (handles.length !== outcomes.length) {
-    throw new ApiError({
-      code: 'measure.no_signal',
-      message: 'The verification sweep produced no impulse response.',
+  const handles: string[] = []
+  try {
+    for (const [index, channel] of channels.entries()) {
+      const outcome = await capturePosition(
+        draft,
+        verifyPoint,
+        channel,
+        undefined,
+        (fraction) =>
+          onProgress?.(Math.round(((index + fraction) / channels.length) * 100)),
+        true,
+      )
+      const handle = outcome.capture?.handle
+      if (!handle) {
+        throw new ApiError({
+          code: 'measure.no_signal',
+          message: 'The verification sweep produced no impulse response.',
+        })
+      }
+      handles.push(handle)
+      outcomes.push(outcome)
+    }
+    const analysis = await roomAnalyzeCaptures({
+      surveyId: draft.id,
+      handles,
+      purpose: 'verify',
     })
-  }
-  const analysis = await roomAnalyzeCaptures({ surveyId: draft.id, handles, purpose: 'verify' })
-  const target =
-    design.room.target.length > 0
-      ? design.room.target
-      : targetResponsePoints(roomTargetValues(draft.targetValues))
-  const before = design.room.deviationBefore
-  const measured = analysis.magnitude
-  const after = curveDeviation(measured, target)
-  const predicted = design.room.deviationAfter
-  const result = verificationOutcome(after, before)
-  const channelCurves =
-    design.room.channels && analysis.channels
-      ? {
-          left:
-            design.room.channels.left && analysis.channels.left
-              ? {
-                  before: design.room.channels.left.measured,
-                  after: analysis.channels.left.magnitude,
-                  target: design.room.channels.left.target,
-                }
-              : undefined,
-          right:
-            design.room.channels.right && analysis.channels.right
-              ? {
-                  before: design.room.channels.right.measured,
-                  after: analysis.channels.right.magnitude,
-                  target: design.room.channels.right.target,
-                }
-              : undefined,
-        }
-      : undefined
-  return {
-    verification: {
-      outcome: result,
-      rmsBeforeDb: before.rms100To300Db,
-      rmsAfterDb: after.rms100To300Db,
-      spatialBeforeDb: before.rms200To10kDb,
-      spatialAfterDb: after.rms200To10kDb,
-      rt60S: analysis.rt60?.rt60S ?? 0.31,
-      latencyMs: design.latencyMs,
-      clipping: 'none',
-      note:
-        result === 'pass'
-          ? `Measured with the saved correction active. 100–300 Hz deviation improved to ${after.rms100To300Db.toFixed(2)} dB (predicted ${predicted.rms100To300Db.toFixed(2)} dB).`
-          : result === 'marginal'
-            ? `Measured with the saved correction active. 100–300 Hz deviation is ${after.rms100To300Db.toFixed(2)} dB; the predicted ${predicted.rms100To300Db.toFixed(2)} dB was not fully reached. Check the mic position and room changes.`
-            : `Measured with the saved correction active, but 100–300 Hz deviation is ${after.rms100To300Db.toFixed(2)} dB against ${before.rms100To300Db.toFixed(2)} dB before. Keep the previous filter and re-run the survey.`,
-      rows: [
-        {
-          label: 'RMS 100–300 Hz',
-          before: `${before.rms100To300Db.toFixed(2)} dB`,
-          after: `${after.rms100To300Db.toFixed(2)} dB`,
-          state: rowState(result === 'pass', result === 'marginal'),
+    const target =
+      design.room.target.length > 0
+        ? design.room.target
+        : targetResponsePoints(roomTargetValues(draft.targetValues))
+    const before = design.room.deviationBefore
+    const measured = analysis.magnitude
+    const after = curveDeviation(measured, target)
+    const predicted = design.room.deviationAfter
+    const result = verificationOutcome(after, before)
+    const channelCurves =
+      design.room.channels && analysis.channels
+        ? {
+            left:
+              design.room.channels.left && analysis.channels.left
+                ? {
+                    before: design.room.channels.left.measured,
+                    after: analysis.channels.left.magnitude,
+                    target: design.room.channels.left.target,
+                  }
+                : undefined,
+            right:
+              design.room.channels.right && analysis.channels.right
+                ? {
+                    before: design.room.channels.right.measured,
+                    after: analysis.channels.right.magnitude,
+                    target: design.room.channels.right.target,
+                  }
+                : undefined,
+          }
+        : undefined
+    return {
+      verification: {
+        outcome: result,
+        rmsBeforeDb: before.rms100To300Db,
+        rmsAfterDb: after.rms100To300Db,
+        spatialBeforeDb: before.rms200To10kDb,
+        spatialAfterDb: after.rms200To10kDb,
+        rt60S: analysis.rt60?.rt60S ?? 0.31,
+        latencyMs: design.latencyMs,
+        clipping: 'none',
+        note:
+          result === 'pass'
+            ? `Measured with the saved correction active. 100–300 Hz deviation improved to ${after.rms100To300Db.toFixed(2)} dB (predicted ${predicted.rms100To300Db.toFixed(2)} dB).`
+            : result === 'marginal'
+              ? `Measured with the saved correction active. 100–300 Hz deviation is ${after.rms100To300Db.toFixed(2)} dB; the predicted ${predicted.rms100To300Db.toFixed(2)} dB was not fully reached. Check the mic position and room changes.`
+              : `Measured with the saved correction active, but 100–300 Hz deviation is ${after.rms100To300Db.toFixed(2)} dB against ${before.rms100To300Db.toFixed(2)} dB before. Keep the previous filter and re-run the survey.`,
+        rows: [
+          {
+            label: 'RMS 100–300 Hz',
+            before: `${before.rms100To300Db.toFixed(2)} dB`,
+            after: `${after.rms100To300Db.toFixed(2)} dB`,
+            state: rowState(result === 'pass', result === 'marginal'),
+          },
+          {
+            label: 'RMS 20–200 Hz',
+            before: `${before.rms20To200Db.toFixed(2)} dB`,
+            after: `${after.rms20To200Db.toFixed(2)} dB`,
+            state: rowState(
+              after.rms20To200Db <= before.rms20To200Db,
+              after.rms20To200Db <= before.rms20To200Db * 1.25,
+            ),
+          },
+          {
+            label: 'RMS 200 Hz–10 kHz',
+            before: `${before.rms200To10kDb.toFixed(2)} dB`,
+            after: `${after.rms200To10kDb.toFixed(2)} dB`,
+            state: rowState(
+              after.rms200To10kDb <= before.rms200To10kDb,
+              after.rms200To10kDb <= before.rms200To10kDb * 1.25,
+            ),
+          },
+          {
+            label: 'RT60',
+            before: 'not corrected',
+            after: `${(analysis.rt60?.rt60S ?? 0.31).toFixed(2)} s`,
+            state: 'pass',
+          },
+          {
+            label: 'Latency',
+            before: `${design.latencyMs.toFixed(1)} ms`,
+            after: `${design.latencyMs.toFixed(1)} ms`,
+            state: 'pass',
+          },
+        ],
+        curves: {
+          before: design.room.measured.length > 0 ? design.room.measured : measured,
+          after: measured,
+          target,
+          channels: channelCurves,
         },
-        {
-          label: 'RMS 20–200 Hz',
-          before: `${before.rms20To200Db.toFixed(2)} dB`,
-          after: `${after.rms20To200Db.toFixed(2)} dB`,
-          state: rowState(
-            after.rms20To200Db <= before.rms20To200Db,
-            after.rms20To200Db <= before.rms20To200Db * 1.25,
-          ),
-        },
-        {
-          label: 'RMS 200 Hz–10 kHz',
-          before: `${before.rms200To10kDb.toFixed(2)} dB`,
-          after: `${after.rms200To10kDb.toFixed(2)} dB`,
-          state: rowState(
-            after.rms200To10kDb <= before.rms200To10kDb,
-            after.rms200To10kDb <= before.rms200To10kDb * 1.25,
-          ),
-        },
-        {
-          label: 'RT60',
-          before: 'not corrected',
-          after: `${(analysis.rt60?.rt60S ?? 0.31).toFixed(2)} s`,
-          state: 'pass',
-        },
-        {
-          label: 'Latency',
-          before: `${design.latencyMs.toFixed(1)} ms`,
-          after: `${design.latencyMs.toFixed(1)} ms`,
-          state: 'pass',
-        },
-      ],
-      curves: {
-        before: design.room.measured.length > 0 ? design.room.measured : measured,
-        after: measured,
-        target,
-        channels: channelCurves,
       },
-    },
+    }
+  } finally {
+    // The verify sweep is never part of the saved survey's recordings.
+    if (handles.length > 0) {
+      await call('capture_release_handles', { surveyId: draft.id, handles }).catch(() => undefined)
+    }
   }
 }
 

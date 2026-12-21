@@ -556,6 +556,8 @@ export interface SurveyState {
    * of its spots were kept. Saving replaces that profile in place.
    */
   refine?: { profileId: string; kept: number } | null
+  /** Verify: the saved room profile this check measures at the seat. */
+  verify?: { profileId: string } | null
 }
 
 /** How far the Listen step's blind test is; Apply waits until it is done or stopped. */
@@ -573,6 +575,8 @@ export interface SurveyEngine {
   resumeSurvey(): void
   /** Reopen a saved survey at Measure with its kept spots (`options.refine`). */
   refineSurvey(): void
+  /** Open the two-step check for a saved room profile (`options.verify`). */
+  startVerify(): void
   /** Progressively enhanced on top of the existing engine contract. */
   loadDevices(): Promise<void>
   requestPermission(): Promise<void>

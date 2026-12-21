@@ -170,6 +170,34 @@ pub async fn room_redesign(
     .map_err(|error| RoomCommandError::internal(format!("worker failed: {error}")))?
 }
 
+/// Whether a saved room profile still has the stored design input a target
+/// redesign or a seat check needs. Reads only; writes nothing.
+#[tauri::command]
+pub async fn room_has_design_input(
+    profile_id: String,
+    app: AppHandle,
+    store: State<'_, ProfileStore>,
+) -> Result<bool, RoomCommandError> {
+    let app_data = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| RoomCommandError::new("io", format!("app data directory: {error}")))?;
+    let store = store.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let profile = store
+            .get(&profile_id)
+            .map_err(|error| RoomCommandError::new("room.redesign.profile", error.to_string()))?;
+        let room = room_ref_of(&profile)?;
+        match load_design_input(&app_data, room) {
+            Ok(_) => Ok(true),
+            Err(error) if error.code == "room.redesign.no_input" => Ok(false),
+            Err(error) => Err(error),
+        }
+    })
+    .await
+    .map_err(|error| RoomCommandError::internal(format!("worker failed: {error}")))?
+}
+
 /// Re-design toward `room_target`, save the new filters into the room and
 /// speaker profiles, and apply them now when this profile is active.
 #[tauri::command]

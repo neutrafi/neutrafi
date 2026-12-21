@@ -1,10 +1,11 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetMockBackend } from '@/lib/mock'
 import { saveMicLibrary } from '@/lib/micLibrary'
 import { MIC_BY_DEVICE_KEY } from '@/lib/deviceHints'
 import { CalibrateHub } from './CalibrateHub'
+import * as api from '@/lib/api'
 import { createDraft, saveRefineRecord, saveRoomProfile } from '@/lib/survey'
 
 function renderHub() {
@@ -119,5 +120,86 @@ describe('CalibrateHub Refine', () => {
     saveProfile()
     render(<CalibrateHub onNavigate={vi.fn()} onDiscardDraft={async () => undefined} />)
     expect(screen.queryByTestId('hub-refine')).toBeNull()
+  })
+})
+
+describe('CalibrateHub Re-verify', () => {
+  beforeEach(() => window.localStorage.clear())
+
+  it('disables Re-verify with the reason and New measurement without a kept survey', async () => {
+    const user = userEvent.setup()
+    const onNavigate = vi.fn()
+    saveProfile()
+    render(<CalibrateHub onNavigate={onNavigate} onDiscardDraft={async () => undefined} />)
+
+    expect(screen.getByRole('button', { name: 'Re-verify' })).toBeDisabled()
+    expect(screen.getByTestId('hub-reverify-reason')).toHaveTextContent(
+      'This saved room has no measurement to check. Measure the room again.',
+    )
+    await user.click(screen.getByRole('button', { name: 'New measurement' }))
+    expect(onNavigate).toHaveBeenCalledWith('survey')
+  })
+
+  it('disables Re-verify for the demo room, which has no seat', () => {
+    saveProfile()
+    saveRoomProfile({
+      version: 1,
+      name: 'Demo room (simulated)',
+      points: 7,
+      activePoints: 7,
+      verifiedAt: Date.now(),
+      rmsDb: 1.4,
+      rt60S: 0.31,
+      latencyMs: 2.1,
+      safetyGainDb: -4.5,
+      stale: false,
+      profileId: 'room-den',
+    })
+    saveRefineRecord('room-den', { draft: createDraft() })
+    render(<CalibrateHub onNavigate={vi.fn()} onDiscardDraft={async () => undefined} />)
+
+    expect(screen.getByRole('button', { name: 'Re-verify' })).toBeDisabled()
+    expect(screen.getByTestId('hub-reverify-reason')).toHaveTextContent('demo room has no seat')
+  })
+
+  it('opens Verify when the room kept its survey', async () => {
+    const user = userEvent.setup()
+    const onNavigate = vi.fn()
+    saveProfile()
+    saveRefineRecord('room-den', { draft: createDraft() })
+    render(<CalibrateHub onNavigate={onNavigate} onDiscardDraft={async () => undefined} />)
+
+    await user.click(screen.getByRole('button', { name: 'Re-verify' }))
+    expect(onNavigate).toHaveBeenCalledWith('verify')
+  })
+
+  it('disables Re-verify when the saved design input is gone', async () => {
+    const check = vi.spyOn(api, 'roomHasDesignInput').mockResolvedValue(false)
+    saveProfile()
+    saveRefineRecord('room-den', { draft: createDraft() })
+    render(<CalibrateHub onNavigate={vi.fn()} onDiscardDraft={async () => undefined} />)
+
+    await waitFor(() =>
+      expect(screen.getByTestId('hub-reverify-reason')).toHaveTextContent(
+        'This saved room has no stored design input to check. Measure the room again.',
+      ),
+    )
+    expect(screen.getByRole('button', { name: 'Re-verify' })).toBeDisabled()
+    check.mockRestore()
+  })
+
+  it('disables Re-verify when room measurement is unavailable here', async () => {
+    window.history.replaceState({}, '', '/?platform=linux')
+    saveProfile()
+    saveRefineRecord('room-den', { draft: createDraft() })
+    render(<CalibrateHub onNavigate={vi.fn()} onDiscardDraft={async () => undefined} />)
+
+    await waitFor(() =>
+      expect(screen.getByTestId('hub-reverify-reason')).toHaveTextContent(
+        'Room measurement needs macOS 14.2 or newer.',
+      ),
+    )
+    expect(screen.getByRole('button', { name: 'Re-verify' })).toBeDisabled()
+    window.history.replaceState({}, '', '/')
   })
 })
