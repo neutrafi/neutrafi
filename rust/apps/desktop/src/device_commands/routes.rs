@@ -196,10 +196,31 @@ pub(super) fn seed_route_for_device(settings: &mut DeviceSettings, device: &Audi
     });
 }
 
+/// Hands the routes to the live chain while the output that plays keeps its own.
+pub(super) type RoutesFirst<'a> = &'a dyn Fn(BTreeMap<String, nf_live::Route>);
+
+/// Make `uid` the default output once its route is in place. On Windows an app
+/// can play there already, and would hear the earlier route for a moment.
+pub(super) fn switch_output(
+    service: &DeviceService,
+    settings: &DeviceSettings,
+    devices: &[AudioDevice],
+    uid: &str,
+    routes_first: RoutesFirst,
+) -> Result<(), CommandError> {
+    let backend = service.backend();
+    if backend.default_output_uid().ok().flatten().as_deref() != Some(uid) {
+        routes_first(routes_in_use::of(settings, devices));
+    }
+    backend.set_default_output(uid)?;
+    Ok(())
+}
+
 pub(super) fn apply_route_id(
     service: &DeviceService,
     settings: &mut DeviceSettings,
     route_id: &str,
+    routes_first: RoutesFirst,
 ) -> Result<(), CommandError> {
     let route = route_with_id(&settings.routes, route_id)
         .cloned()
@@ -216,8 +237,9 @@ pub(super) fn apply_route_id(
             ),
         ));
     }
-    service.backend().set_default_output(&route.device_id)?;
     settings.active_route_id = Some(route.id.clone());
-    settings.last_routes.insert(route.device_id, route.id);
-    Ok(())
+    settings
+        .last_routes
+        .insert(route.device_id.clone(), route.id);
+    switch_output(service, settings, &devices, &route.device_id, routes_first)
 }

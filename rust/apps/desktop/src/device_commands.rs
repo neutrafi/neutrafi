@@ -205,6 +205,7 @@ pub(crate) use outputs::load_routes;
 pub(crate) use outputs::neighbor_output;
 use outputs::output_command;
 pub(crate) use outputs::outputs_state_for;
+use outputs::routes_first;
 pub use route_commands::__cmd__outputs_delete_route;
 pub use route_commands::__cmd__outputs_save_route;
 pub use route_commands::__tauri_command_name_outputs_delete_route;
@@ -222,8 +223,10 @@ use routes::route_with_id;
 use routes::seed_route_for_device;
 use routes::seed_routes;
 use routes::settle_route_in_use;
+use routes::switch_output;
 use routes::unique_id;
 use routes::why_unavailable;
+use routes::RoutesFirst;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[cfg(any(target_os = "macos", test))]
 use service::activity_percent;

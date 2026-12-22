@@ -198,6 +198,14 @@ pub(crate) fn neighbor_output(
     outputs.get(next as usize).map(|(id, _)| id.clone())
 }
 
+/// For [`switch_output`], in the app.
+pub(super) fn routes_first(
+    app: &AppHandle,
+) -> impl Fn(BTreeMap<String, nf_live::Route>) + Send + 'static {
+    let app = app.clone();
+    move |routes| crate::correction_commands::use_routes(&app, routes, None)
+}
+
 pub(super) fn finish_output_change<F>(
     app: &AppHandle,
     change: F,
@@ -215,7 +223,12 @@ where
         follow_output_in_use(&mut settings, &uid);
     }
     let mut deleted: Vec<String> = settings.groups.iter().map(|g| g.id.clone()).collect();
-    change(service(), &mut settings)?;
+    if let Err(error) = change(service(), &mut settings) {
+        drop(_guard);
+        // The live chain can have the routes of a change that is not saved.
+        load_routes(app);
+        return Err(error);
+    }
     deleted.retain(|id| settings.groups.iter().all(|group| group.id != *id));
     reconcile_group_playback(app, service(), &mut settings);
     let state = build_outputs_state(service(), &mut settings, &outputs_config)?;

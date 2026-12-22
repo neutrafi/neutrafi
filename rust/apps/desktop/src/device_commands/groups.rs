@@ -58,9 +58,10 @@ pub(super) fn other_of_ab_pair(settings: &DeviceSettings) -> Result<String, Comm
 
 #[tauri::command]
 pub async fn outputs_switch_ab(app: AppHandle) -> Result<OutputsState, CommandError> {
+    let first = routes_first(&app);
     let state = output_command(app.clone(), move |service, settings| {
         let target = other_of_ab_pair(settings)?;
-        apply_route_id(service, settings, &target)
+        apply_route_id(service, settings, &target, &first)
     })
     .await?;
     crate::output_fallback::user_chose(&app);

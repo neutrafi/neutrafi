@@ -65,6 +65,7 @@ pub async fn outputs_save_route(
     app: AppHandle,
     draft: RouteDraft,
 ) -> Result<OutputsState, CommandError> {
+    let first = routes_first(&app);
     let state = output_command(app.clone(), move |service, settings| {
         let devices = service.backend().list_devices()?;
         validate_route(&draft, &devices)?;
@@ -109,7 +110,7 @@ pub async fn outputs_save_route(
             }
         };
         if settings.active_route_id.as_deref() == Some(route_id.as_str()) {
-            apply_route_id(service, settings, &route_id)?;
+            apply_route_id(service, settings, &route_id, &first)?;
         }
         Ok(())
     })

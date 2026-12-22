@@ -12,6 +12,7 @@ pub(super) fn select_output_in_change(
     service: &DeviceService,
     settings: &mut DeviceSettings,
     id: &str,
+    routes_first: RoutesFirst,
 ) -> Result<(), CommandError> {
     let devices = service.backend().list_devices()?;
     let device = output_device(&devices, id)
@@ -25,11 +26,10 @@ pub(super) fn select_output_in_change(
             "That output is disconnected.",
         ));
     }
-    service.backend().set_default_output(&device.uid)?;
     seed_route_for_device(settings, &device);
     settings.active_route_id =
         route_of_output(settings, &devices, &device.uid).map(|route| route.id.clone());
-    Ok(())
+    switch_output(service, settings, &devices, &device.uid, routes_first)
 }
 
 /// Select an output on the current thread, on the same path as the Outputs
@@ -38,8 +38,9 @@ pub(crate) fn select_output_blocking(
     app: &AppHandle,
     id: String,
 ) -> Result<OutputsState, CommandError> {
+    let first = routes_first(app);
     let state = finish_output_change(app, move |service, settings| {
-        select_output_in_change(service, settings, &id)
+        select_output_in_change(service, settings, &id, &first)
     })?;
     crate::output_fallback::user_chose(app);
     Ok(state)
@@ -59,8 +60,9 @@ pub(crate) async fn select_output_automatic(
     app: AppHandle,
     id: String,
 ) -> Result<OutputsState, CommandError> {
+    let first = routes_first(&app);
     output_command(app, move |service, settings| {
-        select_output_in_change(service, settings, &id)
+        select_output_in_change(service, settings, &id, &first)
     })
     .await
 }
@@ -69,6 +71,7 @@ pub(crate) async fn step_output(
     app: AppHandle,
     forward: bool,
 ) -> Result<OutputsState, CommandError> {
+    let first = routes_first(&app);
     let state = output_command(app.clone(), move |service, settings| {
         let devices = service.backend().list_devices()?;
         let connected: Vec<(String, String)> = devices
@@ -93,7 +96,7 @@ pub(crate) async fn step_output(
             .ok_or_else(|| {
                 CommandError::new("outputs.none_connected", "No output is connected.")
             })?;
-        select_output_in_change(service, settings, &target)
+        select_output_in_change(service, settings, &target, &first)
     })
     .await?;
     crate::output_fallback::user_chose(&app);
@@ -225,8 +228,9 @@ pub async fn outputs_set_active_route(
     app: AppHandle,
     id: String,
 ) -> Result<OutputsState, CommandError> {
+    let first = routes_first(&app);
     let state = output_command(app.clone(), move |service, settings| {
-        apply_route_id(service, settings, &id)
+        apply_route_id(service, settings, &id, &first)
     })
     .await?;
     crate::output_fallback::user_chose(&app);

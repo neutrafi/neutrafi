@@ -77,7 +77,8 @@ fn a_route_that_cannot_play_says_what_is_missing() {
         ],
         ..DeviceSettings::default()
     };
-    let mut refused = |id: &str| apply_route_id(&service, &mut settings, id).expect_err(id);
+    let mut refused =
+        |id: &str| apply_route_id(&service, &mut settings, id, &|_| {}).expect_err(id);
     let (rear, desk) = (refused("Rear"), refused("Desk"));
     assert_eq!(rear.code, "outputs.route_unavailable");
     assert_eq!(
@@ -161,12 +162,13 @@ impl Desk {
     }
 
     fn select(&mut self, output: &str) -> Option<String> {
-        select_output_in_change(&self.service, &mut self.settings, output).expect("select");
+        select_output_in_change(&self.service, &mut self.settings, output, &|_| {})
+            .expect("select");
         self.active()
     }
 
     fn take(&mut self, route: &str) -> Option<String> {
-        apply_route_id(&self.service, &mut self.settings, route).expect("route");
+        apply_route_id(&self.service, &mut self.settings, route, &|_| {}).expect("route");
         self.active()
     }
 }
@@ -192,6 +194,31 @@ fn an_output_comes_back_with_its_last_used_route() {
     desk.take("front");
     desk.select("phones");
     assert_eq!(desk.select("dac").as_deref(), Some("front"));
+}
+
+#[test]
+fn an_output_has_its_route_before_the_sound_moves_there() {
+    let Desk {
+        service,
+        mut settings,
+    } = Desk::new();
+    let handed = std::cell::RefCell::new(Vec::new());
+    let first = |routes: BTreeMap<String, nf_live::Route>| {
+        let playing = service.backend().default_output_uid().expect("output");
+        let step = (playing.expect("one plays"), routes["dac"].channels);
+        handed.borrow_mut().push(step);
+    };
+    let phones = || service.backend().set_default_output("phones");
+    phones().expect("system");
+    apply_route_id(&service, &mut settings, "rear", &first).expect("route");
+    phones().expect("system");
+    select_output_in_change(&service, &mut settings, "dac", &first).expect("select");
+    let before_the_move = ("phones".to_string(), [2, 3]);
+    assert_eq!(handed.take(), [before_the_move.clone(), before_the_move]);
+
+    // The output that plays takes its new route after the change, with a fade.
+    apply_route_id(&service, &mut settings, "front", &first).expect("route");
+    assert_eq!(handed.take(), []);
 }
 
 #[test]
@@ -287,7 +314,7 @@ fn an_output_with_one_channel_can_be_chosen_and_plays_without_a_route() {
         ("headset", None),
         ("speakers", Some("route-speakers")),
     ] {
-        select_output_in_change(&service, &mut settings, output).expect(output);
+        select_output_in_change(&service, &mut settings, output, &|_| {}).expect(output);
         assert_eq!(settings.active_route_id.as_deref(), route, "{output}");
         let playing = service.backend().default_output_uid().expect("output");
         assert_eq!(playing.as_deref(), Some(output));

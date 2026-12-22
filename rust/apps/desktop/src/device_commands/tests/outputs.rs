@@ -119,7 +119,7 @@ fn applying_a_route_switches_the_output() {
         .expect("route b")
         .id
         .clone();
-    apply_route_id(&service, &mut settings, &route_b).expect("apply");
+    apply_route_id(&service, &mut settings, &route_b, &|_| {}).expect("apply");
     assert_eq!(
         service.backend().default_output_uid().unwrap().as_deref(),
         Some("dev-b")
