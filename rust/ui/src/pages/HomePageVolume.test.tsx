@@ -56,18 +56,15 @@ describe('Home master volume state', () => {
     state.master.toggleMute.mockReset()
   })
 
-  it('shows Muted and an Unmute button instead of the reason on a muted output', () => {
+  it('shows Muted, an Unmute button and why the knob is off on a muted output', () => {
     state.master.muted = true
+    state.master.reason = 'This output has no volume control.'
     renderHome()
     expect(screen.getByText('Muted')).toBeInTheDocument()
     const unmute = screen.getByRole('button', { name: 'Unmute' })
     fireEvent.click(unmute)
     expect(state.master.toggleMute).toHaveBeenCalledTimes(1)
-    expect(
-      screen.queryByText(
-        "This output has no volume control while Neutrafi is out of the audio path. Use the app's volume or your amplifier.",
-      ),
-    ).toBeNull()
+    expect(screen.getByText('This output has no volume control.')).toBeInTheDocument()
   })
 
   it('shows the write error as an alert on Home', () => {
