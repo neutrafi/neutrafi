@@ -95,9 +95,10 @@ describe('FormatControls on macOS', () => {
     const rate = screen.getByRole('button', { name: 'Sample rate 192.0 kHz' })
     expect(rate).toBeEnabled()
     const missing = screen.getByRole('button', { name: 'Sample rate 176.4 kHz' })
+    const reason = 'Greyed-out values are not offered by this device.'
     expect(missing).toBeDisabled()
-    expect(missing).toHaveAttribute('title', '176.4 kHz is not offered by this device.')
-    expect(screen.getByText('176.4 kHz is not offered by this device.')).toBeInTheDocument()
+    expect(missing).toHaveAttribute('title', reason)
+    expect(screen.getAllByText(reason).length).toBeGreaterThan(0)
   })
 
   it('opens the rate confirmation with the chosen rate, then applies it', async () => {

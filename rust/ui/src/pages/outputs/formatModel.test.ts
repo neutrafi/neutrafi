@@ -34,6 +34,8 @@ const format: OutputFormat = {
   readOnlyReason: null,
 }
 
+const NOT_OFFERED = 'Greyed-out values are not offered by this device.'
+
 describe('format model', () => {
   it('shows buffer length in milliseconds at the current rate', () => {
     expect(bufferMs(256, 48_000)).toBe('5.3 ms')
@@ -45,7 +47,7 @@ describe('format model', () => {
     const offered = rates.find((choice) => choice.value === 48_000)
     const missing = rates.find((choice) => choice.value === 176_400)
     expect(offered?.disabledReason).toBeNull()
-    expect(missing?.disabledReason).toBe('176.4 kHz is not offered by this device.')
+    expect(missing?.disabledReason).toBe(NOT_OFFERED)
   })
 
   it('disables every rate with one reason while a measurement runs', () => {
@@ -67,9 +69,7 @@ describe('format model', () => {
     expect(buffers.find((choice) => choice.value === 32)?.disabledReason).toMatch(/64–1024/)
     expect(buffers.find((choice) => choice.value === 128)?.disabledReason).toBeNull()
     const depths = depthChoices(format, false)
-    expect(depths.find((choice) => choice.value === 32)?.disabledReason).toBe(
-      'This device does not offer 32-bit.',
-    )
+    expect(depths.find((choice) => choice.value === 32)?.disabledReason).toBe(NOT_OFFERED)
   })
 
   it('leaves buffer sizes open when the device reports no range', () => {
@@ -77,11 +77,11 @@ describe('format model', () => {
     expect(open.every((choice) => choice.disabledReason === null)).toBe(true)
   })
 
-  it('joins the distinct reasons under a group, or returns null', () => {
-    expect(disabledNote(rateChoices(device, false))).toBe(
-      '176.4 kHz is not offered by this device.',
-    )
-    expect(disabledNote(depthChoices(format, false))).toBe('This device does not offer 32-bit.')
+  it('says a shared reason once under a group, or returns null', () => {
+    const two = { ...device, sampleRates: [44_100, 48_000] } as AudioDevice
+    expect(rateChoices(two, false).filter((choice) => choice.disabledReason).length).toBe(4)
+    expect(disabledNote(rateChoices(two, false))).toBe(NOT_OFFERED)
+    expect(disabledNote(depthChoices(format, false))).toBe(NOT_OFFERED)
     expect(
       disabledNote(depthChoices({ ...format, availableBitDepths: [16, 24, 32] }, false)),
     ).toBeNull()

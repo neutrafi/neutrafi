@@ -41,6 +41,9 @@ export function formatDb(value: number): string {
   return `${value < 0 ? '−' : ''}${Math.abs(value).toFixed(1)} dB`
 }
 
+/** The same for every value, so the note under a group says it once. */
+const NOT_OFFERED = 'Greyed-out values are not offered by this device.'
+
 export function rateChoices(device: AudioDevice, surveyActive: boolean): Choice[] {
   const offered = device.sampleRates ?? []
   return RATE_CHOICES.map((rate) => {
@@ -48,7 +51,7 @@ export function rateChoices(device: AudioDevice, surveyActive: boolean): Choice[
     let disabledReason: string | null = null
     if (surveyActive) disabledReason = MEASURING_REASON
     else if (offered.length === 0) disabledReason = 'This device does not report its rates.'
-    else if (!isOffered) disabledReason = `${kHz(rate)} is not offered by this device.`
+    else if (!isOffered) disabledReason = NOT_OFFERED
     return { value: rate, label: kHz(rate), disabledReason }
   })
 }
@@ -70,7 +73,7 @@ export function depthChoices(format: OutputFormat, surveyActive: boolean): Choic
     let disabledReason: string | null = null
     if (surveyActive) disabledReason = MEASURING_REASON
     else if (!format.availableBitDepths.includes(bits)) {
-      disabledReason = `This device does not offer ${bits}-bit.`
+      disabledReason = NOT_OFFERED
     }
     return { value: bits, label: `${bits}-bit`, disabledReason }
   })
