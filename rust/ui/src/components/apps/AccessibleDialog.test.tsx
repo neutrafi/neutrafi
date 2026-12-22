@@ -36,4 +36,21 @@ describe('AccessibleDialog', () => {
     fireEvent.keyDown(screen.getByRole('button', { name: 'Open list' }), { key: 'Escape' })
     expect(close).not.toHaveBeenCalled()
   })
+
+  it('keeps Tab inside when the focus is on the dialog itself or behind it', async () => {
+    const user = userEvent.setup()
+    render(
+      <>
+        <button type="button">Behind</button>
+        <AccessibleDialog title="Route" onClose={vi.fn()} footer={<button>Save</button>} />
+      </>,
+    )
+    screen.getByRole('dialog').focus()
+    await user.tab({ shift: true })
+    expect(screen.getByRole('button', { name: 'Save' })).toHaveFocus()
+
+    screen.getByRole('button', { name: 'Behind' }).focus()
+    await user.tab()
+    expect(screen.getByRole('button', { name: 'Close dialog' })).toHaveFocus()
+  })
 })

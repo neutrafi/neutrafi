@@ -83,10 +83,13 @@ export function AccessibleDialog({
       }
       const first = focusable[0]
       const last = focusable[focusable.length - 1]
-      if (event.shiftKey && document.activeElement === first) {
+      const { activeElement } = document
+      // The dialog itself, or anything behind it, counts as the edge.
+      const outside = activeElement === dialog || !dialog.contains(activeElement)
+      if (event.shiftKey && (outside || activeElement === first)) {
         event.preventDefault()
         last.focus()
-      } else if (!event.shiftKey && document.activeElement === last) {
+      } else if (!event.shiftKey && (outside || activeElement === last)) {
         event.preventDefault()
         first.focus()
       }
