@@ -1,5 +1,9 @@
 use super::AnalysisError;
 use crate::fft;
+use crate::sweep::BAND_EDGE_TAPER_OCTAVES;
+
+/// The band every room sweep covers.
+const SWEEP_BAND_HZ: (f64, f64) = (20.0, 20_000.0);
 
 /// One-third-octave (or other fractional-octave) magnitude spectrum.
 #[derive(Clone, Debug)]
@@ -112,7 +116,8 @@ impl MagnitudeSpectrum {
     ///
     /// Each point is the mean power of every bin in its window. Single bins of
     /// a reverberant response differ by many dB, so neither the points nor the
-    /// reference may be read from one bin.
+    /// reference may be read from one bin. The sweep fades out at both ends of
+    /// its band, so points there hold the nearest fully measured level.
     pub fn smoothed_log_curve(
         &self,
         min_hz: f64,
@@ -143,10 +148,12 @@ impl MagnitudeSpectrum {
             area[bin] + t * power[bin] + t * t / 2.0 * (power[bin + 1] - power[bin])
         };
         let half = 2.0_f64.powf(0.5 / fraction);
-        let nyquist = f64::from(self.sample_rate) * 0.5;
+        let edge = 2.0_f64.powf(BAND_EDGE_TAPER_OCTAVES);
+        let low = SWEEP_BAND_HZ.0 * edge;
+        let high = SWEEP_BAND_HZ.1.min(f64::from(self.sample_rate) * 0.5) / edge;
         let level = |hz: f64| {
-            let from = position(hz / half);
-            let to = position((hz * half).min(nyquist));
+            let from = position((hz / half).clamp(low, high / half));
+            let to = position((hz * half).clamp(low * half, high));
             10.0 * ((integral(to) - integral(from)) / (to - from)).log10()
         };
         let reference = level(reference_hz);

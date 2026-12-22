@@ -285,12 +285,15 @@ impl Sweep {
     }
 }
 
-/// Smooth 1/12-octave taper at the sweep band edges.
+/// Width of the fade at each end of the deconvolved band.
+pub(crate) const BAND_EDGE_TAPER_OCTAVES: f64 = 1.0 / 12.0;
+
+/// Smooth taper at the sweep band edges.
 fn band_edge_gain(frequency: f64, low: f64, high: f64) -> f64 {
     if frequency <= low || frequency >= high {
         return 0.0;
     }
-    let taper = 2.0_f64.powf(1.0 / 12.0);
+    let taper = 2.0_f64.powf(BAND_EDGE_TAPER_OCTAVES);
     if frequency < low * taper {
         let t = (frequency / low).ln() / taper.ln();
         return 0.5 - 0.5 * (PI * t).cos();

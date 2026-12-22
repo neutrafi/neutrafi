@@ -1,7 +1,7 @@
 //! End-to-end R0 measurement-chain test: simulate a room, play an ESS,
 //! deconvolve, analyse, design a correction and check the scorecard.
 
-use nf_room::analysis::{analyze, fractional_octave_smoothing};
+use nf_room::analysis::{analyze, fractional_octave_smoothing, magnitude_spectrum};
 use nf_room::design::{design_filter, deviation_metrics, DesignRequest};
 use nf_room::image_source::{NoiseSpec, ShoeboxDimensions, ShoeboxRoom, Vec3};
 use nf_room::sweep::{Sweep, SweepSpec};
@@ -83,4 +83,26 @@ fn synthetic_measurement_chain_recovers_and_reduces_deviation() {
         .correction_db
         .iter()
         .all(|value| *value >= -12.0 - 1e-6 && *value <= 6.0 + 1e-6));
+}
+
+#[test]
+fn a_flat_system_measured_with_the_sweep_draws_flat_to_both_ends_of_the_chart() {
+    for sample_rate in [44_100, 48_000, 96_000] {
+        let sweep = Sweep::new(SweepSpec {
+            sample_rate,
+            ..SweepSpec::default()
+        })
+        .expect("sweep");
+        let mut recording = vec![0.0; sample_rate as usize / 2];
+        recording.extend_from_slice(sweep.samples());
+        recording.resize(recording.len() + sample_rate as usize, 0.0);
+        let ir = sweep.deconvolve(&recording).expect("deconvolution");
+        let spectrum = magnitude_spectrum(ir.aligned(), sample_rate).expect("spectrum");
+        let curve = spectrum
+            .smoothed_log_curve(20.0, 20_000.0, 192, 6.0, 1_000.0)
+            .expect("curve");
+        for (hz, db) in curve {
+            assert!(db.abs() < 0.3, "{sample_rate}: {hz:.0} Hz reads {db:.2} dB");
+        }
+    }
 }
