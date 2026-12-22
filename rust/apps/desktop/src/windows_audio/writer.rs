@@ -34,7 +34,7 @@ pub enum Command {
     Start {
         paths: OutputPaths,
         params: LiveParams,
-        /// Bytes the session wrote synchronously before taking the lock.
+        /// Bytes the session already wrote itself.
         written: Option<Vec<u8>>,
         status: Arc<Mutex<WriterStatus>>,
         notify: Notify,

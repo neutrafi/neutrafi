@@ -134,3 +134,42 @@ fn an_effect_that_ignores_new_settings_is_no_longer_live() {
     session.stop();
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn a_second_neutrafi_leaves_the_settings_of_the_first_alone() {
+    let _guard = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+    let dir = temp("second");
+    let platform = Arc::new(FakePlatform::new(&dir));
+    platform.set_setup(OUT_B, SetupState::SetUp);
+    let theirs = b"settings of the Neutrafi another user runs";
+    for id in [OUT_A, OUT_B] {
+        let settings = paths_for(&dir, id).settings;
+        fs::create_dir_all(settings.parent().unwrap()).expect("live folder");
+        fs::write(settings, theirs).expect("their settings");
+    }
+
+    platform.busy.store(true, Ordering::SeqCst);
+    let start = || {
+        WindowsLiveSession::start_on(
+            platform.clone(),
+            params(-3.0),
+            platform.notify(),
+            Duration::from_secs(2),
+        )
+    };
+    assert!(start().is_err());
+    assert_eq!(fs::read(paths_for(&dir, OUT_A).settings).unwrap(), theirs);
+
+    // The same when the default output moves to one the other Neutrafi corrects.
+    platform.busy.store(false, Ordering::SeqCst);
+    let session = start().expect("start");
+    platform.busy.store(true, Ordering::SeqCst);
+    platform.set_output(Some(output(OUT_B, "USB DAC")));
+    session.refresh_output(params(-3.0)).expect("refresh");
+    super::super::writer::publish_live(params(-9.0));
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(fs::read(paths_for(&dir, OUT_B).settings).unwrap(), theirs);
+    assert_eq!(session.info().state.code(), "fault");
+    session.stop();
+    let _ = fs::remove_dir_all(dir);
+}

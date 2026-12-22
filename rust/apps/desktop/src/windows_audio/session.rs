@@ -214,9 +214,10 @@ impl WindowsLiveSession {
         };
         let paths = OutputPaths::new(&data_dir, &output.id)?;
         let bytes = settings_bytes(&params)?;
-        platform.write_file(&paths.settings, &bytes)?;
+        // The lock comes first: another Neutrafi that holds it plays from the settings file.
         let lock = platform::acquire_lock(platform.as_ref(), &paths.lock)
             .map_err(|error| format!("Could not start live correction: {}", error.message()))?;
+        platform.write_file(&paths.settings, &bytes)?;
         let writer_status = Arc::new(Mutex::new(WriterStatus::default()));
         writer::start(
             paths.clone(),
@@ -381,66 +382,41 @@ impl WindowsLiveSession {
             .take();
 
         if let (Some(output), true) = (next, setup.is_set_up()) {
-            if let Ok(data_dir) = platform.data_dir() {
-                if let Ok(paths) = OutputPaths::new(&data_dir, &output.id) {
-                    match settings_bytes(&params) {
-                        Ok(bytes) => {
-                            let written = match platform.write_file(&paths.settings, &bytes) {
-                                Ok(()) => Some(bytes),
-                                Err(_) => {
-                                    // The writer thread retries and reports the error.
-                                    None
-                                }
-                            };
-                            writer::start(
-                                paths.clone(),
-                                params,
-                                written,
-                                Arc::clone(&self.shared.writer),
-                                Arc::clone(&self.shared.notify),
-                            );
-                            let lock = platform::acquire_lock(platform.as_ref(), &paths.lock);
-                            match lock {
-                                Ok(lock) => {
-                                    *self
-                                        .lock
-                                        .lock()
-                                        .unwrap_or_else(|poisoned| poisoned.into_inner()) =
-                                        Some(lock);
-                                    let mut core = self.shared.lock_core();
-                                    core.active = true;
-                                    core.paths = Some(paths.clone());
-                                    core.effect = None;
-                                    core.state_error = None;
-                                    core.not_loaded = false;
-                                    core.activity_since = None;
-                                }
-                                Err(error) => {
-                                    writer::stop();
-                                    let mut core = self.shared.lock_core();
-                                    core.effect = None;
-                                    core.state_error = Some(format!(
-                                        "Could not start live correction: {}.",
-                                        error.message()
-                                    ));
-                                    core.active = true;
-                                    core.setup = SetupState::SetUp;
-                                }
-                            }
-                        }
-                        Err(error) => {
-                            let mut core = self.shared.lock_core();
-                            core.active = true;
-                            core.state_error =
-                                Some(format!("Could not write the correction settings: {error}."));
-                        }
-                    }
-                }
+            let armed = self.arm(&output, params);
+            let mut core = self.shared.lock_core();
+            core.active = true;
+            match armed {
+                Ok(paths) => core.paths = Some(paths),
+                Err(error) => core.state_error = Some(error),
             }
         }
         reload_state(&self.shared, false);
         self.shared.notify_changed();
         Ok(())
+    }
+
+    /// Takes the lock of a new output, writes its settings and starts the writer.
+    fn arm(&self, output: &OutputInfo, params: LiveParams) -> Result<OutputPaths, String> {
+        let platform = self.shared.platform.as_ref();
+        let paths = OutputPaths::new(&platform.data_dir()?, &output.id)?;
+        let lock = platform::acquire_lock(platform, &paths.lock)
+            .map_err(|error| format!("Could not start live correction: {}.", error.message()))?;
+        let bytes = settings_bytes(&params)
+            .map_err(|error| format!("Could not write the correction settings: {error}."))?;
+        // The writer tries a failed write again and reports the error.
+        let written = platform.write_file(&paths.settings, &bytes).is_ok();
+        writer::start(
+            paths.clone(),
+            params,
+            written.then_some(bytes),
+            Arc::clone(&self.shared.writer),
+            Arc::clone(&self.shared.notify),
+        );
+        *self
+            .lock
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(lock);
+        Ok(paths)
     }
 
     /// Stops the session: releases the lock, stops the writer and watcher.

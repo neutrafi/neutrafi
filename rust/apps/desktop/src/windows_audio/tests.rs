@@ -93,6 +93,8 @@ struct FakePlatform {
     releases: Arc<AtomicUsize>,
     activity: Arc<AtomicBool>,
     fail_write: Arc<AtomicBool>,
+    /// Another Neutrafi holds every lock.
+    busy: AtomicBool,
     /// What reading the setup of any output fails with.
     setup_error: Mutex<Option<String>>,
     notifications: Arc<AtomicUsize>,
@@ -115,6 +117,7 @@ impl FakePlatform {
             releases: Arc::new(AtomicUsize::new(0)),
             activity: Arc::new(AtomicBool::new(false)),
             fail_write: Arc::new(AtomicBool::new(false)),
+            busy: AtomicBool::new(false),
             setup_error: Mutex::new(None),
             notifications: Arc::new(AtomicUsize::new(0)),
         }
@@ -162,6 +165,9 @@ impl Platform for FakePlatform {
     }
 
     fn try_lock(&self, path: &Path) -> LockAttempt {
+        if self.busy.load(Ordering::SeqCst) {
+            return LockAttempt::Busy;
+        }
         if let Some(parent) = path.parent() {
             let _ = fs::create_dir_all(parent);
         }
@@ -442,7 +448,7 @@ fn invalid_or_oversized_state_is_a_fault_and_missing_is_ready() {
 }
 
 #[test]
-fn a_failing_initial_write_refuses_to_start_without_taking_the_lock() {
+fn a_failing_initial_write_refuses_to_start_and_lets_the_lock_go() {
     let _guard = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
     let dir = temp("writefail");
     let platform = Arc::new(FakePlatform::new(&dir));
@@ -454,8 +460,7 @@ fn a_failing_initial_write_refuses_to_start_without_taking_the_lock() {
         Duration::from_secs(2),
     );
     assert!(result.is_err());
-    assert_eq!(platform.releases.load(Ordering::SeqCst), 0);
-    assert!(!paths_for(&dir, OUT_A).lock.exists());
+    assert_eq!(platform.releases.load(Ordering::SeqCst), 1);
     let _ = fs::remove_dir_all(dir);
 }
 
