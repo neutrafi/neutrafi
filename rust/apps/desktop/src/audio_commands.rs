@@ -76,17 +76,20 @@ pub(crate) fn follow_output(app: &AppHandle) {
 /// in the status and waits for another output.
 fn start_unasked(app: &AppHandle) {
     let started = tauri::async_runtime::block_on(restart_audio(app.clone(), app.state()));
+    wait_for_another_output(started);
+}
+
+/// Start audio again after a test sound, unless it runs. Blocking.
+pub(crate) fn start_after_a_sound(app: &AppHandle) {
+    let started = tauri::async_runtime::block_on(start_audio(app.clone(), app.state()));
+    wait_for_another_output(started);
+}
+
+fn wait_for_another_output(started: Result<AudioStatus, CommandError>) {
     if let Err(error) = started {
         tracing::warn!("Could not start system audio: {}", error.message);
         *retry_after() = Some(default_output());
     }
-}
-
-/// A start outside `start_live` ended. Keep why it failed, and try again on
-/// another output.
-pub(crate) fn note_start(error: Option<&str>) {
-    *start_error() = error.map(str::to_string);
-    *retry_after() = error.map(|_| default_output());
 }
 
 /// The main switch.
@@ -144,7 +147,7 @@ pub(crate) fn live_tap_running(state: &AppState) -> bool {
 
 /// Starts the macOS tap session around the live chain.
 #[cfg(target_os = "macos")]
-pub(crate) fn start_session(
+fn start_session(
     _app: &AppHandle,
     runtime: crate::correction_commands::CorrectionRuntime,
 ) -> Result<LiveSession, String> {
@@ -155,7 +158,7 @@ pub(crate) fn start_session(
 /// Starts the Linux session with the restore file, the device's volume and
 /// the sink's volume callback.
 #[cfg(target_os = "linux")]
-pub(crate) fn start_session(
+fn start_session(
     app: &AppHandle,
     runtime: crate::correction_commands::CorrectionRuntime,
 ) -> Result<LiveSession, String> {
@@ -164,7 +167,7 @@ pub(crate) fn start_session(
 
 /// Starts the Windows session: settings file, lock and state watcher.
 #[cfg(target_os = "windows")]
-pub(crate) fn start_session(
+fn start_session(
     app: &AppHandle,
     runtime: crate::correction_commands::CorrectionRuntime,
 ) -> Result<LiveSession, String> {

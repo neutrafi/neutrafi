@@ -62,7 +62,7 @@ impl LiveTapHook for DesktopLiveTapHook {
         let stopped = self.stopped.swap(false, Ordering::AcqRel);
         let switch_on = crate::audio_commands::switch_is_on(&state);
         if crate::audio_start::test_sound_ended(stopped, switch_on) {
-            self.restart();
+            crate::audio_commands::start_after_a_sound(&self.app);
             crate::tray::audio_changed(&self.app);
         }
     }
@@ -103,46 +103,6 @@ impl DesktopLiveTapHook {
             control.clear_session();
         }
         true
-    }
-
-    /// Start live audio again. On Windows only a session that ended meanwhile
-    /// needs it.
-    fn restart(&self) {
-        let state = self.app.state::<AppState>();
-        let Ok(mut live) = state.live.lock() else {
-            return;
-        };
-        if live.is_some() {
-            return;
-        }
-        let started = LiveSession::probe()
-            .map_err(|error| error.to_string())
-            .and_then(|info| {
-                let runtime = state
-                    .correction
-                    .lock()
-                    .map_err(|_| "correction state lock poisoned".to_string())?
-                    .prepare_session(info.sample_rate.round() as u32)?;
-                crate::audio_commands::start_session(&self.app, runtime)
-            });
-        crate::audio_commands::note_start(started.as_ref().err().map(String::as_str));
-        let started = match started {
-            Ok(session) => {
-                *live = Some(session);
-                true
-            }
-            Err(error) => {
-                tracing::error!("measurement: could not restore live audio: {error}");
-                false
-            }
-        };
-        if let Ok(mut control) = state.correction.lock() {
-            if started {
-                control.refresh_after_start();
-            } else {
-                control.clear_session();
-            }
-        };
     }
 
     /// The session stays: its effect only passes sound through for the sweep.
