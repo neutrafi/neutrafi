@@ -200,25 +200,6 @@ fn run_gui(hidden: bool) {
             if let Err(error) = captures.retain_recent(std::time::SystemTime::now()) {
                 tracing::warn!("Could not clean up old survey recordings: {error}");
             }
-            match captures.import_legacy_phone_irs() {
-                Ok(report) => {
-                    if !report.imported.is_empty() {
-                        tracing::info!(
-                            "Imported {} earlier phone recording(s).",
-                            report.imported.len()
-                        );
-                    }
-                    for failure in &report.failures {
-                        tracing::warn!(
-                            "Skipped earlier phone recording {}/{}: {}",
-                            failure.survey_id,
-                            failure.point_id,
-                            failure.reason
-                        );
-                    }
-                }
-                Err(error) => tracing::warn!("Could not import earlier phone recordings: {error}"),
-            }
             launch_at_login::install(app.handle());
             app.manage(AppState {
                 captures: Arc::new(captures),

@@ -3,25 +3,6 @@
 #[allow(clippy::wildcard_imports)]
 use super::*;
 
-/// Read one legacy mono float WAV: its samples and sample rate.
-pub(super) fn read_legacy_ir(path: &Path) -> Result<(Vec<f64>, u32), String> {
-    let mut reader = hound::WavReader::open(path)
-        .map_err(|error| format!("not a readable WAV file ({error})"))?;
-    let spec = reader.spec();
-    if spec.channels != 1
-        || spec.sample_format != hound::SampleFormat::Float
-        || spec.bits_per_sample != 32
-    {
-        return Err("unsupported WAV format; expected mono 32-bit float".to_string());
-    }
-    let samples = reader
-        .samples::<f32>()
-        .map(|sample| sample.map(f64::from))
-        .collect::<Result<Vec<f64>, _>>()
-        .map_err(|error| format!("damaged WAV data ({error})"))?;
-    Ok((samples, spec.sample_rate))
-}
-
 pub(super) fn remove_directory(path: &Path) -> Result<(), std::io::Error> {
     match std::fs::remove_dir_all(path) {
         Ok(()) => Ok(()),

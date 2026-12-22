@@ -78,30 +78,6 @@ pub struct RestoreFailure {
     pub reason: String,
 }
 
-/// A legacy phone impulse response that could not be imported.
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LegacyImportFailure {
-    /// Survey directory the file was found in.
-    pub survey_id: String,
-    /// Position the file belonged to.
-    pub point_id: String,
-    /// Why the file was skipped.
-    pub reason: String,
-}
-
-/// Outcome of [`CaptureStore::import_legacy_phone_irs`].
-#[derive(Clone, Debug, Default, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LegacyImportReport {
-    /// Handles newly stored as `survey/point/both`.
-    pub imported: Vec<String>,
-    /// Positions that already had a stored recording and were left alone.
-    pub already_stored: usize,
-    /// Files that were skipped, each with its reason.
-    pub failures: Vec<LegacyImportFailure>,
-}
-
 /// Results of restoring a survey.
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
