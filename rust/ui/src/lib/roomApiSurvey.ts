@@ -11,7 +11,7 @@ import type {
   MeasureWarning,
 } from './measureApi'
 import { measurementClient } from './measureApi'
-import { loadMicLibrary } from './micLibrary'
+import { loadMicLibrary, savedMicFor } from './micLibrary'
 import { testLevelDbfs } from './levelPrompts'
 import { roomTargetValues, targetResponsePoints } from './target'
 import type {
@@ -485,11 +485,7 @@ export function importedMicFrom(
 export function calibrationTextFor(draft: SurveyDraft): string | null {
   const imported = draft.micId === 'imported' ? draft.importedMic : null
   if (!imported) return null
-  const text =
-    imported.calibrationText ??
-    loadMicLibrary()
-      .mics.reverse()
-      .find((mic) => mic.fileName === imported.fileName)?.calibrationText
+  const text = imported.calibrationText ?? savedMicFor(loadMicLibrary(), imported)?.calibrationText
   if (!text) {
     // Going on would treat a calibrated microphone as flat without saying so.
     throw new ApiError({

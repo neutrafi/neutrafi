@@ -196,6 +196,22 @@ describe('micSensitivityDb', () => {
     expect(micSensitivityDb(importedDraft, library)).toBe(-38)
   })
 
+  it('takes the sensitivity of the file in use when two have the same name', () => {
+    const library: MicLibrary = {
+      mics: [
+        savedMic({ calibrationText: '# Sensitivity: -52.0 dB\n20 0\n1000 0\n' }),
+        savedMic({ id: 'mic-2', calibrationText: '# Sensitivity: -38.0 dB\n20 0\n1000 0\n' }),
+      ],
+      defaultId: 'mic-1',
+    }
+    const calibrationText = library.mics[1].calibrationText
+    const draft = {
+      ...importedDraft,
+      importedMic: { ...importedDraft.importedMic, calibrationText },
+    }
+    expect(micSensitivityDb(draft, library)).toBe(-38)
+  })
+
   it('parses the saved file text when the entry kept no sensitivity', () => {
     const library: MicLibrary = {
       mics: [savedMic({ calibrationText: '# Sensitivity: -38.0 dB\n20 0\n1000 0\n20000 0\n' })],

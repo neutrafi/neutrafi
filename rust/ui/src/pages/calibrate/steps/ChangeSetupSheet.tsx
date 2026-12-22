@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Segmented } from './shared'
 import type { MicImport } from './MicStep'
 import { guessSetup, rememberMicForDevice } from '@/lib/deviceHints'
-import type { MicLibrary, SavedMic } from '@/lib/micLibrary'
+import { savedMicFor, type MicLibrary, type SavedMic } from '@/lib/micLibrary'
 import type { MeasureInputDevice } from '@/lib/measureApi'
 import {
   MIC_FILES,
@@ -69,8 +69,7 @@ export function ChangeSetupSheet({
   const [error, setError] = useState<string | null>(null)
 
   const imported = draft.micId === 'imported' ? (draft.importedMic ?? null) : null
-  const activeSaved =
-    (imported && micImport.library.mics.find((mic) => mic.fileName === imported.fileName)) ?? null
+  const activeSaved = imported && savedMicFor(micImport.library, imported)
   const shownChoice: 'native' | SavedMic =
     micChoice === null
       ? (activeSaved ?? 'native')
@@ -104,7 +103,7 @@ export function ChangeSetupSheet({
     } else if (micChoice === 'native') {
       if (draft.micId !== 'native') engine.setMic('native', draft.orientation)
       rememberMicForDevice(inputUid, null)
-    } else if (micChoice && micChoice.saved.fileName !== (imported?.fileName ?? null)) {
+    } else if (micChoice && micChoice.saved.id !== activeSaved?.id) {
       const ok = await micImport.importText(
         micChoice.saved.calibrationText,
         micChoice.saved.fileName,

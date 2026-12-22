@@ -9,7 +9,7 @@
 
 import { classifyInput } from './deviceHints'
 import { parseMicCalibration } from './micFile'
-import type { MicLibrary } from './micLibrary'
+import { savedMicFor, type MicLibrary } from './micLibrary'
 import type { MeasureInputDevice } from './measureApi'
 import type { ImportedMicInfo, LevelReading, SurveyDraft } from './survey/types'
 
@@ -121,7 +121,7 @@ export function micSensitivityDb(
   const imported: ImportedMicInfo | null | undefined =
     draft.micId === 'imported' ? draft.importedMic : null
   if (!imported) return null
-  const saved = library.mics.find((mic) => mic.fileName === imported.fileName) ?? null
+  const saved = savedMicFor(library, imported)
   if (!saved) return null
   if (saved.sensitivityDb !== null && Number.isFinite(saved.sensitivityDb)) {
     return saved.sensitivityDb

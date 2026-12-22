@@ -167,6 +167,21 @@ describe('Change setup', () => {
     expect(engine.getState().draft.importedMic).toBeNull()
   })
 
+  it('switches between two files with the same name', async () => {
+    const old = savedFile({ id: 'umik-old', serial: '700-1' })
+    const recalibrated = savedFile({
+      id: 'umik-new',
+      serial: '700-2',
+      calibrationText: '20 0\n1000 0\n20000 -4',
+    })
+    const { importText } = renderSheet(calibratedWith(recalibrated), [old, recalibrated])
+    expect(screen.getByRole('radio', { name: /700-2/ })).toBeChecked()
+
+    fireEvent.click(screen.getByRole('radio', { name: /700-1/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    await waitFor(() => expect(importText).toHaveBeenCalledWith(old.calibrationText, old.fileName))
+  })
+
   it('takes the calibration file that fits the chosen input', async () => {
     const umik = savedFile()
     const state = sheetState({ inputUid: 'mock-volt-2', input: 'Volt 2' })

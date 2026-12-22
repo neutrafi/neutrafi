@@ -131,3 +131,18 @@ export function defaultMic(library?: MicLibrary): SavedMic | null {
   const current = library ?? loadMicLibrary()
   return current.mics.find((mic) => mic.id === current.defaultId) ?? null
 }
+
+/**
+ * The library entry of the file a survey uses. Files of two mics can share a
+ * name, so the text decides; older drafts kept only the name.
+ */
+export function savedMicFor(
+  library: MicLibrary,
+  file: { fileName: string; calibrationText?: string },
+): SavedMic | null {
+  const match =
+    file.calibrationText === undefined
+      ? library.mics.findLast((mic) => mic.fileName === file.fileName)
+      : library.mics.find((mic) => mic.calibrationText === file.calibrationText)
+  return match ?? null
+}
