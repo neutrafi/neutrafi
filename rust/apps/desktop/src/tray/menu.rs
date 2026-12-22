@@ -147,6 +147,12 @@ pub(super) fn on_menu(app: &AppHandle, id: &str) {
                 crate::host_commands::prompt_effect_setup(app, &output.id, &output.name);
             }
         }
+        Action::SoundSettings => {
+            if let Err(error) = crate::host_commands::host_open_system_settings("sound".to_string())
+            {
+                report(app, "Couldn't open Sound settings.", &error.message);
+            }
+        }
     }
     refresh(app);
 }
