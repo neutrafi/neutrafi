@@ -11,6 +11,7 @@ import {
 } from '@/lib/survey'
 import { saveMicLibrary } from '@/lib/micLibrary'
 import { MIC_BY_DEVICE_KEY } from '@/lib/deviceHints'
+import * as hostApi from '@/lib/hostApi'
 import { SetupStep, micRow } from './SetupStep'
 
 const importedMic: ImportedMicInfo = {
@@ -70,6 +71,27 @@ describe('Confirm your setup', () => {
     const timing = screen.getByTestId('setup-row-timing')
     expect(timing).toHaveTextContent('Automatic (acoustic)')
     expect(timing).toHaveTextContent('Clicks from your speakers keep time. No cable needed.')
+  })
+
+  it('names only the steps Windows has when microphone access is denied', async () => {
+    const host = vi.spyOn(hostApi, 'hostPermissions').mockResolvedValue({
+      microphone: 'denied',
+      systemAudio: 'unsupported',
+      platform: 'windows',
+      canOpenSettings: true,
+      liveCorrection: true,
+      roomMeasurement: true,
+      bitPerfect: false,
+    })
+    renderSetup({ ...setupState(), permission: 'denied' })
+    expect(await screen.findByRole('button', { name: 'Open Settings' })).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Open Settings › Privacy & security › Microphone, let desktop apps access the microphone, then choose Refresh devices.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Refresh devices' })).toBeEnabled()
+    host.mockRestore()
   })
 
   it('names the found calibration for a known USB mic with a saved file', () => {

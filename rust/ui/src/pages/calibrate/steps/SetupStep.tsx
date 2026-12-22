@@ -488,7 +488,9 @@ export function SetupStep({
                   {authorized
                     ? `${state.inputs.length} input${state.inputs.length === 1 ? '' : 's'} found. Audio is captured locally; nothing is uploaded.`
                     : denied
-                      ? 'Open System Settings › Privacy & Security › Microphone, enable Neutrafi, then check again.'
+                      ? host?.platform === 'windows'
+                        ? 'Open Settings › Privacy & security › Microphone, let desktop apps access the microphone, then choose Refresh devices.'
+                        : 'Open System Settings › Privacy & Security › Microphone, enable Neutrafi, then check again.'
                       : !onMac
                         ? host?.platform === 'linux'
                           ? NO_MIC_PROMPT_LINUX
