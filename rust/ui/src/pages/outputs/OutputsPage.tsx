@@ -228,13 +228,7 @@ export function OutputsPage({ profiles = [] }: { profiles?: ReadonlyArray<Profil
             <RoutesView state={state} onState={setState} onNotice={setNotice} />
           )}
           {view === 'groups' && (
-            <GroupsView
-              state={state}
-              sound={sound}
-              onState={setState}
-              onNotice={setNotice}
-              onReload={load}
-            />
+            <GroupsView state={state} sound={sound} onState={setState} onNotice={setNotice} />
           )}
         </>
       ) : null}

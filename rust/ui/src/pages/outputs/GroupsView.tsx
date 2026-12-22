@@ -1,11 +1,10 @@
-import { CircleAlert, FlaskConical, Plus, RefreshCw, TriangleAlert } from 'lucide-react'
+import { CircleAlert, FlaskConical, Plus } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { AccessibleDialog } from '@/components/apps/AccessibleDialog'
 import { PlatformNote } from '@/components/apps/PlatformNote'
 import { GroupCard } from '@/components/outputs/GroupCard'
 import { EmptyState } from '@/components/EmptyState'
 import { Button } from '@/components/ui/button'
-import { kHz } from './formatModel'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import {
@@ -154,13 +153,11 @@ export function GroupsView({
   sound,
   onState,
   onNotice,
-  onReload,
 }: {
   state: OutputsState
   sound: (id: string) => ReactNode
   onState: (state: OutputsState) => void
   onNotice: (message: string) => void
-  onReload: () => Promise<unknown>
 }) {
   const supported = supportsGroups(state.platform) && (state.capabilities?.groups ?? true)
   const playbackSupported = state.capabilities?.groupPlayback ?? true
@@ -215,29 +212,6 @@ export function GroupsView({
         </PlatformNote>
       )}
 
-      {state.groups.map((group) => {
-        const mismatch = group.error
-        if (!mismatch) return null
-        return (
-          <div
-            key={group.id}
-            role="alert"
-            className="nf-note mt-3 flex-wrap items-center"
-            data-tone="danger"
-          >
-            <TriangleAlert aria-hidden="true" />
-            <span className="min-w-0 flex-1 text-[var(--nf-color-text-primary)]">
-              Devices disagree on sample rate for {group.name}: {kHz(mismatch.rates[0])} and{' '}
-              {kHz(mismatch.rates[1])}. {group.name} can’t start until both devices share a rate.
-            </span>
-            <Button type="button" variant="secondary" size="sm" onClick={() => void onReload()}>
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-              Rescan devices
-            </Button>
-          </div>
-        )
-      })}
-
       {state.groups.length === 0 ? (
         <div className="mt-3">
           <EmptyState
@@ -267,12 +241,7 @@ export function GroupsView({
               disabled={!supported}
               playbackDisabled={!playbackSupported}
               playbackReason="This version cannot play on several devices at once."
-              onTogglePlaying={() =>
-                void run(
-                  () => setGroupPlaying(group.id, !group.playing),
-                  group.playing ? 'Group paused.' : 'Group playing.',
-                )
-              }
+              onTogglePlaying={() => void run(() => setGroupPlaying(group.id, !group.playing))}
               onDestinationMuted={(routeId, muted) =>
                 void run(() => setGroupDestinationMuted(group.id, routeId, muted))
               }

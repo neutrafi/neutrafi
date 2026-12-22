@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { OutputsState, OutputRoute, AudioDevice } from '@/lib/outputsApi'
 import { GroupsView } from './GroupsView'
@@ -86,22 +86,11 @@ function state(): OutputsState {
   }
 }
 
-describe('GroupsView clock mismatch banner', () => {
+describe('GroupsView sample rate mismatch', () => {
   it('names the group and the actual rates that disagree', () => {
-    render(
-      <GroupsView
-        state={state()}
-        sound={() => null}
-        onState={vi.fn()}
-        onNotice={vi.fn()}
-        onReload={vi.fn(async () => {})}
-      />,
-    )
-    const banner = screen
-      .getAllByRole('alert')
-      .find((element) => element.textContent?.includes('Devices disagree'))
-    expect(banner).toBeDefined()
-    expect(banner).toHaveTextContent('Desk pair')
+    render(<GroupsView state={state()} sound={() => null} onState={vi.fn()} onNotice={vi.fn()} />)
+    const banner = within(screen.getByRole('article', { name: 'Desk pair' })).getByRole('alert')
+    expect(banner).toHaveTextContent('Devices disagree on sample rate')
     expect(banner).toHaveTextContent('96.0 kHz')
     expect(banner).toHaveTextContent('48.0 kHz')
     expect(banner).not.toHaveTextContent('44.1 kHz')

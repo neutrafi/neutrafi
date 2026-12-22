@@ -1,4 +1,4 @@
-import { Play, Square, Trash2, TriangleAlert, Volume2, VolumeX } from 'lucide-react'
+import { Play, Square, TriangleAlert, Volume2, VolumeX } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -71,16 +71,6 @@ export function GroupCard({
             )}
             {group.playing ? 'Stop' : 'Play'}
           </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`Delete ${group.name} group`}
-            disabled={disabled}
-            onClick={onDelete}
-          >
-            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-          </Button>
         </div>
       </div>
 
@@ -88,8 +78,7 @@ export function GroupCard({
         <div role="alert" className="nf-note mx-5 mb-3" data-tone="danger">
           <TriangleAlert aria-hidden="true" />
           Devices disagree on sample rate: {(group.error.rates[0] / 1000).toFixed(1)} kHz and{' '}
-          {(group.error.rates[1] / 1000).toFixed(1)} kHz. Change it in Audio MIDI Setup, then
-          rescan.
+          {(group.error.rates[1] / 1000).toFixed(1)} kHz. Set one rate for all of them on Devices.
         </div>
       )}
 
@@ -165,7 +154,14 @@ export function GroupCard({
       </ul>
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--nf-ink-line)] px-5 py-2.5">
-        <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={onDelete}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-label={`Delete group ${group.name}`}
+          disabled={disabled}
+          onClick={onDelete}
+        >
           Delete group
         </Button>
         <span className="nf-meta">Trims apply live · each destination keeps its own level</span>
