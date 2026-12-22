@@ -6,7 +6,7 @@
 //! SHA-256 of the imported text. Nothing here touches the live audio path:
 //! loading an entry into the editor goes through `set_settings` as any edit.
 
-use crate::{offload, CommandError};
+use crate::{config::write_atomic, offload, CommandError};
 use nf_eq::GlobalEq;
 use nf_headphone::eq_file::{self, EqExportFormat, EqFileFormat, EqImport};
 use serde::{Deserialize, Serialize};
@@ -208,10 +208,8 @@ impl EqLibraryStore {
     fn write(&self, entry: &EqLibraryEntry) -> Result<(), LibraryError> {
         fs::create_dir_all(&self.root)?;
         let path = self.path(&entry.id)?;
-        let temporary = path.with_extension("json.tmp");
         let text = serde_json::to_string_pretty(entry)?;
-        fs::write(&temporary, format!("{text}\n"))?;
-        fs::rename(temporary, path)?;
+        write_atomic(&path, &format!("{text}\n"))?;
         Ok(())
     }
 

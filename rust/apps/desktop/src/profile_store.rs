@@ -13,6 +13,7 @@
 //! All documents are validated by [`nf_profile::Profile::load`] /
 //! [`nf_profile::Profile::save`] before they reach the UI.
 
+use crate::config::write_atomic;
 use nf_eq::GlobalEq;
 use nf_profile::{
     Correction, LatencyMode, OutputBinding, Profile, ProfileEq, ProfileError, Safety, TargetRef,
@@ -22,7 +23,7 @@ use nf_target::TargetPreset;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
@@ -181,7 +182,7 @@ impl ProfileStore {
     pub fn save(&self, profile: &Profile) -> Result<Profile, StoreError> {
         self.ensure_root()?;
         let path = self.profile_path(&profile.id)?;
-        profile.save(path)?;
+        write_atomic(&path, &document_text(profile)?)?;
         Ok(profile.clone())
     }
 
@@ -190,18 +191,18 @@ impl ProfileStore {
     pub fn create(&self, profile: &Profile) -> Result<Profile, StoreError> {
         self.ensure_root()?;
         let path = self.profile_path(&profile.id)?;
-        let text = profile.to_json_pretty()?;
-        let mut file = match fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(path)
-        {
+        let text = document_text(profile)?;
+        // The empty file only holds the name; the document then replaces it.
+        match fs::File::create_new(&path) {
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
                 return Err(StoreError::Exists(profile.id.clone()));
             }
-            opened => opened?,
-        };
-        file.write_all(format!("{text}\n").as_bytes())?;
+            opened => drop(opened?),
+        }
+        if let Err(error) = write_atomic(&path, &text) {
+            let _ = fs::remove_file(&path);
+            return Err(error.into());
+        }
         Ok(profile.clone())
     }
 
@@ -249,7 +250,7 @@ impl ProfileStore {
             Some(id) => {
                 validate_id(id)?;
                 let text = serde_json::to_string_pretty(&ActivePointer { id: id.to_string() })?;
-                fs::write(path, format!("{text}\n"))?;
+                write_atomic(&path, &format!("{text}\n"))?;
             }
             None => match fs::remove_file(path) {
                 Ok(()) => {}
@@ -317,6 +318,10 @@ pub fn read_import(path: &Path) -> Result<Profile, StoreError> {
             other => format!("This file is not a valid Neutrafi profile: {other}."),
         })
     })
+}
+
+fn document_text(profile: &Profile) -> Result<String, ProfileError> {
+    Ok(format!("{}\n", profile.to_json_pretty()?))
 }
 
 fn preferred_active_id(profiles: &[ProfileSummary]) -> Option<&str> {
@@ -626,6 +631,37 @@ mod tests {
         fs::write(&path, "not json").expect("break it again");
         store.list().expect("scan broken again");
         assert!(store.warned.lock().expect("lock").contains_key(&path));
+    }
+
+    #[test]
+    fn a_save_replaces_the_file_in_one_step() {
+        let (temp, store) = temp_store();
+        store.ensure_seeded().expect("seed");
+        let mut profile = store.get("flat").expect("flat");
+        profile.name = "Renamed".to_string();
+        // A second name for each stored file. Writing into the file changes
+        // what it shows, and a crash in the middle would leave half of it.
+        let files = ["flat.json", ACTIVE_FILE];
+        let before = files.map(|name| {
+            let kept = temp.path.join(name);
+            fs::hard_link(store.root().join(name), &kept).expect("link");
+            (fs::read_to_string(&kept).expect("read"), kept)
+        });
+
+        store.save(&profile).expect("save");
+        profile.id = "second".to_string();
+        store.create(&profile).expect("create");
+        store.activate("second").expect("activate");
+
+        for (text, kept) in before {
+            assert_eq!(fs::read_to_string(&kept).expect("read"), text, "{kept:?}");
+        }
+        assert_eq!(store.get("flat").expect("saved").name, "Renamed");
+        assert_eq!(
+            store.active_id().expect("pointer").as_deref(),
+            Some("second")
+        );
+        assert_eq!(fs::read_dir(store.root()).expect("list").count(), 3);
     }
 
     #[test]
