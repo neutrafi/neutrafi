@@ -22,6 +22,15 @@ export function EffectSetupNotice() {
   const [outcome, setOutcome] = useState<Outcome | null>(null)
   const [finishedFor, setFinishedFor] = useState<string | null>(null)
   const missing = audio.effectState === 'not_set_up' || audio.effectState === 'not_installed'
+  const [wasMissing, setWasMissing] = useState(missing)
+  if (missing !== wasMissing) {
+    setWasMissing(missing)
+    // Missing again, after a removal or a driver update: the last result is out of date.
+    if (missing) {
+      setFinishedFor(null)
+      setOutcome(null)
+    }
+  }
   const name = audio.setupOutputName ?? 'this output'
   const outputId = audio.setupOutputId ?? ''
   const message = audio.message || `Correction is not set up on ${name}.`

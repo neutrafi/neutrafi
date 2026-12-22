@@ -50,6 +50,21 @@ describe('EffectSetupNotice', () => {
     expect(screen.queryByTestId('effect-setup-notice')).not.toBeInTheDocument()
   })
 
+  it('offers the setup again when the effect is removed later', async () => {
+    vi.spyOn(api, 'effectSetup').mockResolvedValue(undefined)
+    const { rerender } = render(<EffectSetupNotice />)
+    fireEvent.click(screen.getByRole('button', { name: 'Set up' }))
+    fireEvent.click(await screen.findByTestId('effect-setup-confirm'))
+    expect(await screen.findByText('Correction is set up on Speakers.')).toBeInTheDocument()
+    audio.effectState = 'ready'
+    rerender(<EffectSetupNotice />)
+    expect(screen.getByText('Correction is set up on Speakers.')).toBeInTheDocument()
+    audio.effectState = 'not_set_up'
+    rerender(<EffectSetupNotice />)
+    expect(screen.getByRole('button', { name: 'Set up' })).toBeInTheDocument()
+    expect(screen.queryByText('Correction is set up on Speakers.')).not.toBeInTheDocument()
+  })
+
   it('reports a cancelled administrator prompt and a failure', async () => {
     const setup = vi.spyOn(api, 'effectSetup')
     setup.mockRejectedValueOnce({ code: 'effect.setup_cancelled', message: 'Setup was cancelled.' })
