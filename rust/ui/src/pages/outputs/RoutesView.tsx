@@ -218,7 +218,7 @@ export function RoutesView({
       {deleting && (
         <AccessibleDialog
           title={`Delete “${deleting.name}”?`}
-          description="The route is removed; its device and channels are not changed. Profiles that referenced it fall back to another route."
+          description="The route is removed, also from its groups. The device itself does not change. If the route is in use, another route takes over."
           eyebrow="Routes"
           onClose={() => setDeleting(null)}
           testId="delete-route-dialog"
