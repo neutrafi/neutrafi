@@ -16,18 +16,36 @@ pub fn gather_front_pair(input: &[f32], channels: usize, stage: &mut [f32]) {
     }
 }
 
-/// Writes interleaved stereo `stage` back into channels 0 and 1 of each frame.
-/// Every other channel of `output` is left as it was.
-pub fn scatter_front_pair(stage: &[f32], channels: usize, output: &mut [f32]) {
+/// Writes interleaved stereo `stage` to the channels `pair` of each frame. The
+/// front pair, which the chain took, is silent when it is not `pair`. The
+/// channels after it keep what they hold, at a level that goes from `others[0]`
+/// to `others[1]` over the block. When the stream lacks one of the pair, the
+/// front pair plays instead of nothing.
+pub fn scatter(
+    stage: &[f32],
+    pair: [u16; 2],
+    others: [f32; 2],
+    channels: usize,
+    output: &mut [f32],
+) {
     if channels < 2 {
         return;
     }
-    for (frame, pair) in output
-        .chunks_exact_mut(channels)
-        .zip(stage.as_chunks::<2>().0)
-    {
-        frame[0] = pair[0];
-        frame[1] = pair[1];
+    let lost = pair.iter().any(|channel| usize::from(*channel) >= channels);
+    let [left, right] = if lost { [0, 1] } else { pair.map(usize::from) };
+    let stage = stage.as_chunks::<2>().0;
+    let step = (others[1] - others[0]) / stage.len().max(1) as f32;
+    let mut level = others[0];
+    for (frame, stereo) in output.chunks_exact_mut(channels).zip(stage) {
+        if others != [1.0; 2] {
+            level += step;
+            frame[..2].fill(0.0);
+            for sample in &mut frame[2..] {
+                *sample *= level;
+            }
+        }
+        frame[left] = stereo[0];
+        frame[right] = stereo[1];
     }
 }
 
@@ -58,7 +76,7 @@ mod tests {
             let mut stage = vec![0.0; frames * 2];
             gather_front_pair(&block, channels, &mut stage);
             let mut output = vec![-1.0; block.len()];
-            scatter_front_pair(&stage, channels, &mut output);
+            scatter(&stage, [0, 1], [1.0; 2], channels, &mut output);
             for frame in 0..frames {
                 let base = frame * channels;
                 assert_eq!(output[base], block[base]);
@@ -84,8 +102,41 @@ mod tests {
     fn scatter_leaves_other_channels_alone() {
         let stage = [9.0, 8.0, 7.0, 6.0];
         let mut output = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
-        scatter_front_pair(&stage, 3, &mut output);
+        scatter(&stage, [0, 1], [1.0; 2], 3, &mut output);
         assert_eq!(output, [9.0, 8.0, 3.0, 7.0, 6.0, 6.0]);
+    }
+
+    #[test]
+    fn scatter_moves_the_pair_and_silences_the_others() {
+        for channels in [3_usize, 6, 8] {
+            for left in 0..channels {
+                for right in (0..channels).filter(|right| *right != left) {
+                    let mut output = vec![5.0; channels];
+                    let pair = [left as u16, right as u16];
+                    scatter(&[0.1, 0.2], pair, [0.0; 2], channels, &mut output);
+                    let mut wanted = vec![0.0; channels];
+                    wanted[left] = 0.1;
+                    wanted[right] = 0.2;
+                    assert_eq!(output, wanted, "{channels} channels, {pair:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn scatter_ramps_the_channels_after_the_front_pair() {
+        let mut output = [1.0; 12];
+        scatter(&[0.5; 8], [0, 1], [1.0, 0.0], 3, &mut output);
+        let last: Vec<f32> = output.chunks(3).map(|frame| frame[2]).collect();
+        assert_eq!(last, [0.75, 0.5, 0.25, 0.0]);
+        assert!(output.chunks(3).all(|frame| frame[..2] == [0.5, 0.5]));
+    }
+
+    #[test]
+    fn a_pair_the_stream_lacks_plays_on_the_front_pair() {
+        let mut output = [9.0; 2];
+        scatter(&[0.1, 0.2], [2, 3], [0.0; 2], 2, &mut output);
+        assert_eq!(output, [0.1, 0.2]);
     }
 
     #[test]
@@ -95,7 +146,7 @@ mod tests {
         gather_front_pair(&block, 1, &mut stage);
         assert_eq!(stage, [7.0; 3]);
         let mut output = [1.0; 3];
-        scatter_front_pair(&stage, 1, &mut output);
+        scatter(&stage, [0, 1], [1.0; 2], 1, &mut output);
         assert_eq!(output, [1.0; 3]);
     }
 

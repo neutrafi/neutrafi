@@ -81,6 +81,26 @@ fn out_of_range_values_are_refused_by_key() {
 }
 
 #[test]
+fn a_route_out_of_range_is_refused() {
+    type Change = fn(&mut nf_live::Route);
+    let refused = |change: Change| {
+        let mut params = params(true, -6.0);
+        change(&mut params.route);
+        validate(&params)
+    };
+    assert_eq!(refused(|route| route.channels = [6, 7]), Ok(()));
+    let cases: [(Change, &str); 4] = [
+        (|route| route.channels = [1, 1], "route.channels"),
+        (|route| route.trim_db = 12.1, "route.trimDb"),
+        (|route| route.trim_db = f32::NAN, "route.trimDb"),
+        (|route| route.balance = -51, "route.balance"),
+    ];
+    for (change, key) in cases {
+        assert_eq!(refused(change), Err(SettingsError::Invalid(key)));
+    }
+}
+
+#[test]
 fn a_check_offset_or_matrix_out_of_range_is_refused() {
     let mut loud = params(true, -6.0);
     loud.check = Some(nf_live::CheckParams {

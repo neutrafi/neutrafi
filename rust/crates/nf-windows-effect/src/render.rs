@@ -3,7 +3,7 @@
 //! Platform-neutral. Real-time safe once built.
 
 use crate::format::{route, Route};
-use crate::frames::{copy_or_silence, gather_front_pair, scatter_front_pair};
+use crate::frames::{copy_or_silence, gather_front_pair, scatter};
 use nf_live::LiveChain;
 
 pub struct Render {
@@ -76,8 +76,10 @@ impl Render {
             &mut self.stage_out[..stereo],
             frames,
         );
-        scatter_front_pair(
+        scatter(
             &self.stage_out[..stereo],
+            self.chain.channels(),
+            self.chain.others(),
             self.channels,
             &mut output[..count],
         );
@@ -173,6 +175,54 @@ mod tests {
         let last = (frames - 1) * channels;
         assert!(output[last + 2] == 0.25 && output[last + 3] == 0.25);
         assert!(output[last] < 0.5 && output[last] > 0.0);
+    }
+
+    /// A route changes while surround sound plays: the pair moves, everything
+    /// else goes silent, and comes back with the front pair. No channel steps.
+    #[test]
+    fn a_route_moves_the_pair_and_fades_the_other_channels() {
+        let (frames, block) = (9_600, 480);
+        for channels in [4, 6, 8] {
+            let (mut render, mut publisher) = render_for(true, 0.0, channels, block);
+            let mut route = params(true, 0.0);
+            let input = interleave(&sine(frames, 100.0, RATE, 0.5), channels);
+            let mut output = vec![0.0; input.len()];
+            let blocks = input
+                .chunks(block * channels)
+                .zip(output.chunks_mut(block * channels));
+            for (index, (input, output)) in blocks.enumerate() {
+                if index == 5 || index == 12 {
+                    route.route.channels = if index == 5 { [2, 3] } else { [0, 1] };
+                    publisher.publish(&route).expect("publish the route");
+                }
+                render.block(Some(input), output, block);
+            }
+            let slope = 2.0 * std::f32::consts::PI * 100.0 / RATE as f32 * 0.5;
+            for channel in 0..channels {
+                let heard: Vec<f32> = output
+                    .iter()
+                    .skip(channel)
+                    .step_by(channels)
+                    .copied()
+                    .collect();
+                let step = heard.windows(2).map(|pair| (pair[1] - pair[0]).abs());
+                let step = step.fold(0.0_f32, f32::max);
+                assert!(
+                    step < slope + 0.5 / 480.0 * 1.5,
+                    "channel {channel}: {step}"
+                );
+                let peak = |blocks: std::ops::Range<usize>| {
+                    let samples = &heard[blocks.start * block..blocks.end * block];
+                    samples
+                        .iter()
+                        .fold(0.0_f32, |peak, sample| peak.max(sample.abs()))
+                };
+                assert!(peak(0..5) > 0.4, "every channel plays without a route");
+                assert_eq!(peak(8..12) > 0.4, channel == 2 || channel == 3);
+                assert_eq!(peak(8..12) == 0.0, channel != 2 && channel != 3);
+                assert!(peak(15..20) > 0.4, "every channel is back");
+            }
+        }
     }
 
     #[test]

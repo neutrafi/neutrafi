@@ -4,7 +4,10 @@
 
 use super::SettingsError;
 use nf_eq::ParametricEq;
-use nf_live::{build_live_chain, LiveParams, MAX_LIMITER_CEILING_DBFS, MIN_LIMITER_CEILING_DBFS};
+use nf_live::{
+    build_live_chain, LiveParams, MAX_BALANCE, MAX_LIMITER_CEILING_DBFS, MAX_TRIM_DB,
+    MIN_LIMITER_CEILING_DBFS, MIN_TRIM_DB,
+};
 use std::ops::RangeInclusive;
 
 /// Compare level offset, as the desktop's Compare step accepts it.
@@ -42,6 +45,14 @@ pub fn validate(params: &LiveParams) -> Result<(), SettingsError> {
         params.limiter_ceiling_dbfs,
         &(MIN_LIMITER_CEILING_DBFS..=MAX_LIMITER_CEILING_DBFS),
     )?;
+    let route = params.route;
+    if route.channels[0] == route.channels[1] {
+        return Err(SettingsError::Invalid("route.channels"));
+    }
+    within("route.trimDb", route.trim_db, &(MIN_TRIM_DB..=MAX_TRIM_DB))?;
+    if !(-MAX_BALANCE..=MAX_BALANCE).contains(&route.balance) {
+        return Err(SettingsError::Invalid("route.balance"));
+    }
     params
         .correction
         .validate()
