@@ -47,6 +47,33 @@ fn same_ignores_differences_below_the_epsilon() {
     assert!(!volume(&[0.3], false).same(&volume(&[0.3, 0.3], false)));
 }
 
+/// The linear channel volume of a device level on `pactl`'s 0..=1 scale.
+fn at_level(level: f32) -> SinkVolume {
+    volume(&[level.powi(3), level.powi(3)], false)
+}
+
+#[test]
+fn every_whole_percent_is_a_different_volume() {
+    for percent in 0..100_u8 {
+        let level = f32::from(percent) / 100.0;
+        assert!(
+            !at_level(level).same(&at_level(level + 0.01)),
+            "{percent} % and the next percent count as the same volume"
+        );
+    }
+}
+
+#[test]
+fn a_quiet_level_is_heard_and_only_zero_is_silent() {
+    for percent in 1..=100_u8 {
+        let quiet = at_level(f32::from(percent) / 100.0);
+        let props = read_props(&props_pod(&quiet).expect("pod")).expect("props");
+        assert_eq!(props.soft_volumes, Some(vec![1.0, 1.0]), "{percent} %");
+    }
+    let props = read_props(&props_pod(&at_level(0.0)).expect("pod")).expect("props");
+    assert_eq!(props.soft_volumes, Some(vec![0.0, 0.0]));
+}
+
 #[test]
 fn set_writes_only_new_values() {
     let mut level = Level::default();

@@ -11,8 +11,10 @@ use pipewire::spa::pod::{Object, Property, Value, ValueArray};
 use pipewire::spa::sys;
 use std::io::Cursor;
 
-/// Two volumes count as the same when they differ by no more than this.
-pub const EPSILON: f32 = 1e-4;
+/// Two volumes count as the same when their device levels, the cube roots of
+/// the linear volumes, differ by no more than this. Linear values cannot be
+/// compared directly: 4 % on the device is only 0.000064.
+const EPSILON: f32 = 1e-4;
 
 /// Linear channel volumes and mute, as the sink reports them.
 #[derive(Clone, Debug, PartialEq)]
@@ -30,7 +32,7 @@ impl SinkVolume {
                 .volumes
                 .iter()
                 .zip(&other.volumes)
-                .all(|(a, b)| (a - b).abs() <= EPSILON)
+                .all(|(a, b)| (a.cbrt() - b.cbrt()).abs() <= EPSILON)
     }
 }
 
@@ -74,7 +76,7 @@ pub fn props_pod(volume: &SinkVolume) -> Result<Vec<u8>, LinuxAudioError> {
         .volumes
         .iter()
         .map(|level| {
-            if volume.mute || *level <= EPSILON {
+            if volume.mute || *level <= 0.0 {
                 0.0
             } else {
                 1.0
