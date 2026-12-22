@@ -152,7 +152,7 @@ export function GroupsView({
   state: OutputsState
   onState: (state: OutputsState) => void
   onNotice: (message: string) => void
-  onReload: () => Promise<void>
+  onReload: () => Promise<unknown>
 }) {
   const supported = supportsGroups(state.platform) && (state.capabilities?.groups ?? true)
   const playbackSupported = state.capabilities?.groupPlayback ?? true

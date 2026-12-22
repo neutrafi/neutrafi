@@ -51,7 +51,8 @@ export function DevicesView({
   state: OutputsState
   onState: (state: OutputsState) => void
   onNotice: (message: string) => void
-  onReload: () => Promise<void>
+  /** Resolves to false when the read failed. */
+  onReload: () => Promise<boolean>
 }) {
   const [sampleRateDevice, setSampleRateDevice] = useState<AudioDevice | null>(null)
   const [lostOpen, setLostOpen] = useState(false)
@@ -83,8 +84,7 @@ export function DevicesView({
   const scan = async () => {
     setScanning(true)
     try {
-      await onReload()
-      onNotice('Scan complete. Stereo outputs are up to date.')
+      if (await onReload()) onNotice('Scan complete. Stereo outputs are up to date.')
     } finally {
       setScanning(false)
     }
@@ -304,7 +304,7 @@ export function DevicesView({
           }}
           onRetry={() => {
             setLostOpen(false)
-            onNotice('Still disconnected. Reconnect the cable, then choose Scan again.')
+            void scan()
           }}
           onKeepPlaying={() => setLostOpen(false)}
         />

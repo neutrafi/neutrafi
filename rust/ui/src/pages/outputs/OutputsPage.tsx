@@ -39,13 +39,16 @@ export function OutputsPage() {
   const [notice, setNotice] = useState<string | null>(null)
   const platform = state?.platform ?? resolvePlatform()
 
+  /** Resolves to false when the outputs could not be read; `error` says why. */
   const load = useCallback(async () => {
     setLoading(true)
     setError(null)
     try {
       setState(await getOutputsState())
+      return true
     } catch (caught) {
       setError(messageOf(caught))
+      return false
     } finally {
       setLoading(false)
     }
@@ -57,10 +60,6 @@ export function OutputsPage() {
     }, 0)
     return () => window.clearTimeout(handle)
   }, [load])
-
-  const reload = async () => {
-    await load()
-  }
 
   /** Refresh without replacing the page with the loading skeleton. */
   const refresh = useCallback(async () => {
@@ -199,13 +198,13 @@ export function OutputsPage() {
       ) : state ? (
         <>
           {view === 'devices' && (
-            <DevicesView state={state} onState={setState} onNotice={setNotice} onReload={reload} />
+            <DevicesView state={state} onState={setState} onNotice={setNotice} onReload={load} />
           )}
           {view === 'routes' && (
             <RoutesView state={state} onState={setState} onNotice={setNotice} />
           )}
           {view === 'groups' && (
-            <GroupsView state={state} onState={setState} onNotice={setNotice} onReload={reload} />
+            <GroupsView state={state} onState={setState} onNotice={setNotice} onReload={load} />
           )}
         </>
       ) : null}
