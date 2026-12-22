@@ -78,6 +78,7 @@ function PopoverRoot() {
       enabled={correction.snapshot?.settings.enabled ?? false}
       bypassed={correction.snapshot?.bypassed ?? false}
       eqHeard={correction.snapshot?.eqHeard}
+      error={correction.error}
       onEnabledChange={correction.setEnabled}
       onBypassChange={correction.setBypass}
     >

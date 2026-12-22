@@ -221,7 +221,15 @@ export function SoundTab({
  * popover design.
  */
 function PopoverCorrection() {
-  const { enabled, bypassed, latched, beginBypass, endBypass, releaseBypass } = useCorrection()
+  const {
+    enabled,
+    bypassed,
+    latched,
+    error: correctionError,
+    beginBypass,
+    endBypass,
+    releaseBypass,
+  } = useCorrection()
   const { audio, busy, error, start, restart } = useSystemAudio()
   const { canRun, perms, turn } = useMainSwitch()
 
@@ -287,6 +295,16 @@ function PopoverCorrection() {
           data-testid="correction-switch"
         />
       </div>
+
+      {correctionError && (
+        <p
+          role="alert"
+          data-testid="correction-error"
+          className="mt-1 text-[11px] leading-[14px] text-[var(--nf-color-feedback-danger)]"
+        >
+          {correctionError}
+        </p>
+      )}
 
       {faulted && (
         <p

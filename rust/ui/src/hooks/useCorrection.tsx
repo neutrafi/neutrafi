@@ -366,6 +366,15 @@ export function useCorrectionStage() {
     }
   }, [load])
 
+  /** Go back to the state the backend really has, then say why: a fresh state clears the error. */
+  const fail = useCallback(
+    async (cause: unknown) => {
+      await load()
+      setError(cause instanceof Error ? cause.message : String(cause))
+    },
+    [load],
+  )
+
   const setEnabled = useCallback(
     async (enabled: boolean) => {
       const current = snapshotRef.current
@@ -382,11 +391,10 @@ export function useCorrectionStage() {
         const next = await api.correctionSetEnabled(enabled)
         if (request === generation.current) adopt(next)
       } catch (cause) {
-        setError(cause instanceof Error ? cause.message : String(cause))
-        void load()
+        void fail(cause)
       }
     },
-    [adopt, load],
+    [adopt, fail],
   )
 
   const setBypass = useCallback(
@@ -400,11 +408,10 @@ export function useCorrectionStage() {
         const next = await api.correctionSetBypass(bypassed, keepEq)
         if (request === generation.current) adopt(next)
       } catch (cause) {
-        setError(cause instanceof Error ? cause.message : String(cause))
-        void load()
+        void fail(cause)
       }
     },
-    [adopt, load],
+    [adopt, fail],
   )
 
   return { snapshot, error, setEnabled, setBypass, refresh: load }
