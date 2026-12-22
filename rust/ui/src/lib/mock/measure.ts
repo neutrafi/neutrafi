@@ -283,4 +283,5 @@ export const measureCommands: Record<string, (args: Record<string, unknown>) => 
   measure_start: () => measureNeedsDesktop(),
   // Nothing runs in the browser, so there is never a job to cancel.
   measure_cancel: () => ({ cancelled: false }),
+  measure_release_devices: () => null,
 }

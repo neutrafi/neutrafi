@@ -24,6 +24,7 @@ use crate::CommandError;
 pub(crate) use hook::build_hook;
 use hook::pump_events;
 use job::{clear_active, measure_error, next_job_id, ActiveJob, ACTIVE_JOB};
+pub(crate) use rates::{restore_rates_on_exit, RatesInUse};
 
 mod job;
 
@@ -217,11 +218,21 @@ pub fn measure_cancel() -> Result<CancelResponse, CommandError> {
     }
 }
 
+/// The survey or hardware check is over: the devices get back the sample rates
+/// a sweep changed.
+#[tauri::command]
+pub async fn measure_release_devices() -> Result<(), CommandError> {
+    tauri::async_runtime::spawn_blocking(rates::measuring_over)
+        .await
+        .map_err(|error| CommandError::internal(format!("measurement worker failed: {error}")))
+}
+
 // ---------------------------------------------------------------------------
 // Measurement helpers
 // ---------------------------------------------------------------------------
 
 mod hook;
+mod rates;
 
 #[cfg(test)]
 mod tests;

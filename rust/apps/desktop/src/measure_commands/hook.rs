@@ -3,6 +3,7 @@ use super::dto::{
     SpectrumPointDto, TakeDto, WarningDto,
 };
 use super::job::{clear_active, measure_error};
+use super::rates::RatesInUse;
 use crate::app_state::AppState;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use crate::app_state::LiveSession;
@@ -11,13 +12,14 @@ use crate::CommandError;
 use nf_measure::{
     LiveTapHook, MeasureError, MeasureWarning, MeasurementResult, MeasurementSession, SessionEvent,
 };
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 
 struct DesktopLiveTapHook {
     app: AppHandle,
     was_running: bool,
+    rates: Mutex<Option<RatesInUse>>,
 }
 
 impl LiveTapHook for DesktopLiveTapHook {
@@ -27,10 +29,12 @@ impl LiveTapHook for DesktopLiveTapHook {
             // The software level cannot reach the output until `restore`.
             crate::volume_control::emit_current_from_watcher(&self.app);
         }
+        self.use_rates(Some(RatesInUse::new()));
         Ok(())
     }
 
     fn restore(&self) {
+        self.use_rates(None);
         if self.was_running {
             self.restart();
             crate::tray::audio_changed(&self.app);
@@ -39,6 +43,10 @@ impl LiveTapHook for DesktopLiveTapHook {
 }
 
 impl DesktopLiveTapHook {
+    fn use_rates(&self, rates: Option<RatesInUse>) {
+        *self.rates.lock().unwrap_or_else(PoisonError::into_inner) = rates;
+    }
+
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     fn stop_live(&self) -> Result<(), MeasureError> {
         let state = self.app.state::<AppState>();
@@ -122,6 +130,7 @@ pub(crate) fn build_hook(
     Ok(Arc::new(DesktopLiveTapHook {
         app: app.clone(),
         was_running: was_running && suspend,
+        rates: Mutex::new(None),
     }))
 }
 

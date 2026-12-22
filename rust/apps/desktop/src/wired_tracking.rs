@@ -39,6 +39,8 @@ struct WiredSession {
     clicks: Option<nf_measure::ClickTrainPlayer>,
     channels: [u16; 2],
     sample_rate: u32,
+    /// Dropped last, after the mic stream has stopped.
+    _rates: crate::measure_commands::RatesInUse,
 }
 
 /// The running wired session, if any. Managed as Tauri state.
@@ -203,6 +205,7 @@ pub fn room_tracking_start_wired(
         let _ = events.emit(TRACKING_EVENT, notice);
     });
     let worker = TrackingWorker::start(setup, sink)?;
+    let rates = crate::measure_commands::RatesInUse::new();
     let input = nf_measure::start_live_input(
         &nf_measure::LiveInputConfig {
             output_uid: request.output_uid,
@@ -227,6 +230,7 @@ pub fn room_tracking_start_wired(
         clicks: Some(clicks),
         channels,
         sample_rate: request.sample_rate,
+        _rates: rates,
     });
     Ok(())
 }

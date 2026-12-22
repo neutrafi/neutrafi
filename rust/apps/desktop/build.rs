@@ -49,6 +49,7 @@ const APP_COMMANDS: &[&str] = &[
     "measure_level_check",
     "measure_start",
     "measure_cancel",
+    "measure_release_devices",
     "room_import_ir",
     "room_simulate",
     "room_design",

@@ -19,7 +19,7 @@ import type {
   SurveyCheck,
   SweepRoute,
 } from '@/lib/diagnosticsApi'
-import { ROOM_MEASUREMENT_UNAVAILABLE } from '@/lib/measureApi'
+import { ROOM_MEASUREMENT_UNAVAILABLE, releaseMeasureDevices } from '@/lib/measureApi'
 import type { CheckId, Result, Results } from './hardwareCheckModel'
 import { AUDIO_CHECK_IDS, CHANNEL_CHOICES, ORDER, errorText } from './hardwareCheckModel'
 import { CheckCard, LevelSlider, SelectField } from './HardwareCheckParts'
@@ -44,6 +44,8 @@ export function HardwareCheck() {
   const [appChoice, setAppChoice] = useState('')
   const [reportPath, setReportPath] = useState('')
   const [exported, setExported] = useState<ExportResult | null>(null)
+
+  useEffect(() => () => void releaseMeasureDevices(), [])
 
   useEffect(() => {
     void diag

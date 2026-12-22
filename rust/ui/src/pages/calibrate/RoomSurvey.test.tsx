@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
+import * as measureApi from '@/lib/measureApi'
 import { saveMockCapture } from '@/lib/mock/capture'
 import {
   MIN_SPOTS,
@@ -158,6 +159,16 @@ function recording(surveyId: string, pointId: string, channel: SurveyChannel): S
     clipped: false,
   }
 }
+
+describe('RoomSurvey devices', () => {
+  it('gives the devices their sample rates back when it closes, not before', () => {
+    const release = vi.spyOn(measureApi, 'releaseMeasureDevices')
+    const { unmount } = render(<RoomSurvey mode="new" onExit={vi.fn()} onComplete={vi.fn()} />)
+    expect(release).not.toHaveBeenCalled()
+    unmount()
+    expect(release).toHaveBeenCalledTimes(1)
+  })
+})
 
 describe('RoomSurvey results', () => {
   it('stops after a failed analysis and tries again only when asked', async () => {

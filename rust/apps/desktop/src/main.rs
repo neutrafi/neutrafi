@@ -328,6 +328,7 @@ fn run_gui(hidden: bool) {
             measure_commands::measure_level_check,
             measure_commands::measure_start,
             measure_commands::measure_cancel,
+            measure_commands::measure_release_devices,
             room_commands::room_import_ir,
             room_commands::room_simulate,
             room_commands::room_design,
@@ -470,6 +471,7 @@ fn run_gui(hidden: bool) {
                 if let Ok(control) = app.state::<AppState>().correction.lock() {
                     control.flush_saved();
                 }
+                measure_commands::restore_rates_on_exit();
                 logging::shutdown();
             }
             tray::on_run_event(app, event);

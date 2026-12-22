@@ -15,6 +15,7 @@ import {
   type SurveyEngine,
 } from '@/lib/survey'
 import * as api from '@/lib/api'
+import { releaseMeasureDevices } from '@/lib/measureApi'
 import { createSurveyEngine } from '@/lib/roomApi'
 import { phoneResumeNotice, resumeErrorNotice, type PhoneResumeNotice } from '@/lib/phoneResume'
 import { PhoneHandoff } from '@/pages/calibrate/PhoneHandoff'
@@ -195,7 +196,13 @@ export function RoomSurvey({
     void engine.loadDevices()
   }, [engine, mode, verifyMode])
 
-  useEffect(() => () => engine.dispose(), [engine])
+  useEffect(
+    () => () => {
+      engine.dispose()
+      void releaseMeasureDevices()
+    },
+    [engine],
+  )
 
   useEffect(() => {
     if (state.status !== 'finished' || completedRef.current) return

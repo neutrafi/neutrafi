@@ -353,6 +353,10 @@ export const measurementClient: MeasurementClient = isTauri
   ? new TauriMeasurementClient()
   : new BrowserMeasurementClient()
 
+/** The survey or check is over: the devices get back the sample rates a sweep changed. */
+export const releaseMeasureDevices = (): Promise<unknown> =>
+  call('measure_release_devices').catch(() => undefined)
+
 export function isLiveMeasurementAvailable(): boolean {
   return isTauri
 }

@@ -59,6 +59,7 @@
     "allow-measure-level-check",
     "allow-measure-start",
     "allow-measure-cancel",
+    "allow-measure-release-devices",
     "allow-room-import-ir",
     "allow-room-simulate",
     "allow-room-design",

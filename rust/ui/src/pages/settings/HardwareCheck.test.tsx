@@ -1,7 +1,8 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppearanceProvider } from '@/components/AppearanceProvider'
+import * as measureApi from '@/lib/measureApi'
 import { resetMockBackend } from '@/lib/mock'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { HardwareCheck } from '@/pages/settings/HardwareCheck'
@@ -40,6 +41,14 @@ describe('HardwareCheck', () => {
     expect(
       screen.getAllByTestId('check-status').every((badge) => badge.textContent === 'Not run'),
     ).toBe(true)
+  })
+
+  it('gives the devices their sample rates back when it closes', () => {
+    const release = vi.spyOn(measureApi, 'releaseMeasureDevices')
+    const { unmount } = render(<HardwareCheck />)
+    expect(release).not.toHaveBeenCalled()
+    unmount()
+    expect(release).toHaveBeenCalledTimes(1)
   })
 
   it('runs the devices check, shows devices and a restored volume test', async () => {
