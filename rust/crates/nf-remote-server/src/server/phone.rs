@@ -94,6 +94,7 @@ impl RemoteServer {
                     return Ok(());
                 }
                 let request_id = self.next_message_id();
+                connection.last_stream = Some((stream_no, request_id.clone()));
                 connection.stream = Some(OpenStream {
                     survey_id: survey_id.clone(),
                     stream_no,
@@ -169,30 +170,26 @@ impl RemoteServer {
         let Some(stream) = connection.stream.as_ref() else {
             return Ok(());
         };
-        if !stream.accepted {
-            if stream.requested_at.elapsed() > MIC_STREAM_ANSWER_TIMEOUT {
-                let stream = connection.stream.take().ok_or(())?;
-                self.inner.backend.mic_stream_ended(
-                    &stream.survey_id,
-                    stream.stream_no,
-                    "no_answer",
-                );
-            }
-            return Ok(());
-        }
-        if stream.last_frame.elapsed() <= MIC_STREAM_GAP_TIMEOUT {
+        let (since, limit, reason) = if stream.accepted {
+            (stream.last_frame, MIC_STREAM_GAP_TIMEOUT, "timeout")
+        } else {
+            (stream.requested_at, MIC_STREAM_ANSWER_TIMEOUT, "no_answer")
+        };
+        if since.elapsed() <= limit {
             return Ok(());
         }
         let stream = connection.stream.take().ok_or(())?;
         self.inner
             .backend
-            .mic_stream_ended(&stream.survey_id, stream.stream_no, "timeout");
+            .mic_stream_ended(&stream.survey_id, stream.stream_no, reason);
+        // Also after no answer: a phone still showing its microphone prompt
+        // would otherwise start a stream nobody listens to.
         self.send_message(
             websocket,
             MessageBody::MicStreamStop(MicStreamStop {
                 survey_id: stream.survey_id,
                 stream_no: stream.stream_no,
-                reason: Some("timeout".to_string()),
+                reason: Some(reason.to_string()),
             }),
         )
         .await
@@ -326,10 +323,16 @@ impl RemoteServer {
         connection: &mut ConnectionState,
         body: &MessageBody,
     ) -> Option<HandleOutcome> {
-        let stream = connection.stream.as_mut()?;
-        if stream.accepted {
-            return None;
-        }
+        let Some(stream) = connection.stream.as_mut().filter(|stream| !stream.accepted) else {
+            // The answer crossed a stop or came after the wait ended.
+            let reply_to = match body {
+                MessageBody::Ack(ack) => Some(&ack.reply_to),
+                MessageBody::Error(error) => error.reply_to.as_ref(),
+                _ => None,
+            }?;
+            let (_, request_id) = connection.last_stream.as_ref()?;
+            return (reply_to == request_id).then_some(HandleOutcome::Continue);
+        };
         match body {
             MessageBody::Ack(ack) if ack.reply_to == stream.request_id => {
                 stream.accepted = true;

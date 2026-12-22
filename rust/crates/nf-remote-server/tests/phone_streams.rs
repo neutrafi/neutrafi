@@ -18,6 +18,7 @@ use nf_remote_proto::{
     Ack, Capability, CaptureRequest, ErrorCode, MessageBody, MicStreamStop, SampleEncoding,
     StreamPurpose,
 };
+use std::time::Duration;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 
 fn capabilities() -> Vec<Capability> {
@@ -265,6 +266,71 @@ async fn a_stream_for_a_survey_the_phone_did_not_join_is_never_requested() {
     )
     .await;
     assert!(backend.stream_events.lock().unwrap().is_empty());
+    server.shutdown();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn frames_still_on_their_way_when_a_stream_stops_are_not_an_error() {
+    let (server, backend, dir) = start_server("stream-late").await;
+    let (mut socket, _) = joined_phone(&server, capabilities()).await;
+    let stream_no = open_stream(&server, &mut socket).await;
+    stream_events(&backend, 1).await;
+    server.stop_mic_stream("srv_test", stream_no);
+    receive_type(&mut socket, "mic_stream_stop").await;
+
+    for (first_sample, last) in [(0, false), (480, true)] {
+        let late = frame(stream_no, first_sample, 480, last);
+        socket.send(late).await.unwrap();
+    }
+    assert_no_type(&mut socket, "error", Duration::from_millis(500)).await;
+    // A stream nobody asked for is still an error.
+    let stray = frame(stream_no + 1, 0, 480, false);
+    socket.send(stray).await.unwrap();
+    assert_eq!(
+        next_error(&mut socket).await.code,
+        ErrorCode::InvalidArgument
+    );
+    server.shutdown();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn an_answer_that_comes_too_late_stops_the_phone_without_an_error() {
+    let (server, backend, dir) = start_server("stream-late-answer").await;
+    let (mut socket, _) = joined_phone(&server, capabilities()).await;
+    let stream_no = server
+        .request_mic_stream("srv_test", StreamPurpose::Locate, 480, 60)
+        .expect("request");
+    let request = receive_type(&mut socket, "mic_stream_request").await;
+
+    // The phone still shows its microphone prompt when the desktop gives up,
+    // after 5 s.
+    tokio::time::sleep(Duration::from_millis(4_500)).await;
+    assert_eq!(
+        stream_events(&backend, 1).await,
+        vec![format!("ended:srv_test:{stream_no}:no_answer")]
+    );
+    match receive_type(&mut socket, "mic_stream_stop").await.body {
+        MessageBody::MicStreamStop(stop) => assert_eq!(stop.stream_no, stream_no),
+        other => panic!("expected mic_stream_stop, got {other:?}"),
+    }
+    send(
+        &mut socket,
+        "c-late",
+        MessageBody::Ack(Ack {
+            reply_to: request.id,
+            request_type: "mic_stream_request".to_string(),
+            ok: true,
+        }),
+    )
+    .await;
+    assert_no_type(&mut socket, "error", Duration::from_millis(500)).await;
+    assert_eq!(
+        backend.stream_events.lock().unwrap().len(),
+        1,
+        "not started"
+    );
     server.shutdown();
     let _ = std::fs::remove_dir_all(dir);
 }

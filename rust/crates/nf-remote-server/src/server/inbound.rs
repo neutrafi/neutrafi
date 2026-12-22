@@ -96,7 +96,13 @@ impl RemoteServer {
         bytes: &[u8],
     ) -> Option<&'static str> {
         let Some(stream) = connection.stream.as_mut().filter(|stream| stream.accepted) else {
-            return Some("Binary frames need an open mic stream.");
+            let late = MicFrame::decode(bytes).is_ok_and(|frame| {
+                connection
+                    .last_stream
+                    .as_ref()
+                    .is_some_and(|(stream_no, _)| *stream_no == frame.stream_no)
+            });
+            return (!late).then_some("Binary frames need an open mic stream.");
         };
         let Ok(frame) = MicFrame::decode(bytes) else {
             return Some("Malformed mic stream frame.");
@@ -119,6 +125,8 @@ impl RemoteServer {
         });
         if final_frame {
             let stream = connection.stream.take()?;
+            // The phone ended it, so nothing of it can still be on its way.
+            connection.last_stream = None;
             self.inner
                 .backend
                 .mic_stream_ended(&stream.survey_id, stream.stream_no, "final");

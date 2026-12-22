@@ -75,6 +75,9 @@ pub(crate) struct ConnectionState {
     pub(crate) joined: Option<JoinedSurvey>,
     pub(crate) client_capabilities: Vec<Capability>,
     pub(crate) stream: Option<OpenStream>,
+    /// Number and request id of the last stream asked for. Its answer and
+    /// frames can still be on their way when it ends.
+    pub(crate) last_stream: Option<(u32, String)>,
     /// A remote view is waiting for the next send slot.
     pub(crate) view_pending: bool,
     /// A live position is waiting for the next send slot.
@@ -96,6 +99,7 @@ impl ConnectionState {
             joined: None,
             client_capabilities: Vec::new(),
             stream: None,
+            last_stream: None,
             view_pending: false,
             position_pending: false,
             bypass_held: false,
