@@ -30,13 +30,6 @@ function Invoke-Checked([string]$what, [scriptblock]$command) {
 
 Push-Location $rust
 try {
-    $inWorkspace = cargo metadata --no-deps --format-version 1 |
-        ConvertFrom-Json |
-        ForEach-Object { $_.packages } |
-        Where-Object { $_.name -eq 'nf-windows-effect' }
-    if (-not $inWorkspace) {
-        throw "nf-windows-effect is not in the workspace yet. Its crate comes in a later task; it must build NeutrafiEffect.dll (a cdylib with lib name NeutrafiEffect)."
-    }
     Invoke-Checked 'cargo build -p nf-windows-effect' { cargo build -p nf-windows-effect --release --locked }
     if (-not (Test-Path $dllSource)) {
         throw "cargo built nf-windows-effect but $dllSource is missing; the crate must set its lib name to NeutrafiEffect."

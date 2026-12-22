@@ -237,9 +237,7 @@ cargo test -p neutrafi-desktop
 cargo build -p neutrafi-desktop
 ```
 
-Current tests: 92 core tests (15 EQ, 13 APO, 8 CLI, 15 target, 23 profile,
-18 headphone) + 8 desktop tests + 49 frontend unit/component tests + 20
-Playwright E2E/accessibility tests. A generated 1 kHz tone through a 10-band +6 dB graphic
+A generated 1 kHz tone through a 10-band +6 dB graphic
 EQ produces +6.0 dB at the output (peak 0.1000 -> 0.1995). APO `GraphicEQ` with
 arbitrary points is interpolated onto the 10 ISO bands; it is an approximation,
 not bit-identical to Equalizer APO's arbitrary-band engine.
@@ -255,7 +253,7 @@ Playwright and Tauri build). Install the browser once with
 
 The Windows installer is built on Windows with
 `powershell -ExecutionPolicy Bypass -File rust\scripts\build-windows-installer.ps1`.
-It builds the effect DLL (`nf-windows-effect`, added by a later task), stages it
+It builds the effect DLL (`nf-windows-effect`), stages it
 in the gitignored `apps/desktop/effect/`, builds the UI and runs
 `tauri build --config tauri.windows.installer.conf.json` (NSIS only). Plain
 `cargo check` and CI do not need the DLL.
