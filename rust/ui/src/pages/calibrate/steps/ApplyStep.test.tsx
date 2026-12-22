@@ -385,7 +385,7 @@ describe('ApplyStep', () => {
 
     await user.click(screen.getByTestId('all-set-refine'))
     expect(onRefine).toHaveBeenCalledTimes(1)
-    expect(screen.getByText('Refine stays on the profile in Calibrate.')).toBeInTheDocument()
+    expect(screen.getByText('You can also refine it later from Calibrate.')).toBeInTheDocument()
   })
 
   it('hides the Refine button when nothing was kept to refine', () => {

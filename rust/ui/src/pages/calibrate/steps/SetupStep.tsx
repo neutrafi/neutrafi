@@ -173,6 +173,11 @@ const NEXT_STEPS: ReadonlyArray<[string, string]> = [
   ['Choose a target and listen', 'Compare before and after.'],
 ]
 
+const VERIFY_NEXT_STEPS: ReadonlyArray<[string, string]> = [
+  ['Check at your seat', 'Hold still while one sweep plays.'],
+  ['See the result', 'Before and after, next to the target.'],
+]
+
 export function SetupStep({
   state,
   engine,
@@ -194,6 +199,7 @@ export function SetupStep({
         ? 'Not requested'
         : 'Unknown'
   const phoneMic = draft.setup.micSource === 'phone'
+  const nextSteps = state.verify ? VERIFY_NEXT_STEPS : NEXT_STEPS
   const [changeOpen, setChangeOpen] = useState(false)
   // The phone names itself when it pairs; the label is what the row shows.
   const { phone, paired } = usePhone(draft.setup.phoneId)
@@ -363,7 +369,7 @@ export function SetupStep({
             detail={
               draft.setup.channelMode === 'stereo'
                 ? 'Each speaker is measured on its own'
-                : 'One sweep plays through both selected outputs. The summed response is applied to both channels.'
+                : 'One sweep plays on both speakers at once. They share one correction.'
             }
             testId="setup-row-channels"
           />
@@ -526,9 +532,9 @@ export function SetupStep({
         )}
       </div>
 
-      <Panel title="What happens next" right="4 steps">
+      <Panel title="What happens next" right={`${nextSteps.length} steps`}>
         <ol className="space-y-4">
-          {NEXT_STEPS.map(([title, body], index) => (
+          {nextSteps.map(([title, body], index) => (
             <li key={title} className="flex items-start gap-3">
               <span
                 className="nf-step-badge shrink-0"
@@ -551,7 +557,9 @@ export function SetupStep({
             className="mt-0.5 h-4 w-4 shrink-0 text-[var(--nf-color-text-secondary)]"
             aria-hidden="true"
           />
-          From Set your levels on, sit at your main seat.
+          {state.verify
+            ? 'Sit at your main seat, with the mic where your head is.'
+            : 'From Set your levels on, sit at your main seat.'}
         </p>
       </Panel>
 

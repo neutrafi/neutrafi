@@ -170,6 +170,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A measured spot no longer repeats that the microphone has no shared clock. Setup and Results name the timing in use.
 - The Advanced part of the strength step no longer shows a latency choice: only one option ever worked.
 - Calibrate and Listen no longer show a filter latency, which was always empty.
+- The survey says "Both together" instead of "Summed", says why the correction stops at 10 kHz, and says "None found" when a room has no modes to correct.
 
 ### Fixed
 
@@ -411,3 +412,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A resumed survey saves over the room it made before, also when that room has another name. A name that is taken gets the next number, so "Den 2" becomes "Den 3" and not "Den 2 2".
 - The draft pill is gone from the last step of a survey, where nothing is a draft any more.
 - A long output or room name in the top bar is cut before the tabs are. Settings was cut off at the default window size.
+- Verify names its own two steps in the setup, not those of a new measurement, and no longer says "Nothing saved" after it saved the result.

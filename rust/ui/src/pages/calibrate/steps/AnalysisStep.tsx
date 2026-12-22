@@ -115,14 +115,14 @@ export function AnalysisStep({ state, engine }: StepProps) {
             showLegend={false}
             ariaLabel={
               state.draft.setup.channelMode === 'both'
-                ? 'Summed response at your spots'
+                ? 'Response of both speakers together at your spots'
                 : 'Left and right average response at your spots'
             }
           />
           <SeriesLegend
             items={[
               ...(state.draft.setup.channelMode === 'both'
-                ? [{ label: 'summed', colour: 'var(--nf-color-chart-series-measured)' }]
+                ? [{ label: 'Both together', colour: 'var(--nf-color-chart-series-measured)' }]
                 : [
                     { label: 'Left average', colour: 'var(--nf-color-chart-series-left)' },
                     { label: 'Right average', colour: 'var(--nf-color-chart-series-right)' },
@@ -148,9 +148,7 @@ export function AnalysisStep({ state, engine }: StepProps) {
                   </span>
                 ))
               ) : (
-                <span className="font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
-                  —
-                </span>
+                <span className="text-[11px] text-[var(--nf-color-text-tertiary)]">None found</span>
               )}
             </div>
             <p className="mt-2 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">

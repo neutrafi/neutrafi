@@ -30,7 +30,7 @@ describe('survey output routing', () => {
     // The channel chips show while a spot is measured.
     const state = { ...engine.getState(), stepIndex: STEP_INDEX.measure, busy: 'capture' as const }
     render(<SurveyStepBody state={state} engine={engine} onCancel={vi.fn()} />)
-    expect(screen.getByTestId('channel-both')).toHaveTextContent('Summed')
+    expect(screen.getByTestId('channel-both')).toHaveTextContent('Both together')
     engine.dispose()
   })
 })

@@ -499,7 +499,7 @@ function AllSet({
             Refine
           </Button>
         )}
-        <Hint>Refine stays on the profile in Calibrate.</Hint>
+        <Hint>You can also refine it later from Calibrate.</Hint>
       </Panel>
     </div>
   )

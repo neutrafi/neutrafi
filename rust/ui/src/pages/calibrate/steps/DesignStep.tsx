@@ -150,7 +150,7 @@ export function DesignStep({ state, engine }: StepProps) {
           {design?.room?.channels ? (
             <div className="grid gap-3 md:grid-cols-2" data-testid="design-channels">
               {(state.draft.setup.channelMode === 'both'
-                ? ([['Summed', design.room.channels.left]] as const)
+                ? ([['Both together', design.room.channels.left]] as const)
                 : ([
                     ['Left', design.room.channels.left],
                     ['Right', design.room.channels.right],
@@ -189,7 +189,7 @@ export function DesignStep({ state, engine }: StepProps) {
             />
           )}
           {state.draft.setup.channelMode === 'both' && (
-            <p>Summed response · correction applies to both channels</p>
+            <p>Both speakers together · one correction for both</p>
           )}
           <div data-testid="design-legend">
             <SeriesLegend
@@ -511,7 +511,7 @@ export function DesignStep({ state, engine }: StepProps) {
                   </div>
                 </Details>
                 <p className="mt-2 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
-                  Caps are enforced on the summed correction. Narrow nulls are not filled: they get
+                  Caps are enforced on the whole correction. Narrow nulls are not filled: they get
                   at most 0.25 dB.
                 </p>
               </div>
@@ -556,7 +556,7 @@ function RangeLine({
             : 'A phone without a calibration file measured some spots: correction stays in the bass.'
           : calibrated && !phoneWithoutFile
             ? 'Your mic has a calibration file, so correction covers the full range.'
-            : `Corrects ${rangeText(range)}.`}
+            : `Without a calibration file, correction covers ${rangeText(range)}.`}
       </p>
       {phoneWithoutFile && (
         <>

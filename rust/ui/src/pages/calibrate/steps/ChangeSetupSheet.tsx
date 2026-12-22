@@ -323,7 +323,7 @@ export function ChangeSetupSheet({
         <p className="mt-1 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
           {channelMode === 'stereo'
             ? 'Each position is swept on the left speaker, then the right. Both responses are stored and designed separately.'
-            : 'One sweep plays through both selected outputs. The summed response is applied to both channels.'}
+            : 'One sweep plays on both speakers at once. They share one correction.'}
         </p>
       </div>
 

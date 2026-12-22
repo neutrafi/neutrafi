@@ -96,7 +96,9 @@ describe('DesignStep', () => {
         <DesignStep state={{ ...state, draft: engine.getState().draft }} engine={engine} />
       </AppearanceProvider>,
     )
-    expect(screen.getByTestId('strength-range')).toHaveTextContent('Corrects 20 Hz–10 kHz.')
+    expect(screen.getByTestId('strength-range')).toHaveTextContent(
+      'Without a calibration file, correction covers 20 Hz–10 kHz.',
+    )
   })
 
   it('stays in the bass when a phone without a file measured some spots', () => {

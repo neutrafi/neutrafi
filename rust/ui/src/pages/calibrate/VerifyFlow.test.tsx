@@ -153,11 +153,16 @@ describe('Verify at your seat', () => {
     })
 
     renderVerify()
+    // The set-up names the steps of the check, not those of a new measurement.
+    expect(await screen.findByText('2 steps')).toBeInTheDocument()
+    expect(screen.queryByText('Find your speakers')).toBeNull()
     await goToCheck(user)
     expect(screen.queryByRole('group', { name: 'Mock outcome' })).toBeNull()
+    expect(screen.getByText('Nothing saved')).toBeInTheDocument()
     await user.click(screen.getByTestId('survey-primary'))
 
     expect(await screen.findByText('Verified')).toBeInTheDocument()
+    expect(screen.queryByText('Nothing saved')).toBeNull()
     expect(screen.getByRole('heading', { name: 'At your seat' })).toBeInTheDocument()
     const verify = vi.mocked(roomApi.verifyPosition)
     expect(verify).toHaveBeenCalledTimes(1)

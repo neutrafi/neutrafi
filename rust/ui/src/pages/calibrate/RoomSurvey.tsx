@@ -371,7 +371,7 @@ export function RoomSurvey({
         : verifyCheck.busy
           ? 'Do not move the mic.'
           : verifyCheck.result
-            ? 'The saved room was updated.'
+            ? 'The result is saved with the room.'
             : (verifyCheck.error ?? 'Nothing is saved during this check.')))
     : (primary.hint ?? hint ?? footerNote(state))
   const phoneTile =
@@ -434,7 +434,7 @@ export function RoomSurvey({
           </p>
         </div>
         <div className="ml-auto flex items-center gap-2.5">
-          {!state.accepted && (
+          {!state.accepted && !(verifyMode && verifyCheck.result) && (
             <span
               className="nf-badge !text-[11px]"
               data-tone={!verifyMode && state.draftSaveFailed ? 'warning' : undefined}

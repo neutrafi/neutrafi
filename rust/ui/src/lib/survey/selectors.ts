@@ -45,7 +45,7 @@ export function channelLabel(channel: SurveyChannel): string {
     case 'right':
       return 'R'
     default:
-      return 'Summed'
+      return 'Both together'
   }
 }
 

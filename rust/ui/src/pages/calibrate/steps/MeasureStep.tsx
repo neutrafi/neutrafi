@@ -45,7 +45,7 @@ const DEVICE_GONE = new Set(['measure.core_audio', 'measure.backend'])
 const CHANNEL_NAMES: Record<SurveyChannel, string> = {
   left: 'Left',
   right: 'Right',
-  both: 'Summed',
+  both: 'Both together',
 }
 
 const FIRST_REJECT: Record<CaptureProblem, string> = {

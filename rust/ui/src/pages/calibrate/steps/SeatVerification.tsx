@@ -94,7 +94,7 @@ function SeatGraph({
       {hasCurves && hasChannels ? (
         <div className="grid gap-3 md:grid-cols-2" data-testid="verification-channels">
           {(draft.setup.channelMode === 'both'
-            ? ([['Summed', channels?.left]] as const)
+            ? ([['Both together', channels?.left]] as const)
             : ([
                 ['Left', channels?.left],
                 ['Right', channels?.right],
@@ -137,7 +137,7 @@ function SeatGraph({
       )}
       <SeriesLegend
         items={[
-          { label: 'Before', colour: 'var(--nf-color-chart-series-measured)', dashed: true },
+          { label: 'Before', colour: 'var(--nf-color-chart-series-measured)' },
           { label: 'Target', colour: 'var(--nf-color-chart-series-target)', dashed: true },
           { label: 'After', colour: 'var(--nf-color-chart-series-corrected)' },
         ]}
