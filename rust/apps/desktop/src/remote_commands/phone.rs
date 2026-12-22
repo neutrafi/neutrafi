@@ -114,6 +114,7 @@ pub(super) fn phone_level_check_blocking(
         noise_floor_dbfs: level.noise_floor_dbfs,
         snr_db: level.snr_db,
         clipped: level.clipped,
+        processed: level.processed,
         bands: level.bands,
     })
 }

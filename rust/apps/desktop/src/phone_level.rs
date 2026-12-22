@@ -17,6 +17,10 @@ pub struct PhoneLevel {
     pub noise_floor_dbfs: Option<f32>,
     pub snr_db: Option<f32>,
     pub clipped: bool,
+    /// The phone sent digital silence before the burst, so its microphone
+    /// removes quiet sounds. The gain cannot be judged here: the burst arrives
+    /// at an unknown time, so it is not lined up with what was played.
+    pub processed: bool,
     pub bands: nf_room::BandLevels,
 }
 
@@ -120,6 +124,7 @@ pub fn reading(noise: &[f32], heard: &[f32], window: usize) -> Option<PhoneLevel
         noise_floor_dbfs,
         snr_db: noise_floor_dbfs.map(|floor| (rms - floor).clamp(-20.0, 120.0)),
         clipped: peak >= CLIP_LEVEL,
+        processed: rms > -120.0 && nf_measure::digital_silence(noise, SAMPLE_RATE_HZ as u32),
         bands: nf_room::band_levels(noise, burst, SAMPLE_RATE_HZ as u32),
     })
 }
@@ -159,6 +164,21 @@ mod tests {
         assert!(!level.clipped);
         assert_eq!(level.bands.full.noise_floor_dbfs, level.noise_floor_dbfs);
         assert!(level.bands.mid.noise_floor_dbfs.is_some());
+    }
+
+    #[test]
+    fn a_phone_that_removes_quiet_sounds_is_noticed() {
+        let burst = noise(72_000, 0.3, 3);
+        let quiet_room = noise(48_000, 0.0005, 1);
+        assert!(!reading(&quiet_room, &burst, 72_000).unwrap().processed);
+        let gated = vec![0.0; 48_000];
+        assert!(reading(&gated, &burst, 72_000).unwrap().processed);
+        // Silence during the burst too is a muted phone, not a processed one.
+        assert!(
+            !reading(&gated, &vec![0.0; 72_000], 72_000)
+                .unwrap()
+                .processed
+        );
     }
 
     #[test]

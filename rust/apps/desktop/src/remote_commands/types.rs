@@ -189,5 +189,7 @@ pub struct PhoneLevelDto {
     pub noise_floor_dbfs: Option<f32>,
     pub snr_db: Option<f32>,
     pub clipped: bool,
+    /// The phone's microphone removes quiet sounds.
+    pub processed: bool,
     pub bands: nf_room::BandLevels,
 }
