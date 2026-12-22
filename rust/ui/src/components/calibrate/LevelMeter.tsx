@@ -2,7 +2,7 @@ import { AlertTriangle, Check, CircleAlert, VolumeX } from 'lucide-react'
 import type { LevelReading } from '@/lib/survey'
 import { cn } from '@/lib/utils'
 
-const TONE = {
+export const LEVEL_TONE = {
   'too-quiet': {
     icon: VolumeX,
     color: 'var(--nf-color-feedback-warning)',
@@ -62,7 +62,7 @@ export function LevelMeter({
       </div>
     )
   }
-  const tone = TONE[reading.state]
+  const tone = LEVEL_TONE[reading.state]
   const Icon = tone.icon
   const level = levelPercent(reading.levelDb)
   const noise = levelPercent(reading.noiseFloorDb)

@@ -1,4 +1,4 @@
-import { createMockSurveyEngine } from '@/lib/mock'
+import { LEVEL_READINGS, createMockSurveyEngine } from '@/lib/mock'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { STEP_INDEX } from '@/lib/survey'
@@ -44,6 +44,14 @@ describe('survey step meta', () => {
     expect(stepContext(withAnchors([]))).toBe('Left speaker')
     expect(stepContext(withAnchors(['left']))).toBe('Right speaker')
     expect(stepContext(withAnchors(['left', 'right']))).toBe('Left and right')
+  })
+
+  it('names the result of the level check in words', () => {
+    const engine = createMockSurveyEngine({ persist: false })
+    engine.startSurvey()
+    const level = LEVEL_READINGS['too-quiet']
+    const state = { ...engine.getState(), stepIndex: STEP_INDEX.levels, level }
+    expect(stepContext(state)).toBe('Too quiet')
   })
 
   it('gives the apply footer its note once correction is on', () => {
