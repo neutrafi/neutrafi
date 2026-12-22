@@ -118,15 +118,20 @@ fn touch_sets_last_seen_for_known_devices_and_ignores_unknown_ids() {
 }
 
 #[test]
-fn open_rejects_corrupt_json_and_unreadable_store_paths() {
-    let corrupt = temp_dir("corrupt");
-    fs::write(corrupt.join(STORE_FILE), "{ not json").unwrap();
-    assert!(matches!(
-        DeviceStore::open(&corrupt),
-        Err(StoreError::Json(_))
-    ));
-    fs::remove_dir_all(corrupt).ok();
+fn a_damaged_file_is_kept_aside_and_the_store_starts_empty() {
+    let dir = temp_dir("corrupt");
+    fs::write(dir.join(STORE_FILE), "{ not json").unwrap();
+    let store = DeviceStore::open(&dir).expect("Remote can still start");
+    assert!(store.list().unwrap().is_empty());
+    assert_eq!(
+        fs::read_to_string(dir.join("paired-devices.json.bad")).unwrap(),
+        "{ not json"
+    );
+    fs::remove_dir_all(dir).ok();
+}
 
+#[test]
+fn open_rejects_an_unreadable_store_path() {
     let as_directory = temp_dir("as-dir");
     fs::create_dir_all(as_directory.join(STORE_FILE)).unwrap();
     assert!(matches!(

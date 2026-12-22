@@ -52,25 +52,44 @@ struct StoreFile {
 pub struct DeviceStore {
     path: PathBuf,
     devices: Mutex<Vec<StoredDevice>>,
+    /// Why the file could not be read, when this store started empty instead.
+    damage: Option<String>,
 }
 
 impl DeviceStore {
-    /// Open (or create) the store in `data_dir`.
+    /// Open (or create) the store in `data_dir`. A damaged file is copied to
+    /// `paired-devices.json.bad` and the store starts empty, so Remote still
+    /// starts and phones can pair again.
     pub fn open(data_dir: impl AsRef<Path>) -> Result<Self, StoreError> {
         fs::create_dir_all(data_dir.as_ref())?;
         let path = data_dir.as_ref().join(STORE_FILE);
-        let devices = match fs::read_to_string(&path) {
-            Ok(text) => {
-                let file: StoreFile = serde_json::from_str(&text)?;
-                file.devices
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
+        let bytes = match fs::read(&path) {
+            Ok(bytes) => Some(bytes),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
             Err(error) => return Err(StoreError::Io(error)),
+        };
+        let mut damage = None;
+        let file: StoreFile = match bytes {
+            None => StoreFile::default(),
+            Some(bytes) => match serde_json::from_slice(&bytes) {
+                Ok(file) => file,
+                Err(error) => {
+                    write_owner_only(&path.with_extension("json.bad"), &bytes)?;
+                    damage = Some(error.to_string());
+                    StoreFile::default()
+                }
+            },
         };
         Ok(Self {
             path,
-            devices: Mutex::new(devices),
+            devices: Mutex::new(file.devices),
+            damage,
         })
+    }
+
+    /// Why the paired phones on disk could not be read, if they could not.
+    pub(crate) fn damage(&self) -> Option<&str> {
+        self.damage.as_deref()
     }
 
     /// Every paired device, oldest first.

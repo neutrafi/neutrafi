@@ -49,6 +49,11 @@ impl RemoteServer {
         let identity = TlsIdentity::load_or_generate(&config.data_dir, &config::local_ipv4s())?;
         let acceptor = TlsAcceptor::from(identity.server_config()?);
         let devices = DeviceStore::open(&config.data_dir)?;
+        if let Some(error) = devices.damage() {
+            backend.warn(&format!(
+                "the paired phones were unreadable ({error}); phones must pair again"
+            ));
+        }
         let advertised_host = config::advertised_host(&config, local_addr.ip());
 
         let advertisement = if config.advertise {
