@@ -178,6 +178,7 @@ impl Command {
                 OutputCommand::Set { target, .. } => Ok(Action::OutputSet { target }),
                 OutputCommand::Next { .. } => Ok(Action::OutputNext),
                 OutputCommand::Previous { .. } => Ok(Action::OutputPrevious),
+                OutputCommand::SwitchAb { .. } => Ok(Action::OutputSwitchAb),
                 OutputCommand::List { .. } => Err("queries are not actions".to_string()),
             },
             Command::Volume { command } => match command {

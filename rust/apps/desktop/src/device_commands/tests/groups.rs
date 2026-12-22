@@ -1,4 +1,5 @@
 use super::*;
+use crate::device_commands::groups::other_of_ab_pair;
 
 #[test]
 fn group_targets_map_routes_to_device_channel_pairs() {
@@ -330,4 +331,29 @@ fn compare_pair_stores_zero_one_or_two_routes() {
             .code,
         "outputs.route_not_found"
     );
+}
+
+#[test]
+fn the_ab_switch_goes_to_the_other_route_and_needs_two() {
+    let mut settings = DeviceSettings::default();
+    let refusal = "Select exactly two routes to enable Compare.";
+    for pair in [&[][..], &["a"][..]] {
+        settings.ab_pair = pair.iter().map(ToString::to_string).collect();
+        let error = other_of_ab_pair(&settings).unwrap_err();
+        assert_eq!(
+            (error.code.as_str(), error.message.as_str()),
+            ("outputs.ab_pair_size", refusal)
+        );
+    }
+
+    settings.ab_pair = vec!["a".to_string(), "b".to_string()];
+    for (active, target) in [
+        (Some("a"), "b"),
+        (Some("b"), "a"),
+        (Some("c"), "a"),
+        (None, "a"),
+    ] {
+        settings.active_route_id = active.map(str::to_string);
+        assert_eq!(other_of_ab_pair(&settings).unwrap(), target);
+    }
 }

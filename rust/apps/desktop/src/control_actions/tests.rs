@@ -7,6 +7,7 @@ fn all_actions() -> Vec<Action> {
         },
         Action::OutputNext,
         Action::OutputPrevious,
+        Action::OutputSwitchAb,
         Action::VolumeSet { percent: 40 },
         Action::VolumeUp { step: Some(5) },
         Action::VolumeDown { step: None },

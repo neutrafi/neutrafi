@@ -25,7 +25,10 @@ export async function setAbPair(ids: string[]): Promise<OutputsState> {
 export async function switchAb(): Promise<OutputsState> {
   const state = ensureStore()
   if (state.abPair.length !== 2) {
-    throw new OutputsApiError('outputs.ab_pair_size', 'Select exactly two routes.')
+    throw new OutputsApiError(
+      'outputs.ab_pair_size',
+      'Select exactly two routes to enable Compare.',
+    )
   }
   const [a, b] = state.abPair
   const targetId = state.activeRouteId === a ? b : a

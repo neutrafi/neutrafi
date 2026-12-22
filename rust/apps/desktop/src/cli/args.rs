@@ -52,6 +52,15 @@ pub(crate) enum OutputCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Switch between the two outputs of the Compare pair.
+    ///
+    /// Choose the pair in Outputs, under Routes & Compare.
+    ///
+    /// Starts Neutrafi hidden in the tray if it is not running.
+    SwitchAb {
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 impl OutputCommand {
@@ -60,7 +69,8 @@ impl OutputCommand {
             Self::List { json }
             | Self::Set { json, .. }
             | Self::Next { json }
-            | Self::Previous { json } => *json,
+            | Self::Previous { json }
+            | Self::SwitchAb { json } => *json,
         }
     }
 }

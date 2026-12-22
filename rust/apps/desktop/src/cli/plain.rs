@@ -3,9 +3,10 @@ use crate::correction_commands::SWITCH_NAME;
 
 pub(super) fn plain_action_change(action: &Action, value: &Value) -> Result<Vec<String>, String> {
     match action {
-        Action::OutputSet { .. } | Action::OutputNext | Action::OutputPrevious => {
-            plain_output_change(value)
-        }
+        Action::OutputSet { .. }
+        | Action::OutputNext
+        | Action::OutputPrevious
+        | Action::OutputSwitchAb => plain_output_change(value),
         Action::VolumeSet { .. } | Action::VolumeUp { .. } | Action::VolumeDown { .. } => {
             plain_volume_change(value)
         }

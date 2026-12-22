@@ -52,9 +52,10 @@ fn platform_filter_keeps_the_program_and_real_arguments() {
 #[test]
 fn every_shortcut_command_maps_to_its_action() {
     use Action::*;
-    let cases: [(&str, Action); 21] = [
+    let cases: [(&str, Action); 22] = [
         ("output next", OutputNext),
         ("output previous", OutputPrevious),
+        ("output switch-ab", OutputSwitchAb),
         (
             "output set 'Desk Speakers'",
             OutputSet {

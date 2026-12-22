@@ -46,24 +46,26 @@ pub async fn outputs_set_ab_pair(
     .await
 }
 
+/// The route of the Compare pair that is not in use now, or the first one when
+/// neither is. The refusal has the words of the Switch button.
+pub(super) fn other_of_ab_pair(settings: &DeviceSettings) -> Result<String, CommandError> {
+    let [first, second] = settings.ab_pair.as_slice() else {
+        return Err(CommandError::new(
+            "outputs.ab_pair_size",
+            "Select exactly two routes to enable Compare.",
+        ));
+    };
+    let first_plays = settings.active_route_id.as_ref() == Some(first);
+    Ok(if first_plays { second } else { first }.clone())
+}
+
 #[tauri::command]
 pub async fn outputs_switch_ab(
     app: AppHandle,
     profiles: State<'_, ProfileStore>,
 ) -> Result<OutputsState, CommandError> {
     let state = output_command(app.clone(), profiles, move |service, settings, _| {
-        if settings.ab_pair.len() != 2 {
-            return Err(CommandError::new(
-                "outputs.ab_pair_size",
-                "Select exactly two routes.",
-            ));
-        }
-        let [first, second] = [settings.ab_pair[0].clone(), settings.ab_pair[1].clone()];
-        let target = if settings.active_route_id.as_deref() == Some(first.as_str()) {
-            second
-        } else {
-            first
-        };
+        let target = other_of_ab_pair(settings)?;
         apply_route_id(service, settings, &target)
     })
     .await?;

@@ -1,5 +1,5 @@
 //! One action enum and one query enum for the CLI, the control socket and
-//! future global shortcuts. Every action calls the shared desktop functions
+//! system-wide shortcuts. Every action calls the shared desktop functions
 //! that back the Tauri commands, so UI events, tray refreshes and the volume
 //! OSD all follow the same path.
 
@@ -27,6 +27,8 @@ pub enum Action {
     OutputNext,
     #[serde(rename = "output.previous")]
     OutputPrevious,
+    #[serde(rename = "output.switch_ab")]
+    OutputSwitchAb,
     #[serde(rename = "volume.set")]
     VolumeSet { percent: u8 },
     #[serde(rename = "volume.up")]
@@ -69,6 +71,7 @@ impl Action {
             Self::OutputSet { .. } => "output.set",
             Self::OutputNext => "output.next",
             Self::OutputPrevious => "output.previous",
+            Self::OutputSwitchAb => "output.switch_ab",
             Self::VolumeSet { .. } => "volume.set",
             Self::VolumeUp { .. } => "volume.up",
             Self::VolumeDown { .. } => "volume.down",
@@ -141,6 +144,7 @@ impl Action {
             }
             Self::OutputNext
             | Self::OutputPrevious
+            | Self::OutputSwitchAb
             | Self::MuteOn
             | Self::MuteOff
             | Self::MuteToggle
@@ -481,6 +485,9 @@ async fn output_action(app: &AppHandle, kind: OutputAction) -> Result<Value, Com
         OutputAction::Previous => {
             device_commands::step_output(app.clone(), store.clone(), false).await?
         }
+        OutputAction::SwitchAb => {
+            device_commands::outputs_switch_ab(app.clone(), app.state()).await?
+        }
     };
     notify_output_changed(app);
     Ok(output_result(&state))
@@ -490,6 +497,7 @@ enum OutputAction {
     Set(String),
     Next,
     Previous,
+    SwitchAb,
 }
 
 async fn activate_profile_action(app: &AppHandle, target: String) -> Result<Value, CommandError> {
@@ -506,7 +514,7 @@ async fn activate_profile_action(app: &AppHandle, target: String) -> Result<Valu
 }
 
 /// Execute one action against the running desktop. The single entry shared by
-/// the CLI and future global shortcuts.
+/// the CLI and system-wide shortcuts.
 pub async fn execute_action(app: &AppHandle, action: Action) -> Result<Value, CommandError> {
     action
         .validate()
@@ -518,6 +526,7 @@ pub async fn execute_action(app: &AppHandle, action: Action) -> Result<Value, Co
         Action::OutputSet { target } => output_action(app, OutputAction::Set(target)).await,
         Action::OutputNext => output_action(app, OutputAction::Next).await,
         Action::OutputPrevious => output_action(app, OutputAction::Previous).await,
+        Action::OutputSwitchAb => output_action(app, OutputAction::SwitchAb).await,
         Action::VolumeSet { percent } => {
             let change = volume_control::apply_set_level(app, f32::from(percent) / 100.0)?;
             crate::osd::poke();

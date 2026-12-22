@@ -115,13 +115,14 @@ omit `id`.
 ```
 
 Action parameters sit beside `name` in the `action` object. Each action has a
-stable id used by the CLI and by future global shortcuts.
+stable id used by the CLI and by system-wide shortcuts.
 
 | Action id | Parameters | Result `data` |
 |---|---|---|
 | `output.set` | `target`: output name or id | `{ "output": { "id", "name" } \| null }` |
 | `output.next` | none | same |
 | `output.previous` | none | same |
+| `output.switch_ab` | none | same; error `outputs.ab_pair_size` when the Compare pair has fewer than two routes |
 | `volume.set` | `percent`: 0–100 | `VolumeChange`: `{ "level": 0..1, "muted": boolean, "path": string, "deviceName": string \| null }` |
 | `volume.up` | optional `step`: 1–100 (default 2) | same |
 | `volume.down` | optional `step`: 1–100 (default 2) | same |

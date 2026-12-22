@@ -5,7 +5,11 @@ use serde_json::{json, Value};
 #[test]
 fn plain_action_change_picks_the_formatter_for_each_action_family() {
     let output = json!({"output": {"name": "Speakers", "id": "s1"}});
-    for action in [Action::OutputNext, Action::OutputPrevious] {
+    for action in [
+        Action::OutputNext,
+        Action::OutputPrevious,
+        Action::OutputSwitchAb,
+    ] {
         assert_eq!(
             plain_action_change(&action, &output).unwrap(),
             vec!["Output: Speakers (s1)"]
