@@ -187,7 +187,7 @@ function Recorder({
     const keys = result.keys ?? ''
     const duplicate = existing.find((shortcut) => shortcut.keys === keys)
     if (duplicate) {
-      setError(`${keys} is already used by ${duplicate.description}.`)
+      setError(`${keyParts(keys).join('+')} is already used by ${duplicate.description}.`)
       return
     }
     setRecording(false)

@@ -3,6 +3,7 @@ import {
   SHORTCUT_CHOICES,
   buildShortcutCommand,
   describeShortcut,
+  keyParts,
   keysFromKeyboardEvent,
 } from './shortcuts'
 
@@ -49,6 +50,17 @@ describe('recorded keys', () => {
     }
     // macOS registers the place of the key.
     expect(record(mac, 'a', 'KeyQ')).toBe('Ctrl+Q')
+  })
+
+  it('names the modifiers as the keyboard of this computer prints them', () => {
+    const shown = (agent: string) => {
+      vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(agent)
+      const bare = { key: 'o', ctrlKey: false, altKey: false, shiftKey: false, metaKey: false }
+      return [keyParts('Alt+Super+O').join(' '), keysFromKeyboardEvent(bare).error]
+    }
+    expect(shown(mac)).toEqual(['Option ⌘ O', 'A shortcut needs Ctrl, Option or ⌘.'])
+    expect(shown(windows)).toEqual(['Alt Win O', 'A shortcut needs Ctrl, Alt or Win.'])
+    expect(shown(linux)).toEqual(['Alt Super O', 'A shortcut needs Ctrl, Alt or Super.'])
   })
 
   it('falls back to the place of a key that types no Latin letter', () => {

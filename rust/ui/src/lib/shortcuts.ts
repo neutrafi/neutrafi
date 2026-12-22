@@ -200,10 +200,17 @@ export function describeShortcut(command: string, targets: ShortcutTargets): str
   }
 }
 
+/** What the keyboard of this computer calls a modifier that has another name in the file. */
+function modifierName(name: string): string {
+  const os = osFromUserAgent(navigator.userAgent)
+  if (os === 'mac') return { Alt: 'Option', Super: '⌘' }[name] ?? name
+  return os === 'win' && name === 'Super' ? 'Win' : name
+}
+
 export function keyParts(keys: string): string[] {
   return keys
     .split('+')
-    .map((part) => part.trim())
+    .map((part) => modifierName(part.trim()))
     .filter(Boolean)
 }
 
@@ -324,7 +331,9 @@ export function keysFromKeyboardEvent(input: KeyInput): RecordedKeys {
   const modified = input.ctrlKey || input.altKey || input.metaKey
   const functionKey = /^F(1[3-9]|2[0-4])$/.test(name) || (input.shiftKey && /^F\d+$/.test(name))
   if (!modified && !functionKey) {
-    return { error: 'A shortcut needs Ctrl, Alt or Super.' }
+    return {
+      error: `A shortcut needs Ctrl, ${modifierName('Alt')} or ${modifierName('Super')}.`,
+    }
   }
   parts.push(name)
   return { keys: parts.join('+') }
