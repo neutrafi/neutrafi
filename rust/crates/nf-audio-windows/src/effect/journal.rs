@@ -12,6 +12,8 @@ use std::path::{Path, PathBuf};
 pub enum Undo {
     /// A file setup created.
     RemoveFile(PathBuf),
+    /// A file setup replaced, with its text before.
+    WriteFile { path: PathBuf, text: String },
     /// A key setup created.
     DeleteKey(String),
     /// A registration key as it was: `None` when absent.
@@ -106,6 +108,7 @@ impl Journal {
 fn undo_one<H: Host>(host: &mut H, undo: &Undo) -> Result<()> {
     match undo {
         Undo::RemoveFile(path) => host.remove_file(path),
+        Undo::WriteFile { path, text } => host.write_text(path, text),
         Undo::DeleteKey(key) => host.delete_key_tree(key),
         Undo::Registry { key, before: None } => host.delete_key_tree(key),
         Undo::Registry {

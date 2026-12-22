@@ -8,7 +8,7 @@ use crate::backup::BackupFile;
 use crate::error::{EffectError, Result};
 use crate::host::{Audio, Host, Output};
 use crate::ids::{self, EffectPaths};
-use crate::plan::{plan_setup, MakerEffects};
+use crate::plan::{plan_setup, replaced_since, stripped, MakerEffects};
 
 /// Data folder: Administrators and SYSTEM full control, LOCAL SERVICE modify. Inherited ACEs dropped.
 const DATA_FOLDER_GRANTS: [&str; 3] = [
@@ -180,23 +180,36 @@ fn set_up_output<H: Host>(
         journal.push(Undo::DeleteKey(key.clone()));
     }
 
-    // A backup from an earlier setup is the original state, so it is kept as it is.
-    let kept_backup = host.exists(&backup_path)?;
-    let backup = if kept_backup {
-        let text = host.read_text(&backup_path)?;
-        BackupFile::parse(&backup_path, &text)?
+    // A backup from an earlier setup is the original state, so it is kept as it is, unless a
+    // driver update has replaced the values since: then those are the original.
+    let live = existing.as_deref().unwrap_or_default();
+    let earlier = if host.exists(&backup_path)? {
+        Some(host.read_text(&backup_path)?)
     } else {
-        let security = host.security(&key)?;
-        let backup = BackupFile::new(
-            &target.id,
-            existing.is_some(),
-            security,
-            existing.unwrap_or_default(),
-        );
-        journal.push(Undo::RemoveFile(backup_path.clone()));
-        host.write_text(&backup_path, &backup.to_json())?;
-        log.line(host, &format!("backup written for {}", target.id))?;
-        backup
+        None
+    };
+    let kept = match &earlier {
+        Some(text) => Some(BackupFile::parse(&backup_path, text)?)
+            .filter(|backup| !replaced_since(&backup.values, live)),
+        None => None,
+    };
+    let kept_backup = kept.is_some();
+    let backup = match kept {
+        Some(backup) => backup,
+        None => {
+            let security = host.security(&key)?;
+            let backup = BackupFile::new(&target.id, existing.is_some(), security, stripped(live));
+            journal.push(match earlier {
+                Some(text) => Undo::WriteFile {
+                    path: backup_path.clone(),
+                    text,
+                },
+                None => Undo::RemoveFile(backup_path.clone()),
+            });
+            host.write_text(&backup_path, &backup.to_json())?;
+            log.line(host, &format!("backup written for {}", target.id))?;
+            backup
+        }
     };
 
     let plan = plan_setup(&backup.values);

@@ -5,8 +5,7 @@ use crate::backup::BackupFile;
 use crate::error::Result;
 use crate::host::Host;
 use crate::ids::{self, EffectPaths};
-use crate::plan::{maker_effects, MakerEffects};
-use crate::value::{find, RegData, RegValue};
+use crate::plan::{maker_effects, names_our_endpoint, replaced_since, MakerEffects};
 use serde::Serialize;
 use std::fmt::Write;
 use std::path::Path;
@@ -44,17 +43,17 @@ pub fn status<H: Host>(host: &H, paths: &EffectPaths) -> Result<StatusReport> {
             warnings.push(error.to_string());
             None
         });
-        let source = match &backup {
-            Some(backup) => backup.values.clone(),
-            None => live.clone().unwrap_or_default(),
-        };
+        let live = live.unwrap_or_default();
+        // A backup from before a driver update is not this output's original any more.
+        let backup = backup.filter(|backup| !replaced_since(&backup.values, &live));
+        let source = backup.as_ref().map_or(&live, |backup| &backup.values);
         outputs.push(OutputStatus {
             id: output.id.clone(),
             name: output.name.clone(),
             state: output.state.name(),
-            set_up: live.as_deref().is_some_and(names_our_endpoint),
+            set_up: names_our_endpoint(&live),
             backup: backup.is_some(),
-            maker: maker_effects(&source),
+            maker: maker_effects(source),
         });
     }
     Ok(StatusReport { outputs, warnings })
@@ -66,13 +65,6 @@ fn read_backup<H: Host>(host: &H, path: &Path) -> Result<Option<BackupFile>> {
         return Ok(None);
     }
     BackupFile::parse(path, &host.read_text(path)?).map(Some)
-}
-
-fn names_our_endpoint(values: &[RegValue]) -> bool {
-    find(values, &ids::effect_value(ids::index::COMPOSITE_ENDPOINT)).is_some_and(|value| {
-        matches!(&value.data, RegData::MultiString(items)
-            if items.iter().any(|item| item.eq_ignore_ascii_case(ids::ENDPOINT_EFFECT_CLSID)))
-    })
 }
 
 /// One line per output, for people reading the terminal.

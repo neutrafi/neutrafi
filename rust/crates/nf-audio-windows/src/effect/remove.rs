@@ -8,14 +8,16 @@ use crate::backup::BackupFile;
 use crate::error::{EffectError, Result};
 use crate::host::Host;
 use crate::ids::{self, EffectPaths};
-use crate::plan::plan_strip;
+use crate::plan::{plan_strip, replaced_since};
+use crate::value::RegValue;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RemoveReport {
     /// Endpoint IDs restored from a backup.
     pub restored: Vec<String>,
-    /// Backed-up outputs whose FxProperties key is gone; nothing to restore there.
+    /// Backed-up outputs whose driver has replaced or removed the FxProperties values since;
+    /// nothing to restore there.
     pub skipped: Vec<String>,
     /// Problems that did not stop the removal, such as a folder that could not be deleted.
     pub warnings: Vec<String>,
@@ -98,11 +100,22 @@ fn restore_from<H: Host>(
             id: backup.endpoint_id.clone(),
         })?;
     let key = ids::fx_key(guid);
-    if host.read_values(&key)?.is_none() {
+    let live = host.read_values(&key)?;
+    if live
+        .as_ref()
+        .is_none_or(|live| replaced_since(&backup.values, live))
+    {
+        if let Some(live) = live {
+            strip(host, &key, &live)?;
+        }
+        host.remove_file(path)?;
         note(
             host,
             log,
-            &format!("skipped {}: no FxProperties key", backup.endpoint_id),
+            &format!(
+                "skipped {}: its driver has replaced or removed its effect values since setup",
+                backup.endpoint_id
+            ),
         );
         report.skipped.push(backup.endpoint_id);
         return Ok(());
@@ -128,9 +141,8 @@ fn strip_from<H: Host>(
 ) -> Result<()> {
     let guid = path.file_stem().unwrap_or_default().to_string_lossy();
     let key = ids::fx_key(&format!("{{{guid}}}"));
-    if let Some(values) = host.read_values(&key)? {
-        let sddl = host.security(&key)?;
-        apply_plan(host, &key, &sddl, &plan_strip(&values))?;
+    if let Some(live) = host.read_values(&key)? {
+        strip(host, &key, &live)?;
     }
     host.remove_file(path)?;
     let warning = format!(
@@ -140,6 +152,16 @@ fn strip_from<H: Host>(
     note(host, log, &warning);
     report.warnings.push(warning);
     Ok(())
+}
+
+/// Takes our effects out of an output and leaves every other value alone.
+fn strip<H: Host>(host: &mut H, key: &str, live: &[RegValue]) -> Result<()> {
+    let plan = plan_strip(live);
+    if plan.writes.is_empty() && plan.deletes.is_empty() {
+        return Ok(());
+    }
+    let sddl = host.security(key)?;
+    apply_plan(host, key, &sddl, &plan)
 }
 
 /// Backup files in the backup folder, sorted by name for a stable order.

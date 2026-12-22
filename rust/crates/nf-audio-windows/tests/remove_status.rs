@@ -210,6 +210,60 @@ fn an_unreadable_backup_does_not_block_the_removal() {
     );
 }
 
+/// A driver update writes its own effect values over ours in the same key.
+fn update_driver(host: &mut nf_audio_windows::fake::FakeHost) -> Vec<RegValue> {
+    let values = vec![
+        RegValue::multi(
+            ids::effect_value(ids::index::COMPOSITE_ENDPOINT),
+            &["{AAAAAAAA-0000-0000-0000-000000000001}"],
+        ),
+        RegValue::string(
+            ids::effect_value(ids::index::SINGLE_STREAM),
+            "{AAAAAAAA-0000-0000-0000-000000000002}",
+        ),
+    ];
+    let sddl = host.security(&fx(REALTEK_GUID)).expect("security");
+    host.put_key(&fx(REALTEK_GUID), values.clone(), &sddl);
+    values
+}
+
+#[test]
+fn a_driver_update_after_setup_is_the_new_original() {
+    let mut host = machine();
+    setup(&mut host, &paths(), None).expect("setup");
+    let updated = update_driver(&mut host);
+
+    // A failed setup puts the earlier backup file back with everything else.
+    let backup = paths().backup_file(REALTEK_GUID);
+    let before = host.file_text(&backup).map(str::to_string);
+    host.reset_call_counts();
+    host.fail_on("start_services", 1);
+    setup(&mut host, &paths(), None).expect_err("setup fails");
+    assert_eq!(host.file_text(&backup).map(str::to_string), before);
+
+    let report = setup(&mut host, &paths(), None).expect("second setup");
+    let speakers = &report.outputs[0];
+    assert_eq!(speakers.id, REALTEK_ID);
+    assert!(!speakers.kept_backup, "the old driver's backup is replaced");
+    assert_eq!(speakers.maker.names(), vec!["stream", "endpoint"]);
+    assert!(status(&host, &paths()).expect("status").outputs[0].set_up);
+
+    remove(&mut host, &paths()).expect("remove");
+    let values = host.read_values(&fx(REALTEK_GUID)).expect("read");
+    assert_eq!(values, Some(updated));
+}
+
+#[test]
+fn remove_leaves_an_output_that_a_driver_update_changed() {
+    let mut host = machine();
+    setup(&mut host, &paths(), None).expect("setup");
+    let updated = update_driver(&mut host);
+    let report = remove(&mut host, &paths()).expect("remove");
+    let values = host.read_values(&fx(REALTEK_GUID)).expect("read");
+    assert_eq!(values, Some(updated));
+    assert_eq!(report.skipped, vec![REALTEK_ID.to_string()]);
+}
+
 #[test]
 fn remove_starts_audio_again_when_a_service_does_not_stop() {
     let mut host = machine();

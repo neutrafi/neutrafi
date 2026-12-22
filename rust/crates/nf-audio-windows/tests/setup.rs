@@ -5,7 +5,7 @@ mod support;
 use nf_audio_windows::host::{Files, Registry};
 use nf_audio_windows::ids::{self, index};
 use nf_audio_windows::value::RegData;
-use nf_audio_windows::{setup, EffectError};
+use nf_audio_windows::{remove, setup, EffectError};
 use support::{machine, paths, realtek_values, REALTEK_ID, USB_ID};
 
 fn fx(id: &str) -> String {
@@ -268,6 +268,44 @@ fn a_failure_at_any_step_restores_the_machine() {
         }
     }
     assert!(cases > 40, "the fault points were exercised: {cases}");
+}
+
+#[test]
+fn an_interrupted_setup_keeps_the_original_backup() {
+    let mut host = machine();
+    let initial = host.snapshot();
+    setup(&mut host, &paths(), None).expect("setup");
+    let key = fx(REALTEK_ID).to_ascii_lowercase();
+    let (original, sddl) = &initial[&key];
+    let done = host.snapshot()[&key].0.clone();
+    let deleted = original
+        .iter()
+        .filter(|old| !done.iter().any(|new| new.name == old.name))
+        .count();
+    let written: Vec<_> = done.iter().filter(|new| !original.contains(new)).collect();
+    assert!(deleted > 0 && written.len() > 3);
+
+    // The process ended after `cut` changes: nothing was rolled back.
+    for cut in 0..deleted + written.len() {
+        let mut values = original.clone();
+        let mut deletes = cut.min(deleted);
+        values.retain(|old| {
+            let stays = deletes == 0 || done.iter().any(|new| new.name == old.name);
+            deletes -= usize::from(!stays);
+            stays
+        });
+        for new in &written[..cut.saturating_sub(deleted)] {
+            values.retain(|old| old.name != new.name);
+            values.push((*new).clone());
+        }
+        host.put_key(&key, values, sddl);
+
+        let report = setup(&mut host, &paths(), None).expect("setup again");
+        assert!(report.outputs.iter().all(|output| output.kept_backup));
+        remove(&mut host, &paths()).expect("remove");
+        assert_eq!(host.snapshot(), initial, "after {cut} changes");
+        setup(&mut host, &paths(), None).expect("setup");
+    }
 }
 
 #[test]

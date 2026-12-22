@@ -114,8 +114,60 @@ pub fn plan_setup(values: &[RegValue]) -> Plan {
     }
 }
 
-/// Plans taking our effects out of an output whose backup is lost. Values that name no
-/// effect of ours stay as they are.
+/// True when the output's endpoint list names our effect: the output is set up.
+pub fn names_our_endpoint(values: &[RegValue]) -> bool {
+    find(values, &ids::effect_value(index::COMPOSITE_ENDPOINT)).is_some_and(|value| {
+        matches!(&value.data, RegData::MultiString(items)
+            if items.iter().any(|item| item.eq_ignore_ascii_case(ENDPOINT_EFFECT_CLSID)))
+    })
+}
+
+/// True when something other than setup changed the effect lists after `original` was
+/// backed up, as a driver update does. After an interrupted setup or removal each value is
+/// still either the original or ours, and no composite list is missing.
+pub fn replaced_since(original: &[RegValue], live: &[RegValue]) -> bool {
+    if names_our_endpoint(live) {
+        return false;
+    }
+    let ours = plan_setup(original).writes;
+    let foreign = |index: u32| {
+        let name = ids::effect_value(index);
+        let data = |values| find(values, &name).map(|value| &value.data);
+        data(live).is_some_and(|now| data(original) != Some(now) && data(&ours) != Some(now))
+    };
+    let missing = |index: &u32| {
+        let name = ids::effect_value(*index);
+        find(original, &name).is_some() && find(live, &name).is_none()
+    };
+    (index::LEGACY_STREAM..=index::OFFLOAD_SECOND).any(foreign)
+        || [
+            index::COMPOSITE_STREAM,
+            index::COMPOSITE_MODE,
+            index::COMPOSITE_ENDPOINT,
+        ]
+        .iter()
+        .any(missing)
+}
+
+/// `values` without our effects, as `plan_strip` leaves them.
+pub fn stripped(values: &[RegValue]) -> Vec<RegValue> {
+    let plan = plan_strip(values);
+    values
+        .iter()
+        .filter(|value| find(&plan.writes, &value.name).is_none())
+        .filter(|value| {
+            !plan
+                .deletes
+                .iter()
+                .any(|name| name.eq_ignore_ascii_case(&value.name))
+        })
+        .chain(&plan.writes)
+        .cloned()
+        .collect()
+}
+
+/// Plans taking our effects out of an output whose original values are gone. Values that
+/// name no effect of ours stay as they are.
 pub fn plan_strip(values: &[RegValue]) -> Plan {
     let mut plan = Plan {
         maker: maker_effects(values),
