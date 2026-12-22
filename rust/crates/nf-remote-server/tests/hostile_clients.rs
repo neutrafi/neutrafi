@@ -13,6 +13,7 @@ mod common;
 
 use common::*;
 use futures_util::{SinkExt, StreamExt};
+use nf_remote_proto::{Capability, ProfileKind, ProfileSummary};
 use nf_remote_server::{pinned_client_config, RemoteServer};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -106,4 +107,49 @@ async fn one_address_cannot_take_every_connection() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     panic!("a closed connection still counts");
+}
+
+#[tokio::test]
+async fn a_phone_that_never_reads_is_dropped() {
+    let backend = TestBackend::new();
+    backend.state.lock().unwrap().profiles = (0..128)
+        .map(|index| ProfileSummary {
+            id: format!("{index:0>64}"),
+            name: "x".repeat(80),
+            kind: ProfileKind::None,
+            correction_enabled: false,
+        })
+        .collect();
+    let (server, dir) = start_with("hostile-unread", backend.clone(), |config| {
+        config.idle_timeout = Duration::from_millis(1_500);
+    })
+    .await;
+    let ticket = server.start_pairing().unwrap();
+    let (socket, _, _, _) = pair_phone(&server, &ticket, "Deaf", vec![Capability::Control]).await;
+    // Keep `inbound` unread; pings alone keep the idle timeout away.
+    let (mut outbound, inbound) = socket.split();
+    let pings = tokio::spawn(async move {
+        while outbound
+            .send(WsMessage::Ping(Vec::new().into()))
+            .await
+            .is_ok()
+        {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+    });
+    let dropped = tokio::time::timeout(Duration::from_secs(20), async {
+        while server.live_connections().connections > 0 {
+            server.publish_state();
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await;
+    assert!(
+        dropped.is_ok(),
+        "a full socket blocks its connection for good"
+    );
+    pings.abort();
+    drop(inbound);
+    server.shutdown();
+    let _ = std::fs::remove_dir_all(dir);
 }

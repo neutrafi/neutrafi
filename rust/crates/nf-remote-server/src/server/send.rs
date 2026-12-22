@@ -4,6 +4,7 @@ use nf_remote_proto::{Ack, ErrorCode, ErrorPayload, Message, MessageBody};
 use serde_json::{json, Value};
 use tokio::net::TcpStream;
 use tokio_rustls::server::TlsStream;
+use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tokio_tungstenite::WebSocketStream;
 
@@ -90,10 +91,30 @@ impl RemoteServer {
     ) -> Result<(), ()> {
         let message = Message::new(id, body);
         let text = message.to_json().map_err(|_| ())?;
-        websocket
-            .send(WsMessage::Text(text.into()))
+        self.send_frame(websocket, WsMessage::Text(text.into()))
             .await
-            .map_err(|_| ())
+    }
+
+    /// Send one frame. A phone that stopped reading fills the socket, so a
+    /// send that waits for the idle timeout counts as a lost phone.
+    pub(crate) async fn send_frame(
+        &self,
+        websocket: &mut WebSocketStream<TlsStream<TcpStream>>,
+        frame: WsMessage,
+    ) -> Result<(), ()> {
+        match tokio::time::timeout(self.inner.config.idle_timeout, websocket.send(frame)).await {
+            Ok(Ok(())) => Ok(()),
+            _ => Err(()),
+        }
+    }
+
+    /// Say goodbye with a close frame, within the same limit.
+    pub(crate) async fn close_socket(
+        &self,
+        websocket: &mut WebSocketStream<TlsStream<TcpStream>>,
+        frame: Option<CloseFrame>,
+    ) {
+        let _ = tokio::time::timeout(self.inner.config.idle_timeout, websocket.close(frame)).await;
     }
 
     pub(crate) async fn send_message(

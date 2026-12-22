@@ -1,7 +1,7 @@
 use super::{close_frame, rejection, ConnectionState, HandleOutcome, RemoteServer, MAX_TEXT_BYTES};
 use crate::config;
 use crate::store::{format_unix_ms, now_unix_ms};
-use futures_util::{SinkExt, StreamExt};
+use futures_util::StreamExt;
 use nf_remote_proto::{ErrorCode, MessageBody};
 use std::net::SocketAddr;
 use std::sync::atomic::Ordering;
@@ -106,12 +106,12 @@ impl RemoteServer {
 
         loop {
             if self.inner.shutdown.load(Ordering::SeqCst) {
-                let _ = websocket.close(None).await;
+                self.close_socket(&mut websocket, None).await;
                 break;
             }
             tokio::select! {
                 _ = self.inner.shutdown_notify.notified() => {
-                    let _ = websocket.close(None).await;
+                    self.close_socket(&mut websocket, None).await;
                     break;
                 }
                 incoming = websocket.next() => {
@@ -125,7 +125,7 @@ impl RemoteServer {
                             }
                         }
                         Ok(WsMessage::Ping(payload)) => {
-                            if websocket.send(WsMessage::Pong(payload)).await.is_err() {
+                            if self.send_frame(&mut websocket, WsMessage::Pong(payload)).await.is_err() {
                                 break;
                             }
                         }
@@ -145,7 +145,7 @@ impl RemoteServer {
                                 false,
                                 None,
                             ).await;
-                            let _ = websocket.close(Some(close_frame(1009, "message too large"))).await;
+                            self.close_socket(&mut websocket, Some(close_frame(1009, "message too large"))).await;
                             break;
                         }
                         Err(_) => break,
@@ -207,8 +207,7 @@ impl RemoteServer {
                                 None,
                             )
                             .await;
-                        let _ = websocket
-                            .close(Some(close_frame(1000, "device forgotten")))
+                        self.close_socket(&mut websocket, Some(close_frame(1000, "device forgotten")))
                             .await;
                         break;
                     }
@@ -229,7 +228,7 @@ impl RemoteServer {
                     if last_heard.elapsed() >= idle_timeout {
                         break;
                     }
-                    if websocket.send(WsMessage::Ping(Vec::new().into())).await.is_err() {
+                    if self.send_frame(&mut websocket, WsMessage::Ping(Vec::new().into())).await.is_err() {
                         break;
                     }
                 }

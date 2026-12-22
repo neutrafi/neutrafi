@@ -150,9 +150,11 @@ impl RemoteServer {
                         None,
                     )
                     .await;
-                let _ = websocket
-                    .close(Some(close_frame(1002, "unsupported protocol version")))
-                    .await;
+                self.close_socket(
+                    websocket,
+                    Some(close_frame(1002, "unsupported protocol version")),
+                )
+                .await;
                 return HandleOutcome::Close;
             }
         }
