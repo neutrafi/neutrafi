@@ -102,6 +102,7 @@ fn save_request(name: &str, profile_id: Option<&str>) -> SaveRequest {
         profile_id: profile_id.map(str::to_string),
         activate: true,
         allow_missing_ir: false,
+        saved_targets: Vec::new(),
     }
 }
 
@@ -233,6 +234,7 @@ fn saved_simulated_room(temp: &TempDir, store: &ProfileStore) -> RoomSaveResult 
             profile_id: None,
             activate: true,
             allow_missing_ir: false,
+            saved_targets: Vec::new(),
         },
     )
     .expect("save")

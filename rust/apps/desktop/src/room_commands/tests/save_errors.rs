@@ -37,6 +37,7 @@ fn request(name: &str, analysis: RoomAnalysis, allow_missing_ir: bool) -> SaveRe
         profile_id: None,
         activate: false,
         allow_missing_ir,
+        saved_targets: Vec::new(),
     }
 }
 

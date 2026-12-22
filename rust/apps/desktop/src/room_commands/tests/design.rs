@@ -507,6 +507,7 @@ fn stereo_wav_import_keeps_each_channel_and_saves_without_activating() {
             profile_id: None,
             activate: false,
             allow_missing_ir: true,
+            saved_targets: Vec::new(),
         },
     )
     .expect("save stereo");

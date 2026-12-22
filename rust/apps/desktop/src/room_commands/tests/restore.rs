@@ -38,6 +38,7 @@ fn save(
             profile_id: profile_id.map(str::to_string),
             activate: true,
             allow_missing_ir: false,
+            saved_targets: Vec::new(),
         },
     )
     .expect("save")

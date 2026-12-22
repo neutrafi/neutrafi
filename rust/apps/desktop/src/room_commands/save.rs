@@ -2,6 +2,7 @@
 
 #[allow(clippy::wildcard_imports)]
 use super::*;
+use nf_profile::{SavedRoomTarget, MAX_SAVED_ROOM_TARGETS};
 
 pub(super) struct SaveRequest {
     pub(super) name: String,
@@ -18,6 +19,24 @@ pub(super) struct SaveRequest {
     pub(super) activate: bool,
     /// Allow saving magnitude-only imports without an IR sidecar.
     pub(super) allow_missing_ir: bool,
+    /// Targets named during the survey, which the room keeps.
+    pub(super) saved_targets: Vec<SavedRoomTarget>,
+}
+
+/// The targets `kept` in a room with those of a survey: the same name is
+/// replaced, a new one is added.
+fn merge_saved_targets(kept: &mut Vec<SavedRoomTarget>, named: Vec<SavedRoomTarget>) {
+    for target in named {
+        let same = kept
+            .iter()
+            .position(|saved| saved.name.trim() == target.name.trim());
+        match same {
+            Some(index) => kept[index] = target,
+            None if kept.len() < MAX_SAVED_ROOM_TARGETS => kept.push(target),
+            // The Target step counts both lists, so only an old draft gets here.
+            None => tracing::warn!("no room to keep the target `{}`", target.name),
+        }
+    }
 }
 
 /// The stored room profile a refine replaces, or an error for an unknown id.
@@ -302,6 +321,9 @@ pub(super) fn save_room_profile_blocking(
             room.saved_targets = old.saved_targets;
         }
     }
+    if let Correction::Room(room) = &mut profile.correction {
+        merge_saved_targets(&mut room.saved_targets, request.saved_targets);
+    }
     let saved = staged.install(&store, &profile, |error| match error {
         crate::profile_store::StoreError::InvalidId(_) => {
             RoomCommandError::new("room.save.invalid", "generated profile id is invalid")
@@ -346,6 +368,8 @@ pub struct RoomSaveCommand {
     /// one that plays.
     pub output: Option<String>,
     pub allow_missing_ir: Option<bool>,
+    #[serde(default)]
+    pub saved_targets: Vec<SavedRoomTarget>,
 }
 
 /// Persist a room profile + IR sidecar and create the matching `nf-profile`
@@ -390,6 +414,7 @@ pub async fn room_save_profile(
                 profile_id: request.profile_id,
                 activate: request.activate.unwrap_or(true),
                 allow_missing_ir: request.allow_missing_ir.unwrap_or(false),
+                saved_targets: request.saved_targets,
             },
         )
     })

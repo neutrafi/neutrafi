@@ -26,6 +26,7 @@ fn saves_room_and_nf_profile_documents_into_a_temp_root() {
             profile_id: None,
             activate: true,
             allow_missing_ir: false,
+            saved_targets: Vec::new(),
         },
     )
     .expect("save");
@@ -128,6 +129,7 @@ fn saved_profile_records_the_room_target() {
             profile_id: None,
             activate: true,
             allow_missing_ir: false,
+            saved_targets: Vec::new(),
         },
     )
     .expect("save");
@@ -153,6 +155,7 @@ fn saving_the_same_name_updates_the_same_ids() {
         profile_id: None,
         activate: true,
         allow_missing_ir: false,
+        saved_targets: Vec::new(),
     };
     let first = save_room_profile_blocking(
         temp.path.clone(),
@@ -269,6 +272,7 @@ fn rew_analysis_cannot_be_saved_without_an_ir() {
             profile_id: None,
             activate: true,
             allow_missing_ir: false,
+            saved_targets: Vec::new(),
         },
     )
     .unwrap_err();
@@ -355,4 +359,49 @@ fn saving_a_measurement_again_keeps_the_version_it_replaces() {
     let previous = restore_profile_blocking(&temp.path, &store, &first.profile.id, "previous")
         .expect("the version before can be kept");
     assert_eq!(previous, edited);
+}
+
+#[test]
+fn a_save_keeps_the_targets_named_during_the_survey() {
+    let temp = TempDir::new();
+    let store = ProfileStore::new(temp.path.join("profiles"));
+    let named = |name: &str, preset| nf_profile::SavedRoomTarget {
+        name: name.to_string(),
+        target: RoomTargetSpec {
+            preset,
+            ..RoomTargetSpec::default()
+        },
+    };
+    let save = |profile_id: Option<&str>, saved_targets| {
+        let saved = save_room_profile_blocking(
+            temp.path.clone(),
+            store.clone(),
+            SaveRequest {
+                saved_targets,
+                ..save_request("Den", profile_id)
+            },
+        )
+        .expect("save");
+        let Correction::Room(room) = store.get(&saved.profile.id).expect("get").correction else {
+            panic!("expected room correction");
+        };
+        (saved.profile.id, room.saved_targets)
+    };
+
+    let flat = named("Movies", RoomTargetPreset::StudioFlat);
+    let (id, first) = save(None, vec![flat.clone()]);
+    assert_eq!(first, vec![flat]);
+
+    // A refine replaces the target of the same name and adds the new one.
+    let movies = named("Movies", RoomTargetPreset::CinemaSmall);
+    let night = named("Night", RoomTargetPreset::StudioFlat);
+    let (_, refined) = save(Some(&id), vec![movies.clone(), night.clone()]);
+    assert_eq!(refined, vec![movies, night]);
+
+    // A list past the limit of the document never fails the save.
+    let many = (0..20)
+        .map(|index| named(&format!("T{index}"), RoomTargetPreset::StudioFlat))
+        .collect();
+    let (_, full) = save(Some(&id), many);
+    assert_eq!(full.len(), nf_profile::MAX_SAVED_ROOM_TARGETS);
 }

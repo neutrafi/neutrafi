@@ -246,6 +246,7 @@ fn analyses_live_captures_per_channel_and_caches_the_average() {
             profile_id: None,
             activate: true,
             allow_missing_ir: false,
+            saved_targets: Vec::new(),
         },
     )
     .expect("save measured room");

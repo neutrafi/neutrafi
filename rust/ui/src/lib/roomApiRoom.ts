@@ -90,6 +90,7 @@ export async function roomSaveProfile(input: RoomSaveInput): Promise<RoomSaveRes
       activate: input.activate ?? null,
       output: input.output ?? null,
       allowMissingIr: input.allowMissingIr ?? null,
+      savedTargets: input.savedTargets ?? [],
     },
   })
   dispatchProfilesChanged()

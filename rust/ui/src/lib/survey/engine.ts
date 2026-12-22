@@ -613,7 +613,8 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
       // profile later. A survey without recordings (the demo) has nothing to refine.
       if (profile?.profileId && captures.size > 0) {
         const previous = saveRefineRecord(profile.profileId, {
-          draft: state.draft,
+          // The profile keeps the named targets now and may change them later.
+          draft: { ...state.draft, savedTargets: undefined, customTargetName: undefined },
           seatAnchor: state.seatAnchor ?? null,
         })
         keptForRefine = true

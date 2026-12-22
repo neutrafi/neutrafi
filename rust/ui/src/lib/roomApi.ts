@@ -8,8 +8,8 @@ import {
   adaptAnalysis,
   adaptDesign,
   designForRoom,
-  keepSurveyCustomTarget,
   savedFromResult,
+  surveyTargets,
 } from './roomApiAdapt'
 import {
   calibrationTextFor,
@@ -128,9 +128,9 @@ export function createSurveyEngine(options: SurveyEngineOptions = {}): SurveyEng
         design: design.room,
         mic: micFor(draft),
         output: measuredOutput(draft) ?? undefined,
+        savedTargets: surveyTargets(draft),
       })
-      const profile = await keepSurveyCustomTarget(result.profile, draft)
-      return savedFromResult({ ...result, profile }, draft, analysis, design)
+      return savedFromResult(result, draft, analysis, design)
     },
   }
   return createSurveyEngineCore({ ...options, providers })
@@ -175,7 +175,6 @@ export type {
 } from './roomApiTypes'
 export {
   adaptAnalysis,
-  keepSurveyCustomTarget,
   mergeSpotChannels,
   micCalibrationFromSummary,
   roomPhoneTransfer,

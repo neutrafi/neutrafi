@@ -1,9 +1,8 @@
 import { call } from './api'
-import type { Profile, ResponsePoint } from '@/types'
-import * as api from './api'
+import type { ResponsePoint } from '@/types'
 import type { MicCalibration, MicOrientation } from './micFile'
 import { roomTargetValues, targetResponseDb } from './target'
-import { saveRoomTargetAs } from './roomTargets'
+import { saveRoomTargetAs, type SavedRoomTarget } from './roomTargets'
 import { MIN_AMOUNT, STRENGTH_PRESETS, correctionRange } from './strength'
 import type {
   AnalysisResult,
@@ -164,41 +163,13 @@ export async function designForRoom(
   })
 }
 
-/**
- * A custom target named in the survey joins the saved room profile's saved
- * targets. It never fails the save: on any problem the profile is returned as is.
- */
-export async function keepSurveyCustomTarget(
-  profile: Profile,
-  draft: SurveyDraft,
-): Promise<Profile> {
-  if (profile.correction.mode !== 'room') return profile
-  let list = profile.correction.savedTargets ?? []
-  let changed = false
-  for (const entry of draft.savedTargets ?? []) {
-    const result = saveRoomTargetAs(list, entry.name, entry.target)
-    if (result.ok && result.list !== list) {
-      list = result.list
-      changed = true
-    }
-  }
+/** The targets named during the survey, which the room keeps when it is saved. */
+export function surveyTargets(draft: SurveyDraft): SavedRoomTarget[] {
+  const list = draft.savedTargets ?? []
   const name = draft.customTargetName?.trim()
-  if (name && draft.roomTarget.custom) {
-    const result = saveRoomTargetAs(list, name, draft.roomTarget)
-    if (result.ok) {
-      list = result.list
-      changed = true
-    }
-  }
-  if (!changed) return profile
-  try {
-    return await api.profileSave({
-      ...profile,
-      correction: { ...profile.correction, savedTargets: list },
-    })
-  } catch {
-    return profile
-  }
+  if (!name || !draft.roomTarget.custom) return list
+  const result = saveRoomTargetAs(list, name, draft.roomTarget)
+  return result.ok ? result.list : list
 }
 
 export function savedFromResult(

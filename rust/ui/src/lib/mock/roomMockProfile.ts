@@ -3,6 +3,7 @@ import * as api from '../api'
 import { ApiError } from '../api'
 import { interpolateDb, isValidCustomCurve } from '../customCurve'
 import { parseMicCalibration, micFileSha256 } from '../micFile'
+import { saveRoomTargetAs } from '../roomTargets'
 import { mockRoomCurve } from './curves'
 import type {
   RoomCurveInfo,
@@ -121,6 +122,12 @@ export async function mockSaveProfile(input: RoomSaveInput): Promise<RoomSaveRes
     versions.previous = replaced
     delete versions.refined
     mockState.mockProfileVersions.set(id, versions)
+  }
+  if (profile.correction.mode === 'room') {
+    for (const { name, target } of input.savedTargets ?? []) {
+      const kept = saveRoomTargetAs(profile.correction.savedTargets ?? [], name, target)
+      if (kept.ok) profile.correction.savedTargets = kept.list
+    }
   }
   mockState.mockRoomSources.set(id, source)
   const saved = await api.profileSave(profile)

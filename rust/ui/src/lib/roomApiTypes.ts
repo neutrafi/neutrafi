@@ -1,3 +1,4 @@
+import type { SavedRoomTarget } from './roomTargets'
 import type { Profile, ResponsePoint, RoomTarget } from '@/types'
 import type { SurveyRoomAnalysis, SurveyRoomCaps, SurveyRoomDesign } from './survey'
 
@@ -92,6 +93,8 @@ export interface RoomSaveInput {
   output?: string
   /** Allow saving magnitude-only REW text without an IR sidecar. */
   allowMissingIr?: boolean
+  /** Targets named during the survey; the room keeps them. */
+  savedTargets?: SavedRoomTarget[]
   mic?: {
     model?: string
     serial?: string

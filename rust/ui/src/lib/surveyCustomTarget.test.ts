@@ -1,9 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createDraft, createInitialState, surveyReducer, type SurveyAction } from '@/lib/survey'
+import {
+  createDraft,
+  createInitialState,
+  surveyReducer,
+  type SurveyAction,
+  type SurveyDraft,
+} from '@/lib/survey'
 import { DEFAULT_ROOM_TARGET, buildRoomTarget } from '@/lib/roomTargets'
 import * as api from './api'
-import { keepSurveyCustomTarget } from './roomApi'
-import type { CustomCurve, Profile, RoomTarget } from '@/types'
+import { roomDesign, roomSaveProfile, roomSimulate } from './roomApiRoom'
+import { surveyTargets } from './roomApiAdapt'
+import type { CustomCurve, RoomTarget } from '@/types'
 
 const CUSTOM_CURVE: CustomCurve = {
   points: [
@@ -41,80 +48,51 @@ describe('setRoomTarget keeps the custom target name', () => {
   })
 })
 
-function roomProfile(): Profile {
-  return {
-    schemaVersion: 1,
-    kind: 'neutrafi.profile',
-    id: 'studio-room',
-    name: 'Living room',
-    output: { platform: 'any', deviceUid: 'any', sampleRate: 48000, channelMap: ['L', 'R'] },
-    correction: {
-      mode: 'room',
-      profileId: 'studio-room',
-      path: 'room/studio-room/profile.json',
-      sha256: 'a'.repeat(64),
-      savedTargets: [],
-    },
-    eq: { target: { preset: 'preference' } },
-    safety: { headroomDb: 3, autoGain: true, limiterCeilingDbfs: -0.3 },
-    latencyMode: 'zeroLatency',
-    provenance: [],
-  }
+/** Save the draft with a fresh analysis and return the targets its room keeps. */
+async function targetsAfterSave(draft: SurveyDraft, profileId?: string) {
+  const analysis = await roomSimulate('medium-room')
+  const design = await roomDesign({
+    analysisId: analysis.analysisId,
+    target: { bassDb: 0, tiltDbAt20k: 0, trebleDb: 0 },
+    roomTarget: draft.roomTarget,
+  })
+  const { profile } = await roomSaveProfile({
+    name: 'Den',
+    profileId,
+    analysis,
+    design,
+    savedTargets: surveyTargets(draft),
+  })
+  const { correction } = await api.profileGet(profile.id)
+  return { id: profile.id, targets: correction.mode === 'room' ? correction.savedTargets : [] }
 }
 
-function draftWith(patch: Partial<ReturnType<typeof createDraft>>): ReturnType<typeof createDraft> {
-  return { ...createDraft(), ...patch }
-}
-
-describe('keepSurveyCustomTarget', () => {
-  it('adds the named custom target to the saved room profile', async () => {
-    const saved = vi
-      .spyOn(api, 'profileSave')
-      .mockImplementation(async (profile: Profile) => profile)
-    const profile = await keepSurveyCustomTarget(
-      roomProfile(),
-      draftWith({ customTargetName: 'Late night', roomTarget: customTarget }),
-    )
-    expect(saved).toHaveBeenCalledTimes(1)
-    expect(profile.correction.mode).toBe('room')
-    expect(profile.correction.mode === 'room' ? profile.correction.savedTargets : []).toEqual([
-      { name: 'Late night', target: customTarget },
-    ])
+describe('targets named in a survey', () => {
+  it('sends the named custom target, and none without a name or a curve', () => {
+    const draft = createDraft()
+    expect(surveyTargets(draft)).toEqual([])
+    expect(surveyTargets({ ...draft, roomTarget: customTarget })).toEqual([])
+    expect(surveyTargets({ ...draft, customTargetName: 'Late night' })).toEqual([])
+    expect(
+      surveyTargets({ ...draft, customTargetName: 'Late night', roomTarget: customTarget }),
+    ).toEqual([{ name: 'Late night', target: customTarget }])
   })
 
-  it('keeps the profile untouched without a name', async () => {
-    const saved = vi.spyOn(api, 'profileSave')
-    const profile = roomProfile()
-    const next = await keepSurveyCustomTarget(profile, draftWith({ roomTarget: customTarget }))
-    expect(next).toBe(profile)
-    expect(saved).not.toHaveBeenCalled()
-  })
-
-  it('keeps the profile untouched without a custom curve', async () => {
-    const saved = vi.spyOn(api, 'profileSave')
-    const profile = roomProfile()
-    const next = await keepSurveyCustomTarget(
-      profile,
-      draftWith({ customTargetName: 'Late night', roomTarget: DEFAULT_ROOM_TARGET }),
-    )
-    expect(next).toBe(profile)
-    expect(saved).not.toHaveBeenCalled()
-  })
-})
-
-describe('draft saved targets', () => {
-  it('writes named targets from the draft into the new room profile', async () => {
-    const saved = vi
-      .spyOn(api, 'profileSave')
-      .mockImplementation(async (profile: Profile) => profile)
+  it('joins the targets of the room in the save itself', async () => {
+    const save = vi.spyOn(api, 'profileSave')
     const warm = buildRoomTarget('livingRoomWarm')
-    const profile = await keepSurveyCustomTarget(
-      roomProfile(),
-      draftWith({ savedTargets: [{ name: 'Weekend', target: warm }] }),
+    const first = await targetsAfterSave({
+      ...createDraft(),
+      savedTargets: [{ name: 'Weekend', target: warm }],
+    })
+    expect(first.targets).toEqual([{ name: 'Weekend', target: warm }])
+
+    const refined = await targetsAfterSave(
+      { ...createDraft(), customTargetName: 'Late night', roomTarget: customTarget },
+      first.id,
     )
-    expect(saved).toHaveBeenCalledTimes(1)
-    expect(profile.correction.mode === 'room' ? profile.correction.savedTargets : []).toEqual([
-      { name: 'Weekend', target: warm },
-    ])
+    expect(refined.targets?.map((saved) => saved.name)).toEqual(['Weekend', 'Late night'])
+    // One write per save: a second one could fail and lose the targets.
+    expect(save).toHaveBeenCalledTimes(2)
   })
 })

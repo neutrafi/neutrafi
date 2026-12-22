@@ -1,6 +1,7 @@
 import { saveMockCapture, MOCK_INPUT_DEVICES, createMockSurveyEngine } from '@/lib/mock'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { releaseRefine, restoreSurvey } from '@/lib/capturePersistence'
+import { buildRoomTarget } from '@/lib/roomTargets'
 
 import {
   DRAFT_STORAGE_KEY,
@@ -118,6 +119,27 @@ describe('keeping a finished survey refinable', () => {
     expect(window.localStorage.getItem(DRAFT_STORAGE_KEY)).toBeNull()
     engine.exitSurvey(false)
     expect(release).not.toHaveBeenCalled()
+  })
+
+  it('leaves the named targets to the profile, which may change them later', async () => {
+    const target = buildRoomTarget('studioFlat')
+    const draft = {
+      ...finishedDraft(),
+      savedTargets: [{ name: 'Weekend', target }],
+      customTargetName: 'Weekend',
+    }
+    const engine = createMockSurveyEngine({
+      initialDraft: draft,
+      providers: providersFor(draft).providers,
+    })
+    engine.resumeSurvey()
+    await settle()
+    await engine.saveProfile()
+    engine.acceptVerification()
+
+    const kept = loadRefineRecord(PROFILE_ID)?.draft
+    expect(kept?.savedTargets).toBeUndefined()
+    expect(kept?.customTargetName).toBeUndefined()
   })
 
   it('releases the older survey when a newer one replaces its refine record', async () => {
