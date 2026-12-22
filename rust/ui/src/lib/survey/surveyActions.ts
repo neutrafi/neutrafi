@@ -35,7 +35,9 @@ export type SurveyAction =
       draft: SurveyDraft
       profileId: string
       seatAnchor?: SurveyState['seatAnchor']
+      roomTarget?: RoomTarget
     }
+  | { type: 'refineTarget'; target: RoomTarget }
   | {
       type: 'restored'
       captures: SurveyCapture[]

@@ -98,6 +98,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Refine starts from the target the room has now. Before, it went back to the target of the last measurement and undid a change made on the EQ page.
 - The filters of a room correction are fitted together, so it comes nearer to the target, mostly near the ends of its range. A saved room keeps its filters until you change its target, refine it or measure it again.
 - A survey runs the level check again when another microphone or another phone takes over, before it measures more spots.
 - A limited correction range adds at most 0.25 dB below its start, as it already did above its end. Before, the filters could add up to 6 dB just below the range.

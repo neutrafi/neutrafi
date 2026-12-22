@@ -13,6 +13,7 @@ import {
   type SavedRoomProfile,
   type SurveyDraft,
   type SurveyEngine,
+  type SurveyEngineOptions,
 } from '@/lib/survey'
 import * as api from '@/lib/api'
 import { releaseMeasureDevices } from '@/lib/measureApi'
@@ -58,7 +59,7 @@ interface RoomSurveyProps {
   mode: 'new' | 'resume' | 'demo' | 'refine' | 'verify'
   initialDraft?: SurveyDraft | null
   /** Refine mode: the saved profile `initialDraft` adds spots to. */
-  refine?: { profileId: string; seatAnchor?: { xM: number; yM: number } | null }
+  refine?: SurveyEngineOptions['refine']
   /** Verify mode: the saved room profile and the survey it kept. */
   verify?: { profileId: string; profile: SavedRoomProfile }
   onExit: (keepDraft: boolean) => void

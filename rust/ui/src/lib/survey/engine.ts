@@ -349,13 +349,13 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
       if (!options.refine || !draft) return
       clearTimer()
       captures.clear()
-      commit({
-        type: 'refine',
-        draft,
-        profileId: options.refine.profileId,
-        seatAnchor: options.refine.seatAnchor ?? null,
-      })
+      commit({ type: 'refine', ...options.refine, draft })
       restoreCaptures()
+      // Without an answer the refine keeps the target of its draft.
+      void providers
+        ?.roomTarget?.(options.refine.profileId)
+        .then((target) => target && commit({ type: 'refineTarget', target }))
+        .catch(() => undefined)
     },
     loadDevices: loadDevicesTask,
     async requestPermission() {
@@ -464,6 +464,7 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
           saveRefineRecord(refine.profileId, {
             draft: state.draft,
             seatAnchor: state.seatAnchor ?? null,
+            roomTarget: refine.roomTarget,
           })
         } else {
           // Discard frees only the spots this refine added; the record's own stay.

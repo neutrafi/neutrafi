@@ -149,11 +149,7 @@ export function CalibratePage({
                   ? (loadSavedDraft() ?? mockDraft().draft)
                   : null
             }
-            refine={
-              refine
-                ? { profileId: refine.profileId, seatAnchor: refine.record.seatAnchor }
-                : undefined
-            }
+            refine={refine && { profileId: refine.profileId, ...refine.record }}
             onExit={(keepDraft) => {
               // A refine never touches the resumable draft of another survey.
               if (!keepDraft && !refine) clearSavedDraft()

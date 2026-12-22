@@ -1,3 +1,4 @@
+import type { RoomTarget } from '@/types'
 import { migrateDraft } from './draft'
 import type { SavedRoomProfile, SurveyDraft } from './types'
 
@@ -61,6 +62,11 @@ export interface RefineRecord {
   draft: SurveyDraft
   /** Where the seat was measured; it places the rings only. */
   seatAnchor?: { xM: number; yM: number } | null
+  /**
+   * The room's target when a refine was left with its draft kept. Without it
+   * the room had the target of the draft.
+   */
+  roomTarget?: RoomTarget
 }
 
 function readRefineRecords(): Record<string, RefineRecord> {
@@ -72,7 +78,8 @@ function readRefineRecords(): Record<string, RefineRecord> {
 export function loadRefineRecord(profileId: string): RefineRecord | null {
   const record = readRefineRecords()[profileId]
   const draft = migrateDraft(record?.draft)
-  return draft ? { draft, seatAnchor: record.seatAnchor ?? null } : null
+  if (!draft) return null
+  return { draft, seatAnchor: record.seatAnchor ?? null, roomTarget: record.roomTarget }
 }
 
 /** Keep `record` for `profileId`; returns the record it replaced, whose captures can be freed. */

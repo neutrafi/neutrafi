@@ -590,8 +590,9 @@ export interface SurveyState {
   /**
    * Refine: the saved room profile this survey adds spots to, and how many
    * of its spots were kept. Saving replaces that profile in place.
+   * `roomTarget` is the target that room was last seen with.
    */
-  refine?: { profileId: string; kept: number } | null
+  refine?: { profileId: string; kept: number; roomTarget?: RoomTarget } | null
   /** Verify: the saved room profile this check measures at the seat. */
   verify?: { profileId: string } | null
 }

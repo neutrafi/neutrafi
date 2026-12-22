@@ -1,3 +1,4 @@
+import { sameRoomTarget } from '@/lib/roomTargets'
 import { SURVEY_STEPS } from './types'
 import type { SurveyChannel, SurveyState } from './types'
 import { STEP_INDEX, resumeStepIndex } from './flow'
@@ -52,8 +53,24 @@ function refineSurvey(_state: SurveyState, action: ActionOf<'refine'>): SurveySt
     refine: {
       profileId: action.profileId,
       kept: points.filter((point) => point.captured).length,
+      roomTarget: action.roomTarget,
     },
   }
+}
+
+/**
+ * Refine starts from the target its room has now, which may have changed on the
+ * EQ page. A target picked in a refine that was left stays while the room keeps
+ * the one it had then.
+ */
+function refineTarget(state: SurveyState, action: ActionOf<'refineTarget'>): SurveyState {
+  if (!state.refine) return state
+  const { target } = action
+  const changed = !sameRoomTarget(target, state.refine.roomTarget ?? state.draft.roomTarget)
+  const next = { ...state, refine: { ...state.refine, roomTarget: target } }
+  return changed
+    ? withDraft(next, { ...state.draft, roomTarget: target, customTargetName: undefined })
+    : next
 }
 
 /** Mark each point's channels from the recordings the desktop still has. */
@@ -138,6 +155,7 @@ export const sessionActions: ActionGroup<
   | 'verifyStart'
   | 'resume'
   | 'refine'
+  | 'refineTarget'
   | 'restored'
   | 'exit'
   | 'demoLoaded'
@@ -149,6 +167,7 @@ export const sessionActions: ActionGroup<
   verifyStart,
   resume: resumeSurvey,
   refine: refineSurvey,
+  refineTarget,
   restored: applyRestored,
   exit: exitSurvey,
   demoLoaded: loadDemo,

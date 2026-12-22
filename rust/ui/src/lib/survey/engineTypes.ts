@@ -15,6 +15,8 @@ import type {
   VerificationResult,
 } from './types'
 import type { SurveyAction } from './reducer'
+import type { RefineRecord } from './storage'
+import type { RoomTarget } from '@/types'
 
 interface SurveyProviderInput {
   draft: SurveyDraft
@@ -85,6 +87,8 @@ export interface SurveyProviders {
     previous: SeatResponse | null,
   ): Promise<SurveyVerificationOutcome>
   importMic?(text: string, fileName: string): Promise<ImportedMicInfo>
+  /** The target a saved room profile has now; null when it names none. */
+  roomTarget?(profileId: string): Promise<RoomTarget | null>
 }
 
 export interface SurveyEngineOptions {
@@ -94,7 +98,7 @@ export interface SurveyEngineOptions {
   initialDraft?: SurveyDraft | null
   providers?: SurveyProviders
   /** Refine the saved room profile `profileId`; `initialDraft` is its kept survey. */
-  refine?: { profileId: string; seatAnchor?: { xM: number; yM: number } | null }
+  refine?: { profileId: string } & Omit<RefineRecord, 'draft'>
   /** Verify a saved room profile from its kept survey; nothing is saved. */
   verify?: { profileId: string }
 }

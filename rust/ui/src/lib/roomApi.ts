@@ -1,4 +1,4 @@
-import { ApiError, getCorrection, isTauri } from './api'
+import { ApiError, getCorrection, isTauri, profileGet } from './api'
 import { deleteSurvey, restoreSurvey } from './capturePersistence'
 import { measurementClient, normalizeMeasureError } from './measureApi'
 import { testLevelDbfs } from './levelPrompts'
@@ -100,6 +100,10 @@ export function createSurveyEngine(options: SurveyEngineOptions = {}): SurveyEng
     },
     async importMic(text, fileName) {
       return importedMicFrom(await roomMicImport(text), fileName, text)
+    },
+    async roomTarget(profileId) {
+      const { correction } = await profileGet(profileId)
+      return correction.mode === 'room' ? (correction.target ?? null) : null
     },
     async analyze(draft, captures) {
       if (captures.length === 0) {

@@ -55,6 +55,7 @@ function browserProfile(name: string, input: RoomSaveInput, id = `room-${slug(na
       bands,
       preampDb: input.design.preampDb,
       channelDelayMs: input.design.channelDelayMs,
+      target: input.design.roomTarget ?? undefined,
     },
     eq: {
       target: {
