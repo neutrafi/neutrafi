@@ -26,7 +26,7 @@ pub(super) struct UiState {
     pub(super) graphic_band_count: usize,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct AudioStatus {
     pub(super) running: bool,

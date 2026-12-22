@@ -287,8 +287,9 @@ fn levels_wait_with_a_reason_while_nothing_applies_them() {
     let idle = state_of(&taps, false, false, true);
     assert_eq!((idle.0, idle.1, idle.2), (true, false, false));
     assert!(idle.3.contains("not processing audio"), "{}", idle.3);
+    // A playing group counts as live audio, but it has no app levels.
     for switch_on in [true, false] {
-        let group = state_of(&taps, false, true, switch_on);
+        let group = state_of(&taps, true, true, switch_on);
         assert_eq!((group.0, group.1, group.2), (true, false, false));
         assert!(group.3.contains("while a group plays"), "{}", group.3);
     }

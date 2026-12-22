@@ -185,6 +185,12 @@ pub(crate) fn test_sound_ended(ran_before: bool, switch_on: bool) -> bool {
     GATE.sounds().end(ran_before, switch_on)
 }
 
+/// Whether a measurement plays now.
+#[cfg(target_os = "macos")]
+pub(crate) fn test_sound_plays() -> bool {
+    GATE.sounds().playing > 0
+}
+
 /// Fails while a measurement plays. The start is not lost: `test_sound_ended`
 /// asks for it.
 pub(crate) fn refuse_in_a_measurement() -> Result<(), CommandError> {

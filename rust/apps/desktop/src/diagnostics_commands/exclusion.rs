@@ -127,7 +127,8 @@ pub async fn diagnostics_app_exclusion(
         .live
         .lock()
         .map(|live| live.is_some())
-        .unwrap_or(false);
+        .unwrap_or(false)
+        || device_commands::running_group_id().is_some();
     #[cfg(target_os = "macos")]
     let excluded_in_live_tap = identifier.as_ref().is_some_and(|id| {
         nf_audio_macos::excluded_bundles()

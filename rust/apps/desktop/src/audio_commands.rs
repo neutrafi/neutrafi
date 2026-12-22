@@ -169,9 +169,14 @@ pub(crate) fn audio_explained(app: AppHandle) -> Result<(), CommandError> {
     Ok(())
 }
 
-/// True while the live system-audio path runs. Software volume reaches the
-/// output only then (not on Windows, where the device keeps its own volume).
+/// True while the live system-audio path runs, for the output in use or for a
+/// group. Software volume reaches the output only then (not on Windows, where
+/// the device keeps its own volume).
 pub(crate) fn live_tap_running(state: &AppState) -> bool {
+    crate::device_commands::running_group_id().is_some() || session_running(state)
+}
+
+fn session_running(state: &AppState) -> bool {
     state
         .live
         .lock()
@@ -251,16 +256,34 @@ pub(super) fn live_audio_status(state: &AppState) -> Result<AudioStatus, Command
         .live
         .lock()
         .map_err(|_| CommandError::internal("live audio lock poisoned"))?;
+    let latency_of = |sample_rate: f64| {
+        let samples = nf_live::chain_latency_samples(sample_rate, correction_latency_samples);
+        let ms = if sample_rate > 0.0 {
+            samples as f32 / sample_rate as f32 * 1_000.0
+        } else {
+            0.0
+        };
+        (samples, ms)
+    };
+    // A group has an engine of its own and takes the place of the live session.
+    #[cfg(target_os = "macos")]
+    if let Some((info, correction_faulted)) = crate::device_commands::group_sound() {
+        let (latency_samples, latency_ms) = latency_of(info.sample_rate);
+        return Ok(AudioStatus {
+            running: true,
+            sample_rate: info.sample_rate,
+            buffer_frames: info.buffer_frames,
+            latency_samples,
+            latency_ms,
+            message: "An output group plays through Neutrafi.".to_string(),
+            correction_faulted,
+            ..AudioStatus::default()
+        });
+    }
     match live.as_ref() {
         Some(session) => {
             let info = session.info();
-            let latency_samples =
-                nf_live::chain_latency_samples(info.sample_rate, correction_latency_samples);
-            let latency_ms = if info.sample_rate > 0.0 {
-                latency_samples as f32 / info.sample_rate as f32 * 1_000.0
-            } else {
-                0.0
-            };
+            let (latency_samples, latency_ms) = latency_of(info.sample_rate);
             let message = live_message(&info);
             #[cfg(target_os = "windows")]
             let (effect_state, setup_output_id, setup_output_name) = {
@@ -341,6 +364,9 @@ async fn start_live(
     state: &State<'_, AppState>,
 ) -> Result<AudioStatus, CommandError> {
     let _one_at_a_time = crate::audio_start::one_at_a_time().lock().await;
+    if crate::device_commands::running_group_id().is_some() {
+        return live_audio_status(state.inner());
+    }
     if crate::bit_perfect::blocks_start(app).await {
         return Err(CommandError::new(
             STEPPED_ASIDE,
@@ -473,6 +499,8 @@ pub(crate) fn stop_audio(
     *retry_after() = None;
     remember_failure(None);
     crate::audio_start::stopped();
+    #[cfg(target_os = "macos")]
+    crate::device_commands::stop_group(&app);
     if let Some(session) = state
         .live
         .lock()
@@ -513,6 +541,18 @@ pub(super) async fn restart_audio(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<AudioStatus, CommandError> {
+    #[cfg(target_os = "macos")]
+    {
+        let group_app = app.clone();
+        let restarted = tauri::async_runtime::spawn_blocking(move || {
+            crate::device_commands::restart_group(&group_app)
+        })
+        .await
+        .map_err(|error| CommandError::internal(format!("audio worker failed: {error}")))?;
+        if let Some(restarted) = restarted {
+            return restarted.and_then(|()| live_audio_status(state.inner()));
+        }
+    }
     let session = state
         .live
         .lock()

@@ -1,9 +1,9 @@
 //! Bit-perfect when Neutrafi is off (macOS and Linux). With the setting on and
 //! the main switch off, Neutrafi stops its live engine, which releases the tap and
 //! the aggregate device, so apps reach the output without Neutrafi in the
-//! path. A route that moves or changes the sound needs Neutrafi there, so it
-//! stays then. Turning Neutrafi on, or the setting off, starts the engine
-//! again through the same `start_audio` command the UI uses.
+//! path. A group and a route that moves or changes the sound need Neutrafi
+//! there, so it stays then. Turning Neutrafi on, or the setting off, starts the
+//! engine again through the same `start_audio` command the UI uses.
 
 use crate::{AppHandle, AppState, Manager};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -63,7 +63,11 @@ fn aside_now(app: &AppHandle) -> bool {
             .bit_perfect_when_off,
         crate::audio_commands::switch_is_on(&app.state::<AppState>()),
         LIVE_ENGINE,
-        || crate::correction_commands::route_in_use(app).is_plain(),
+        // Only Neutrafi can play a group.
+        || {
+            crate::device_commands::running_group_id().is_none()
+                && crate::correction_commands::route_in_use(app).is_plain()
+        },
     )
 }
 

@@ -258,7 +258,7 @@ pub(super) fn build_apps_state(
 /// Say why saved levels wait while nothing applies them. Without a system
 /// mixer only the live engine does, and a group plays without app levels.
 pub(super) fn show_waiting_levels(state: &mut AppsState, live: bool, group: bool, switch_on: bool) {
-    if live || state.capabilities.system_mixer || !state.capabilities.per_app_volume {
+    if live && !group || state.capabilities.system_mixer || !state.capabilities.per_app_volume {
         return;
     }
     if !group && !switch_on {

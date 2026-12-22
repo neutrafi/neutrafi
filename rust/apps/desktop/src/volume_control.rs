@@ -40,7 +40,7 @@ pub const NO_MUTE_WHILE_ASIDE: &str = "This output has no mute control while Neu
 
 /// Whether Neutrafi's engine or a playing group can apply the software level or mute.
 pub(crate) fn volume_active_in(state: &AppState) -> bool {
-    crate::live_tap_running(state) || crate::device_commands::running_group_id().is_some()
+    crate::live_tap_running(state)
 }
 
 pub(crate) fn volume_active(app: &AppHandle) -> bool {

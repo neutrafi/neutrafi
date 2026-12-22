@@ -130,6 +130,8 @@ use group_engine::start_group_engine;
 use group_engine::start_group_engine;
 use group_engine::stop_group_engine;
 pub(crate) use group_engine::stop_group_on_exit;
+#[cfg(target_os = "macos")]
+pub(crate) use group_engine::{group_sound, restart_group, stop_group};
 pub use groups::__cmd__outputs_create_group;
 pub use groups::__cmd__outputs_delete_group;
 pub use groups::__cmd__outputs_set_compare_pair;

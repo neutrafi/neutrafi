@@ -36,6 +36,45 @@ pub(crate) fn running_group_id() -> Option<String> {
     }
 }
 
+/// The format of the running group and whether its correction panicked.
+#[cfg(target_os = "macos")]
+pub(crate) fn group_sound() -> Option<(nf_audio_macos::LiveInfo, bool)> {
+    group_playback()
+        .as_ref()
+        .map(|playback| (playback.session.info(), playback.session.panicked()))
+}
+
+/// The user stopped system audio, so a group stops and nothing takes its place.
+#[cfg(target_os = "macos")]
+pub(crate) fn stop_group(app: &AppHandle) {
+    if take_group_engine(app).is_some() {
+        group_changed(app);
+        // The card of the group shows that it stopped.
+        let _ = app.emit(DEVICE_EVENT, ());
+    }
+}
+
+/// Start the running group again with the same destinations. `None` when no
+/// group plays. Blocking.
+#[cfg(target_os = "macos")]
+pub(crate) fn restart_group(app: &AppHandle) -> Option<Result<(), CommandError>> {
+    let _guard = settings_guard();
+    let (group_id, targets) = {
+        let playback = group_playback();
+        let playback = playback.as_ref()?;
+        (playback.group_id.clone(), playback.targets.clone())
+    };
+    Some(start_group_engine(app, &group_id, targets))
+}
+
+/// A group started or stopped: the windows, the tray and the rule that keeps
+/// Neutrafi out of the audio path follow.
+#[cfg(target_os = "macos")]
+fn group_changed(app: &AppHandle) {
+    crate::tray::audio_changed(app);
+    crate::bit_perfect::sync(app);
+}
+
 /// Take over the engine and play `targets` as one processed mix. A running
 /// group or single-output session is stopped first and, if the group cannot
 /// start, system audio is restored as it was.
@@ -46,6 +85,12 @@ pub(super) fn start_group_engine(
     targets: Vec<GroupTarget>,
 ) -> Result<(), CommandError> {
     use nf_audio_macos::{GroupDestination, GroupSession};
+    if crate::audio_start::test_sound_plays() {
+        return Err(CommandError::new(
+            crate::audio_start::MEASURING,
+            "A measurement is running. Play the group when it ends.",
+        ));
+    }
     // Every target shares this rate; `resolve_group` refused a mismatch.
     let sample_rate = targets.first().map_or(0.0, |target| target.sample_rate);
     let state = app.state::<AppState>();
@@ -114,6 +159,7 @@ pub(super) fn start_group_engine(
             });
             // Every window and the phone now see the group's software path.
             crate::volume_control::emit_current(app, None);
+            group_changed(app);
             Ok(())
         }
         Err(error) => {
@@ -179,6 +225,7 @@ pub(super) fn stop_group_engine(app: &AppHandle) {
         }
         // The default output's own controls apply again.
         crate::volume_control::emit_current(app, None);
+        group_changed(app);
     }
     #[cfg(not(target_os = "macos"))]
     let _ = app;
