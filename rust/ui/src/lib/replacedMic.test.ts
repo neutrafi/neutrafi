@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type * as Api from './api'
 import { call } from './api'
 import { measurementClient } from './measureApi'
+import { MOCK_INPUT_DEVICES } from './mock/measure'
 import { createSurveyEngine } from './roomApi'
 import { micFor } from './roomApiSurvey'
 import { capturedPoints, createDraft, type SurveyEngine } from './survey'
@@ -83,6 +84,18 @@ describe('a microphone replaced during the survey', () => {
     await engine.analyze()
     expect(analysedWith().micText).toBeNull()
     expect(Object.values(analysedWith().earlierMicTexts as object)).toEqual([FIRST, FIRST])
+  })
+
+  it('is measured at the sample rate of the spots before it', async () => {
+    const [umik, volt] = MOCK_INPUT_DEVICES
+    vi.spyOn(measurementClient, 'listInputs').mockResolvedValue([
+      umik,
+      { ...volt, nominalSampleRate: 96_000 },
+    ])
+    const engine = await seatMeasured()
+    await engine.loadDevices()
+    engine.setInput('mock-volt-2')
+    expect(engine.getState().draft.setup.sampleRate).toBe(48_000)
   })
 
   it('gets its file back when it returns', async () => {
