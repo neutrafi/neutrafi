@@ -17,6 +17,7 @@ mod writer;
 #[cfg(test)]
 mod tests;
 
+use crate::correction_commands::CorrectionControl;
 #[cfg(windows)]
 use crate::correction_commands::CorrectionRuntime;
 #[cfg(windows)]
@@ -28,6 +29,7 @@ pub(crate) use session::WindowsLiveSession;
 use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(windows)]
 use std::sync::Arc;
+use std::sync::{Mutex, PoisonError};
 #[cfg(windows)]
 use tauri::{Emitter, Listener, Manager};
 
@@ -54,11 +56,22 @@ pub(crate) fn set_measurement_suspended(suspended: bool) {
 
 /// Hands changed correction settings to the writer thread. Called from
 /// `CorrectionControl` while its lock is held, so this only sends a message.
-pub(crate) fn publish_live(mut params: nf_live::LiveParams) {
-    if MEASUREMENT_SUSPENDED.load(Ordering::Acquire) {
-        params.process = false;
-    }
-    writer::publish_live(params);
+pub(crate) fn publish_live(params: nf_live::LiveParams) {
+    writer::publish_live(unless_measuring(params));
+}
+
+/// Turns processing off in `params` while a measurement runs.
+fn unless_measuring(mut params: nf_live::LiveParams) -> nf_live::LiveParams {
+    params.process &= !MEASUREMENT_SUSPENDED.load(Ordering::Acquire);
+    params
+}
+
+/// Publishes the settings as they are now. The correction lock stays held until
+/// they are sent, so they cannot overtake or undo a change made meanwhile.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn publish_current(correction: &Mutex<CorrectionControl>) {
+    let control = correction.lock().unwrap_or_else(PoisonError::into_inner);
+    publish_live(control.live_params());
 }
 
 #[cfg(windows)]
@@ -68,7 +81,7 @@ pub(crate) fn start_session(
     _runtime: CorrectionRuntime,
 ) -> Result<WindowsLiveSession, String> {
     let state = app.state::<crate::AppState>();
-    let params = state.live_params();
+    let params = unless_measuring(state.live_params());
     let notify = notify_for(app);
     WindowsLiveSession::start(params, notify)
 }
@@ -104,17 +117,35 @@ pub(crate) fn stop_on_exit(app: &AppHandle) {
     }
 }
 
+/// Follows the default output with the settings of `correction`. A change made
+/// while the output moves finds no writer, so the newest settings go out again.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn follow_output(
+    session: &session::WindowsLiveSession,
+    correction: &Mutex<CorrectionControl>,
+) -> Result<(), String> {
+    let params = correction
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .live_params();
+    let followed = session.refresh_output(unless_measuring(params));
+    publish_current(correction);
+    followed
+}
+
 #[cfg(windows)]
 /// Device event: if the default output changed, move settings and lock to the
 /// new output and let the old one go. Format changes reach the app through
 /// the DLL's state file, not through this path.
 pub(crate) fn on_device_event(app: &AppHandle) {
     let state = app.state::<crate::AppState>();
-    let params = state.live_params();
     let Ok(live) = state.live.lock() else {
         return;
     };
-    let Some(Err(error)) = live.as_ref().map(|session| session.refresh_output(params)) else {
+    let Some(Err(error)) = live
+        .as_ref()
+        .map(|session| follow_output(session, &state.correction))
+    else {
         return;
     };
     // No second event may come once Windows answers again, such as after its sound service starts.

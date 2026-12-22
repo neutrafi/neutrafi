@@ -131,9 +131,7 @@ impl DesktopLiveTapHook {
     fn stop_live(&self) -> Result<(), MeasureError> {
         crate::windows_audio::set_measurement_suspended(true);
         let state = self.app.state::<AppState>();
-        let mut params = state.live_params();
-        params.process = false;
-        crate::windows_audio::publish_live(params);
+        crate::windows_audio::publish_current(&state.correction);
         if let Ok(live) = state.live.lock() {
             if let Some(session) = live.as_ref() {
                 // Wait until the effect's state file confirms the switch, at most 1 s.
@@ -147,7 +145,7 @@ impl DesktopLiveTapHook {
     fn restart(&self) {
         crate::windows_audio::set_measurement_suspended(false);
         let state = self.app.state::<AppState>();
-        crate::windows_audio::publish_live(state.live_params());
+        crate::windows_audio::publish_current(&state.correction);
     }
 }
 

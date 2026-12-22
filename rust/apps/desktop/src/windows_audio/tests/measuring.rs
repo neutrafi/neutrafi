@@ -1,0 +1,108 @@
+//! Settings that change while the output moves or a measurement runs.
+
+use super::*;
+use crate::correction_commands::CorrectionControl;
+use crate::windows_audio::{follow_output, publish_live, set_measurement_suspended};
+
+struct ResetSuspend;
+
+impl Drop for ResetSuspend {
+    fn drop(&mut self) {
+        set_measurement_suspended(false);
+    }
+}
+
+#[test]
+fn a_publish_while_measurement_is_suspended_stays_off_until_restored() {
+    let _guard = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+    let _reset = ResetSuspend;
+    set_measurement_suspended(false);
+    let dir = temp("suspend");
+    let platform = Arc::new(FakePlatform::new(&dir));
+    let session = WindowsLiveSession::start_on(
+        platform.clone(),
+        params(-6.0),
+        platform.notify(),
+        Duration::from_secs(2),
+    )
+    .expect("start");
+    let settings_path = paths_for(&dir, OUT_A).settings;
+    set_measurement_suspended(true);
+    publish_live(params(-9.0));
+    assert!(wait_for(1500, || {
+        read_settings(&settings_path).is_some_and(|params| !params.process)
+    }));
+    let suspended = read_settings(&settings_path).expect("suspended settings");
+    assert_eq!(suspended.eq.preamp_db, -9.0);
+
+    set_measurement_suspended(false);
+    publish_live(params(-9.0));
+    assert!(wait_for(1500, || {
+        read_settings(&settings_path).is_some_and(|params| params.process)
+    }));
+    session.stop();
+    let _ = fs::remove_dir_all(dir);
+}
+
+fn eq(preamp_db: f32) -> nf_eq::GlobalEq {
+    params(preamp_db).eq
+}
+
+/// A session on the first output, and the control side its settings come from.
+fn session_with_control(
+    platform: &Arc<FakePlatform>,
+) -> (WindowsLiveSession, Arc<Mutex<CorrectionControl>>) {
+    let mut control = CorrectionControl::default();
+    control.set_eq(eq(-3.0));
+    let session = WindowsLiveSession::start_on(
+        platform.clone(),
+        control.live_params(),
+        platform.notify(),
+        Duration::from_secs(2),
+    )
+    .expect("start");
+    (session, Arc::new(Mutex::new(control)))
+}
+
+#[test]
+fn a_change_made_while_the_output_moves_plays_on_the_new_output() {
+    let _guard = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+    let dir = temp("change-while-moving");
+    let platform = Arc::new(FakePlatform::new(&dir));
+    platform.set_setup(OUT_B, SetupState::SetUp);
+    let (session, control) = session_with_control(&platform);
+
+    platform.set_output(Some(output(OUT_B, "USB DAC")));
+    let changed = Arc::clone(&control);
+    *platform.during_look.lock().unwrap() = Some(Box::new(move || {
+        changed.lock().unwrap().set_eq(eq(-9.0));
+    }));
+    follow_output(&session, &control).expect("follow");
+    let settings = paths_for(&dir, OUT_B).settings;
+    assert!(
+        wait_for(1500, || {
+            read_settings(&settings).is_some_and(|params| params.eq.preamp_db == -9.0)
+        }),
+        "the newest settings must reach the new output"
+    );
+    session.stop();
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn an_output_that_appears_during_a_measurement_stays_uncorrected() {
+    let _guard = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+    let _reset = ResetSuspend;
+    let dir = temp("move-while-measuring");
+    let platform = Arc::new(FakePlatform::new(&dir));
+    platform.set_setup(OUT_B, SetupState::SetUp);
+    let (session, control) = session_with_control(&platform);
+
+    set_measurement_suspended(true);
+    platform.set_output(Some(output(OUT_B, "USB DAC")));
+    follow_output(&session, &control).expect("follow");
+    let written = read_settings(&paths_for(&dir, OUT_B).settings).expect("settings");
+    assert!(!written.process, "the sweep must not pass the correction");
+    session.stop();
+    let _ = fs::remove_dir_all(dir);
+}

@@ -95,6 +95,8 @@ struct FakePlatform {
     fail_write: Arc<AtomicBool>,
     /// Another Neutrafi holds every lock.
     busy: AtomicBool,
+    /// Runs once, while the output is read.
+    during_look: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     /// What reading the setup of any output fails with.
     setup_error: Mutex<Option<String>>,
     notifications: Arc<AtomicUsize>,
@@ -118,6 +120,7 @@ impl FakePlatform {
             activity: Arc::new(AtomicBool::new(false)),
             fail_write: Arc::new(AtomicBool::new(false)),
             busy: AtomicBool::new(false),
+            during_look: Mutex::new(None),
             setup_error: Mutex::new(None),
             notifications: Arc::new(AtomicUsize::new(0)),
         }
@@ -152,6 +155,9 @@ impl Platform for FakePlatform {
     }
 
     fn setup_state(&self, output: &OutputInfo) -> Result<SetupState, String> {
+        if let Some(change) = self.during_look.lock().expect("during look").take() {
+            change();
+        }
         if let Some(error) = self.setup_error.lock().expect("setup error").clone() {
             return Err(error);
         }
@@ -591,14 +597,6 @@ fn read_settings(path: &Path) -> Option<LiveParams> {
     NeutrafiEffect::parse(&bytes).ok()
 }
 
-struct ResetSuspend;
-
-impl Drop for ResetSuspend {
-    fn drop(&mut self) {
-        super::set_measurement_suspended(false);
-    }
-}
-
 #[test]
 fn a_writer_error_after_an_output_change_shows_in_the_session_state() {
     let _guard = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
@@ -638,37 +636,7 @@ fn a_writer_error_after_an_output_change_shows_in_the_session_state() {
     let _ = fs::remove_dir_all(dir);
 }
 
-#[test]
-fn a_publish_while_measurement_is_suspended_stays_off_until_restored() {
-    let _guard = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
-    let _reset = ResetSuspend;
-    super::set_measurement_suspended(false);
-    let dir = temp("suspend");
-    let platform = Arc::new(FakePlatform::new(&dir));
-    let session = WindowsLiveSession::start_on(
-        platform.clone(),
-        params(-6.0),
-        platform.notify(),
-        Duration::from_secs(2),
-    )
-    .expect("start");
-    let settings_path = paths_for(&dir, OUT_A).settings;
-    super::set_measurement_suspended(true);
-    super::publish_live(params(-9.0));
-    assert!(wait_for(1500, || {
-        read_settings(&settings_path).is_some_and(|params| !params.process)
-    }));
-    let suspended = read_settings(&settings_path).expect("suspended settings");
-    assert_eq!(suspended.eq.preamp_db, -9.0);
-
-    super::set_measurement_suspended(false);
-    super::publish_live(params(-9.0));
-    assert!(wait_for(1500, || {
-        read_settings(&settings_path).is_some_and(|params| params.process)
-    }));
-    session.stop();
-    let _ = fs::remove_dir_all(dir);
-}
 mod follow;
+mod measuring;
 #[cfg(windows)]
 mod windows_platform;
