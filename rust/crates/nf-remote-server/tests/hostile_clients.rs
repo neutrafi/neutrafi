@@ -78,3 +78,32 @@ async fn a_client_that_never_signs_in_is_dropped() {
     server.shutdown();
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[tokio::test]
+async fn one_address_cannot_take_every_connection() {
+    let (server, _backend, dir) = start_server("hostile-many").await;
+    let mut open = Vec::new();
+    for _ in 0..40 {
+        if let Ok(socket) = connect(&server, &server.pin()).await {
+            open.push(socket);
+        }
+    }
+    assert!(open.len() >= 8, "a phone that reconnects still fits");
+    assert!(
+        open.len() <= 16,
+        "{} connections from one address",
+        open.len()
+    );
+
+    // Closing them makes room again.
+    drop(open);
+    for _ in 0..100 {
+        if connect(&server, &server.pin()).await.is_ok() {
+            server.shutdown();
+            let _ = std::fs::remove_dir_all(dir);
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("a closed connection still counts");
+}

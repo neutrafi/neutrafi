@@ -21,6 +21,9 @@ impl RemoteServer {
                 _ = self.inner.shutdown_notify.notified() => break,
                 accepted = listener.accept() => {
                     let Ok((stream, peer)) = accepted else {
+                        // Out of file handles, for example: the error repeats
+                        // at once until a connection closes.
+                        tokio::time::sleep(Duration::from_millis(100)).await;
                         continue;
                     };
                     if self.inner.shutdown.load(Ordering::SeqCst) {
@@ -30,9 +33,14 @@ impl RemoteServer {
                         drop(stream);
                         continue;
                     }
+                    let Some(socket) = self.inner.sockets.open(peer.ip()) else {
+                        drop(stream);
+                        continue;
+                    };
                     let server = self.clone();
                     tokio::spawn(async move {
                         server.handle_connection(stream, peer).await;
+                        drop(socket);
                     });
                 }
             }

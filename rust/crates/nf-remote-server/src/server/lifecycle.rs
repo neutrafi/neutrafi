@@ -3,7 +3,7 @@ use crate::advertise::{Advertisement, AdvertisementConfig};
 use crate::backend::RemoteBackend;
 use crate::config;
 use crate::config::RemoteServerConfig;
-use crate::live::{LiveConnections, LiveSnapshot};
+use crate::live::{LiveConnections, LiveSnapshot, OpenSockets};
 use crate::pairing::{PairingManager, PairingTicket};
 use crate::store::{DeviceStore, PairedDevice};
 use crate::tls;
@@ -100,6 +100,7 @@ impl RemoteServer {
             hello_windows: Mutex::new(HashMap::new()),
             sessions: Mutex::new(HashMap::new()),
             live,
+            sockets: Arc::new(OpenSockets::default()),
         });
         let server = Arc::new(Self { inner, local_addr });
         let accept_server = server.clone();

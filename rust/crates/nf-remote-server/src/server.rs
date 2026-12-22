@@ -12,7 +12,7 @@
 use crate::advertise::Advertisement;
 use crate::backend::RemoteBackend;
 use crate::config::RemoteServerConfig;
-use crate::live::LiveConnections;
+use crate::live::{LiveConnections, OpenSockets};
 use crate::pairing::PairingManager;
 use crate::rate::SlidingWindow;
 use crate::store::DeviceStore;
@@ -64,6 +64,7 @@ pub(crate) struct Inner {
     hello_windows: Mutex<HashMap<IpAddr, SlidingWindow>>,
     sessions: Mutex<HashMap<String, SessionToken>>,
     live: Arc<LiveConnections>,
+    sockets: Arc<OpenSockets>,
 }
 
 #[derive(Debug, Clone)]

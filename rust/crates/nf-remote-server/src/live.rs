@@ -7,7 +7,61 @@
 //! sockets never reach the registry.
 
 use std::collections::HashMap;
+use std::net::IpAddr;
 use std::sync::{Arc, Mutex, MutexGuard};
+
+/// Open sockets one address may have. A phone uses one, and a few more while
+/// it reconnects.
+const MAX_SOCKETS_PER_ADDRESS: usize = 16;
+/// Open sockets in total.
+const MAX_SOCKETS: usize = 64;
+
+/// Open sockets per peer address, signed in or not.
+#[derive(Debug, Default)]
+pub(crate) struct OpenSockets(Mutex<HashMap<IpAddr, usize>>);
+
+impl OpenSockets {
+    fn counts(&self) -> MutexGuard<'_, HashMap<IpAddr, usize>> {
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Count one more socket from `address`, or refuse it. It counts until the
+    /// guard is dropped.
+    pub(crate) fn open(self: &Arc<Self>, address: IpAddr) -> Option<SocketGuard> {
+        let mut counts = self.counts();
+        if counts.values().sum::<usize>() >= MAX_SOCKETS
+            || counts.get(&address).copied().unwrap_or(0) >= MAX_SOCKETS_PER_ADDRESS
+        {
+            return None;
+        }
+        *counts.entry(address).or_insert(0) += 1;
+        Some(SocketGuard {
+            sockets: Arc::clone(self),
+            address,
+        })
+    }
+}
+
+/// Keeps one socket counted until it is dropped.
+#[derive(Debug)]
+pub(crate) struct SocketGuard {
+    sockets: Arc<OpenSockets>,
+    address: IpAddr,
+}
+
+impl Drop for SocketGuard {
+    fn drop(&mut self) {
+        let mut counts = self.sockets.counts();
+        if let Some(count) = counts.get_mut(&self.address) {
+            *count -= 1;
+            if *count == 0 {
+                counts.remove(&self.address);
+            }
+        }
+    }
+}
 
 /// Authenticated connections right now, keyed by paired device id.
 #[derive(Default)]
