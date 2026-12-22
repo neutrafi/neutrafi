@@ -160,10 +160,10 @@ export function EqWorkspace({
     void onAudition(null).catch(() => undefined)
   }
   const edit =
-    <Args extends unknown[]>(fn: (...args: Args) => void) =>
+    <Args extends unknown[], Result>(fn: (...args: Args) => Result) =>
     (...args: Args) => {
       endCompare()
-      fn(...args)
+      return fn(...args)
     }
 
   const chooseCompare = async (next: Compare) => {
@@ -203,7 +203,7 @@ export function EqWorkspace({
 
   const loadEntry = (entry: EqLibraryEntry) =>
     replaceEditor(async () => {
-      setCompare('B')
+      endCompare()
       try {
         await onLoadEntry(entry.eq, entry.id, `Loaded ${entry.name}.`)
       } catch (error) {
@@ -213,7 +213,7 @@ export function EqWorkspace({
 
   const newEq = () =>
     replaceEditor(async () => {
-      setCompare('B')
+      endCompare()
       try {
         await onLoadEntry(defaultSettings(), null, 'New EQ loaded.')
       } catch (error) {
@@ -254,17 +254,17 @@ export function EqWorkspace({
       saveCorrection: onSaveHeadphoneProfile,
     })
     setImportOpen(null)
-    setCompare('B')
+    endCompare()
   }
 
   const addBand = (band = defaultBand()) => {
     if (!canAddBand(bands.length)) return
-    onAddBand(band)
+    edit(onAddBand)(band)
     dispatchSelection({ type: 'added', index: bands.length })
   }
 
   const removeBand = (index: number) => {
-    onRemoveBand(index)
+    edit(onRemoveBand)(index)
     dispatchSelection({ type: 'removed', index, remaining: bands.length - 1 })
     // Keep keyboard users on the graph: focus the neighbouring node.
     requestAnimationFrame(() => {
@@ -325,7 +325,9 @@ export function EqWorkspace({
         }}
         onDelete={async (entry) => {
           await library.remove(entry)
-          if (entry.id === entryId) await onEntry(null)
+          if (entry.id !== entryId) return
+          endCompare()
+          await onEntry(null)
         }}
         onExport={(entry, format) => void runExport(entry.eq, format, entry.name)}
       />
@@ -435,7 +437,7 @@ export function EqWorkspace({
 
         {mode === 'text' && (
           <div className="mt-4">
-            <ApoPanel onApply={onApplyApo} onExport={onExportApo} />
+            <ApoPanel onApply={edit(onApplyApo)} onExport={onExportApo} />
           </div>
         )}
 

@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { EqWorkspace, type EqWorkspaceProps } from './EqWorkspace'
@@ -111,6 +111,36 @@ describe('EqWorkspace reset', () => {
       'true',
     )
   })
+
+  it('shows B again after every edit made while A plays', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.eqLibraryList).mockResolvedValue([savedEntry])
+    const onAudition = vi.fn(async () => {})
+    const snapshot = { ...defaultUiState(), entryId: savedEntry.id }
+    snapshot.settings.parametric.bands = [defaultBand()]
+    renderWorkspace(vi.fn(), { onAudition, snapshot })
+    await screen.findByRole('heading', { name: 'Bright night' })
+
+    const saved = screen.getByRole('button', { name: /A · saved/ })
+    const expectB = async () => {
+      expect(saved).toHaveAttribute('aria-pressed', 'false')
+      expect(onAudition).toHaveBeenLastCalledWith(null)
+    }
+    await user.click(saved)
+    expect(saved).toHaveAttribute('aria-pressed', 'true')
+    await user.click(screen.getByRole('button', { name: 'Add band' }))
+    await expectB()
+
+    await user.click(saved)
+    await user.click(screen.getByRole('button', { name: /Remove band/ }))
+    await expectB()
+
+    await user.click(screen.getByRole('button', { name: 'Text' }))
+    await user.type(screen.getByLabelText('Equalizer APO configuration'), 'Preamp: -3 dB')
+    await user.click(saved)
+    await user.click(screen.getByRole('button', { name: 'Apply APO' }))
+    await expectB()
+  })
 })
 
 describe('EqWorkspace library state', () => {
@@ -139,5 +169,25 @@ describe('EqWorkspace library state', () => {
     await screen.findByRole('heading', { name: 'Bright night' })
     expect(screen.getByText(/unsaved edits$/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
+  })
+
+  it('stops playing A when its entry is deleted', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.eqLibraryList).mockResolvedValue([savedEntry])
+    vi.spyOn(api, 'eqLibraryDelete').mockResolvedValue(undefined)
+    const onAudition = vi.fn(async () => {})
+    const onEntry = vi.fn(async () => {})
+    renderWorkspace(vi.fn(), {
+      onAudition,
+      onEntry,
+      snapshot: { ...defaultUiState(), entryId: savedEntry.id },
+    })
+    await screen.findByRole('heading', { name: 'Bright night' })
+    await user.click(screen.getByRole('button', { name: /A · saved/ }))
+    await user.click(screen.getByRole('button', { name: /Bright night/, expanded: false }))
+    await user.click(screen.getByRole('menuitem', { name: /Delete/ }))
+    await user.click(screen.getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(onEntry).toHaveBeenCalledWith(null))
+    expect(onAudition).toHaveBeenLastCalledWith(null)
   })
 })
