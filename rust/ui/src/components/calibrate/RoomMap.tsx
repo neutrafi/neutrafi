@@ -281,7 +281,8 @@ export function RoomMap({
               />
             </g>
           )}
-          {seat && (
+          {/* A number already marks the seat, and this would cover it. */}
+          {seat && !numbered && (
             <rect
               x={sx(seat.x) - 4}
               y={sy(seat.y) - 4}
