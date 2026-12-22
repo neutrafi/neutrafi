@@ -91,7 +91,7 @@ function SpeakerArt({
                   </span>
                 )}
                 <span
-                  className="absolute top-[47px] rounded-full border px-2.5 py-[3px] text-[11.5px] font-medium"
+                  className="absolute top-[47px] whitespace-nowrap rounded-full border px-2.5 py-[3px] text-[11.5px] font-medium"
                   style={{
                     borderColor: 'var(--accent)',
                     color: 'var(--accent)',
