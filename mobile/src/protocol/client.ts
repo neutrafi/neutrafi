@@ -206,10 +206,6 @@ export class ProtocolClient {
           else waiter.resolve(message.payload)
         }
       }
-      if (message.type === 'error') {
-        for (const handler of this.eventHandlers) handler(message)
-      }
-      return
     }
     if (isServerEvent(message)) {
       for (const handler of this.eventHandlers) handler(message)

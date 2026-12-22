@@ -418,6 +418,18 @@ describe('NetworkSession mic stream', () => {
     session.endSurvey('desktop_ended')
     expect(transport.stopped).toBe(1)
 
+    // Asked for before the desktop heard of the leave.
+    transport.deliver(streamRequest('s-30b', 9))
+    await flush()
+    expect(transport.started).toHaveLength(1)
+    transport.deliver(
+      makeMessage('s-30c', 'ack', {
+        replyTo: transport.sent.at(-1)!.id,
+        requestType: 'survey_leave',
+        ok: true,
+      }),
+    )
+
     transport.deliver(streamRequest('s-31', 2))
     await flush()
     transport.deliver(

@@ -128,6 +128,17 @@ export class MockSession implements RemoteSession {
   }
 }
 
+/** Survey messages the desktop may still send before it reads a `survey_leave`. */
+const SURVEY_EVENTS: ReadonlySet<ServerEvent['type']> = new Set<ServerEvent['type']>([
+  'position_guidance',
+  'position_update',
+  'capture_request',
+  'capture_result',
+  'survey_ended',
+  'remote_view',
+  'mic_stream_request',
+])
+
 type TransportFactory = (url: string, fingerprint: string) => ClientTransport
 
 export class NetworkSession implements RemoteSession {
@@ -147,6 +158,8 @@ export class NetworkSession implements RemoteSession {
   private stream: { surveyId: string; streamNo: number } | null = null
   private streamSeq = 0
   private leaveSeq = 0
+  /** Id of the `survey_leave` the desktop has not answered yet. */
+  private leaving: string | null = null
   private streamUnsubscribe: (() => void) | null = null
   private closeUnsubscribe: (() => void) | null = null
 
@@ -197,7 +210,9 @@ export class NetworkSession implements RemoteSession {
     const client = new ProtocolClient(transport, 15_000)
     this.client = client
     this.transport = transport
+    this.leaving = null
     this.unsubscribe = client.onEvent((event) => {
+      if (this.leaving && this.isFromLeftSurvey(event)) return
       if (event.type === 'mic_stream_request') void this.startMicStream(event)
       else if (event.type === 'mic_stream_stop') this.stopMicStream(event.payload)
       else if (event.type === 'survey_ended') this.closeMicStream()
@@ -336,9 +351,23 @@ export class NetworkSession implements RemoteSession {
     // The desktop drops the stream with the survey and does not ask to stop it.
     this.closeMicStream()
     this.leaveSeq += 1
+    this.leaving = `m-leave-${this.leaveSeq}`
     // Best effort: an older desktop answers unknown_message and learns of the
     // leave when the socket closes instead.
-    this.sendNow(makeMessage(`m-leave-${this.leaveSeq}`, 'survey_leave', {}))
+    this.sendNow(makeMessage(this.leaving, 'survey_leave', {}))
+  }
+
+  /**
+   * Messages arrive in order: up to the answer to `survey_leave`, those about a
+   * survey are about the one this phone left. They would open its screen, or
+   * the microphone, again.
+   */
+  private isFromLeftSurvey(event: ServerEvent): boolean {
+    if (event.type !== 'ack' && event.type !== 'error') return SURVEY_EVENTS.has(event.type)
+    if (event.payload.replyTo === this.leaving) this.leaving = null
+    return (
+      event.type === 'error' && !event.payload.replyTo && event.payload.code === 'capture_rejected'
+    )
   }
 
   /** Answer the desktop's `mic_stream_request` (v1.3): start streaming, then ack. */

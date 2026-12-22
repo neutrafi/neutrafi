@@ -93,12 +93,12 @@ describe('ProtocolClient', () => {
     expect(transport.sent.map((message) => message.type)).toEqual(['hello', 'auth'])
 
     await client.sendCommand('set_volume', { volume: 72.5 })
-    expect(events.map((event) => event.type)).toEqual(['hello_ack', 'auth_ok', 'state'])
+    expect(events.map((event) => event.type)).toEqual(['hello_ack', 'auth_ok', 'ack', 'state'])
     expect(events[1]).toMatchObject({
       type: 'auth_ok',
       payload: { desktop: { name: 'Studio Mac' } },
     })
-    expect(events[2]).toMatchObject({ type: 'state', payload: { volume: 72.5 } })
+    expect(events[3]).toMatchObject({ type: 'state', payload: { volume: 72.5 } })
     client.close()
     expect(transport.closed).toBe(true)
   })

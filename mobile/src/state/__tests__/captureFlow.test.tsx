@@ -1,8 +1,10 @@
+import { readFileSync } from 'fs'
+import { join } from 'path'
 import { act } from 'react'
 
 import * as capture from '../../protocol/capture'
 import * as audio from '../../protocol/audio'
-import { makeMessage } from '../../protocol/messages'
+import { makeMessage, parseMessage } from '../../protocol/messages'
 import type { ErrorCode } from '../../protocol/types'
 import {
   advance,
@@ -241,34 +243,48 @@ describe('desktop messages out of order', () => {
     act(() => harness.root.unmount())
   })
 
-  test('a late dot of the survey this phone left does not hide the next survey', async () => {
+  test('what the desktop sent before it heard of the leave does not reopen the survey', async () => {
     const { harness, transports } = await mountConnected()
-    act(() => {
-      harness.app.leaveSurvey()
-      transports[0].deliverMessage(
-        makeMessage('s-50', 'position_update', {
-          surveyId: 'srv_1',
-          xM: 3,
-          yM: 2.5,
-          uncertaintyM: 0.1,
-          tracking: 'ok',
-          still: true,
-        }),
-      )
-    })
-    act(() => harness.app.joinSurvey())
-    await settle()
-    act(() =>
-      transports[0].deliverMessage(
-        makeMessage('s-51', 'remote_view', {
-          surveyId: 'srv_2',
-          revision: 1,
-          view: 'measure',
-          actions: ['start_capture'],
-          data: { title: 'Measure' },
-        }),
+    const transport = transports[0]
+    const view = (id: string, surveyId: string) =>
+      makeMessage(id, 'remote_view', {
+        surveyId,
+        revision: 1,
+        view: 'measure',
+        actions: ['start_capture'],
+        data: { title: 'Measure' },
+      })
+    const guidance = parseMessage(
+      readFileSync(
+        join(__dirname, '../../../../docs/protocol/examples/position_guidance.json'),
+        'utf8',
       ),
     )
+    act(() => {
+      harness.app.leaveSurvey()
+      transport.deliverMessage(guidance)
+      transport.deliverMessage(view('s-50', 'srv_1'))
+    })
+    deliverError(transport, 'capture_rejected')
+    const { remoteView, surveyView, notice } = harness.app
+    expect({ remoteView, surveyView, notice }).toEqual({
+      remoteView: null,
+      surveyView: 'idle',
+      notice: null,
+    })
+
+    act(() => harness.app.joinSurvey())
+    await settle()
+    act(() => {
+      transport.deliverMessage(
+        makeMessage('s-51', 'ack', {
+          replyTo: transport.sent.find((message) => message.type === 'survey_leave')!.id,
+          requestType: 'survey_leave',
+          ok: true,
+        }),
+      )
+      transport.deliverMessage(view('s-52', 'srv_2'))
+    })
     expect(harness.app.remoteView?.surveyId).toBe('srv_2')
     act(() => harness.root.unmount())
   })
