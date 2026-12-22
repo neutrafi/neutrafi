@@ -1,5 +1,6 @@
 //! Files and folders of the effect. Folder ACLs are set with `icacls.exe`, as the lab did.
 
+use crate::atomic::write_atomic;
 use crate::error::{EffectError, Result};
 use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind, Write};
@@ -32,7 +33,7 @@ pub fn read_text(path: &Path) -> Result<String> {
 }
 
 pub fn write_text(path: &Path, text: &str) -> Result<()> {
-    fs::write(path, text).map_err(|error| file_error("write", path, error))
+    write_atomic(path, text.as_bytes()).map_err(|error| file_error("write", path, error))
 }
 
 pub fn append_line(path: &Path, line: &str) -> Result<()> {
@@ -122,4 +123,29 @@ pub fn set_acl(path: &Path, drop_inherited: bool, grants: &[String]) -> Result<(
 
 fn system_root() -> PathBuf {
     std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Read;
+
+    #[test]
+    fn a_text_file_is_replaced_and_never_emptied_first() {
+        let dir = std::env::temp_dir().join(format!("nf-files-{}", std::process::id()));
+        create_dir_all(&dir).expect("folder");
+        let path = dir.join("backup.json");
+        write_text(&path, "the original").expect("first");
+        let mut open = fs::File::open(&path).expect("open");
+        let reader = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            let mut seen = String::new();
+            open.read_to_string(&mut seen).expect("read");
+            seen
+        });
+        write_text(&path, "new").expect("replace");
+        assert_eq!(reader.join().expect("reader"), "the original");
+        assert_eq!(read_text(&path).expect("read"), "new");
+        remove_dir_all(&dir).expect("remove");
+    }
 }
