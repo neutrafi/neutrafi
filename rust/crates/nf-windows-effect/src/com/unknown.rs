@@ -39,9 +39,10 @@ unsafe fn inner_release(owner: *mut Apo) -> u32 {
     // SAFETY: the caller holds a reference, so the object is live until the count reaches zero.
     let previous = unsafe { (*owner).refcount.fetch_sub(1, Ordering::AcqRel) };
     if previous == 1 {
-        LIVE_OBJECTS.fetch_sub(1, Ordering::SeqCst);
         // SAFETY: the count reached zero, so no interface pointer is in use; the object came from Box::into_raw.
         drop(unsafe { Box::from_raw(owner) });
+        // Last: dropping waits for the object's worker thread, which runs this DLL's code.
+        LIVE_OBJECTS.fetch_sub(1, Ordering::SeqCst);
         0
     } else {
         previous - 1

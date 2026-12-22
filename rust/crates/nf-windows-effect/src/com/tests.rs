@@ -6,7 +6,8 @@
 
 use super::unknown::owner_of;
 use super::{
-    DllGetClassObject, BUFFER_VALID, CLSID_ENDPOINT, CLSID_MODE, CLSID_STREAM, IID_IAPO, S_OK,
+    DllCanUnloadNow, DllGetClassObject, BUFFER_VALID, CLSID_ENDPOINT, CLSID_MODE, CLSID_STREAM,
+    IID_IAPO, S_OK,
 };
 use crate::fixtures::{params, TempDir};
 use crate::paths::data_dir;
@@ -20,6 +21,7 @@ use std::fs::{self, File, OpenOptions};
 use std::mem::{size_of, ManuallyDrop};
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+use std::ptr;
 use std::sync::atomic::Ordering;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread::sleep;
@@ -385,6 +387,29 @@ fn a_fault_passes_sound_through_from_the_next_block() {
     wait_state(&data.state, |state| {
         state.fault.is_some() && !state.processing
     });
+}
+
+#[test]
+fn the_dll_stays_loaded_until_the_last_worker_has_ended() {
+    let data = data();
+    let session = ManuallyDrop::new(Session::open(&CLSID_ENDPOINT, &data.device));
+    wait_state(&data.state, |state| state.locked);
+    // SAFETY: the session is never dropped, so each interface is released here, once. The object
+    // goes away without an unlock, and its worker reports the unlock as the last thing it does.
+    unsafe {
+        let (cfg, rt) = (ptr::read(&session.cfg), ptr::read(&session.rt));
+        drop(cfg);
+        let released = std::thread::spawn({
+            let rt = rt.into_raw().addr();
+            move || drop(IAudioProcessingObjectRT::from_raw(rt as *mut c_void))
+        });
+        while DllCanUnloadNow() != S_OK {
+            std::hint::spin_loop();
+        }
+        let state = parse_state(&fs::read(&data.state).expect("state")).expect("state");
+        assert!(!state.locked, "the DLL may unload while its worker runs");
+        released.join().expect("release");
+    }
 }
 
 #[test]
