@@ -1,5 +1,6 @@
-import { render, screen } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import * as api from '@/lib/api'
 import { resetMockBackend, simulateRemotePhoneJoin } from '@/lib/mock'
 import { PairingSheet } from './PairingSheet'
 
@@ -8,6 +9,7 @@ describe('PairingSheet', () => {
     resetMockBackend()
   })
   afterEach(() => {
+    vi.restoreAllMocks()
     window.history.replaceState({}, '', '/')
   })
 
@@ -23,6 +25,25 @@ describe('PairingSheet', () => {
     expect(await screen.findByText('Waiting for your phone…')).toBeInTheDocument()
     simulateRemotePhoneJoin()
     expect(await screen.findByText('Pixel 8 connected')).toBeInTheDocument()
+  })
+
+  it('stops showing a code that no longer works', async () => {
+    let changed = () => {}
+    vi.spyOn(api, 'subscribeRemoteStatus').mockImplementation((onChange) => {
+      changed = onChange
+      return Promise.resolve(() => {})
+    })
+    render(<PairingSheet variant="pair" onClose={() => {}} />)
+    const countdown = await screen.findByTestId('phone-handoff-countdown')
+    await waitFor(() => expect(countdown).toHaveTextContent(/Expires in/))
+    // Five wrong tries on a phone end the code before its time is up.
+    const status = await api.remoteSurveyStatus()
+    vi.spyOn(api, 'remoteSurveyStatus').mockResolvedValue({ ...status, pairing: undefined })
+    changed()
+    await waitFor(() =>
+      expect(countdown).toHaveTextContent('No active code. Choose New code to get one.'),
+    )
+    expect(screen.getByTestId('phone-handoff-code')).toHaveTextContent('— — —')
   })
 
   it('on macOS shows no firewall line and the close button says pairing', async () => {

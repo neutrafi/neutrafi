@@ -78,7 +78,8 @@ export function PairingSheet({
   const refresh = useCallback(async () => {
     const next = await api.remoteSurveyStatus()
     setStatus(next)
-    if (next.pairing) setPairing(next.pairing)
+    // Without a code in the status, the last one was used, burned or expired.
+    setPairing(next.pairing ?? null)
     return next
   }, [])
 
@@ -207,6 +208,11 @@ export function PairingSheet({
   const survey = status?.survey
   const remaining = pairing ? Math.ceil((pairing.expiresAtMs - now) / 1_000) : 0
   const activePairing = pairing && remaining > 0 ? pairing : null
+  const countdown = activePairing
+    ? `Expires in ${formatRemaining(remaining)}`
+    : busy
+      ? 'Arming a new pairing code…'
+      : 'No active code. Choose New code to get one.'
   const phoneJoined = status?.phoneConnected ?? false
   // Live authenticated connection, from the remote server, before the survey join.
   const phoneConnected = (status?.remote.connectedPhones ?? 0) > 0
@@ -325,7 +331,9 @@ export function PairingSheet({
             QR unavailable. Enter the code.
           </span>
         ) : (
-          <span className="font-mono text-[11px] text-black/60">Rendering QR…</span>
+          <span className="font-mono text-[11px] text-black/60">
+            {activePairing || busy ? 'Rendering QR…' : 'No active code'}
+          </span>
         )}
       </div>
     </div>
@@ -353,9 +361,7 @@ export function PairingSheet({
               aria-live="polite"
               data-testid="phone-handoff-countdown"
             >
-              {activePairing
-                ? `Expires in ${formatRemaining(remaining)}`
-                : 'Arming a new pairing code…'}
+              {countdown}
             </p>
           </div>
         </div>
@@ -437,9 +443,7 @@ export function PairingSheet({
               aria-live="polite"
               data-testid="phone-handoff-countdown"
             >
-              {activePairing
-                ? `Expires in ${formatRemaining(remaining)}`
-                : 'Arming a new pairing code…'}
+              {countdown}
             </p>
             <Button
               variant="ghost"
