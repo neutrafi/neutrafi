@@ -73,7 +73,6 @@ const FILTER_SHORT_NAMES = new Map<string, FilterKind>([
   ['ap', 'allPass'],
 ])
 
-/** make_band: a default band of the named type; numbers not given keep the default. */
 /** The user's EQ, as every EQ command changes it: an edit ends an audition. */
 function setMockEq(eq: GlobalEq): void {
   mockState.settings = clone(eq)
@@ -81,6 +80,7 @@ function setMockEq(eq: GlobalEq): void {
   emitMockCorrection()
 }
 
+/** make_band: a default band of the named type; numbers not given keep the default. */
 function mockMakeBand(args: Record<string, unknown>): ParametricBand {
   const name = String(args.typeName).toLowerCase()
   const kind =

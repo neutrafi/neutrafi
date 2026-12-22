@@ -125,13 +125,6 @@ export function useEq() {
     [flush, schedule],
   )
 
-  const setEnabled = useCallback(
-    (enabled: boolean) => {
-      mutate((settings) => ({ ...settings, enabled }))
-    },
-    [mutate],
-  )
-
   const setPreamp = useCallback(
     (preampDb: number) => {
       mutate((settings) => ({ ...settings, preampDb }))
@@ -343,7 +336,6 @@ export function useEq() {
     busy,
     loadError,
     isTauri: api.isTauri,
-    setEnabled,
     setPreamp,
     setGraphicBand,
     setBand,
