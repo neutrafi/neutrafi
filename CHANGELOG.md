@@ -46,6 +46,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The phone's Hold to bypass latches after 600 ms, and a screen reader can turn it on and off.
 - The phone app keeps a redacted event log for seven days: pairing, connection, survey steps, microphone permission and errors, one line each, at most 1 MB. Settings › Phone log shares it as a text file through the system share sheet, or sends it to the desktop, which saves it next to the app log as `phone.log.<day>`. IP addresses, pairing codes, tokens, keys and audio are never written.
 - Local protocol 1.6 adds the `phone_log` message and capability. The desktop accepts it only from a paired, authenticated phone, redacts it again and refuses text over 128 KiB.
+- Local protocol 1.7 tells the phone whether audio runs, what the Windows effect does, and that a measurement is open to join.
 - Settings › Diagnostics shows audio dropouts since launch (overloads, underruns and panics on macOS). The counts are in the hardware-check report, and a log line is written once a minute when one changes.
 - The desktop app writes a daily log file to its log folder. It keeps seven days and at most 10 MB, and redacts paths, account names, IP addresses and secret values. Set `log_level = "debug"` under `[diagnostics]` in `config.toml` for more detail, then restart.
 - A crash writes a `crash-<time>.txt` report to the log folder with the panic message, location and backtrace. Paths, account names, addresses and secrets are redacted. Nothing is uploaded.
@@ -153,6 +154,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- An iPhone no longer loses the desktop every 30 seconds.
+- Phones find the desktop on the network, also after its address changed, and Remote moves to the new address when the computer changes network.
+- Remote starts even when its certificate or its list of phones is damaged. The damaged file is kept aside.
+- The phone stops its microphone whenever a capture is cancelled or the measurement ends.
+- Changes made on the desktop show on the phone at once. A long profile name, more than 128 profiles or a large EQ cut no longer disconnects it.
+- Home on the phone says "Correction on" only while audio runs, and names the reason when Correction cannot run on Windows.
+- A phone that leaves no longer ends a bypass that somebody else started.
+- Paired phones can be listed and forgotten while Remote is off, and pairing with another desktop keeps the old one if it fails.
 - A microphone that changes the sound itself (noise suppression, echo cancellation, automatic gain) is refused in the level check and in the sweeps.
 - Room curves are true 1/6-octave averages and stay level at both ends of the sweep. The microphone's calibration file is taken out of the measured curves, and files with decimal commas are read.
 - With a limited Range the filter no longer boosts above it: up to 5.6 dB before, at most 0.25 dB now.
@@ -279,7 +288,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The phone no longer invents survey names, point counts, latency, SNR defaults or permission states. Pair shows the real output and rate or omits the line, Calibrate shows the real survey or resume numbers and otherwise says no measurement is running, the local network row appears only after a live connection, and the camera and local network permission texts say computer instead of Mac.
 - The phone now notices a lost connection: it shows Offline, stops a running capture or survey, clears held bypass and disables controls while offline. It reconnects automatically after 1, 2, 5, 10, then every 20 s in the foreground, at once on returning to the foreground or pressing Reconnect, and both sides keep quiet sockets alive with a 10 s ping and a 30 s silence timeout.
 - The protocol privacy section now says phone captures are deconvoluted and kept as impulse-response WAV and JSON files for 30 days, clearable in Settings, Privacy.
-- Settings Reconnect now connects again with the saved pairing instead of opening the pair screen, and the protocol panel says discovery is not built into the app; phone copy says desktop instead of Mac.
+- Settings Reconnect now connects again with the saved pairing instead of opening the pair screen; phone copy says desktop instead of Mac.
 - The phone refuses a desktop address outside the local network in QR and manual entry, including lookalike names, leading-zero IPv4 and IPv4-mapped IPv6.
 - The phone compares the desktop certificate pin in constant time as SHA-256 bytes, refuses a malformed pin, and Android now reports a mismatch as `pin_mismatch`.
 - The phone asks for microphone permission when you join a measurement on both iOS and Android, before live locating needs the stream.

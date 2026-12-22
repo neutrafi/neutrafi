@@ -285,19 +285,19 @@ Read [double correction](/docs/guide/plugin#double-correction-warning) for the p
 
 <Step>
 
-**Use a development build to talk to a real desktop.** The default mock transport never opens a socket. Set `EXPO_PUBLIC_NEUTRAFI_TRANSPORT=pinned` as [mobile/README.md](https://github.com/neutrafi/neutrafi/blob/main/mobile/README.md) describes.
+**Use a development or release build to talk to a real desktop.** Expo Go can only show the demo desktop. [mobile/README.md](https://github.com/neutrafi/neutrafi/blob/main/mobile/README.md) explains how to build the app.
 
 </Step>
 
 <Step>
 
-If the app shows `pairing_expired`, generate a new code on the desktop.
+If the app shows `pairing_expired`, or the desktop says <Ui>No active code. Choose New code to get one.</Ui>, press <Ui>New code</Ui> on the desktop.
 
 </Step>
 
 <Step>
 
-**After 5 wrong codes, pairing for that session ends.** Re-arm pairing on the desktop.
+**After 5 wrong codes, pairing for that session ends.** Press <Ui>New code</Ui> on the desktop.
 
 </Step>
 
@@ -321,7 +321,7 @@ If the app shows `pin_mismatch`, pair the phone again.
 
 </Steps>
 
-Read [the remote protocol](https://github.com/neutrafi/neutrafi/blob/main/docs/protocol/LOCAL_PROTOCOL.md) for pairing details.
+Read [the remote protocol](/docs/developers/remote-protocol) for pairing details.
 
 ## Room measurement stays on a level prompt
 

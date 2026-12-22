@@ -28,7 +28,7 @@ The phone as microphone is not verified on real phones. The native pinned-TLS pa
 
 <Step>
 
-**Keep Remote on across restarts.** Turning on the <Ui>Remote</Ui> switch or pressing <Ui>Pair a phone</Ui> stores the choice in `config.toml` under `[remote]`. The desktop starts the listener at each launch, including a hidden login start, until you turn the switch off. Starting a phone measurement turns Remote on for that run without storing it. If the port cannot open at start, the desktop still starts and <Ui>Settings</Ui> › <Ui>Remote devices</Ui> shows the reason. If the computer has no local network yet, Remote stays on, says it is waiting, and starts by itself once Wi-Fi or Ethernet connects.
+**Keep Remote on across restarts.** Turning on the <Ui>Remote</Ui> switch or pressing <Ui>Pair a phone</Ui> stores the choice in `config.toml` under `[remote]`. The desktop starts the listener at each launch, including a hidden login start, until you turn the switch off. Starting a phone measurement turns Remote on for that run without storing it. If the port cannot open at start, the desktop still starts and <Ui>Settings</Ui> › <Ui>Remote devices</Ui> shows the reason. If the computer has no local network yet, Remote stays on, says it is waiting, and starts by itself once Wi-Fi or Ethernet connects. When the computer moves to another network, Remote moves to the new address and the phone finds it there.
 
 </Step>
 
@@ -64,7 +64,7 @@ The phone as microphone is not verified on real phones. The native pinned-TLS pa
 
 <Step>
 
-**Forget a pairing.** Press <Ui>Forget</Ui> on the desktop or on the phone. This removes the pairing on both sides and the saved pin. <Ui>Pair another desktop</Ui> on the phone also tells a connected desktop to forget this phone.
+**Forget a pairing.** Press <Ui>Forget</Ui> on the desktop or on the phone. This removes the pairing on both sides and the saved pin. The desktop can do it while Remote is off; that phone must pair again the next time it connects. <Ui>Pair another desktop</Ui> on the phone also tells a connected desktop to forget this phone, and keeps the old pairing when the new one fails.
 
 </Step>
 
@@ -81,6 +81,8 @@ The Pair screen lists desktops it finds on the network. The QR code and manual a
 <Step>
 
 **Control the desktop.** Mirror and change desktop master volume and mute, Correction, Bypass, active Profile, Outputs and headroom. Turning Correction off also takes the desktop's EQ out of the sound. Hold <Ui>Hold to bypass correction</Ui> to hear the original sound, without Correction and EQ. Hold it longer than 600 ms to keep Bypass on after you let go; tap again to release. A screen reader can activate the same control to switch it on and off.
+
+Home says <Ui>Correction on</Ui> only while audio runs on the desktop. Otherwise it gives the reason, for example <Ui>Not running · press Start on the desktop</Ui> or, on Windows, that the output is not set up.
 
 If the desktop cannot be reached, the last state stays visible with its controls off. Home shows <Ui>Desktop offline</Ui> with the time of the next try and a <Ui>Reconnect</Ui> button. Calibrate also offers <Ui>Reconnect</Ui> instead of stale survey progress.
 
@@ -106,7 +108,7 @@ If the desktop cannot be reached, the last state stays visible with its controls
 
 <Step>
 
-**Record with the phone.** The phone captures audio at 48 kHz mono float32 during a measurement. Captures travel phone to desktop only. The screen stays awake while a sweep is recorded. If the app goes to the background during a sweep, that point is cancelled, the phone leaves the survey and Home explains why; join the survey again to continue.
+**Record with the phone.** The phone captures audio at 48 kHz mono float32 during a measurement. Captures travel phone to desktop only. The screen stays awake while a sweep is recorded. If the app goes to the background during a sweep, that point is cancelled, the phone leaves the survey and Home explains why; join the survey again to continue. <Ui>Cancel measure</Ui> also makes the phone leave the survey and stops its microphone.
 
 **Microphone access.** Joining a survey needs the microphone. If access is off, the phone does not join and shows why. Press <Ui>Open Settings</Ui> to turn it on. If the desktop does not start the survey within 30 seconds of joining, the phone leaves it and explains that on the join screen.
 
