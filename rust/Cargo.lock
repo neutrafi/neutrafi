@@ -3043,7 +3043,7 @@ dependencies = [
  "tracing-appender",
  "tracing-subscriber",
  "windows",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
  "zip",
 ]
 
@@ -3198,7 +3198,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
