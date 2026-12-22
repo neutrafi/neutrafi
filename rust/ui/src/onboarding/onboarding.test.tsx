@@ -131,6 +131,13 @@ describe('onboarding', () => {
     expect(screen.queryByRole('button', { name: 'Allow microphone' })).not.toBeInTheDocument()
     await user.click(screen.getByTestId('wizard-next'))
     await screen.findByTestId('wizard-step-correction')
+    const choices = screen.getAllByRole('radio')
+    expect(choices.map((radio) => radio.tabIndex)).toEqual([0, -1, -1])
+    choices[0].focus()
+    await user.keyboard('{ArrowUp}')
+    expect(choices[2]).toHaveFocus()
+    expect(choices[2]).toBeChecked()
+    await user.keyboard('{ArrowDown}')
     expect(screen.getByRole('radio', { name: /Measure my room/ })).toBeInTheDocument()
     expect(screen.getByRole('radio', { name: /Import a headphone profile/ })).toBeInTheDocument()
     expect(screen.getByRole('radio', { name: /Measure my room/ })).toHaveAttribute(

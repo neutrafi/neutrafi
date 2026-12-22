@@ -38,6 +38,24 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+/** One Tab stop per group; the arrow keys move to an option and choose it. */
+function radioKeys(count: number, index: number, choose: (index: number) => void) {
+  return (event: KeyboardEvent<HTMLButtonElement>) => {
+    const step =
+      event.key === 'ArrowDown' || event.key === 'ArrowRight'
+        ? 1
+        : event.key === 'ArrowUp' || event.key === 'ArrowLeft'
+          ? -1
+          : 0
+    if (step === 0) return
+    event.preventDefault()
+    const next = (index + step + count) % count
+    const target = event.currentTarget.parentElement?.children[next]
+    if (target instanceof HTMLElement) target.focus()
+    choose(next)
+  }
+}
+
 /**
  * Decision 13: guided four-step first run. Every step can be skipped, nothing
  * here changes audio except choosing the output you pick yourself.
@@ -216,21 +234,6 @@ function OutputStep() {
           // Roving tabindex: the chosen output (or the first) is the one Tab reaches.
           const chosen = devices.findIndex((row) => row.id === activeId)
           const tabStop = (chosen === -1 ? 0 : chosen) === index
-          const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
-            const step =
-              event.key === 'ArrowDown' || event.key === 'ArrowRight'
-                ? 1
-                : event.key === 'ArrowUp' || event.key === 'ArrowLeft'
-                  ? -1
-                  : 0
-            if (step === 0) return
-            event.preventDefault()
-            const next = devices[(index + step + devices.length) % devices.length]
-            const siblings = event.currentTarget.parentElement?.children
-            const target = siblings?.[(index + step + devices.length) % devices.length]
-            if (target instanceof HTMLElement) target.focus()
-            void choose(next.id)
-          }
           return (
             <button
               key={device.id}
@@ -238,7 +241,7 @@ function OutputStep() {
               role="radio"
               aria-checked={selected}
               tabIndex={tabStop ? 0 : -1}
-              onKeyDown={onKeyDown}
+              onKeyDown={radioKeys(devices.length, index, (next) => void choose(devices[next].id))}
               onClick={() => void choose(device.id)}
               className="nf-tile flex items-center gap-3 !rounded-[14px] px-3.5 py-2.5 text-left text-[13px]"
             >
@@ -402,12 +405,14 @@ function CorrectionStep({
         </p>
       )}
       <div role="radiogroup" aria-label="How to correct your sound" className="flex flex-col gap-2">
-        {choices.map((item) => (
+        {choices.map((item, index) => (
           <button
             key={item.id}
             type="button"
             role="radio"
             aria-checked={choice === item.id}
+            tabIndex={choice === item.id ? 0 : -1}
+            onKeyDown={radioKeys(choices.length, index, (next) => onChoice(choices[next].id))}
             onClick={() => onChoice(item.id)}
             className="nf-tile flex items-start gap-3 !rounded-[14px] px-3.5 py-3 text-left"
           >
