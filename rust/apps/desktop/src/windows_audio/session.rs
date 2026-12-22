@@ -336,44 +336,24 @@ impl WindowsLiveSession {
         }
         let platform = Arc::clone(&self.shared.platform);
         let (next, setup) = look(platform.as_ref())?;
-        let (current_id, was_active) = {
-            let core = self.shared.lock_core();
-            (core.output.as_ref().map(|o| o.id.clone()), core.active)
-        };
-        let next_id = next.as_ref().map(|o| o.id.clone());
-        if current_id == next_id {
-            if setup.is_set_up() && !was_active {
-                // Setup finished for this output: arm it below.
-            } else {
-                let mut core = self.shared.lock_core();
+        let set_up = setup.is_set_up();
+        {
+            let mut core = self.shared.lock_core();
+            let same = core.output.as_ref().map(|o| &o.id) == next.as_ref().map(|o| &o.id);
+            if same && core.active == set_up {
                 let changed = core.output != next || core.setup != setup;
-                if !setup.is_set_up() && core.active {
-                    stop_active(&mut core);
-                    drop(core);
-                    writer::stop();
-                    self.lock
-                        .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner())
-                        .take();
-                } else {
-                    core.output = next;
-                    core.setup = setup;
-                }
+                core.output = next;
+                core.setup = setup;
+                drop(core);
                 if changed {
                     self.shared.notify_changed();
                 }
                 return Ok(());
             }
-        }
-        // A different output: let the old one go first, then arm the new one.
-        {
-            let mut core = self.shared.lock_core();
+            // Another output, or a setup that came or went: let go first, then arm.
             stop_active(&mut core);
             core.output = next.clone();
-            core.setup = setup.clone();
-            core.paths = None;
-            core.effect = None;
-            core.state_error = None;
+            core.setup = setup;
         }
         writer::stop();
         self.lock
@@ -381,7 +361,7 @@ impl WindowsLiveSession {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .take();
 
-        if let (Some(output), true) = (next, setup.is_set_up()) {
+        if let (Some(output), true) = (next, set_up) {
             let armed = self.arm(&output, params);
             let mut core = self.shared.lock_core();
             core.active = true;

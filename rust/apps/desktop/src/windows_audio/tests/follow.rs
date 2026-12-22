@@ -173,3 +173,33 @@ fn a_second_neutrafi_leaves_the_settings_of_the_first_alone() {
     session.stop();
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn an_effect_removed_while_correction_runs_offers_the_setup_again() {
+    let _guard = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+    let dir = temp("removed");
+    let platform = Arc::new(FakePlatform::new(&dir));
+    let session = WindowsLiveSession::start_on(
+        platform.clone(),
+        params(-3.0),
+        platform.notify(),
+        Duration::from_secs(2),
+    )
+    .expect("start");
+    platform.set_setup(
+        OUT_A,
+        SetupState::NotSetUp {
+            output_id: OUT_A.to_string(),
+            output_name: "Speakers".to_string(),
+        },
+    );
+    session.refresh_output(params(-3.0)).expect("refresh");
+    assert_eq!(session.info().state.code(), "not_set_up");
+    assert_eq!(
+        platform.releases.load(Ordering::SeqCst),
+        1,
+        "the lock goes too"
+    );
+    session.stop();
+    let _ = fs::remove_dir_all(dir);
+}
