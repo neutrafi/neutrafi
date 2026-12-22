@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import * as api from '@/lib/api'
 import { getConfig } from '@/lib/configApi'
 
 import { mockSetConfigProblem, resetMockBackend, resetHostMock } from '@/lib/mock'
@@ -163,6 +164,15 @@ describe('settings panels', () => {
       'aria-pressed',
       'false',
     )
+  })
+
+  it('General says why system audio did not start', async () => {
+    const idle = await api.audioStatus()
+    const status = vi.spyOn(api, 'audioStatus')
+    status.mockResolvedValue({ ...idle, running: false, startError: 'No default output.' })
+    render(<GeneralPanel />)
+    expect(await screen.findByText('No default output.')).toBeInTheDocument()
+    status.mockRestore()
   })
 
   it('General shows the config file path, Open and a file error with its line', async () => {
