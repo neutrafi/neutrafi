@@ -1,5 +1,5 @@
-import { AudioWaveform } from 'lucide-react'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { AudioWaveform, CircleAlert } from 'lucide-react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { CorrectionControls } from '@/components/CorrectionControls'
 import { HeadroomMeter } from '@/components/Meters'
@@ -11,8 +11,8 @@ import { VolumeKnob } from '@/components/VolumeKnob'
 import { useCorrection } from '@/hooks/useCorrection'
 import { useHostPermissions } from '@/hooks/useHostPermissions'
 import { useMasterVolume } from '@/hooks/useMasterVolume'
+import { useOutputView } from '@/hooks/useOutputView'
 import { useSystemAudio } from '@/hooks/useSystemAudio'
-import * as api from '@/lib/api'
 import { NOT_APPLIED } from '@/lib/correctionStatus'
 import { ROOM_MEASUREMENT_UNAVAILABLE } from '@/lib/measureApi'
 import { formatAge, loadRoomProfile } from '@/lib/survey'
@@ -28,6 +28,7 @@ import {
   snoozeReminder,
   wholeMonthsBetween,
 } from '@/lib/reminder'
+import { roomTargetName } from '@/lib/roomTargets'
 import { presetById, type TargetPresetId, type TargetValues } from '@/lib/target'
 import { volumePathLabel } from '@/lib/volumeApi'
 import { cn } from '@/lib/utils'
@@ -43,14 +44,19 @@ import type {
 } from '@/types'
 
 interface HomePageProps {
+  /** The sound of the output on screen, which need not be the one that plays. */
   settings: GlobalEq
   correction: CorrectionSnapshot | null
+  /** What plays now, for the volume card. Left out, it is what is on screen. */
+  playing?: CorrectionSnapshot | null
+  playingProfileName?: string
   targetValues: TargetValues
   targetPoints: ResponsePoint[]
   targetPreset: TargetPresetId
   profileName: string
   profileMeta: string
-  profileId?: string | null
+  /** The profile that holds the correction on screen. */
+  profile?: Profile | null
   onTabChange: (tab: AppTabId) => void
   sampleRate: number
 }
@@ -126,17 +132,26 @@ function useBoxHeight<T extends HTMLElement>(fallback: number) {
 export function HomePage({
   settings,
   correction,
+  playing = correction,
   targetValues,
   targetPoints,
   targetPreset,
   profileName,
   profileMeta,
-  profileId,
+  playingProfileName = profileName,
+  profile = null,
   onTabChange,
 }: HomePageProps) {
   const { enabled, bypassed } = useCorrection()
+  const { live } = useOutputView()
   const { audio } = useSystemAudio()
-  const notApplied = !enabled ? NOT_APPLIED.off : bypassed ? NOT_APPLIED.bypassed : undefined
+  const notApplied = !live
+    ? undefined
+    : !enabled
+      ? NOT_APPLIED.off
+      : bypassed
+        ? NOT_APPLIED.bypassed
+        : undefined
   const canMeasure = useHostPermissions()?.roomMeasurement !== false
 
   const correctedPoints = useMemo(
@@ -147,32 +162,9 @@ export function HomePage({
   const master = useMasterVolume()
   const room = useMemo(() => loadRoomProfile(), [])
   const roomOk = room !== null && !room.stale
-  // The re-measure reminder reads the measurement date off the profile
-  // document; re-read it when the active profile changes and drop late answers.
-  const [loadedProfile, setLoadedProfile] = useState<{
-    profileId: string | null | undefined
-    profile: Profile
-  } | null>(null)
-  useEffect(() => {
-    let cancelled = false
-    void (async () => {
-      try {
-        const list = await api.profileList()
-        if (cancelled) return
-        const id = list.activeId
-        if (!id) return
-        const profile = await api.profileGet(id)
-        if (!cancelled) setLoadedProfile({ profileId, profile })
-      } catch {
-        // No profile document: nothing to remind about.
-      }
-    })()
-    return () => {
-      cancelled = true
-    }
-  }, [profileId])
-  const activeProfile =
-    loadedProfile && loadedProfile.profileId === profileId ? loadedProfile.profile : null
+  // A room correction is designed to a target of its own, so the target of the
+  // output is not in its sound.
+  const roomTarget = profile ? roomTargetName(profile) : null
   const [chartBox, chartHeight] = useBoxHeight<HTMLDivElement>(220)
   const activePath = volumePathLabel(master.path)
 
@@ -190,10 +182,7 @@ export function HomePage({
 
           <VolumeKeysNotice />
 
-          <ReMeasureNotice
-            profile={activeProfile}
-            onMeasureAgain={() => onTabChange('calibrate')}
-          />
+          <ReMeasureNotice profile={profile} onMeasureAgain={() => onTabChange('calibrate')} />
 
           <section
             className="nf-card flex min-h-[300px] flex-1 flex-col p-5"
@@ -210,8 +199,10 @@ export function HomePage({
                 </h2>
                 <p className="mt-1 text-[12.5px] leading-4 text-[var(--nf-color-text-secondary)]">
                   {profileMeta} ·{' '}
-                  {audio.running && !notApplied ? 'applied filters' : 'filters, not applied now'},
-                  not a room measurement
+                  {audio.running && live && !notApplied
+                    ? 'applied filters'
+                    : 'filters, not applied now'}
+                  , not a room measurement
                 </p>
                 {/* The dashed curve's values; opens EQ to fine tune them. */}
                 <button
@@ -220,12 +211,13 @@ export function HomePage({
                   title="Fine tune the target in EQ"
                   className="mt-1 max-w-full truncate text-left text-[12px] leading-4 tabular-nums text-[var(--nf-color-text-tertiary)] hover:text-foreground hover:underline"
                 >
-                  {presetById(targetPreset).name} target · bass {signed(targetValues.bassDb)} dB ·
-                  tilt {signed(targetValues.tiltDb)} dB · treble {signed(targetValues.trebleDb)} dB
+                  {roomTarget
+                    ? `${roomTarget} target, designed into this correction`
+                    : `${presetById(targetPreset).name} target · bass ${signed(targetValues.bassDb)} dB · tilt ${signed(targetValues.tiltDb)} dB · treble ${signed(targetValues.trebleDb)} dB`}
                 </button>
               </div>
               <ul className="mt-1.5 flex items-center gap-[18px] text-[12px] leading-4 text-[var(--nf-color-text-secondary)]">
-                {targetPoints.length > 0 && (
+                {!roomTarget && targetPoints.length > 0 && (
                   <li className="flex items-center gap-2">
                     <span
                       className="h-[1.5px] w-[18px] bg-[var(--nf-color-chart-series-target)]"
@@ -244,11 +236,18 @@ export function HomePage({
               </ul>
             </div>
 
+            {correction?.correctionError && (
+              <p role="alert" className="nf-note mt-3" data-tone="danger">
+                <CircleAlert aria-hidden="true" />
+                {profileName} is left out of the sound: {correction.correctionError}
+              </p>
+            )}
+
             <div ref={chartBox} className="relative -mr-3 ml-1 mt-3 min-h-[160px] flex-1">
               <div className="absolute inset-0">
                 <ResponseCurve
                   response={correctedPoints}
-                  target={targetPoints}
+                  target={roomTarget ? undefined : targetPoints}
                   height={chartHeight}
                   overlay={notApplied}
                   showNodes={false}
@@ -382,13 +381,13 @@ export function HomePage({
           </div>
 
           <div className="border-t border-[var(--nf-color-border-subtle)] pt-5">
-            <CorrectionControls profileLabel={profileName} />
+            <CorrectionControls profileLabel={playingProfileName} />
           </div>
 
           <HeadroomMeter
             className="mt-6"
-            headroomDb={correction?.headroomDb ?? null}
-            detail={headroomDetail(correction)}
+            headroomDb={playing?.headroomDb ?? null}
+            detail={headroomDetail(playing)}
           />
         </section>
       </div>

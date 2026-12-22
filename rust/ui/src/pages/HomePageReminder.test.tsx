@@ -2,7 +2,6 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppearanceProvider } from '@/components/AppearanceProvider'
 import { CorrectionProvider } from '@/hooks/useCorrection'
-import * as api from '@/lib/api'
 import { defaultSettings } from '@/lib/eq'
 import { resetMockBackend } from '@/lib/mock'
 import { addMonths, readSnoozedUntil } from '@/lib/reminder'
@@ -40,7 +39,7 @@ function roomProfile(id: string, measuredAt: Date): Profile {
   }
 }
 
-function renderHome(onTabChange: (tab: AppTabId) => void) {
+function renderHome(profile: Profile, onTabChange: (tab: AppTabId) => void) {
   render(
     <AppearanceProvider>
       <CorrectionProvider enabled onEnabledChange={() => {}}>
@@ -52,6 +51,7 @@ function renderHome(onTabChange: (tab: AppTabId) => void) {
           targetPreset="preference"
           profileName="Living room"
           profileMeta="Speaker & room"
+          profile={profile}
           onTabChange={onTabChange}
           sampleRate={48000}
         />
@@ -103,12 +103,9 @@ describe('re-measure reminder', () => {
     expect(screen.queryByTestId('re-measure-notice')).toBeNull()
   })
 
-  it('reads the active profile and links to Calibrate the way Home does', async () => {
-    const saved = roomProfile('room-living-room', addMonths(new Date(), -4))
-    await api.profileSave(saved)
-    await api.profileActivate(saved.id)
+  it('reminds of the profile on screen and links to Calibrate the way Home does', async () => {
     const onTabChange = vi.fn()
-    renderHome(onTabChange)
+    renderHome(roomProfile('room-living-room', addMonths(new Date(), -4)), onTabChange)
     expect(await screen.findByText(NOTICE)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Measure again' }))
     expect(onTabChange).toHaveBeenCalledWith('calibrate')

@@ -23,7 +23,7 @@ async function applyFromResults(page: Page): Promise<void> {
 /** The room profiles named Studio room in the profile menu. */
 async function studioRoomProfiles(page: Page): Promise<number> {
   await page.getByTestId('profile-chip').click()
-  const count = await page.getByRole('menuitemradio', { name: /Studio room/ }).count()
+  const count = await page.getByRole('menuitemradio', { name: /^Studio room/ }).count()
   await page.keyboard.press('Escape')
   return count
 }

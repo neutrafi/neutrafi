@@ -168,8 +168,9 @@ export const targetSample = (
 export const headphoneImportText = (text: string, name: string): Promise<HeadphoneCorrection> =>
   call<HeadphoneCorrection>('headphone_import_text', { text, name })
 
-export const getCorrection = (): Promise<CorrectionSnapshot> =>
-  call<CorrectionSnapshot>('get_correction')
+/** The Correction stage as it plays, or as it would play on `output`. */
+export const getCorrection = (output: string | null = null): Promise<CorrectionSnapshot> =>
+  call<CorrectionSnapshot>('get_correction', { output })
 
 /** The main switch: Correction, Target and EQ on every profile. */
 export const correctionSetEnabled = (enabled: boolean): Promise<CorrectionSnapshot> =>

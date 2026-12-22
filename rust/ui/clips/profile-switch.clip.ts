@@ -10,7 +10,7 @@ test('profile-switch', async ({ page }) => {
   await expect(page.getByTestId('audio-start')).toHaveCount(0)
   const chip = page.getByTestId('profile-chip')
   const status = page.getByTestId('status-badge')
-  const menu = page.getByRole('menu', { name: 'Profiles' })
+  const menu = page.getByRole('menu', { name: 'Outputs and corrections' })
 
   await record(page, 'profile-switch', async () => {
     await page.waitForTimeout(500)
@@ -18,7 +18,7 @@ test('profile-switch', async ({ page }) => {
     await clickLike(page, chip)
     await expect(menu).toBeVisible()
     await page.waitForTimeout(350)
-    await clickLike(page, page.getByRole('menuitemradio', { name: /Flat/ }))
+    await clickLike(page, page.getByRole('menuitemradio', { name: /^Flat/ }))
     await expect(chip).toContainText('Flat')
     await expect(status).toContainText('Correction on')
     await page.waitForTimeout(600)
@@ -26,7 +26,7 @@ test('profile-switch', async ({ page }) => {
     await clickLike(page, chip)
     await expect(menu).toBeVisible()
     await page.waitForTimeout(350)
-    await clickLike(page, page.getByRole('menuitemradio', { name: /Studio room/ }))
+    await clickLike(page, page.getByRole('menuitemradio', { name: /^Studio room/ }))
     await expect(chip).toContainText('Studio room')
     await expect(status).toContainText('Correction on')
     await page.waitForTimeout(600)

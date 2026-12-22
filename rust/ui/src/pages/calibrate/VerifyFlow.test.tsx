@@ -187,20 +187,20 @@ describe('Verify at your seat', () => {
     renderVerify()
     await goToCheck(user)
     const blockers = await screen.findByTestId('verify-blockers')
-    expect(blockers).toHaveTextContent('not the active profile')
+    expect(blockers).toHaveTextContent('does not use this saved room')
     expect(blockers).toHaveTextContent('Correction is off')
     expect(blockers).toHaveTextContent('bypassed')
     expect(blockers).toHaveTextContent('not processing audio')
-    expect(screen.getByRole('button', { name: 'Activate profile' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Use this room' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Turn Correction on' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Clear bypass' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Start' })).toBeInTheDocument()
     expect(screen.getByTestId('survey-primary')).toBeDisabled()
     expect(roomApi.verifyPosition).not.toHaveBeenCalled()
 
-    await user.click(screen.getByRole('button', { name: 'Activate profile' }))
+    await user.click(screen.getByRole('button', { name: 'Use this room' }))
     await waitFor(() =>
-      expect(screen.queryByText('This saved room is not the active profile.')).toBeNull(),
+      expect(screen.queryByText('The measured output does not use this saved room.')).toBeNull(),
     )
     await user.click(await screen.findByRole('button', { name: 'Clear bypass' }))
     await waitFor(() => expect(screen.queryByText(/Correction is bypassed/)).toBeNull())
@@ -226,6 +226,8 @@ describe('Verify at your seat', () => {
     expect(await screen.findByTestId('verify-blockers')).toHaveTextContent(
       `Sound plays on ${active.name}, but this room was measured on Main Output.`,
     )
+    // Main Output still has the room, whatever plays now.
+    expect(screen.queryByText('The measured output does not use this saved room.')).toBeNull()
     expect(screen.getByTestId('survey-primary')).toBeDisabled()
     await user.click(screen.getByRole('button', { name: 'Use Main Output' }))
     await waitFor(() => expect(screen.queryByTestId('verify-blockers')).toBeNull())

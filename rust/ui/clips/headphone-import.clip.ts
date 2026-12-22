@@ -16,7 +16,7 @@ test('headphone-import', async ({ page }) => {
   const modelInput = page.getByLabel('Model name')
   const save = page.getByRole('button', { name: 'Save as profile' })
   const chip = page.getByTestId('profile-chip')
-  const menu = page.getByRole('menu', { name: 'Profiles' })
+  const menu = page.getByRole('menu', { name: 'Outputs and corrections' })
 
   await record(page, 'headphone-import', async () => {
     await page.waitForTimeout(400)

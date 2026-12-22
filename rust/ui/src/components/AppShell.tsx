@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { ToastDock, type DockMessage } from '@/components/ToastDock'
 import { APP_TABS, TabBar, type AppTabId } from '@/components/TabBar'
 import { AppMark } from '@/components/AppMark'
+import { OutputMenuRows } from '@/components/OutputMenuRows'
 import { ProfileChip } from '@/components/ProfileChip'
 import { StatusBadge, type StatusTone } from '@/components/StatusBadge'
 import { useClipped } from '@/hooks/useClip'
@@ -20,6 +21,8 @@ interface AppShellProps {
   statusTone: StatusTone
   /** Stages that change the sound now (`lib/signalStages.ts`). */
   litStages?: ReadonlySet<SignalStage>
+  /** The output that plays, named when the window shows another one. */
+  playingName?: string | null
   sampleRate?: number
   hideTabs?: boolean
   children: ReactNode
@@ -31,10 +34,12 @@ interface AppShellProps {
 
 function SignalStrip({
   lit: litStages,
+  playingName,
   sampleRate = 48000,
   notice,
 }: {
   lit?: ReadonlySet<SignalStage>
+  playingName?: string | null
   sampleRate?: number
   notice?: DockMessage
 }) {
@@ -42,8 +47,13 @@ function SignalStrip({
     <div
       role="group"
       className="mt-5 flex h-7 items-center gap-2 overflow-x-auto px-1"
-      aria-label={`Signal path: ${SIGNAL_STAGES.join(' to ')}`}
+      aria-label={`Signal path${playingName ? ` of ${playingName}` : ''}: ${SIGNAL_STAGES.join(' to ')}`}
     >
+      {playingName && (
+        <span className="shrink-0 text-[12px] font-medium text-[var(--nf-color-text-secondary)]">
+          {playingName}:
+        </span>
+      )}
       <ol className="flex items-center gap-2">
         {SIGNAL_STAGES.map((stage, index) => {
           const isCorrection = stage === 'Correction'
@@ -99,6 +109,7 @@ export function AppShell({
   statusLabel,
   statusTone,
   litStages,
+  playingName,
   sampleRate = 48000,
   hideTabs = false,
   children,
@@ -156,6 +167,7 @@ export function AppShell({
               profiles={profiles}
               onSelect={onProfileSelect}
               manageWhenEmpty
+              outputRows={(close) => <OutputMenuRows profiles={profiles ?? []} onDone={close} />}
             />
             {checkLabel && (
               <span role="status" data-testid="check-badge">
@@ -180,7 +192,14 @@ export function AppShell({
           </div>
         </div>
 
-        {!hideTabs && <SignalStrip lit={litStages} sampleRate={sampleRate} notice={notice} />}
+        {!hideTabs && (
+          <SignalStrip
+            lit={litStages}
+            playingName={playingName}
+            sampleRate={sampleRate}
+            notice={notice}
+          />
+        )}
       </header>
 
       <main

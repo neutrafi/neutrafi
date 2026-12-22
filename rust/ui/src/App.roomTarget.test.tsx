@@ -27,8 +27,8 @@ describe('App room target apply', () => {
   it('refreshes the Correction snapshot after a room target is applied', async () => {
     const user = userEvent.setup()
     const realGet = api.getCorrection
-    const getCorrection = vi.spyOn(api, 'getCorrection').mockImplementation(async () => {
-      const snapshot = await realGet()
+    const getCorrection = vi.spyOn(api, 'getCorrection').mockImplementation(async (output) => {
+      const snapshot = await realGet(output)
       return room.applied ? { ...snapshot, headroomDb: -9 } : snapshot
     })
     render(<App />)

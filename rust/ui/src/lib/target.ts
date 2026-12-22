@@ -37,13 +37,13 @@ export const TARGET_PRESETS: ReadonlyArray<TargetPreset> = [
   {
     id: 'preference',
     name: 'Preference',
-    description: 'Smooth bass, gentle tilt and a little air. The default.',
+    description: 'Smooth bass, gentle tilt and a little air.',
     values: { bassDb: 6, tiltDb: -6, trebleDb: 0, earGainDb: 4 },
   },
   {
     id: 'flat',
     name: 'Flat',
-    description: 'No shelf lift, no tilt. A neutral reference.',
+    description: 'No shelf lift, no tilt. The default.',
     values: { bassDb: 0, tiltDb: 0, trebleDb: 0, earGainDb: 0 },
   },
   {

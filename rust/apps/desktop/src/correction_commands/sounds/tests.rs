@@ -388,3 +388,27 @@ fn any_output_can_be_resolved_for_a_chain_of_its_own() {
     unused.correction.enabled = false;
     assert_eq!(control.live_params_of("never used"), unused);
 }
+
+#[test]
+fn a_view_of_a_waiting_output_shows_what_it_would_play() {
+    let mut rig = Rig::new("view");
+    let den = rig.profiles.get("den").expect("den");
+    rig.control
+        .set_correction(HEADPHONES, &den)
+        .expect("correction");
+    rig.control.set_eq_of(HEADPHONES, eq(9.0));
+    rig.control.set_enabled(true).expect("switch");
+
+    let viewed = rig.control.snapshot_of(HEADPHONES);
+    assert_eq!(viewed.output.as_deref(), Some(HEADPHONES));
+    assert_eq!(rig.control.snapshot().stage_count, 0, "speakers play flat");
+    assert_eq!(rig.published(), Some("flat".to_string()), "nothing moved");
+
+    assert!(rig.control.play_on(HEADPHONES));
+    let played = rig.control.snapshot();
+    assert_eq!(viewed.settings, played.settings);
+    assert_eq!(viewed.stage_count, played.stage_count);
+    assert_eq!(viewed.eq_active, played.eq_active);
+    assert_eq!(viewed.headroom_db, played.headroom_db);
+    assert!(viewed.headroom_db < -8.0, "{}", viewed.headroom_db);
+}

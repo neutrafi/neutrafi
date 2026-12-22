@@ -1,14 +1,13 @@
-import { useState } from 'react'
-import { CircleCheck } from 'lucide-react'
+import { CircleAlert, CircleCheck } from 'lucide-react'
 import { EqWorkspace, type EqWorkspaceProps } from '@/components/eq/EqWorkspace'
 import { NotHeardNotice } from '@/components/NotHeardNotice'
 import { ResponseCurve } from '@/components/ResponseCurve'
 import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/slider'
+import { useOutputView } from '@/hooks/useOutputView'
 import { presetById, TARGET_PRESETS, type TargetPresetId, type TargetValues } from '@/lib/target'
 import { RoomTargetSection } from '@/components/target/RoomTargetSection'
 import type { Profile, ResponsePoint } from '@/types'
-import { cn } from '@/lib/utils'
 
 type SoundPageProps = Omit<EqWorkspaceProps, 'targetPreset' | 'onTarget'> & {
   view: 'eq' | 'target'
@@ -16,12 +15,11 @@ type SoundPageProps = Omit<EqWorkspaceProps, 'targetPreset' | 'onTarget'> & {
   targetPreset: TargetPresetId
   targetValues: TargetValues
   targetPoints: ResponsePoint[]
-  targetDirty: boolean
-  profileName: string
+  /** Why the last change of the target was not saved. */
+  targetError?: string | null
   onTargetPreset: (id: TargetPresetId) => void
   onTargetValues: (values: TargetValues) => void
-  onSaveTarget: () => Promise<void>
-  /** The active profile; a room profile gets the room target library. */
+  /** The profile that holds the correction; a room profile gets the room target library. */
   activeProfile?: Profile | null
   onRoomProfile?: (profile: Profile) => void
   /** Why the saved EQ could not be read; the EQ editor is not shown then. */
@@ -37,31 +35,16 @@ export function SoundPage({
   targetPreset,
   targetValues,
   targetPoints,
-  targetDirty,
-  profileName,
+  targetError,
   onTargetPreset,
   onTargetValues,
-  onSaveTarget,
   activeProfile,
   onRoomProfile,
   eqLoadError,
   onRetryEqLoad,
   ...workspace
 }: SoundPageProps) {
-  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
-  const [saveError, setSaveError] = useState('')
-
-  const saveTarget = async () => {
-    setSaveState('saving')
-    setSaveError('')
-    try {
-      await onSaveTarget()
-      setSaveState('saved')
-    } catch (error) {
-      setSaveState('error')
-      setSaveError(error instanceof Error ? error.message : String(error))
-    }
-  }
+  const { shown, live } = useOutputView()
 
   return (
     <div className="nf-page">
@@ -94,13 +77,16 @@ export function SoundPage({
         </div>
       </div>
 
-      <NotHeardNotice
-        effect={
-          view === 'eq'
-            ? 'your EQ is not heard. You can still edit it'
-            : 'this target is not heard. You can still change it'
-        }
-      />
+      {/* On an output that does not play, the notice under the header says so. */}
+      {live && (
+        <NotHeardNotice
+          effect={
+            view === 'eq'
+              ? 'your EQ is not heard. You can still edit it'
+              : 'this target is not heard. You can still change it'
+          }
+        />
+      )}
 
       {view === 'eq' && eqLoadError ? (
         <section
@@ -116,6 +102,7 @@ export function SoundPage({
         </section>
       ) : view === 'eq' ? (
         <EqWorkspace
+          key={snapshot.output}
           snapshot={snapshot}
           busy={busy}
           targetPreset={targetPreset}
@@ -128,26 +115,25 @@ export function SoundPage({
       ) : activeProfile?.correction.mode === 'room' && onRoomProfile ? (
         <RoomTargetSection profile={activeProfile} onProfile={onRoomProfile} />
       ) : (
-        <div className="mt-5 flex flex-col gap-4">
+        <div key={shown?.id} className="mt-5 flex flex-col gap-4">
+          {targetError && (
+            <p role="alert" className="nf-note" data-tone="danger">
+              <CircleAlert aria-hidden="true" />
+              The target could not be saved: {targetError}
+            </p>
+          )}
           <section className="nf-card p-5" aria-labelledby="target-presets-title">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <div>
                 <p className="nf-eyebrow">Target</p>
-                <h2
-                  id="target-presets-title"
-                  className="mt-1 flex items-center gap-2 text-[17px] font-semibold"
-                >
+                <h2 id="target-presets-title" className="mt-1 text-[17px] font-semibold">
                   {presetById(targetPreset).name}
-                  <span
-                    data-testid="target-state-chip"
-                    data-state={targetDirty ? 'auditioning' : 'saved'}
-                    className={targetDirty ? 'nf-badge' : 'nf-tag'}
-                    data-tone={targetDirty ? 'measuring' : undefined}
-                  >
-                    {targetDirty && <span className="nf-badge-dot" aria-hidden="true" />}
-                    {targetDirty ? 'Auditioning' : 'Saved'}
-                  </span>
                 </h2>
+                <p className="mt-0.5 text-[12px] text-[var(--nf-color-text-secondary)]">
+                  {shown?.id
+                    ? `The target of ${shown.name}. Changes are kept as you make them.`
+                    : 'Changes are kept as you make them.'}
+                </p>
               </div>
               <span className="nf-meta text-[12px]">105 Hz shelf · 1 kHz tilt · 10 kHz shelf</span>
             </div>
@@ -254,43 +240,6 @@ export function SoundPage({
               published target points are bundled. The curve is not a lab-accurate measurement.
             </p>
           </section>
-
-          <div
-            data-testid="target-save-bar"
-            className="nf-card sticky bottom-3 z-10 flex flex-wrap items-center justify-between gap-3 !bg-[var(--nf-color-surface-overlay)] px-5 py-3 backdrop-blur-xl"
-          >
-            <div className="min-w-0">
-              <p className="text-[13px] font-semibold">
-                {targetDirty ? 'Auditioning · not saved' : `Saved · ${profileName}`}
-              </p>
-              <p className="text-[12px] text-[var(--nf-color-text-secondary)]">
-                {targetDirty
-                  ? `Save to keep this target in ${profileName}, or switch preset to keep auditioning.`
-                  : 'This target is stored in the active profile.'}
-              </p>
-              {((saveState === 'saved' && !targetDirty) || saveState === 'error') && (
-                <p
-                  role={saveState === 'error' ? 'alert' : 'status'}
-                  className={cn(
-                    'mt-0.5 text-[11px]',
-                    saveState === 'error'
-                      ? 'text-[var(--nf-color-feedback-danger)]'
-                      : 'text-[var(--nf-color-feedback-live)]',
-                  )}
-                >
-                  {saveState === 'error'
-                    ? `Could not save: ${saveError}`
-                    : `Saved to ${profileName}.`}
-                </p>
-              )}
-            </div>
-            <Button
-              onClick={() => void saveTarget()}
-              disabled={!targetDirty || saveState === 'saving'}
-            >
-              {saveState === 'saving' ? 'Saving…' : 'Save to profile'}
-            </Button>
-          </div>
         </div>
       )}
     </div>

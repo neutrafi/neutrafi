@@ -409,3 +409,42 @@ export function useCorrectionStage() {
 
   return { snapshot, error, setEnabled, setBypass, refresh: load }
 }
+
+/**
+ * The Correction stage as it would play on an output that does not play now.
+ * Null while the window follows the playing output, or before it is read.
+ */
+export function useViewedCorrection(viewed: string | null, profilesRevision: number) {
+  const [snapshot, setSnapshot] = useState<CorrectionSnapshot | null>(null)
+  useEffect(() => {
+    if (viewed === null) return
+    let cancelled = false
+    let unlisten: (() => void) | undefined
+    const load = () =>
+      api.getCorrection(viewed).then(
+        (next) => {
+          if (!cancelled) setSnapshot(next)
+        },
+        () => {
+          // The page then shows the EQ alone; the playing output reports the error.
+        },
+      )
+    void load()
+    api
+      .subscribe('correction://changed', () => void load())
+      .then(
+        (off) => {
+          if (cancelled) off()
+          else unlisten = off
+        },
+        () => {
+          // Tests without an event bridge read it once.
+        },
+      )
+    return () => {
+      cancelled = true
+      unlisten?.()
+    }
+  }, [viewed, profilesRevision])
+  return snapshot?.output === viewed ? snapshot : null
+}

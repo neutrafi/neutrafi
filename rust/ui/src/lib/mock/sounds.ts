@@ -1,21 +1,10 @@
-import type { OutputSound, OutputSounds, Profile, TargetRef } from '../../types'
-import { defaultSettings } from '../eq'
-import { correctionSettingsFromProfile } from './mockCorrection'
+import type { CorrectionSnapshot, OutputSound, OutputSounds, Profile, TargetRef } from '../../types'
+import { newSound } from '../outputView'
+import { correctionSettingsFromProfile, correctionSnapshot } from './mockCorrection'
 import { emitMockCorrection, emitMockProfiles } from './mockEvents'
 import { clone } from './mockParse'
 import { findProfile } from './mockProfiles'
 import { mockState } from './mockState'
-
-/** As `OutputSound::default` in correction_commands/sounds.rs. */
-function newSound(): OutputSound {
-  return {
-    name: '',
-    correction: null,
-    target: { preset: 'flat' },
-    eq: defaultSettings(),
-    eqEntry: null,
-  }
-}
 
 /** The sound of any output. The one that plays has its sound in the fields of `mockState`. */
 export function soundOf(output: string): OutputSound {
@@ -54,6 +43,21 @@ export function editSound(output: string, patch: Partial<OutputSound>): void {
 function outputSounds(): OutputSounds {
   const playing = mockState.playing
   return { playing, sounds: { ...clone(mockState.otherSounds), [playing]: soundOf(playing) } }
+}
+
+/** What the Correction stage plays, or with an output what it would play there. */
+export function snapshotOf(output: string | null): CorrectionSnapshot {
+  if (output === null || output === mockState.playing) return correctionSnapshot()
+  const sound = soundOf(output)
+  const stage = {
+    on: mockState.correction.on,
+    design: correctionSettingsFromProfile(sound.correction ? findProfile(sound.correction) : null),
+    preview: null,
+    bypassed: false,
+    keepEq: false,
+    compareOffsetDb: 0,
+  }
+  return correctionSnapshot(stage, sound.eq, output)
 }
 
 /** Load the sound of `output`, which plays from now on. */

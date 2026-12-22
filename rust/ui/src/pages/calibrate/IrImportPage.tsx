@@ -3,6 +3,7 @@ import { save } from '@tauri-apps/plugin-dialog'
 import { AlertTriangle, ArrowLeft, Check, FileAudio, Info, Upload } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ResponseCurve } from '@/components/ResponseCurve'
+import { useOutputView } from '@/hooks/useOutputView'
 import { DEFAULT_ROOM_TARGET } from '@/lib/roomTargets'
 import { DEFAULT_TARGET_VALUES, targetParams } from '@/lib/target'
 import { strengthCaps } from '@/lib/strength'
@@ -76,7 +77,11 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
   const [saving, setSaving] = useState(false)
   const [savedProfile, setSavedProfile] = useState<Profile | null>(null)
   const [using, setUsing] = useState(false)
-  const [inUse, setInUse] = useState(false)
+  const { shown } = useOutputView()
+  const output = shown?.id || null
+  /** The output that got the correction with Use now. */
+  const [usedOn, setUsedOn] = useState<{ output: string | null } | null>(null)
+  const inUse = usedOn !== null && usedOn.output === output
   const [exporting, setExporting] = useState(false)
   const [dragging, setDragging] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -124,7 +129,7 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
   const forgetSaved = () => {
     setSaved(null)
     setSavedProfile(null)
-    setInUse(false)
+    setUsedOn(null)
   }
 
   const handleFile = async (file: File | null | undefined) => {
@@ -188,7 +193,7 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
         allowMissingIr: true,
       })
       setSavedProfile(result.profile)
-      setInUse(false)
+      setUsedOn(null)
       setSaved(`Saved ${result.profile.name}. It is not active yet; choose Use now to apply it.`)
       window.dispatchEvent(new Event('neutrafi:profiles-changed'))
       setErrors([])
@@ -204,10 +209,10 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
     if (!savedProfile) return
     setUsing(true)
     try {
-      await profileActivate(savedProfile.id)
+      await profileActivate(savedProfile.id, output)
       window.dispatchEvent(new Event('neutrafi:profiles-changed'))
-      setInUse(true)
-      setSaved(`Now using ${savedProfile.name}.`)
+      setUsedOn({ output })
+      setSaved(`Now using ${savedProfile.name}${output ? ` on ${shown?.name}` : ''}.`)
       setErrors([])
     } catch (error) {
       setErrors([messageOf(error)])

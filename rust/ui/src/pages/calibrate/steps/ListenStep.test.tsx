@@ -3,8 +3,10 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactElement } from 'react'
 import { CorrectionProvider } from '@/hooks/useCorrection'
+import { OutputViewProvider, type OutputView } from '@/hooks/useOutputView'
 import * as api from '@/lib/api'
 import { previewSettings } from '@/lib/listen'
+import { newSound, type OutputEntry } from '@/lib/outputView'
 import type { SurveyRoomDesign } from '@/lib/survey/types'
 import { createInitialState, type SurveyEngine, type SurveyState } from '@/lib/survey'
 import type { CorrectionSettings, CorrectionSnapshot } from '@/types'
@@ -194,6 +196,50 @@ describe('ListenStep', () => {
     expect(screen.getByRole('button', { name: 'After' })).toHaveAttribute('aria-pressed', 'true')
     expect(api.correctionSetBypass).toHaveBeenLastCalledWith(false, true)
     expect(engine.setBlindTest).toHaveBeenLastCalledWith(null)
+  })
+
+  it('ends a blind test when another output plays, and offers the way back', async () => {
+    const user = userEvent.setup()
+    const listen = vi.fn(() => Promise.resolve())
+    const { state, engine: surveyEngine } = props(room)
+    state.draft.setup.outputUid = 'speakers'
+    const playingOn = (id: string) => {
+      const outputs = ['speakers', 'headphones'].map((entry): OutputEntry => ({
+        id: entry,
+        name: entry === 'speakers' ? 'Speakers' : 'Headphones',
+        kind: 'device',
+        connected: true,
+        playing: entry === id,
+        sound: newSound(),
+      }))
+      const playing = outputs.find((output) => output.playing) ?? null
+      return { outputs, playing, shown: playing, live: true, listen } as unknown as OutputView
+    }
+    const page = (view: OutputView) => (
+      <OutputViewProvider value={view}>
+        <ListenStep state={state} engine={surveyEngine} />
+      </OutputViewProvider>
+    )
+    const { rerender } = render(page(playingOn('speakers')))
+    await user.click(await screen.findByRole('button', { name: 'Start blind test' }))
+    expect(screen.getByText('Round 1 of 5')).toBeInTheDocument()
+    vi.mocked(api.correctionSetPreview).mockClear()
+
+    rerender(page(playingOn('headphones')))
+    expect(
+      screen.getByText('The blind test ended because another output plays now.'),
+    ).toBeInTheDocument()
+    expect(engine.setBlindTest).toHaveBeenLastCalledWith(null)
+    expect(screen.getByRole('button', { name: 'Before' })).toBeDisabled()
+    // The filter for the speakers is never tried on the headphones.
+    expect(api.correctionSetPreview).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: 'Listen on Speakers' }))
+    expect(listen).toHaveBeenCalledWith('speakers')
+    rerender(page(playingOn('speakers')))
+    await waitFor(() =>
+      expect(api.correctionSetPreview).toHaveBeenCalledWith(previewSettings(room)),
+    )
   })
 
   it('describes the filter that Apply will save', async () => {

@@ -7,6 +7,7 @@ import { getConfig } from './lib/configApi'
 import { resetMockBackend } from './lib/mock'
 import { seedProfiles } from './lib/profiles'
 import { addMonths } from './lib/reminder'
+import { outputSounds } from './lib/soundsApi'
 import { STORAGE_KEY } from './lib/theme'
 import type { Profile } from './types'
 
@@ -62,12 +63,12 @@ describe('App', () => {
       await user.click(screen.getAllByRole('button', { name: from })[0])
       await user.click(await screen.findByRole('menuitemradio', { name: to }))
     }
-    await choose(/Studio room/, /Flat/)
+    await choose(/Studio room/, /^Flat/)
     await waitFor(async () => expect((await api.getCorrection()).stageCount).toBe(0))
     expect(toggle).toBeChecked()
 
     await user.click(toggle)
-    await choose(/Flat/, /Studio room/)
+    await choose(/Flat/, /^Studio room/)
     await waitFor(async () => expect((await api.getCorrection()).stageCount).toBeGreaterThan(0))
     expect(toggle).not.toBeChecked()
     expect((await api.getCorrection()).settings.enabled).toBe(false)
@@ -86,122 +87,28 @@ describe('App', () => {
     expect(screen.getByLabelText('Type')).toBeInTheDocument()
   })
 
-  async function editFlatTarget(user: ReturnType<typeof userEvent.setup>) {
+  it('saves a Target edit to the output as it is made', async () => {
+    const user = userEvent.setup()
+    render(<App />)
     await user.click(await screen.findByTestId('profile-chip'))
-    await user.click(await screen.findByRole('menuitemradio', { name: /Flat/ }))
+    await user.click(await screen.findByRole('menuitemradio', { name: /^Flat/ }))
     await waitFor(() => expect(screen.getByTestId('profile-chip')).toHaveTextContent('Flat'))
-
     await user.click(screen.getByRole('tab', { name: 'EQ' }))
     await user.click(await screen.findByRole('button', { name: 'Target' }))
-    // The Flat preset is the pressed-state button; the profile chip also starts with "Flat".
-    const preset = (await screen.findAllByRole('button', { name: /^Flat/ })).find((el) =>
-      el.hasAttribute('aria-pressed'),
+    await user.click(await screen.findByRole('button', { name: /^Preference/ }))
+
+    await waitFor(async () =>
+      expect((await outputSounds()).sounds['out-main'].target.preset).toBe('preference'),
     )
-    if (!preset) throw new Error('Flat preset not found')
-    await user.click(preset)
-  }
-
-  it('asks before a profile switch drops unsaved Target edits', async () => {
-    const user = userEvent.setup()
-    render(<App />)
-    await editFlatTarget(user)
-
-    await user.click(screen.getByTestId('profile-chip'))
-    await user.click(await screen.findByRole('menuitemradio', { name: /Studio room/ }))
-
-    const dialog = await screen.findByRole('dialog', { name: 'Save target changes?' })
-    expect(dialog).toHaveTextContent('Your unsaved Target edits belong to Flat.')
-    await user.click(screen.getByRole('button', { name: 'Cancel' }))
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(screen.getByTestId('profile-chip')).toHaveTextContent('Flat')
-  })
-
-  it('discards Target edits and switches when asked to', async () => {
-    const user = userEvent.setup()
-    render(<App />)
-    await editFlatTarget(user)
-
-    await user.click(screen.getByTestId('profile-chip'))
-    await user.click(await screen.findByRole('menuitemradio', { name: /Studio room/ }))
-    await user.click(await screen.findByRole('button', { name: 'Discard and switch' }))
-
-    await waitFor(() => expect(screen.getByTestId('profile-chip')).toHaveTextContent('Studio room'))
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  })
-
-  it('saves Target edits into the current profile, then switches', async () => {
-    const user = userEvent.setup()
-    render(<App />)
-    await editFlatTarget(user)
-
-    await user.click(screen.getByTestId('profile-chip'))
-    await user.click(await screen.findByRole('menuitemradio', { name: /Studio room/ }))
-    const save = vi.spyOn(api, 'profileSave')
-    await user.click(await screen.findByRole('button', { name: 'Save and switch' }))
-
-    await waitFor(() => expect(screen.getByTestId('profile-chip')).toHaveTextContent('Studio room'))
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    // The edits go into the profile being left, not into a new one.
-    const flat = (await api.profileList()).profiles.find((row) => row.name === 'Flat')
-    expect(save).toHaveBeenCalledTimes(1)
-    expect(save.mock.calls[0][0].id).toBe(flat?.id)
-    save.mockRestore()
-    expect(screen.queryByText('Kept your unsaved target as My target.')).not.toBeInTheDocument()
-    const saved = await api.profileList()
-    expect(saved.profiles.map((row) => row.name)).not.toContain('My target')
-  })
-
-  it('shows a failed save in the dialog and stays on the current profile', async () => {
-    const user = userEvent.setup()
-    const save = vi.spyOn(api, 'profileSave').mockRejectedValueOnce(new Error('disk full'))
-    render(<App />)
-    await editFlatTarget(user)
-
-    await user.click(screen.getByTestId('profile-chip'))
-    await user.click(await screen.findByRole('menuitemradio', { name: /Studio room/ }))
-    await user.click(await screen.findByRole('button', { name: 'Save and switch' }))
-
-    expect(await screen.findByRole('alert')).toHaveTextContent('disk full')
-    expect(screen.getByRole('dialog', { name: 'Save target changes?' })).toBeInTheDocument()
-    expect(screen.getByTestId('profile-chip')).toHaveTextContent('Flat')
-    save.mockRestore()
-  })
-
-  it('keeps unsaved Target edits when the profile list refreshes', async () => {
-    const user = userEvent.setup()
-    render(<App />)
-    await editFlatTarget(user)
-    expect(screen.getByTestId('target-state-chip')).toHaveTextContent('Auditioning')
-
-    const refresh = vi.spyOn(api, 'getCorrection')
-    refresh.mockClear()
+    // It belongs to the output, so another correction leaves it alone.
     act(() => {
       window.dispatchEvent(new Event('neutrafi:profiles-changed'))
     })
-    await waitFor(() => expect(refresh).toHaveBeenCalled())
-    expect(screen.getByTestId('target-state-chip')).toHaveTextContent('Auditioning')
-    refresh.mockRestore()
-  })
-
-  it('saves Target edits onto a profile renamed while they were unsaved', async () => {
-    const user = userEvent.setup()
-    render(<App />)
-    await editFlatTarget(user)
-    const list = await api.profileList()
-    const flat = await api.profileGet(list.activeId ?? '')
-    await api.profileSave({ ...flat, name: 'Desk flat' })
-    act(() => {
-      window.dispatchEvent(new Event('neutrafi:profiles-changed'))
-    })
-    await waitFor(() => expect(screen.getByTestId('profile-chip')).toHaveTextContent('Desk flat'))
-
-    await user.click(screen.getByRole('button', { name: 'Save to profile' }))
-    await waitFor(async () => {
-      const saved = await api.profileGet(flat.id)
-      expect(saved.name).toBe('Desk flat')
-      expect(saved.eq.target.preset).toBe('flat')
-    })
-    expect(screen.getByTestId('target-state-chip')).toHaveTextContent('Saved')
+    expect(screen.getByRole('button', { name: /^Preference/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
   it('only shows Correction on while the system-audio path runs', async () => {
@@ -259,7 +166,7 @@ describe('App', () => {
     expect(await screen.findByTestId('re-measure-notice')).toHaveTextContent('Old room')
 
     await user.click(screen.getByTestId('profile-chip'))
-    await user.click(await screen.findByRole('menuitemradio', { name: /New room/ }))
+    await user.click(await screen.findByRole('menuitemradio', { name: /^New room/ }))
     await waitFor(() => expect(screen.getByTestId('profile-chip')).toHaveTextContent('New room'))
 
     expect(screen.queryByTestId('re-measure-notice')).not.toBeInTheDocument()

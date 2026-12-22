@@ -3,7 +3,7 @@ import { deleteSurvey, restoreSurvey } from './capturePersistence'
 import { measurementClient } from './measureApi'
 import { testLevelDbfs } from './levelPrompts'
 import type { SurveyEngine, SurveyEngineOptions, SurveyProviders } from './survey'
-import { createDemoDraft, createSurveyEngineCore } from './survey'
+import { createDemoDraft, createSurveyEngineCore, measuredOutput } from './survey'
 import {
   adaptAnalysis,
   adaptDesign,
@@ -123,6 +123,7 @@ export function createSurveyEngine(options: SurveyEngineOptions = {}): SurveyEng
         analysis: analysis.room,
         design: design.room,
         mic: micFor(draft),
+        output: measuredOutput(draft) ?? undefined,
       })
       const profile = await keepSurveyCustomTarget(result.profile, draft)
       return savedFromResult({ ...result, profile }, draft, analysis, design)

@@ -119,7 +119,7 @@ test('imports a synthetic ParametricEQ file and shows it in the profile chip', a
   await expect(page.getByTestId('profile-chip')).toContainText('Headphones · Synthetic Import')
 
   await page.getByTestId('profile-chip').click()
-  const menu = page.getByRole('menu', { name: 'Profiles' })
+  const menu = page.getByRole('menu', { name: 'Outputs and corrections' })
   await expect(menu).toContainText('Headphones · Synthetic Import')
   await expect(menu).toContainText('Studio room')
 })

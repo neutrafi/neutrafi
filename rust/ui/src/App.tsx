@@ -1,15 +1,22 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { AppearanceProvider } from '@/components/AppearanceProvider'
 import { AppShell } from '@/components/AppShell'
 import { CrashReportBanner } from '@/components/CrashReportBanner'
-import { ProfileSwitchDialog } from '@/components/ProfileSwitchDialog'
 import { Button } from '@/components/ui/button'
 import type { DockMessage } from '@/components/ToastDock'
 import { APP_TABS, type AppTabId } from '@/components/TabBar'
+import { ViewedOutputNotice } from '@/components/ViewedOutputNotice'
 import { useAppsState } from '@/hooks/useAppsState'
 import { useCheck } from '@/hooks/useCheck'
-import { CorrectionProvider, useCorrection, useCorrectionStage } from '@/hooks/useCorrection'
+import {
+  CorrectionProvider,
+  useCorrection,
+  useCorrectionStage,
+  useViewedCorrection,
+} from '@/hooks/useCorrection'
 import { useEq } from '@/hooks/useEq'
+import { useOutputTarget } from '@/hooks/useOutputTarget'
+import { OutputViewProvider, useOutputView, useOutputViewState } from '@/hooks/useOutputView'
 import { useTargetCurve } from '@/hooks/useTargetCurve'
 import { useSystemAudio } from '@/hooks/useSystemAudio'
 import * as api from '@/lib/api'
@@ -19,19 +26,11 @@ import { subscribeOutputNotices } from '@/lib/outputsApi'
 import { correctionStatus } from '@/lib/correctionStatus'
 import { litStages } from '@/lib/signalStages'
 import {
-  applyTargetValues,
   FALLBACK_PROFILE_SUMMARIES,
+  FLAT_PROFILE_ID,
   makeHeadphoneProfile,
   profileSummary,
-  targetPresetIdFromProfile,
-  targetValuesFromProfile,
 } from '@/lib/profiles'
-import {
-  DEFAULT_TARGET_VALUES,
-  presetById,
-  type TargetPresetId,
-  type TargetValues,
-} from '@/lib/target'
 import { CalibratePage } from '@/pages/calibrate/CalibratePage'
 import { CheckPage } from '@/pages/check/CheckPage'
 import { HomePage } from '@/pages/HomePage'
@@ -77,9 +76,11 @@ export default function App() {
 }
 
 function MainWindow() {
-  const eq = useEq()
+  const view = useOutputViewState()
+  const eq = useEq(view.viewed)
+  const target = useOutputTarget(view)
   const correction = useCorrectionStage()
-  const { toast, busy } = eq
+  const { toast } = eq
   const [outputNotice, setOutputNotice] = useState<DockMessage | null>(null)
   const [lastToast, setLastToast] = useState(toast)
   if (toast !== lastToast) {
@@ -90,30 +91,21 @@ function MainWindow() {
   const [activeTab, setActiveTab] = useState<AppTabId>(initialTab)
   const [soundView, setSoundView] = useState<'eq' | 'target'>('eq')
   const [profiles, setProfiles] = useState<ProfileSummary[]>([])
-  const [activeProfile, setActiveProfile] = useState<Profile | null>(null)
+  const [loadedProfile, setLoadedProfile] = useState<Profile | null>(null)
   const [profileError, setProfileError] = useState<string | null>(null)
-  const [pendingProfile, setPendingProfile] = useState<ProfileSummary | null>(null)
-  const [pendingError, setPendingError] = useState<string | null>(null)
-  const [pendingSaving, setPendingSaving] = useState(false)
-  const [targetPreset, setTargetPreset] = useState<TargetPresetId>('preference')
-  const [targetValues, setTargetValues] = useState<TargetValues>(DEFAULT_TARGET_VALUES)
-  const [targetDirty, setTargetDirty] = useState(false)
   const [profilesRevision, setProfilesRevision] = useState(0)
-  const activeProfileRef = useRef<Profile | null>(null)
-  const targetDirtyRef = useRef(false)
-  useEffect(() => {
-    activeProfileRef.current = activeProfile
-  }, [activeProfile])
-  useEffect(() => {
-    targetDirtyRef.current = targetDirty
-  }, [targetDirty])
-  const targetPoints = useTargetCurve(targetValues)
+  const targetPoints = useTargetCurve(target.values)
   const {
     snapshot: correctionSnapshot,
     setEnabled: setCorrectionEnabled,
     setBypass: setCorrectionBypass,
     refresh: refreshCorrection,
   } = correction
+  const viewedCorrection = useViewedCorrection(view.viewed, profilesRevision)
+  /** The profile that holds the correction of the output on screen. */
+  const profileId = view.shown && (view.shown.sound.correction ?? FLAT_PROFILE_ID)
+  const shownProfile = loadedProfile?.id === profileId ? loadedProfile : null
+  const shownOutput = view.shown?.id || null
 
   useEffect(() => {
     // Seed the live tap with the saved DAW exclusions even if the user never
@@ -146,7 +138,7 @@ function MainWindow() {
 
   useEffect(() => {
     // The tray menu and popover switch profiles and open tabs from outside
-    // this window: re-read the active profile, follow Settings/Open links.
+    // this window: re-read the profiles, follow Settings/Open links.
     const offs: Array<Promise<() => void>> = [
       onTrayEvent(TRAY_EVENTS.profileChanged, () => setProfilesRevision((value) => value + 1)),
       onTrayEvent<NavigateDetail>(TRAY_EVENTS.navigate, (detail) =>
@@ -156,32 +148,24 @@ function MainWindow() {
     return () => offs.forEach((off) => void off.then((unlisten) => unlisten()))
   }, [])
 
-  const applyProfile = useCallback((profile: Profile) => {
-    setActiveProfile(profile)
-    setTargetPreset(targetPresetIdFromProfile(profile))
-    setTargetValues(targetValuesFromProfile(profile))
-    setTargetDirty(false)
+  const adoptProfile = useCallback((profile: Profile) => {
+    setLoadedProfile(profile)
+    setProfiles((previous) => mergeProfileSummary(previous, profile))
+    setProfileError(null)
   }, [])
 
   useEffect(() => {
+    if (profileId === null) return
     let cancelled = false
     void (async () => {
       try {
         const list = await api.profileList()
         if (cancelled) return
         setProfiles(list.profiles)
-        setProfileError(null)
-        const id = list.activeId ?? list.profiles[0]?.id
-        if (!id) return
-        const profile = await api.profileGet(id)
+        const profile = await api.profileGet(profileId)
         if (cancelled) return
-        if (activeProfileRef.current?.id === id && targetDirtyRef.current) {
-          // Keep the unsaved Target edits, but take the refreshed profile document
-          // so saving the Target writes onto any rename made elsewhere.
-          setActiveProfile(profile)
-        } else {
-          applyProfile(profile)
-        }
+        setLoadedProfile(profile)
+        setProfileError(null)
         await refreshCorrection()
       } catch (error) {
         if (!cancelled) setProfileError(errorMessage(error))
@@ -190,168 +174,95 @@ function MainWindow() {
     return () => {
       cancelled = true
     }
-  }, [applyProfile, profilesRevision, refreshCorrection])
+  }, [profileId, profilesRevision, refreshCorrection])
 
-  const switchProfile = useCallback(
-    async (profile: ProfileSummary) => {
-      try {
-        const activated = await api.profileActivate(profile.id)
-        applyProfile(activated)
-        setProfiles((previous) => mergeProfileSummary(previous, activated))
-        await refreshCorrection()
-        setProfileError(null)
-        return activated
-      } catch (error) {
-        setProfileError(errorMessage(error))
-        return null
-      }
+  /** Give the output on screen the correction of a profile. */
+  const activate = useCallback(
+    async (id: string) => {
+      const activated = await api.profileActivate(id, shownOutput)
+      adoptProfile(activated)
+      await refreshCorrection()
+      return activated
     },
-    [applyProfile, refreshCorrection],
+    [adoptProfile, refreshCorrection, shownOutput],
   )
 
   const onProfileSelect = useCallback(
     async (profile: ProfileSummary) => {
-      // Unsaved Target edits are not dropped silently: the dialog asks first.
-      if (targetDirty) {
-        setPendingError(null)
-        setPendingProfile(profile)
-        return
+      try {
+        await activate(profile.id)
+      } catch (error) {
+        setProfileError(errorMessage(error))
       }
-      await switchProfile(profile)
     },
-    [switchProfile, targetDirty],
+    [activate],
   )
-
-  const onTargetPreset = useCallback((id: TargetPresetId) => {
-    const preset = presetById(id)
-    setTargetPreset(id)
-    setTargetValues({ ...preset.values })
-    setTargetDirty(true)
-  }, [])
-
-  const onTargetValues = useCallback((values: TargetValues) => {
-    setTargetValues(values)
-    setTargetDirty(true)
-  }, [])
-
-  const onSaveTarget = useCallback(async () => {
-    if (!activeProfile) throw new Error('No active profile to save')
-    const saved = await api.profileSave(
-      applyTargetValues(activeProfile, targetPreset, targetValues),
-    )
-    applyProfile(saved)
-    setProfiles((previous) => mergeProfileSummary(previous, saved))
-    setProfileError(null)
-  }, [activeProfile, applyProfile, targetPreset, targetValues])
-
-  const onSaveAndSwitch = useCallback(async () => {
-    const next = pendingProfile
-    if (!next) return
-    setPendingSaving(true)
-    try {
-      await onSaveTarget()
-    } catch (error) {
-      // A failed save keeps the dialog and the current profile.
-      setPendingError(errorMessage(error))
-      return
-    } finally {
-      setPendingSaving(false)
-    }
-    setPendingProfile(null)
-    await switchProfile(next)
-  }, [onSaveTarget, pendingProfile, switchProfile])
-
-  const onSwitchDiscard = useCallback(async () => {
-    const next = pendingProfile
-    if (!next) return
-    setPendingProfile(null)
-    await switchProfile(next)
-  }, [pendingProfile, switchProfile])
 
   const onRoomProfile = useCallback(
     (saved: Profile) => {
-      applyProfile(saved)
-      setProfiles((previous) => mergeProfileSummary(previous, saved))
-      setProfileError(null)
+      adoptProfile(saved)
       void refreshCorrection()
     },
-    [applyProfile, refreshCorrection],
+    [adoptProfile, refreshCorrection],
   )
 
   const onSaveHeadphoneProfile = useCallback(
-    async (correction: HeadphoneCorrection) => {
-      const profile = makeHeadphoneProfile(correction)
-      const saved = await api.profileSave(profile)
-      const activated = await api.profileActivate(saved.id)
-      applyProfile(activated)
-      setProfiles((previous) => mergeProfileSummary(previous, activated))
-      await refreshCorrection()
-      setProfileError(null)
-      return activated
+    async (imported: HeadphoneCorrection) => {
+      const saved = await api.profileSave(makeHeadphoneProfile(imported))
+      return activate(saved.id)
     },
-    [applyProfile, refreshCorrection],
+    [activate],
   )
 
   const onMakeHeadphoneActive = useCallback(
     async (profile: Profile) => {
-      const activated = await switchProfile(profileSummary(profile))
-      if (!activated) throw new Error('Could not make this profile active.')
+      await activate(profile.id)
     },
-    [switchProfile],
+    [activate],
   )
 
-  const activeSummary =
-    profiles.find((profile) => profile.id === activeProfile?.id) ??
-    (activeProfile ? profileSummary(activeProfile) : FALLBACK_PROFILE_SUMMARIES[0])
+  const shownSummary =
+    profiles.find((profile) => profile.id === profileId) ??
+    (shownProfile ? profileSummary(shownProfile) : FALLBACK_PROFILE_SUMMARIES[0])
 
   return (
-    <CorrectionProvider
-      enabled={correctionSnapshot?.settings.enabled ?? false}
-      bypassed={correctionSnapshot?.bypassed ?? false}
-      eqHeard={correctionSnapshot?.eqHeard}
-      headroomDb={correctionSnapshot?.headroomDb ?? null}
-      error={correction.error}
-      onEnabledChange={setCorrectionEnabled}
-      onBypassChange={setCorrectionBypass}
-    >
-      <MainShell
-        activeTab={activeTab}
-        onTabChange={setActiveTab}
-        profile={activeSummary}
-        profiles={profiles}
-        onProfileSelect={onProfileSelect}
-        profileError={profileError}
-        onRetryProfiles={() => setProfilesRevision((value) => value + 1)}
-        correction={correctionSnapshot}
-        soundView={soundView}
-        onSoundViewChange={setSoundView}
-        targetPreset={targetPreset}
-        targetValues={targetValues}
-        targetPoints={targetPoints}
-        targetDirty={targetDirty}
-        onTargetPreset={onTargetPreset}
-        onTargetValues={onTargetValues}
-        onSaveTarget={onSaveTarget}
-        activeProfile={activeProfile}
-        onRoomProfile={onRoomProfile}
-        onSaveHeadphoneProfile={onSaveHeadphoneProfile}
-        onMakeHeadphoneActive={onMakeHeadphoneActive}
-        eq={eq}
-        busy={busy}
-        notice={notice}
-      />
-      {pendingProfile && (
-        <ProfileSwitchDialog
-          currentName={activeSummary.name}
-          busy={pendingSaving}
-          error={pendingError}
-          onSave={() => void onSaveAndSwitch()}
-          onDiscard={() => void onSwitchDiscard()}
-          onCancel={() => setPendingProfile(null)}
+    <OutputViewProvider value={view}>
+      <CorrectionProvider
+        enabled={correctionSnapshot?.settings.enabled ?? false}
+        bypassed={correctionSnapshot?.bypassed ?? false}
+        eqHeard={correctionSnapshot?.eqHeard}
+        headroomDb={correctionSnapshot?.headroomDb ?? null}
+        error={correction.error}
+        onEnabledChange={setCorrectionEnabled}
+        onBypassChange={setCorrectionBypass}
+      >
+        <MainShell
+          activeTab={activeTab}
+          onTabChange={setActiveTab}
+          profile={shownSummary}
+          profiles={profiles}
+          onProfileSelect={onProfileSelect}
+          profileError={profileError ?? view.error}
+          onRetryProfiles={() => {
+            view.refresh()
+            setProfilesRevision((value) => value + 1)
+          }}
+          correction={correctionSnapshot}
+          shownCorrection={view.live ? correctionSnapshot : viewedCorrection}
+          soundView={soundView}
+          onSoundViewChange={setSoundView}
+          target={target}
+          targetPoints={targetPoints}
+          shownProfile={shownProfile}
+          onRoomProfile={onRoomProfile}
+          onSaveHeadphoneProfile={onSaveHeadphoneProfile}
+          onMakeHeadphoneActive={onMakeHeadphoneActive}
+          eq={eq}
+          notice={notice}
         />
-      )}
-      <WindowControls />
-    </CorrectionProvider>
+        <WindowControls />
+      </CorrectionProvider>
+    </OutputViewProvider>
   )
 }
 
@@ -366,21 +277,16 @@ function MainShell({
   profileError,
   onRetryProfiles,
   correction,
+  shownCorrection,
   soundView,
   onSoundViewChange,
-  targetPreset,
-  targetValues,
+  target,
   targetPoints,
-  targetDirty,
-  onTargetPreset,
-  onTargetValues,
-  onSaveTarget,
-  activeProfile,
+  shownProfile,
   onRoomProfile,
   onSaveHeadphoneProfile,
   onMakeHeadphoneActive,
   eq,
-  busy,
   notice,
 }: {
   activeTab: AppTabId
@@ -390,22 +296,19 @@ function MainShell({
   onProfileSelect: (profile: ProfileSummary) => void
   profileError: string | null
   onRetryProfiles: () => void
+  /** What plays now. */
   correction: CorrectionSnapshot | null
+  /** What the output on screen plays, or would play. */
+  shownCorrection: CorrectionSnapshot | null
   soundView: 'eq' | 'target'
   onSoundViewChange: (view: 'eq' | 'target') => void
-  targetPreset: TargetPresetId
-  targetValues: TargetValues
+  target: ReturnType<typeof useOutputTarget>
   targetPoints: ReturnType<typeof useTargetCurve>
-  targetDirty: boolean
-  onTargetPreset: (id: TargetPresetId) => void
-  onTargetValues: (values: TargetValues) => void
-  onSaveTarget: () => Promise<void>
-  activeProfile: Profile | null
+  shownProfile: Profile | null
   onRoomProfile: (profile: Profile) => void
   onSaveHeadphoneProfile: (correction: HeadphoneCorrection) => Promise<Profile>
   onMakeHeadphoneActive: (profile: Profile) => Promise<void>
   eq: EqController
-  busy: boolean
   notice: DockMessage
 }) {
   const { enabled, bypassed } = useCorrection()
@@ -424,12 +327,14 @@ function MainShell({
       if (detail.tab === 'settings') {
         setSettingsTarget((previous) => ({ section: detail.section, nonce: previous.nonce + 1 }))
       }
+      if (detail.tab === 'sound') onSoundViewChange('eq')
       onTabChange(detail.tab)
     }
     window.addEventListener(NAVIGATE_EVENT, onNavigate)
     return () => window.removeEventListener(NAVIGATE_EVENT, onNavigate)
-  }, [onTabChange])
+  }, [onSoundViewChange, onTabChange])
   const { snapshot } = eq
+  const { live, playing } = useOutputView()
   const running = audio.audio.running
   const apps = useAppsState()
   const status = correctionStatus({
@@ -462,12 +367,16 @@ function MainShell({
       statusLabel={status.label}
       statusTone={status.tone}
       litStages={litStages(running, correction, apps.state)}
+      playingName={live ? null : (playing?.name ?? null)}
       sampleRate={snapshot.sampleRate}
       hideTabs={activeTab === 'calibrate' && calibrateImmersive}
       notice={notice}
       checkLabel={check.active ? checkSummary(check.settings) : null}
     >
       <CrashReportBanner />
+      {(activeTab === 'home' ||
+        activeTab === 'sound' ||
+        (activeTab === 'calibrate' && !calibrateImmersive)) && <ViewedOutputNotice />}
       {profileError && (
         <div
           role="alert"
@@ -484,13 +393,18 @@ function MainShell({
       {activeTab === 'home' && (
         <HomePage
           settings={snapshot.settings}
-          correction={correction}
-          targetValues={targetValues}
+          playing={correction}
+          correction={shownCorrection}
+          targetValues={target.values}
           targetPoints={targetPoints}
-          targetPreset={targetPreset}
+          targetPreset={target.preset}
           profileName={profile.name}
           profileMeta={profile.meta}
-          profileId={activeProfile?.id ?? null}
+          profile={shownProfile}
+          playingProfileName={
+            profiles.find(({ id }) => id === (playing?.sound.correction ?? FLAT_PROFILE_ID))
+              ?.name ?? profile.name
+          }
           onTabChange={onTabChange}
           sampleRate={snapshot.sampleRate}
         />
@@ -498,7 +412,7 @@ function MainShell({
       {activeTab === 'sound' && (
         <SoundPage
           snapshot={snapshot}
-          busy={busy}
+          busy={eq.busy}
           view={soundView}
           onViewChange={onSoundViewChange}
           onReset={() => void eq.resetAll()}
@@ -511,15 +425,13 @@ function MainShell({
           onRemoveBand={eq.removeBand}
           onApplyApo={eq.applyApoText}
           onExportApo={eq.exportApoText}
-          targetPreset={targetPreset}
-          targetValues={targetValues}
+          targetPreset={target.preset}
+          targetValues={target.values}
           targetPoints={targetPoints}
-          targetDirty={targetDirty}
-          profileName={profile.name}
-          onTargetPreset={onTargetPreset}
-          onTargetValues={onTargetValues}
-          onSaveTarget={onSaveTarget}
-          activeProfile={activeProfile}
+          targetError={target.error}
+          onTargetPreset={target.choosePreset}
+          onTargetValues={target.changeValues}
+          activeProfile={shownProfile}
           onRoomProfile={onRoomProfile}
           onLoadEntry={eq.loadEntry}
           onEntry={eq.setEntry}
@@ -534,12 +446,12 @@ function MainShell({
           onImmersiveChange={setCalibrateImmersive}
           onSaveAsProfile={onSaveHeadphoneProfile}
           onMakeActive={onMakeHeadphoneActive}
-          activeProfileId={activeProfile?.id ?? null}
+          activeProfileId={shownProfile?.id ?? null}
         />
       )}
       {activeTab === 'check' && <CheckPage />}
       {activeTab === 'apps' && <AppsPage />}
-      {activeTab === 'outputs' && <OutputsPage />}
+      {activeTab === 'outputs' && <OutputsPage profiles={profiles} />}
       {activeTab === 'settings' && (
         <SettingsPage key={settingsTarget.nonce} initialSection={settingsTarget.section} />
       )}

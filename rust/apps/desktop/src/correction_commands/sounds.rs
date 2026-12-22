@@ -158,20 +158,25 @@ impl CorrectionControl {
     /// Load the correction of the output that plays from its profile. One that
     /// cannot be used is left out, and the snapshot says why.
     pub(super) fn load_correction(&mut self) {
-        let design = match (&self.sound.correction, &self.profiles) {
-            (Some(id), Some(profiles)) => profiles
-                .get(id)
-                .map_err(|error| error.to_string())
-                .and_then(|profile| Design::of(&profile)),
-            _ => Ok(Design::default()),
-        };
-        let loaded = design.and_then(|design| self.play_design(design));
+        let loaded = self
+            .design_of(&self.sound)
+            .and_then(|design| self.play_design(design));
         self.correction_error = loaded.err();
         if let Some(error) = &self.correction_error {
             tracing::warn!("The correction of this output cannot be used: {error}");
             let _ = self.play_design(Design::default());
         }
         self.tell_plugin();
+    }
+
+    fn design_of(&self, sound: &OutputSound) -> Result<Design, String> {
+        match (&sound.correction, &self.profiles) {
+            (Some(id), Some(profiles)) => profiles
+                .get(id)
+                .map_err(|error| error.to_string())
+                .and_then(|profile| Design::of(&profile)),
+            _ => Ok(Design::default()),
+        }
     }
 
     fn play_design(&mut self, design: Design) -> Result<CorrectionSnapshot, String> {
@@ -345,6 +350,32 @@ impl CorrectionControl {
         }
     }
 
+    /// What [`snapshot`](Self::snapshot) would say if `output` played now, for
+    /// a view of an output that does not.
+    pub fn snapshot_of(&self, output: &str) -> CorrectionSnapshot {
+        if output == self.output {
+            return self.snapshot();
+        }
+        let mut other = Self {
+            settings: CorrectionSettings {
+                enabled: self.is_enabled(),
+                ..CorrectionSettings::default()
+            },
+            sample_rate: self.sample_rate,
+            output: output.to_string(),
+            sound: self.sound_of(output),
+            ..Self::default()
+        };
+        let loaded = self
+            .design_of(&other.sound)
+            .and_then(|design| other.play_design(design));
+        if let Err(error) = loaded {
+            other.correction_error = Some(error);
+            let _ = other.play_design(Design::default());
+        }
+        other.snapshot()
+    }
+
     /// Everything a chain of its own needs to play what `output` should sound
     /// like, for an engine that runs one chain per output. The output that
     /// plays also gets what the listener is doing right now: a preview, an A/B,
@@ -357,17 +388,10 @@ impl CorrectionControl {
             return self.live_params();
         }
         let sound = self.sound_of(output);
-        let design = match (&sound.correction, &self.profiles) {
-            (Some(id), Some(profiles)) => profiles
-                .get(id)
-                .map_err(|error| error.to_string())
-                .and_then(|profile| Design::of(&profile))
-                .unwrap_or_else(|error| {
-                    tracing::warn!("The correction of {output} cannot be used: {error}");
-                    Design::default()
-                }),
-            _ => Design::default(),
-        };
+        let design = self.design_of(&sound).unwrap_or_else(|error| {
+            tracing::warn!("The correction of {output} cannot be used: {error}");
+            Design::default()
+        });
         nf_live::LiveParams {
             version: nf_live::LIVE_PARAMS_VERSION,
             process: true,

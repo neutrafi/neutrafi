@@ -4,7 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApplyStep } from './ApplyStep'
 import { AppearanceProvider } from '@/components/AppearanceProvider'
 import * as api from '@/lib/api'
+import { newSound } from '@/lib/outputView'
 import { loadReminderMonths } from '@/lib/reminder'
+import { outputSounds } from '@/lib/soundsApi'
 import { resetMockBackend, buildVerification, createMockSurveyEngine } from '@/lib/mock'
 import {
   createDraft,
@@ -15,9 +17,13 @@ import {
 } from '@/lib/survey'
 import { CorrectionProvider } from '@/hooks/useCorrection'
 
+vi.mock('@/lib/soundsApi', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/soundsApi')>()),
+  outputSounds: vi.fn(),
+}))
+
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
-  profileList: vi.fn(),
   profileActivate: vi.fn(),
   restoreProfileVersion: vi.fn(),
 }))
@@ -53,6 +59,14 @@ function renderStep(patch: Partial<SurveyState> = {}, onRefine?: () => void) {
   return engine
 }
 
+/** What the output that plays, `out-main`, used before the survey saved. */
+function correctionBefore(correction: string | null, output = 'out-main') {
+  vi.mocked(outputSounds).mockResolvedValue({
+    playing: 'out-main',
+    sounds: { [output]: { ...newSound(), correction } },
+  })
+}
+
 /** A seat check whose RMS is higher than before the correction. */
 const worseVerification = { ...buildVerification('fail'), rmsBeforeDb: 2.8, rmsAfterDb: 3.4 }
 
@@ -60,7 +74,7 @@ describe('ApplyStep', () => {
   beforeEach(() => {
     window.localStorage.clear()
     resetMockBackend()
-    vi.mocked(api.profileList).mockReset().mockResolvedValue({ profiles: [], activeId: null })
+    correctionBefore(null)
     vi.mocked(api.profileActivate)
       .mockReset()
       .mockResolvedValue({} as never)
@@ -108,10 +122,7 @@ describe('ApplyStep', () => {
   })
 
   it('keeps the previous filter by default when the new one measured worse', async () => {
-    vi.mocked(api.profileList).mockResolvedValue({
-      profiles: [],
-      activeId: 'room-previous',
-    })
+    correctionBefore('room-previous')
     renderStep({ savedProfile, verification: worseVerification })
 
     expect(screen.getByText('The new filter measured worse')).toBeInTheDocument()
@@ -120,18 +131,25 @@ describe('ApplyStep', () => {
         'At your seat it is 0.6 dB further from the target than without correction.',
       ),
     ).toBeInTheDocument()
-    await waitFor(() => expect(api.profileActivate).toHaveBeenCalledWith('room-previous'))
+    await waitFor(() => expect(api.profileActivate).toHaveBeenCalledWith('room-previous', null))
     expect(screen.getByRole('radio', { name: /Keep previous filter/ })).toHaveAttribute(
       'aria-checked',
       'true',
     )
   })
 
+  it('gives the previous filter back to the output that was measured', async () => {
+    correctionBefore('room-headphones', 'out-hdmi')
+    const draft = createDraft({ id: 'measured-on-hdmi' })
+    draft.setup.outputUid = 'out-hdmi'
+    renderStep({ draft, savedProfile, verification: worseVerification })
+    await waitFor(() =>
+      expect(api.profileActivate).toHaveBeenCalledWith('room-headphones', 'out-hdmi'),
+    )
+  })
+
   it('restores the previous document when a refine measures worse', async () => {
-    vi.mocked(api.profileList).mockResolvedValue({
-      profiles: [],
-      activeId: 'room-new',
-    })
+    correctionBefore('room-new')
     renderStep({
       savedProfile,
       verification: worseVerification,
@@ -145,10 +163,7 @@ describe('ApplyStep', () => {
 
   it('switches a refine back to the refined filter when Use new filter is chosen', async () => {
     const user = userEvent.setup()
-    vi.mocked(api.profileList).mockResolvedValue({
-      profiles: [],
-      activeId: 'room-new',
-    })
+    correctionBefore('room-new')
     renderStep({
       savedProfile,
       verification: worseVerification,
@@ -181,7 +196,7 @@ describe('ApplyStep', () => {
 
     // The new filter never left, so choosing it needs no restore.
     await user.click(screen.getByRole('radio', { name: 'Use new filter' }))
-    await waitFor(() => expect(api.profileActivate).toHaveBeenCalledWith('room-new'))
+    await waitFor(() => expect(api.profileActivate).toHaveBeenCalledWith('room-new', null))
     expect(api.restoreProfileVersion).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
   })
@@ -207,13 +222,8 @@ describe('ApplyStep', () => {
   })
 
   it('goes back to the profile without a filter when none came before', async () => {
-    const list = await vi.importActual<typeof api>('@/lib/api')
-    vi.mocked(api.profileList).mockResolvedValue({
-      profiles: (await list.profileList()).profiles,
-      activeId: null,
-    })
     renderStep({ savedProfile, verification: worseVerification })
-    await waitFor(() => expect(api.profileActivate).toHaveBeenCalledWith('flat'))
+    await waitFor(() => expect(api.profileActivate).toHaveBeenCalledWith('flat', null))
   })
 
   it('activates the new filter when it is chosen anyway', async () => {
@@ -222,7 +232,7 @@ describe('ApplyStep', () => {
 
     await user.click(screen.getByRole('radio', { name: 'Use new filter' }))
 
-    await waitFor(() => expect(api.profileActivate).toHaveBeenCalledWith('room-new'))
+    await waitFor(() => expect(api.profileActivate).toHaveBeenCalledWith('room-new', null))
     expect(screen.getByRole('radio', { name: 'Use new filter' })).toHaveAttribute(
       'aria-checked',
       'true',

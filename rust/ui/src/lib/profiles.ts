@@ -13,9 +13,12 @@ import type {
   ProfileKind,
   ProfileSummary,
   ProfileTargetPreset,
+  TargetRef,
 } from '../types'
 
 export const DEFAULT_PROFILE_ID = 'studio-room'
+/** The profile an output without a correction uses (`FLAT_ID` in profile_store.rs). */
+export const FLAT_PROFILE_ID = 'flat'
 
 export const FALLBACK_PROFILE_SUMMARIES: ReadonlyArray<ProfileSummary> = [
   { id: 'studio-room', name: 'Studio room', meta: 'Speaker & room', kind: 'room' },
@@ -55,11 +58,7 @@ function baseProfile(
     },
     correction: { mode: 'none' },
     eq: {
-      target: {
-        preset: PROFILE_PRESET_BY_ID[presetId],
-        params: targetParams(values),
-        shape: targetShape(values),
-      },
+      target: targetRef(presetId, values),
       userEq: defaultSettings(),
     },
     safety: {
@@ -111,20 +110,25 @@ export function seedProfiles(): Profile[] {
   return [studio, baseProfile('flat', 'Flat', 'flat', presetById('flat').values)]
 }
 
-export function targetPresetIdFromProfile(profile: Profile): TargetPresetId {
-  return TARGET_ID_BY_PROFILE_PRESET[profile.eq.target.preset] ?? 'preference'
+export function targetPresetId(target: TargetRef): TargetPresetId {
+  return TARGET_ID_BY_PROFILE_PRESET[target.preset] ?? 'preference'
 }
 
-export function targetValuesFromProfile(profile: Profile): TargetValues {
-  const presetId = targetPresetIdFromProfile(profile)
-  const preset = presetById(presetId)
-  const params = profile.eq.target.params
-  const shape = profile.eq.target.shape
+export function targetValues(target: TargetRef): TargetValues {
+  const preset = presetById(targetPresetId(target)).values
   return {
-    bassDb: params?.bassDb ?? preset.values.bassDb,
-    tiltDb: params?.tiltDbAt20k ?? preset.values.tiltDb,
-    trebleDb: params?.trebleDb ?? preset.values.trebleDb,
-    earGainDb: shape?.earGainDb ?? preset.values.earGainDb,
+    bassDb: target.params?.bassDb ?? preset.bassDb,
+    tiltDb: target.params?.tiltDbAt20k ?? preset.tiltDb,
+    trebleDb: target.params?.trebleDb ?? preset.trebleDb,
+    earGainDb: target.shape?.earGainDb ?? preset.earGainDb,
+  }
+}
+
+export function targetRef(presetId: TargetPresetId, values: TargetValues): TargetRef {
+  return {
+    preset: PROFILE_PRESET_BY_ID[presetId],
+    params: targetParams(values),
+    shape: targetShape(values),
   }
 }
 
@@ -134,9 +138,7 @@ export function profileSummary(profile: Profile): ProfileSummary {
       ? 'headphone'
       : profile.correction.mode === 'room'
         ? 'room'
-        : targetPresetIdFromProfile(profile) === 'flat'
-          ? 'flat'
-          : 'room'
+        : 'flat'
   const meta =
     kind === 'headphone'
       ? 'Headphone · import only'
@@ -144,25 +146,6 @@ export function profileSummary(profile: Profile): ProfileSummary {
         ? 'No correction'
         : 'Speaker & room'
   return { id: profile.id, name: profile.name, kind, meta }
-}
-
-/** Replace the profile's EQ target with the current slider values. */
-export function applyTargetValues(
-  profile: Profile,
-  presetId: TargetPresetId,
-  values: TargetValues,
-): Profile {
-  return {
-    ...profile,
-    eq: {
-      ...profile.eq,
-      target: {
-        preset: PROFILE_PRESET_BY_ID[presetId],
-        params: targetParams(values),
-        shape: targetShape(values),
-      },
-    },
-  }
 }
 
 function suggestedCorrectionHeadroom(correction: HeadphoneCorrection): number {
@@ -196,11 +179,7 @@ export function makeHeadphoneProfile(
     },
     correction: { mode: 'headphone', ...correction },
     eq: {
-      target: {
-        preset: PROFILE_PRESET_BY_ID.preference,
-        params: targetParams(values),
-        shape: targetShape(values),
-      },
+      target: targetRef('preference', values),
       userEq: defaultSettings(),
     },
     safety: {

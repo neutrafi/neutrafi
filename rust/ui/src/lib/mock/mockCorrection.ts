@@ -28,8 +28,12 @@ function eqActive(eq: GlobalEq): boolean {
 }
 
 /** The snapshot the desktop would report for the mock's correction state. */
-export function correctionSnapshot(): CorrectionSnapshot {
-  const { on, design, preview, bypassed, keepEq, compareOffsetDb } = mockState.correction
+export function correctionSnapshot(
+  state = mockState.correction,
+  eq = mockState.eqAudition ?? mockState.settings,
+  output = mockState.playing,
+): CorrectionSnapshot {
+  const { on, design, preview, bypassed, keepEq, compareOffsetDb } = state
   const settings = { ...clone(preview ?? design), enabled: on }
   let peakGainDb = 0
   let peakFrequencyHz = 0
@@ -53,7 +57,7 @@ export function correctionSnapshot(): CorrectionSnapshot {
     settings,
     bypassed,
     eqHeard: on && (!bypassed || keepEq),
-    eqActive: eqActive(mockState.eqAudition ?? mockState.settings),
+    eqActive: eqActive(eq),
     compareOffsetDb,
     headroomDb,
     preampDb,
@@ -63,7 +67,7 @@ export function correctionSnapshot(): CorrectionSnapshot {
     sampleRate: 48000,
     // The browser mock does not model the Align arrival times delay.
     channelDelayMs: [0, 0],
-    output: mockState.playing,
+    output,
     correctionError: null,
   }
 }

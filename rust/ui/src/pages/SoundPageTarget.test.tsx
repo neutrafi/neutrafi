@@ -48,11 +48,8 @@ function renderPage(profile: Profile, onRoomProfile = vi.fn()) {
     targetPreset: 'preference',
     targetValues: DEFAULT_TARGET_VALUES,
     targetPoints: [],
-    targetDirty: false,
-    profileName: profile.name,
     onTargetPreset: vi.fn(),
     onTargetValues: vi.fn(),
-    onSaveTarget: vi.fn(),
     activeProfile: profile,
     onRoomProfile,
   } as unknown as ComponentProps<typeof SoundPage>
@@ -134,6 +131,6 @@ describe('SoundPage room target', () => {
   it('keeps the headphone target view for profiles without room correction', () => {
     renderPage(seedProfiles()[1])
     expect(screen.queryByTestId('room-target-section')).toBeNull()
-    expect(screen.getByTestId('target-save-bar')).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Target presets' })).toBeInTheDocument()
   })
 })

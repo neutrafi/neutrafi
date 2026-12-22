@@ -343,10 +343,7 @@ fn summarize(profile: &Profile) -> ProfileSummary {
     let (kind, meta) = match &profile.correction {
         Correction::Headphone(_) => ("headphone", "Headphone · import only"),
         Correction::Room(_) => ("room", "Speaker & room"),
-        Correction::None => match profile.eq.target.preset {
-            TargetPreset::Flat => ("flat", "No correction"),
-            _ => ("room", "Speaker & room"),
-        },
+        Correction::None => ("flat", "No correction"),
     };
     ProfileSummary {
         id: profile.id.clone(),

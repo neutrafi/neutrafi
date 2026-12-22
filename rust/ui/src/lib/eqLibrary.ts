@@ -1,6 +1,6 @@
 import { save } from '@tauri-apps/plugin-dialog'
 import * as api from './api'
-import { defaultSettings, formatDb, suggestedPreamp } from './eq'
+import { defaultSettings, formatDb, sameEq, suggestedPreamp } from './eq'
 import { roomTargetExportCurve } from './roomApi'
 import type {
   CustomCurve,
@@ -52,10 +52,6 @@ export const EXPORT_FORMATS: ReadonlyArray<{
   { id: 'graphicEq', label: 'GraphicEQ.txt', suffix: ' GraphicEQ', extension: 'txt' },
   { id: 'csv', label: 'CSV frequency,gain', suffix: '', extension: 'csv' },
 ]
-
-export function sameEq(left: GlobalEq, right: GlobalEq): boolean {
-  return JSON.stringify(left) === JSON.stringify(right)
-}
 
 function fileStem(name: string): string {
   return name.replace(/\.[^.]+$/, '').trim() || name

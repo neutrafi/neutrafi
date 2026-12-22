@@ -92,6 +92,10 @@ export function responsePoints(settings: GlobalEq, points = 192): ResponsePoint[
   return responseFrequencies(points).map((hz) => ({ hz, db: approximateResponse(settings, hz) }))
 }
 
+export function sameEq(left: GlobalEq, right: GlobalEq): boolean {
+  return JSON.stringify(left) === JSON.stringify(right)
+}
+
 export function formatDb(value: number, digits = 1): string {
   const rounded = Math.round(value * 10 ** digits) / 10 ** digits
   return rounded.toFixed(digits)

@@ -216,6 +216,15 @@ function isMockUid(uid: unknown): boolean {
   return typeof uid === 'string' && uid.startsWith('mock-')
 }
 
+/**
+ * The output the survey measures, which gets the correction. Null for the demo
+ * and the browser preview, which measure none: then it is the one that plays.
+ */
+export function measuredOutput(draft: SurveyDraft): string | null {
+  const { outputUid } = draft.setup
+  return outputUid === '' || isMockUid(outputUid) ? null : outputUid
+}
+
 /** Stored drafts from the browser mock must not bring the fake mic or timing back. */
 function stripStoredMocks(setup: SurveySetup): SurveySetup {
   // Browser preview and tests keep their mock devices; only the desktop app strips them.

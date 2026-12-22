@@ -6,9 +6,11 @@ import { getOutputsState, selectOutput } from '@/lib/outputsApi'
 import { normalizeRoomTarget } from '@/lib/roomTargets'
 import { adaptDesign } from '@/lib/roomApiAdapt'
 import { cancelSurveyCapture, roomRedesign, verifyPosition } from '@/lib/roomApi'
+import { outputSounds } from '@/lib/soundsApi'
 import { NO_DESIGN_INPUT_REASON } from './verifyReadiness'
 import {
   loadRoomProfile,
+  measuredOutput,
   saveRoomProfile,
   type SurveyDraft,
   type VerificationResult,
@@ -37,12 +39,10 @@ export interface VerifyCheckState {
 }
 
 /** Read what must be true before a sweep measures the saved Correction. */
-async function readVerifyBlockers(
-  profileId: string,
-  measuredUid: string,
-): Promise<VerifyBlocker[]> {
-  const [list, correction, outputs] = await Promise.all([
-    api.profileList(),
+async function readVerifyBlockers(profileId: string, draft: SurveyDraft): Promise<VerifyBlocker[]> {
+  const measuredUid = draft.setup.outputUid
+  const [{ playing, sounds }, correction, outputs] = await Promise.all([
+    outputSounds(),
     api.getCorrection(),
     getOutputsState(),
   ])
@@ -53,12 +53,12 @@ async function readVerifyBlockers(
     // An older desktop without audio_status cannot process audio for the check.
   }
   const blockers: VerifyBlocker[] = []
-  if (list.activeId !== profileId) {
+  if (sounds[measuredOutput(draft) ?? playing ?? '']?.correction !== profileId) {
     blockers.push({
       kind: 'profile',
       action: 'start',
-      text: 'This saved room is not the active profile.',
-      label: 'Activate profile',
+      text: 'The measured output does not use this saved room.',
+      label: 'Use this room',
     })
   }
   if (!correction.settings.enabled) {
@@ -179,11 +179,10 @@ export function useVerifyCheck({
     }
   }, [])
 
-  const outputUid = draft.setup.outputUid
   const refresh = useCallback(async () => {
     if (!enabled) return
     try {
-      const next = await readVerifyBlockers(profileId, outputUid)
+      const next = await readVerifyBlockers(profileId, draftRef.current)
       if (!mounted.current) return
       setBlockers(next)
       setBlockersLoaded(true)
@@ -193,7 +192,7 @@ export function useVerifyCheck({
       setError(info.message)
       setNeedsNewMeasurement(info.needsNewMeasurement)
     }
-  }, [enabled, outputUid, profileId])
+  }, [enabled, profileId])
 
   const [seenProfile, setSeenProfile] = useState(profileId)
   if (seenProfile !== profileId) {
@@ -228,8 +227,9 @@ export function useVerifyCheck({
       setFixing(blocker.kind)
       setError(null)
       try {
-        if (blocker.kind === 'profile') await api.profileActivate(profileId)
-        else if (blocker.kind === 'correction') await api.correctionSetEnabled(true)
+        if (blocker.kind === 'profile') {
+          await api.profileActivate(profileId, measuredOutput(draftRef.current))
+        } else if (blocker.kind === 'correction') await api.correctionSetEnabled(true)
         else if (blocker.kind === 'bypass') await api.correctionSetBypass(false)
         else if (blocker.kind === 'output') {
           if (blocker.action === 'select') await selectOutput(draftRef.current.setup.outputUid)
@@ -267,7 +267,7 @@ export function useVerifyCheck({
     setError(null)
     setNeedsNewMeasurement(false)
     try {
-      const fresh = await readVerifyBlockers(profileId, draftRef.current.setup.outputUid)
+      const fresh = await readVerifyBlockers(profileId, draftRef.current)
       if (!mounted.current || id !== runId.current) return
       setBlockers(fresh)
       setBlockersLoaded(true)

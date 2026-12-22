@@ -7,13 +7,16 @@ import {
   activePoints,
   isDemoSurvey,
   loadRefineRecord,
+  measuredOutput,
   type SurveyState,
   type VerificationResult,
 } from '@/lib/survey'
 import { applyPhase, seatOutcome, type ApplyPhase } from '@/lib/applyOutcome'
 import { strengthName, targetName } from '@/lib/filterSummary'
 import { NotHeardNotice } from '@/components/NotHeardNotice'
-import { profileActivate, profileList, restoreProfileVersion } from '@/lib/api'
+import { profileActivate, restoreProfileVersion } from '@/lib/api'
+import { FLAT_PROFILE_ID } from '@/lib/profiles'
+import { outputSounds } from '@/lib/soundsApi'
 import { remoteFollows, type RemoteViewSpec } from '@/lib/remoteView'
 import { usePublishRemoteView, useRemoteActions } from '@/hooks/useRemoteView'
 import {
@@ -32,7 +35,8 @@ type WorsePick = 'keep' | 'use'
 
 export function ApplyStep({ state, engine, onRefine }: StepProps & { onRefine?: () => void }) {
   const phase = applyPhase(state)
-  /** The profile active before this survey saved, for "Keep previous filter". */
+  const measured = measuredOutput(state.draft)
+  /** The profile the measured output used before this survey saved, for "Keep previous filter". */
   const previousActive = useRef<Promise<string | null> | null>(null)
   const startedRef = useRef(false)
   /**
@@ -52,10 +56,10 @@ export function ApplyStep({ state, engine, onRefine }: StepProps & { onRefine?: 
   const [reminderMonths, setReminderMonths, reminderError] = useReminderMonths()
 
   useEffect(() => {
-    previousActive.current ??= profileList()
-      .then((list) => list.activeId)
+    previousActive.current ??= outputSounds()
+      .then(({ playing, sounds }) => sounds[measured ?? playing ?? '']?.correction ?? null)
       .catch(() => null)
-  }, [])
+  }, [measured])
 
   // Apply saves, activates and checks on arrival; the footer only retries.
   useEffect(() => {
@@ -89,20 +93,17 @@ export function ApplyStep({ state, engine, onRefine }: StepProps & { onRefine?: 
     if (pick === 'use') {
       if (!savedId) return
       if (restoredPrevious.current === verification) await restoreProfileVersion(savedId, 'refined')
-      else await profileActivate(savedId)
+      else await profileActivate(savedId, measured)
       restoredPrevious.current = null
       return
     }
     const previousId = refineId ?? (await previousActive.current)
-    if (previousId && previousId !== savedId) await profileActivate(previousId)
-    else if (previousId && savedId) {
+    if (previousId && previousId === savedId) {
       await restoreProfileVersion(savedId, 'previous')
       restoredPrevious.current = verification
     } else {
-      // No filter came before this one, so the profile without one plays.
-      const flat = (await profileList()).profiles.find((profile) => profile.kind === 'flat')
-      if (!flat) throw new Error('no profile without a filter was found')
-      await profileActivate(flat.id)
+      // Without a filter before this one, the profile without one plays.
+      await profileActivate(previousId ?? FLAT_PROFILE_ID, measured)
     }
   }
 

@@ -17,11 +17,8 @@ describe('SoundPage EQ load error', () => {
       targetPreset: 'preference',
       targetValues: DEFAULT_TARGET_VALUES,
       targetPoints: [],
-      targetDirty: false,
-      profileName: 'Studio room',
       onTargetPreset: vi.fn(),
       onTargetValues: vi.fn(),
-      onSaveTarget: vi.fn(),
       eqLoadError: 'backend unavailable',
       onRetryEqLoad,
     } as unknown as ComponentProps<typeof SoundPage>

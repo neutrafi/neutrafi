@@ -8,7 +8,7 @@ import { phoneCommands } from './phone'
 import { trayCommands } from './tray'
 import { measureCommands } from './measure'
 import { eqOnlineCommands } from './eqOnline'
-import { editSound, forgetProfile, setCorrection, soundCommands } from './sounds'
+import { editSound, forgetProfile, setCorrection, snapshotOf, soundCommands } from './sounds'
 import { mockState } from './mockState'
 import {
   emitMockAudio,
@@ -361,7 +361,7 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
       return clone(profile) as T
     }
     case 'get_correction':
-      return correctionSnapshot() as T
+      return snapshotOf(outputOf(args)) as T
     case 'correction_set_enabled':
       mockState.correction.on = Boolean(args?.enabled)
       if (!mockState.correction.on) mockState.correction.bypassed = false

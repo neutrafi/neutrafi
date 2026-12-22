@@ -1,11 +1,13 @@
 import { Volume2, VolumeX } from 'lucide-react'
 import { useHostPermissions } from '@/hooks/useHostPermissions'
+import { useOutputView } from '@/hooks/useOutputView'
 import { LIVE_CORRECTION_UNAVAILABLE } from '@/lib/hostApi'
 
-/** Says plainly whether the Check override is heard right now. */
+/** Says plainly whether the Check override is heard right now, and where. */
 export function CheckLiveNote({ live, active }: { live: boolean; active: boolean }) {
   const perms = useHostPermissions()
   const canRun = perms?.liveCorrection !== false
+  const view = useOutputView()
   return (
     <p
       role="status"
@@ -21,6 +23,7 @@ export function CheckLiveNote({ live, active }: { live: boolean; active: boolean
         : active
           ? 'Check active · you are hearing the override'
           : 'No check active'}
+      {live && !view.live && view.playing && ` · Checks are for ${view.playing.name}, which plays`}
     </p>
   )
 }

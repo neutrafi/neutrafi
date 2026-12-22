@@ -30,6 +30,8 @@ import {
   sameRoomTarget,
 } from '@/lib/roomTargets'
 import { useRoomTargetCatalog } from '@/components/target/useRoomTargetCatalog'
+import { useOutputView } from '@/hooks/useOutputView'
+import { measuredOutput } from '@/lib/survey'
 import { listenRemoteView, remoteFollows, type RemoteViewSpec } from '@/lib/remoteView'
 import { usePublishRemoteView, useRemoteActions } from '@/hooks/useRemoteView'
 import type { RoomTarget } from '@/types'
@@ -88,8 +90,29 @@ export function ListenStep({ state, engine }: StepProps) {
     : []
   const redesigning = state.busy === 'design'
 
+  // The preview is heard on the output that plays, and ends when another one does.
+  const { outputs, playing, listen } = useOutputView()
+  const measured = measuredOutput(state.draft)
+  const playingId = playing?.id ?? null
+  const elsewhere = measured !== null && playingId !== null && playingId !== measured
+  const measuredName = outputs.find(({ id }) => id === measured)?.name ?? state.draft.setup.output
+  const canPlay = room !== null && !elsewhere
+  const [heardOn, setHeardOn] = useState(playingId)
+  if (heardOn !== playingId) {
+    setHeardOn(playingId)
+    // The first read of the outputs is no change.
+    if (heardOn !== null) {
+      setSide('after')
+      setOffset(null)
+      if (blind && blind.index < blind.trials.length) {
+        setError('The blind test ended because another output plays now.')
+        setBlind(null)
+      }
+    }
+  }
+
   useEffect(() => {
-    if (!room) return
+    if (!room || elsewhere) return
     let cancelled = false
     const setup = async () => {
       try {
@@ -115,7 +138,7 @@ export function ListenStep({ state, engine }: StepProps) {
     return () => {
       cancelled = true
     }
-  }, [room])
+  }, [room, elsewhere, playingId])
 
   // Leaving the step ends the preview. Sent at once and not per design, so it
   // can never land after the next preview and silence it.
@@ -227,7 +250,7 @@ export function ListenStep({ state, engine }: StepProps) {
     const value = (notice.value ?? {}) as Record<string, unknown>
     if (notice.action === 'ab_select' && (value.side === 'a' || value.side === 'b')) {
       if (blind && trial) play(value.side === 'a' ? 'x' : 'y')
-      else if (!blind && room) chooseSide(value.side === 'a' ? 'before' : 'after')
+      else if (!blind && canPlay) chooseSide(value.side === 'a' ? 'before' : 'after')
     } else if (notice.action === 'blind_answer') {
       if (trial && value.trialId === trial.id && (value.answer === 'x' || value.answer === 'y')) {
         prefer(value.answer)
@@ -370,7 +393,7 @@ export function ListenStep({ state, engine }: StepProps) {
             type="button"
             className="nf-segment"
             aria-pressed={side === 'before'}
-            disabled={!room}
+            disabled={!canPlay}
             onClick={() => chooseSide('before')}
           >
             Before
@@ -379,7 +402,7 @@ export function ListenStep({ state, engine }: StepProps) {
             type="button"
             className="nf-segment"
             aria-pressed={side === 'after'}
-            disabled={!room}
+            disabled={!canPlay}
             onClick={() => chooseSide('after')}
           >
             After
@@ -389,7 +412,21 @@ export function ListenStep({ state, engine }: StepProps) {
         <p className="mt-2 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
           The louder one is turned down, so you hear the difference, not the volume.
         </p>
-        {room && <NotHeardNotice effect="Before and After sound the same" />}
+        {elsewhere && (
+          <p role="status" className="nf-note mt-3" data-tone="warning">
+            <span>
+              This filter is for {measuredName}, but sound plays on {playing?.name}.{' '}
+              <button
+                type="button"
+                className="font-semibold text-foreground hover:underline"
+                onClick={() => run(listen(measured))}
+              >
+                Listen on {measuredName}
+              </button>
+            </span>
+          </p>
+        )}
+        {canPlay && <NotHeardNotice effect="Before and After sound the same" />}
         {errorNote}
         {!room && !redesigning && (
           <p className="mt-2 text-[11px] leading-4 text-[var(--nf-color-feedback-warning)]">
@@ -433,7 +470,7 @@ export function ListenStep({ state, engine }: StepProps) {
               Five rounds. Pick the one you prefer without knowing which is which.
             </p>
           </div>
-          <Button variant="secondary" size="sm" disabled={!room} onClick={startBlind}>
+          <Button variant="secondary" size="sm" disabled={!canPlay} onClick={startBlind}>
             Start blind test
           </Button>
         </div>

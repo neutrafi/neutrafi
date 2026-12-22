@@ -7,10 +7,10 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator('canvas[aria-label="EQ frequency response"]')).toBeVisible()
 })
 
-/** Room profiles get the room target library; the legacy target view stays on other profiles. */
+/** Room profiles get the room target library; other corrections get the output's own target. */
 async function useFlatProfile(page: Page): Promise<void> {
   await page.getByTestId('profile-chip').click()
-  await page.getByRole('menuitemradio', { name: /Flat/ }).click()
+  await page.getByRole('menuitemradio', { name: /^Flat/ }).click()
   await expect(page.getByTestId('profile-chip')).toContainText('Flat')
 }
 
@@ -97,19 +97,12 @@ test('the target sub-view computes presets and fine-tune values client-side', as
   await expect(page.getByText('+0.0 dB').first()).toBeVisible()
 })
 
-test('Target shows Auditioning vs Saved and keeps a sticky save bar in view', async ({ page }) => {
+test('Target keeps a change as it is made, also after another tab', async ({ page }) => {
   await useFlatProfile(page)
   await page.getByRole('button', { name: 'Target', exact: true }).click()
-  await expect(page.getByTestId('target-state-chip')).toHaveText('Saved')
   await page.getByRole('button', { name: /Bass-forward/ }).click()
-  await expect(page.getByTestId('target-state-chip')).toHaveText('Auditioning')
-  await page.setViewportSize({ width: 1280, height: 600 })
-  const bar = page.getByTestId('target-save-bar')
-  await expect(bar).toBeInViewport({ ratio: 1 })
-  await expect(bar.getByRole('button', { name: 'Save to profile' })).toBeEnabled()
-  await page.getByRole('slider', { name: 'Treble' }).focus()
-  await page.keyboard.press('End')
-  await expect(bar).toBeInViewport({ ratio: 1 })
+  await page.getByRole('tab', { name: 'Home' }).click()
+  await expect(page.getByText('+9.0 dB')).toBeVisible()
 })
 
 test('Settings > General stops system audio once it is running', async ({ page }) => {

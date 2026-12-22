@@ -1,15 +1,19 @@
 import { Check, ChevronDown } from 'lucide-react'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { ProfileManagerSheet } from '@/components/ProfileManagerSheet'
+import { useOutputView } from '@/hooks/useOutputView'
 import * as api from '@/lib/api'
 import { isTauri } from '@/lib/api'
 import { profileRequestFromPath, type ProfileRequest } from '@/lib/profileManage'
-import { FALLBACK_PROFILE_SUMMARIES } from '@/lib/profiles'
+import { FALLBACK_PROFILE_SUMMARIES, FLAT_PROFILE_ID } from '@/lib/profiles'
 import { measuredAtFromProfile, profileAgeLabel } from '@/lib/reminder'
 import { NAVIGATE_EVENT, type NavigateDetail } from '@/onboarding/navigation'
 import type { ProfileSummary } from '@/types'
 import { cn } from '@/lib/utils'
+
+const SECOND_LINE =
+  'block truncate text-[11px] leading-[14px] text-[var(--nf-color-text-secondary)]'
 
 interface ProfileChipProps {
   activeId: string
@@ -19,8 +23,15 @@ interface ProfileChipProps {
   compact?: boolean
   /** The main window: with no profiles, the chip still opens Manage profiles to create or import one. */
   manageWhenEmpty?: boolean
+  /** The main window: the outputs above the profiles. `close` closes the menu. */
+  outputRows?: (close: () => void) => ReactNode
 }
 
+/**
+ * The correction that is chosen, and the menu to choose another. In the main
+ * window it also says whose sound the window shows, and the menu lists the
+ * outputs. The popover has no output view, so there it is the profile alone.
+ */
 export function ProfileChip({
   activeId,
   profiles,
@@ -28,7 +39,9 @@ export function ProfileChip({
   className,
   compact = false,
   manageWhenEmpty = false,
+  outputRows,
 }: ProfileChipProps) {
+  const { outputs, shown: output } = useOutputView()
   const [open, setOpen] = useState(false)
   const [managing, setManaging] = useState(false)
   const [request, setRequest] = useState<ProfileRequest | null>(null)
@@ -36,8 +49,11 @@ export function ProfileChip({
   const buttonRef = useRef<HTMLButtonElement>(null)
   const menuId = useId()
   // Built-in summaries stand in only for the browser preview; the app shows none.
-  const list =
-    profiles && profiles.length > 0 ? profiles : isTauri ? [] : FALLBACK_PROFILE_SUMMARIES
+  const all = profiles && profiles.length > 0 ? profiles : isTauri ? [] : FALLBACK_PROFILE_SUMMARIES
+  // A profile without a correction changes nothing here; Flat stands for all of them.
+  const list = all.filter(
+    ({ id, kind }) => kind !== 'flat' || id === FLAT_PROFILE_ID || id === activeId,
+  )
   const active = list.find((profile) => profile.id === activeId) ?? list[0]
   const shownId = active?.id ?? ''
   const empty = active === undefined
@@ -124,7 +140,7 @@ export function ProfileChip({
           <span
             className={cn(
               'h-2 w-2 shrink-0 rounded-full',
-              active.kind === 'flat'
+              (output ? !output.playing : active.kind === 'flat')
                 ? 'bg-[var(--nf-color-text-tertiary)]'
                 : 'bg-[var(--accent)] shadow-[0_0_6px_var(--nf-glow)]',
             )}
@@ -132,12 +148,22 @@ export function ProfileChip({
           />
         ) : null}
         <span className="min-w-0 text-[13px] font-medium text-foreground">
-          <span className="block truncate leading-4">{active?.name ?? 'No profiles found'}</span>
-          {ageLabel && (
-            <span
-              className="block truncate text-[11px] leading-[14px] text-[var(--nf-color-text-secondary)]"
-              data-testid="profile-age"
-            >
+          {output && (
+            <span className="block truncate leading-4" data-testid="output-name">
+              {output.name}
+              <span className="sr-only">{output.playing ? ', playing' : ', not playing'}</span>
+            </span>
+          )}
+          {output && active ? (
+            <span className={SECOND_LINE}>
+              {active.name}
+              {ageLabel && <span data-testid="profile-age"> · {ageLabel}</span>}
+            </span>
+          ) : (
+            <span className="block truncate leading-4">{active?.name ?? 'No profiles found'}</span>
+          )}
+          {!output && ageLabel && (
+            <span className={SECOND_LINE} data-testid="profile-age">
               {ageLabel}
             </span>
           )}
@@ -157,10 +183,20 @@ export function ProfileChip({
         <div
           id={menuId}
           role="menu"
-          aria-label="Profiles"
-          className="nf-menu absolute right-0 z-50 mt-2 w-[286px] animate-nf-rise-in"
+          aria-label={output ? 'Outputs and corrections' : 'Profiles'}
+          className={cn(
+            'nf-menu absolute right-0 z-50 mt-2 animate-nf-rise-in',
+            outputs.length > 1 ? 'w-[340px]' : 'w-[286px]',
+          )}
         >
-          <p className="nf-eyebrow px-2.5 pb-1.5 pt-1">Profiles</p>
+          {outputs.length > 1 &&
+            outputRows?.(() => {
+              setOpen(false)
+              buttonRef.current?.focus()
+            })}
+          <p className="nf-eyebrow truncate px-2.5 pb-1.5 pt-1">
+            {output ? `Correction for ${output.name}` : 'Profiles'}
+          </p>
           {list.map((profile) => {
             const selected = profile.id === active?.id
             return (

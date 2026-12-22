@@ -11,7 +11,8 @@ import { EqInspector } from '@/components/EqInspector'
 import { PreampPanel } from '@/components/PreampPanel'
 import { Button } from '@/components/ui/button'
 import { useEqLibrary } from '@/hooks/useEqLibrary'
-import { defaultBand, defaultSettings, suggestedPreamp } from '@/lib/eq'
+import { useOutputView } from '@/hooks/useOutputView'
+import { defaultBand, defaultSettings, sameEq, suggestedPreamp } from '@/lib/eq'
 import { canAddBand, EQ_LIMITS, selectionReducer } from '@/lib/eqGraph'
 import {
   applyImport,
@@ -19,7 +20,6 @@ import {
   eqSummary,
   exportEq,
   nextUntitledName,
-  sameEq,
   unsavedDraft,
   type ImportChoice,
   type ImportSource,
@@ -101,6 +101,7 @@ export function EqWorkspace({
   onTarget,
 }: EqWorkspaceProps) {
   const { settings, entryId } = snapshot
+  const { live, playing } = useOutputView()
   const library = useEqLibrary()
   const [mode, setMode] = useState<EditorMode>('parametric')
   const [compare, setCompare] = useState<Compare>('B')
@@ -121,6 +122,12 @@ export function EqWorkspace({
         ? 0
         : null
   const dirty = selected === null || !sameEq(selected.eq, settings)
+  /** Why A and B cannot be compared by ear now, or null when they can. */
+  const compareBlocked = !live
+    ? `A and B can be compared on the output that plays${playing ? `, ${playing.name}` : ''}.`
+    : selected === null
+      ? 'Save or pick an EQ to compare'
+      : null
 
   // Leaving the page ends compare mode on B: the engine plays the editor again.
   const auditionRef = useRef(onAudition)
@@ -167,7 +174,7 @@ export function EqWorkspace({
     }
 
   const chooseCompare = async (next: Compare) => {
-    if (next === 'A' && selected === null) return
+    if (next === 'A' && compareBlocked !== null) return
     setCompare(next)
     try {
       await onAudition(next === 'A' && selected ? selected.eq : null)
@@ -477,15 +484,26 @@ export function EqWorkspace({
           </div>
         )}
 
+        {!live && (
+          <p id="eq-compare-blocked" className="nf-meta mt-4">
+            {compareBlocked}
+          </p>
+        )}
+
         <div className="mt-auto flex flex-wrap items-center justify-between gap-3 pt-5">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="nf-segmented nf-segmented-md" role="group" aria-label="Compare version">
+            <div
+              className="nf-segmented nf-segmented-md"
+              role="group"
+              aria-label="Compare version"
+              aria-describedby={live ? undefined : 'eq-compare-blocked'}
+            >
               <button
                 type="button"
                 className="nf-segment"
                 aria-pressed={compare === 'A'}
-                disabled={selected === null}
-                title={selected === null ? 'Save or pick an EQ to compare' : undefined}
+                disabled={compareBlocked !== null}
+                title={compareBlocked ?? undefined}
                 onClick={() => void chooseCompare('A')}
               >
                 A · saved
@@ -494,6 +512,7 @@ export function EqWorkspace({
                 type="button"
                 className="nf-segment"
                 aria-pressed={compare === 'B'}
+                disabled={!live}
                 onClick={() => void chooseCompare('B')}
               >
                 B · edits

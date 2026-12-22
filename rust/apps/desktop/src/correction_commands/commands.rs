@@ -5,13 +5,16 @@ use super::{
 };
 use nf_profile::TargetRef;
 
+/// The Correction stage as it plays now, or as it would play on `output`.
 #[tauri::command]
-pub fn get_correction(state: State<'_, AppState>) -> Result<CorrectionSnapshot, CommandError> {
-    let control = state
-        .correction
-        .lock()
-        .map_err(|_| CommandError::internal("correction state lock poisoned"))?;
-    Ok(control.snapshot())
+pub fn get_correction(
+    output: Option<String>,
+    app: AppHandle,
+) -> Result<CorrectionSnapshot, CommandError> {
+    with_control(&app, |control| match output {
+        Some(output) => control.snapshot_of(&output),
+        None => control.snapshot(),
+    })
 }
 
 /// The main switch. It rules the correction, the target and the EQ on every

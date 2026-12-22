@@ -8,7 +8,7 @@
  */
 import { isValidCustomCurve } from './customCurve'
 import type { RoomCurveGroup, RoomCurveInfo } from './roomApi'
-import type { ResponsePoint, RoomTarget, RoomTargetPreset } from '@/types'
+import type { Profile, ResponsePoint, RoomTarget, RoomTargetPreset } from '@/types'
 
 /** `nf_target::room::FINE_TUNE_RANGE_DB`. */
 export const FINE_TUNE_RANGE_DB = { min: -6, max: 6 } as const
@@ -64,6 +64,13 @@ export function isRoomPreset(id: string): id is RoomTargetPreset {
 
 export function roomPresetName(preset: RoomTargetPreset): string {
   return PRESET_NAMES[preset] ?? PRESET_NAMES[DEFAULT_ROOM_PRESET]
+}
+
+/** The target a room correction was designed to, or null for any other profile. */
+export function roomTargetName({ correction }: Profile): string | null {
+  if (correction.mode !== 'room') return null
+  if (correction.target?.custom) return 'Custom'
+  return roomPresetName(correction.target?.preset ?? DEFAULT_ROOM_PRESET)
 }
 
 /** Target cards grouped in display order; Pro cards only with `pro` on. Add-ons are chips, not cards. */
