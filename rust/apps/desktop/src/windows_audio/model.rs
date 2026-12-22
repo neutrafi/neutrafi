@@ -105,6 +105,9 @@ impl LiveState {
             }
             Self::Ready => "Ready. Correction starts with the next sound.".to_string(),
             Self::Live { .. } => "System audio is routed through Neutrafi.".to_string(),
+            Self::Refused { kind } if kind == "wrong_version" => {
+                "The Windows effect is from another version of Neutrafi, so sound passes through unchanged. Install Neutrafi again.".to_string()
+            }
             Self::Refused { kind } => format!(
                 "Windows refused the correction settings ({kind}). Restart correction to try again."
             ),
@@ -370,6 +373,13 @@ mod tests {
             not_loaded: None,
         });
         assert_eq!(state, LiveState::Stopped);
+    }
+
+    #[test]
+    fn an_effect_of_another_version_asks_for_a_new_installation() {
+        let refused = |kind: &str| LiveState::Refused { kind: kind.into() }.message();
+        assert!(refused("wrong_version").ends_with("Install Neutrafi again."));
+        assert!(refused("bad_json").ends_with("Restart correction to try again."));
     }
 
     #[test]

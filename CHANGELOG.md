@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Set up the Windows effect on an output from Home, Outputs, the tray or `neutrafi effect setup --output`. The app explains the administrator prompt first.
 - On Windows, Neutrafi says when sound plays but Windows has not loaded the effect, and names the output's audio enhancements as a possible reason if they are off. `neutrafi effect remove` and the uninstaller keep that setting if it existed before setup, and turn the enhancements on again if not.
 - On Windows, Neutrafi says when the output plays a format that Correction cannot handle.
+- On Windows, Neutrafi says when the effect is from another version and that a new installation puts it right.
 - On Windows, the tray and the app show Clipping.
 - On Windows, room measurement records the microphone without its noise suppression and gain control, and says when it cannot.
 - On Windows, outputs show whether they are built in or connected by USB or Bluetooth.
