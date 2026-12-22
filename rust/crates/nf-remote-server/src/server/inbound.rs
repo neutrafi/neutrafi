@@ -1,6 +1,6 @@
 use super::{
     close_frame, is_client_body, is_known_type, new_token, session_capabilities, valid_message_id,
-    ConnectionState, HandleOutcome, RemoteServer, ServerError, SessionToken,
+    ConnectionState, HandleOutcome, RemoteServer, ServerError, SessionToken, MIC_STREAM_LEAD,
 };
 use crate::backend::MicStreamChunk;
 use crate::pairing::VerifyResult;
@@ -109,6 +109,13 @@ impl RemoteServer {
         };
         if frame.stream_no != stream.stream_no || frame.first_sample < stream.next_sample {
             // Late frames of a stopped stream, or a frame that goes back in time.
+            return None;
+        }
+        // Audio that cannot exist yet, or that nobody asked for. It does not
+        // count as heard, so the gap timeout ends a stream that brings no other.
+        let recorded_ms = (stream.requested_at.elapsed() + MIC_STREAM_LEAD).as_millis() as u64;
+        let possible = recorded_ms * u64::from(nf_remote_proto::MIC_STREAM_SAMPLE_RATE_HZ) / 1_000;
+        if frame.next_first_sample() > stream.max_samples.min(possible) {
             return None;
         }
         let gap_samples = frame.first_sample - stream.next_sample;

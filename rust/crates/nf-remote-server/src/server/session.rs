@@ -49,6 +49,8 @@ pub(crate) struct OpenStream {
     pub(crate) accepted: bool,
     pub(crate) requested_at: Instant,
     pub(crate) next_sample: u64,
+    /// Samples the desktop asked for at most.
+    pub(crate) max_samples: u64,
     pub(crate) last_frame: Instant,
 }
 

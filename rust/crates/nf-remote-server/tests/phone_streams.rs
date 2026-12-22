@@ -31,8 +31,16 @@ fn capabilities() -> Vec<Capability> {
 
 /// Request a stream, answer it with an ack and return its stream number.
 async fn open_stream(server: &nf_remote_server::RemoteServer, socket: &mut Socket) -> u32 {
+    open_stream_for(server, socket, 60).await
+}
+
+async fn open_stream_for(
+    server: &nf_remote_server::RemoteServer,
+    socket: &mut Socket,
+    max_seconds: u32,
+) -> u32 {
     let stream_no = server
-        .request_mic_stream("srv_test", StreamPurpose::Locate, 480, 60)
+        .request_mic_stream("srv_test", StreamPurpose::Locate, 480, max_seconds)
         .expect("request");
     let request = receive_type(socket, "mic_stream_request").await;
     send(
@@ -168,6 +176,47 @@ async fn malformed_and_late_frames_are_handled_on_an_open_stream() {
             format!("chunk:{stream_no}:480:0:480:false"),
             format!("chunk:{stream_no}:960:0:480:true"),
             format!("ended:srv_test:{stream_no}:final"),
+        ]
+    );
+    server.shutdown();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn audio_ahead_of_time_or_past_the_asked_seconds_is_ignored() {
+    let (server, backend, dir) = start_server("stream-limits").await;
+    let (mut socket, _) = joined_phone(&server, capabilities()).await;
+
+    // Ten seconds of audio cannot exist yet, right after the request.
+    let early = open_stream(&server, &mut socket).await;
+    for first_sample in [0, 480_000, 480] {
+        let sent = frame(early, first_sample, 480, false);
+        socket.send(sent).await.unwrap();
+    }
+    stream_events(&backend, 3).await;
+    server.stop_mic_stream("srv_test", early);
+    receive_type(&mut socket, "mic_stream_stop").await;
+
+    // One second was asked for.
+    let long = open_stream_for(&server, &mut socket, 1).await;
+    for first_sample in [48_000, 47_520] {
+        let sent = frame(long, first_sample, 480, false);
+        socket.send(sent).await.unwrap();
+    }
+    stream_events(&backend, 6).await;
+    server.stop_mic_stream("srv_test", long);
+    receive_type(&mut socket, "mic_stream_stop").await;
+
+    assert_eq!(
+        *backend.stream_events.lock().unwrap(),
+        vec![
+            format!("started:srv_test:{early}"),
+            format!("chunk:{early}:0:0:480:false"),
+            format!("chunk:{early}:480:0:480:false"),
+            format!("ended:srv_test:{early}:stopped"),
+            format!("started:srv_test:{long}"),
+            format!("chunk:{long}:47520:47520:480:false"),
+            format!("ended:srv_test:{long}:stopped"),
         ]
     );
     server.shutdown();

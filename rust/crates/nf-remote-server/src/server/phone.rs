@@ -102,6 +102,8 @@ impl RemoteServer {
                     accepted: false,
                     requested_at: Instant::now(),
                     next_sample: 0,
+                    max_samples: u64::from(max_seconds)
+                        * u64::from(nf_remote_proto::MIC_STREAM_SAMPLE_RATE_HZ),
                     last_frame: Instant::now(),
                 });
                 self.send_message_as(

@@ -1020,6 +1020,9 @@ offset  size  field
   gap and resets tracking. It never stretches audio across a gap.
 - The phone MUST NOT drop audio silently. If its send buffer exceeds 2 s, it
   drops the oldest whole frames, so the next frame shows a jump.
+- The desktop ignores audio past `maxSeconds`, and audio more than 2 s ahead of
+  the time since its request. When nothing else comes, the 2 s frame gap limit
+  (§11.3) ends the stream.
 - No per-frame hash: TLS already protects integrity.
 - The desktop never uses `capturedAtUnixMs` for timing. Timing comes from the
   audio itself (clicks, sample counts), as for sweeps.

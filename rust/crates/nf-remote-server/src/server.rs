@@ -35,6 +35,9 @@ pub(crate) const MAX_CAPTURE_BYTES: usize = 128 * 1024;
 pub(crate) const CAPTURE_CHUNKS_PER_SEC: f64 = 32.0;
 /// Silence on an open mic stream before the desktop stops it (protocol v1.3 §5).
 pub(crate) const MIC_STREAM_GAP_TIMEOUT: Duration = Duration::from_secs(2);
+/// How far a mic stream's audio may be ahead of the time since its request:
+/// room for a phone clock that runs fast (§8.6).
+pub(crate) const MIC_STREAM_LEAD: Duration = Duration::from_secs(2);
 /// How long the desktop waits for the phone to answer a `mic_stream_request`.
 pub(crate) const MIC_STREAM_ANSWER_TIMEOUT: Duration = Duration::from_secs(5);
 
