@@ -544,6 +544,30 @@ bool nf_live_is_running(void) {
     return g_running;
 }
 
+// True when the pipeline no longer plays on the output in use: another device
+// is the default output, the device left `rate`, or coreaudiod restarted and
+// took the aggregate with it. Call it with no start or rebuild in progress.
+bool nf_live_output_changed(double rate) {
+    AudioObjectID output = kAudioObjectUnknown;
+    if (!g_running || get_default_output(&output) != noErr || output == kAudioObjectUnknown) {
+        return false;
+    }
+    AudioObjectPropertyAddress alive_address = {
+        kAudioDevicePropertyDeviceIsAlive,
+        kAudioObjectPropertyScopeGlobal,
+        kAudioObjectPropertyElementMain
+    };
+    UInt32 alive = 0;
+    UInt32 size = sizeof(UInt32);
+    if (AudioObjectGetPropertyData(g_aggregate, &alive_address, 0, NULL, &size, &alive) != noErr ||
+        !alive) {
+        return true;
+    }
+    Float64 now = 0;
+    return output != g_output_device ||
+           (get_nominal_rate(output, &now) == noErr && fabs(now - rate) >= 0.5);
+}
+
 bool nf_live_exclusions_supported(void) {
     if (@available(macOS 14.4, *)) {
         return true;

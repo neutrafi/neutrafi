@@ -226,6 +226,7 @@ unsafe extern "C" {
         mix: Option<MixFn>,
     );
     fn nf_live_is_running() -> bool;
+    fn nf_live_output_changed(rate: f64) -> bool;
     fn nf_live_exclusions_supported() -> bool;
     fn nf_live_tap_description_probe(
         objects: *const u32,
@@ -532,11 +533,25 @@ impl MacAudioSession {
         unsafe { nf_live_is_running() }
     }
 
+    /// True when the default output or its sample rate is no longer the one
+    /// this session plays on. The tap still mutes every app then, so the sound
+    /// goes to the old device or nowhere until a new session starts.
+    pub fn output_changed(&self) -> bool {
+        output_changed(&lock(&self.rebuild_lock), &self.info)
+    }
+
     /// True once a callback panicked. Audio has passed through uncorrected
     /// since then; start a new session to correct again.
     pub fn faulted(&self) -> bool {
         self.context.faulted.load(Ordering::Relaxed)
     }
+}
+
+/// Whether the pipeline left the output in use. The rebuild lock is held, so
+/// no rebuild or stop changes the device ids the shim compares.
+fn output_changed(_rebuild: &MutexGuard<'_, ()>, info: &Mutex<LiveInfo>) -> bool {
+    // SAFETY: the shim takes no pointers and only reads device ids and properties.
+    unsafe { nf_live_output_changed(lock(info).sample_rate) }
 }
 
 impl Drop for MacAudioSession {

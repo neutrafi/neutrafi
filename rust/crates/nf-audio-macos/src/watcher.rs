@@ -4,7 +4,7 @@
 use crate::app_taps::TapPlan;
 use crate::audio_callback::AudioCallbackGuard;
 use crate::exclusions::{current_plan, excluded_bundles, note_applied, stage};
-use crate::{last_error, lock, nf_live_rebuild, LiveInfo};
+use crate::{last_error, lock, nf_live_rebuild, output_changed, LiveInfo};
 
 use std::ffi::c_void;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -78,9 +78,14 @@ pub(crate) fn spawn_watcher(
                     continue;
                 }
 
-                let _guard = lock(&rebuild_lock);
+                let guard = lock(&rebuild_lock);
                 if stop.load(Ordering::SeqCst) {
                     break;
+                }
+                // A rebuild would move to the new output with a processor made
+                // for the old sample rate. The desktop starts a new session.
+                if output_changed(&guard, &info) {
+                    continue;
                 }
                 for candidate in plan.fallbacks() {
                     stage(&candidate);

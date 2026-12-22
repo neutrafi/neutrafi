@@ -19,7 +19,8 @@
 
 static NFDeviceEventFn g_device_event = NULL;
 static void *g_device_event_context = NULL;
-static AudioObjectPropertyAddress g_listener_addresses[3];
+#define NF_SYSTEM_LISTENERS 4
+static AudioObjectPropertyAddress g_listener_addresses[NF_SYSTEM_LISTENERS];
 static uint32_t g_listener_count = 0;
 
 // The default-output callback, the Core Audio volume callback and stop can
@@ -46,7 +47,8 @@ static void notify_event(uint32_t kind) {
 }
 
 // The properties shim_volume.m reads and writes, plus the per-channel volumes
-// that VirtualMainVolume combines, each only when the device has it.
+// that VirtualMainVolume combines, and the sample rate, each only when the
+// device has it.
 static uint32_t volume_addresses_for(AudioObjectID device, AudioObjectPropertyAddress *out,
                                      uint32_t max) {
     AudioObjectPropertyAddress candidates[] = {
@@ -57,6 +59,8 @@ static uint32_t volume_addresses_for(AudioObjectID device, AudioObjectPropertyAd
         {kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioObjectPropertyScopeOutput,
          kAudioObjectPropertyElementMain},
         {kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput,
+         kAudioObjectPropertyElementMain},
+        {kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal,
          kAudioObjectPropertyElementMain},
     };
     uint32_t count = 0;
@@ -72,10 +76,23 @@ static uint32_t volume_addresses_for(AudioObjectID device, AudioObjectPropertyAd
 static OSStatus volume_listener(AudioObjectID object, UInt32 count,
                                 const AudioObjectPropertyAddress addresses[], void *client_data) {
     (void)object;
-    (void)count;
-    (void)addresses;
     (void)client_data;
-    notify_event(3);
+    // A new sample rate is a device change: the live session must follow it.
+    bool volume = false;
+    bool rate = false;
+    for (UInt32 index = 0; index < count; index++) {
+        if (addresses[index].mSelector == kAudioDevicePropertyNominalSampleRate) {
+            rate = true;
+        } else {
+            volume = true;
+        }
+    }
+    if (volume) {
+        notify_event(3);
+    }
+    if (rate) {
+        notify_event(0);
+    }
     return noErr;
 }
 
@@ -144,18 +161,20 @@ static OSStatus device_listener(AudioObjectID object, UInt32 count,
         } else {
             kind = 0;
         }
-        if (seen[kind]) {
-            continue;
-        }
-        seen[kind] = true;
-        if (kind == 1) {
-            // Move the volume listeners before reporting the new default.
+        // Move the volume listeners before reporting the new default. After a
+        // restart of the audio service every device has a new id.
+        if (kind == 1 ||
+            addresses[index].mSelector == kAudioHardwarePropertyServiceRestarted) {
             pthread_mutex_lock(&g_ops);
             if (g_running) {
                 refresh_volume_device_locked();
             }
             pthread_mutex_unlock(&g_ops);
         }
+        if (seen[kind]) {
+            continue;
+        }
+        seen[kind] = true;
         notify_event(kind);
     }
     return noErr;
@@ -193,12 +212,18 @@ int nf_devices_monitor_start(NFDeviceEventFn callback, void *context, char *err,
         kAudioObjectPropertyElementMain,
     };
 
+    g_listener_addresses[3] = (AudioObjectPropertyAddress){
+        kAudioHardwarePropertyServiceRestarted,
+        kAudioObjectPropertyScopeGlobal,
+        kAudioObjectPropertyElementMain,
+    };
+
     pthread_mutex_lock(&g_ops);
     g_running = true;
     refresh_volume_device_locked();
     pthread_mutex_unlock(&g_ops);
 
-    for (uint32_t index = 0; index < 3; index++) {
+    for (uint32_t index = 0; index < NF_SYSTEM_LISTENERS; index++) {
         OSStatus status = AudioObjectAddPropertyListener(
             kAudioObjectSystemObject, &g_listener_addresses[index], device_listener, NULL);
         if (status != noErr) {

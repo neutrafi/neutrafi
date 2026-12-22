@@ -1,4 +1,4 @@
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 use super::Manager;
 use super::{AppHandle, AppState, AudioStatus, CommandError, State};
 #[cfg(target_os = "macos")]
@@ -9,12 +9,82 @@ use crate::app_state::LiveSession;
 use crate::eq_commands::current_settings;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use crate::tray;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// One start at a time. Turning Correction on while Neutrafi is out of the
 /// audio path starts audio twice: from the switch and from `bit_perfect`. The
 /// slower start would fail and detach the running session from its controls.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 static STARTING: tauri::async_runtime::Mutex<()> = tauri::async_runtime::Mutex::const_new(());
+
+/// The output an automatic restart failed on. The outer `Option` is empty
+/// when nothing waits for a retry; the inner one when no output was in use.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+static RETRY_AFTER: Mutex<Option<Option<String>>> = Mutex::new(None);
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn retry_after() -> MutexGuard<'static, Option<Option<String>>> {
+    RETRY_AFTER.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Whether the live session must start again to serve the output in use.
+/// `stale` is empty when no session exists.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn must_restart(
+    stale: Option<bool>,
+    retry_after: Option<Option<String>>,
+    output: impl FnOnce() -> Option<String>,
+) -> bool {
+    match stale {
+        Some(stale) => stale,
+        // A start that failed is tried again on another output only: each try
+        // adds and removes a device, and that comes back as a device change.
+        None => retry_after.is_some_and(|failed_on| failed_on != output()),
+    }
+}
+
+/// True when the session no longer plays on the output in use. The Linux
+/// engine follows the output itself and only ends when PipeWire goes away.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn is_stale(session: &LiveSession) -> bool {
+    #[cfg(target_os = "macos")]
+    let changed = session.output_changed();
+    #[cfg(not(target_os = "macos"))]
+    let changed = false;
+    changed || !session.is_running()
+}
+
+/// Keep live audio on the output in use. The device watcher calls this on its
+/// own thread after every device change.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(crate) fn follow_output(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let Ok(stale) = state.live.lock().map(|live| live.as_ref().map(is_stale)) else {
+        return;
+    };
+    let output = || {
+        crate::device_commands::service()
+            .backend()
+            .default_output_uid()
+            .ok()
+            .flatten()
+    };
+    // A measurement stopped the session itself and starts it again.
+    if stale.is_none() && crate::measure_commands::measuring() {
+        return;
+    }
+    let waiting = retry_after().clone();
+    if !must_restart(stale, waiting, output) {
+        return;
+    }
+    tracing::info!("The output in use changed. Starting system audio on it.");
+    let restarted = tauri::async_runtime::block_on(restart_audio(app.clone(), app.state()));
+    if let Err(error) = restarted {
+        tracing::warn!("Could not start system audio: {}", error.message);
+        *retry_after() = Some(output());
+    }
+}
 
 /// Plain reason where live system audio cannot run. The UI has the same text.
 #[cfg_attr(any(target_os = "macos", target_os = "linux"), allow(dead_code))]
@@ -144,14 +214,20 @@ pub(crate) async fn start_audio(
                 "Neutrafi is out of the audio path while Correction is off. Turn Correction on to start system audio.",
             ));
         }
-        if state
-            .live
-            .lock()
-            .map_err(|_| CommandError::internal("live audio lock poisoned"))?
-            .is_some()
-        {
-            return live_audio_status(state.inner());
-        }
+        let ended = {
+            let mut live = state
+                .live
+                .lock()
+                .map_err(|_| CommandError::internal("live audio lock poisoned"))?;
+            if live.as_ref().is_some_and(LiveSession::is_running) {
+                drop(live);
+                return live_audio_status(state.inner());
+            }
+            live.take()
+        };
+        // A session that ended by itself, such as after a PipeWire restart,
+        // still holds the engine.
+        drop(ended);
         let settings = current_settings(&state)?;
         if let Ok(mut control) = state.correction.lock() {
             control.set_eq(settings);
@@ -199,6 +275,7 @@ pub(crate) async fn start_audio(
             .live
             .lock()
             .map_err(|_| CommandError::internal("live audio lock poisoned"))? = Some(session);
+        *retry_after() = None;
         tray::audio_changed(&app);
         live_audio_status(state.inner())
     }
@@ -219,6 +296,7 @@ pub(crate) fn stop_audio(
 ) -> Result<AudioStatus, CommandError> {
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
+        *retry_after() = None;
         if let Some(session) = state
             .live
             .lock()
@@ -277,7 +355,12 @@ pub(super) async fn restart_audio(
         if let Ok(mut control) = state.correction.lock() {
             control.clear_session();
         }
-        start_audio(app, state).await
+        let started = start_audio(app.clone(), state).await;
+        if started.is_err() {
+            // The old session is gone: the windows and the tray must say so.
+            tray::audio_changed(&app);
+        }
+        started
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
@@ -318,6 +401,27 @@ pub(super) fn audio_status(state: State<'_, AppState>) -> Result<AudioStatus, Co
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_session_that_left_the_output_in_use_starts_again() {
+        let output = || Some("airpods".to_string());
+        assert!(must_restart(Some(true), None, output));
+        assert!(!must_restart(Some(false), None, output));
+        assert!(
+            !must_restart(None, None, output),
+            "audio the user turned off stays off"
+        );
+    }
+
+    #[test]
+    fn a_failed_restart_is_tried_again_only_on_another_output() {
+        let headphones = || Some("headphones".to_string());
+        let speakers = || Some("speakers".to_string());
+        assert!(!must_restart(None, Some(headphones()), headphones));
+        assert!(must_restart(None, Some(headphones()), speakers));
+        assert!(must_restart(None, Some(None), speakers));
+        assert!(!must_restart(None, Some(None), || None));
+    }
 
     fn info(passthrough_streams: u32) -> nf_audio_linux::LiveInfo {
         nf_audio_linux::LiveInfo {
