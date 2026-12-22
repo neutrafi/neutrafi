@@ -13,7 +13,6 @@ Instructions for coding agents working in this repository. CONTRIBUTING.md is th
 ## Repository boundaries
 
 - `rust/crates/nf-remote-proto` and `mobile/` are MIT OR Apache-2.0. Everything else is AGPL-3.0-only. Keep AGPL code out of the permissive parts.
-- `rust/third_party/` holds vendored, patched dependencies. Change them only when the task is about them.
 - The working tree may hold the maintainer's uncommitted edits. Leave unrelated changes as they are and out of your commits.
 - Never commit captured audio, personal settings, secrets or signing material.
 
