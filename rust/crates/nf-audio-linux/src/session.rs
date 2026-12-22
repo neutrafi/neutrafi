@@ -25,9 +25,9 @@ const START_WAIT: Duration = Duration::from_secs(5);
 /// `initial_volume` is the device's volume to mirror when the engine cannot read
 /// it from the device itself. `on_sink_volume` gets every volume the user sets on
 /// the Neutrafi sink, on the engine's thread, so it must not block for long.
-/// `on_output` gets the node name of each output before the first block goes to
-/// it, on the same thread and while nothing plays, so the caller can load that
-/// output's sound.
+/// `on_output` gets the node name of each output, without a duplicate suffix,
+/// before the first block goes to it, on the same thread and while nothing plays,
+/// so the caller can load that output's sound.
 #[derive(Default)]
 pub struct SessionOptions {
     pub restore_file: PathBuf,

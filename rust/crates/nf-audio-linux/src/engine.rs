@@ -46,7 +46,8 @@ pub enum Command {
     SetVolume(SinkVolume),
 }
 
-/// Gets the node name of an output before the first block goes to it.
+/// Gets the node name of an output, without a duplicate suffix such as `.2`,
+/// before the first block goes to it.
 pub type OutputCallback = Box<dyn Fn(&str) + Send>;
 
 /// Everything the session thread needs from the control side.
@@ -521,8 +522,9 @@ impl State {
             .playback
             .as_ref()
             .ok_or_else(|| LinuxAudioError::PipeWire("no playback stream".into()))?;
+        let target = base_name(&full).to_owned();
         if let Some(on_output) = &self.on_output {
-            on_output(&full);
+            on_output(&target);
         }
         let props = target_props(&full);
         // SAFETY: `playback` is a live stream owned by this thread, and the
@@ -547,7 +549,6 @@ impl State {
         self.shared
             .playback
             .store(playback.as_raw_ptr(), Ordering::Release);
-        let target = base_name(&full).to_owned();
         self.target = Some(target.clone());
         self.publish(Some(&target), &description);
         Ok(())

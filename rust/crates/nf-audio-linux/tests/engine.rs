@@ -274,8 +274,17 @@ fn a_suffixed_sink_is_stored_by_base_name_and_resolved_full() {
     assert_eq!(probe.target, "runtime-sink");
     assert_eq!(probe.target_description, "runtime-sink.2");
 
-    let session = start_session(&pipe, 1.0);
+    let named = Arc::new(Mutex::new(Vec::new()));
+    let seen = named.clone();
+    let mut options = options(&pipe);
+    options.on_output = Some(Box::new(move |name| {
+        seen.lock().expect("names").push(name.to_string());
+    }));
+    let session = LinuxAudioSession::start(Box::new(common::session::Gain(1.0)), options)
+        .expect("start the session");
     assert_eq!(session.info().target, "runtime-sink");
+    // The owner keeps a sound under this name, and the suffix can change.
+    assert_eq!(*named.lock().expect("names"), ["runtime-sink"]);
     await_graph("output links to the suffixed node", |snap| {
         snap.linked("neutrafi-output", "runtime-sink.2")
     });
