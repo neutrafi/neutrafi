@@ -19,7 +19,6 @@ const room: SavedRoomProfile = {
   verifiedAt: Date.now(),
   rmsDb: 2,
   rt60S: null,
-  latencyMs: null,
   safetyGainDb: null,
   stale: false,
 }

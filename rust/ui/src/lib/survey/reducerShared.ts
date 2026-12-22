@@ -39,7 +39,6 @@ export function makeProfile(state: SurveyState): SavedRoomProfile {
     rmsDb: state.verification?.rmsAfterDb ?? null,
     rt60S: state.analysis?.rt60S ?? null,
     safetyGainDb: state.design?.safetyGainDb ?? null,
-    latencyMs: state.design?.latencyMs ?? null,
     stale: false,
   }
 }

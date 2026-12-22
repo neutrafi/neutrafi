@@ -14,7 +14,6 @@ function room(profileId: string, output?: string): SavedRoomProfile {
     verifiedAt: 100,
     rmsDb: 2,
     rt60S: null,
-    latencyMs: null,
     safetyGainDb: null,
     stale: false,
     profileId,

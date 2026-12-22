@@ -117,7 +117,6 @@ export function buildDesign(
   )
   return {
     bands: bandCount,
-    latencyMs: 2.1,
     safetyGainDb: Number(safetyGainDb.toFixed(1)),
     maxBoostDb: Number((Math.min(settings.boostLfDb, 6.4) * 0.65).toFixed(1)),
     amount,
@@ -130,16 +129,14 @@ export function buildDesign(
 
 /**
  * Browser-preview scorecard. The RMS and spatial numbers are designed
- * examples; latency and RT60 come from the saved design/analysis when the
+ * examples; RT60 comes from the saved analysis when the
  * caller has them, so the preview does not invent a second set of values.
  */
 export function buildVerification(
   outcome: VerificationOutcome,
-  baseline: { latencyMs?: number | null; rt60S?: number | null } = {},
+  baseline: { rt60S?: number | null } = {},
 ): VerificationResult {
-  const latency = baseline.latencyMs ?? null
   const rt60 = baseline.rt60S ?? null
-  const latencyLabel = latency === null ? '—' : `${latency.toFixed(1)} ms`
   const pass = outcome === 'pass'
   const marginal = outcome === 'marginal'
   const rmsAfter = pass ? 1.4 : marginal ? 1.9 : 3.4
@@ -157,7 +154,6 @@ export function buildVerification(
     spatialBeforeDb: 1.6,
     spatialAfterDb: spatialAfter,
     rt60S: rt60,
-    latencyMs: latency,
     clipping: 'none',
     note,
     rows: [
@@ -179,7 +175,6 @@ export function buildVerification(
         after: 'not corrected',
         state: 'pass',
       },
-      { label: 'Latency', before: latencyLabel, after: latencyLabel, state: 'pass' },
       { label: 'Clipping', before: 'none', after: 'none', state: 'pass' },
     ],
   }

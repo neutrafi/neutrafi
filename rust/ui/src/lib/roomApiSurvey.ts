@@ -454,7 +454,6 @@ export async function verifyPosition(
   const predicted = design.room.deviationAfter
   const result = verificationOutcome(after, before)
   const rt60S = analysis.rt60?.rt60S ?? null
-  const latencyMs = design.latencyMs
   const clipping = clipped === 0 ? 'none' : `${clipped} capture${clipped === 1 ? '' : 's'} clipped`
   const channelCurves =
     design.room.channels && analysis.channels
@@ -511,14 +510,6 @@ export async function verifyPosition(
       state: 'pass',
     })
   }
-  if (latencyMs !== null) {
-    rows.push({
-      label: 'Latency',
-      before: `${latencyMs.toFixed(1)} ms`,
-      after: `${latencyMs.toFixed(1)} ms`,
-      state: 'pass',
-    })
-  }
   return {
     verification: {
       outcome: result,
@@ -528,7 +519,6 @@ export async function verifyPosition(
       spatialBeforeDb: before.rms200To10kDb,
       spatialAfterDb: after.rms200To10kDb,
       rt60S,
-      latencyMs,
       clipping,
       note:
         result === 'pass'

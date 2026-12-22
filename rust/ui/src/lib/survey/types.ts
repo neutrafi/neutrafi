@@ -438,7 +438,6 @@ export interface AnalysisResult {
 
 export interface CorrectionDesign {
   bands: number
-  latencyMs: number | null
   safetyGainDb: number
   maxBoostDb: number
   amount: number
@@ -473,7 +472,6 @@ export interface VerificationResult {
   spatialBeforeDb: number
   spatialAfterDb: number
   rt60S: number | null
-  latencyMs: number | null
   clipping: string
   rows: VerificationRow[]
   note: string
@@ -497,7 +495,6 @@ export interface SavedRoomProfile {
   verifiedAt: number
   rmsDb: number | null
   rt60S: number | null
-  latencyMs: number | null
   safetyGainDb: number | null
   stale: boolean
   profileId?: string

@@ -13,12 +13,7 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
   const defaults: SurveyProviders = {
     analyze: async (draft) => ({ analysis: buildAnalysis(draft) }),
     design: async (draft, analysis) => buildDesign(draft, analysis),
-    verify: async (_draft, design) => ({
-      verification: buildVerification('pass', {
-        latencyMs: design?.latencyMs ?? null,
-        rt60S: null,
-      }),
-    }),
+    verify: async () => ({ verification: buildVerification('pass') }),
     demo: async (draft) => {
       const demoDraft = createDemoDraft(draft)
       const analysis = buildAnalysis(demoDraft)

@@ -65,7 +65,7 @@ function designResult(): RoomDesignResult {
 }
 
 describe('no invented room numbers', () => {
-  it('leaves missing RT60, latency and coverage null or absent', () => {
+  it('leaves missing RT60 and coverage null or absent', () => {
     const draft = createDraft()
     const analysis = adaptAnalysis(roomAnalysis(), draft)
     expect(analysis.rt60S).toBeNull()
@@ -73,7 +73,6 @@ describe('no invented room numbers', () => {
     expect('uncertaintyHighDb' in analysis).toBe(false)
 
     const design = adaptDesign(designResult(), draft)
-    expect(design.latencyMs).toBeNull()
     expect(design.safetyGainDb).toBe(-1.5)
 
     const saved = savedFromResult(
@@ -89,7 +88,6 @@ describe('no invented room numbers', () => {
     expect(design.room?.deviationAfter.rms100To300Db).toEqual(expect.any(Number))
     expect(saved.rmsDb).toBeNull()
     expect(saved.rt60S).toBeNull()
-    expect(saved.latencyMs).toBeNull()
   })
 
   it('does not fill a new saved profile with invented values', () => {
@@ -100,7 +98,6 @@ describe('no invented room numbers', () => {
       rmsDb: null,
       rt60S: null,
       safetyGainDb: null,
-      latencyMs: null,
     })
     engine.dispose()
   })

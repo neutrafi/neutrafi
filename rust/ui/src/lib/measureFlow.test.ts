@@ -527,7 +527,6 @@ describe('live measurement wizard flow', () => {
           spatialBeforeDb: 1.4,
           spatialAfterDb: 1.1,
           rt60S: 0.32,
-          latencyMs: 2.1,
           clipping: 'none',
           note: 'Correction stayed on.',
           rows: [

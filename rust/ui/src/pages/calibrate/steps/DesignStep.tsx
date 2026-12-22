@@ -391,9 +391,6 @@ export function DesignStep({ state, engine }: StepProps) {
 
       <Panel title="Result" right={design ? `${design.bands} bands · IIR` : 'not designed'}>
         <dl data-testid="design-summary">
-          {design?.latencyMs != null && (
-            <KV label="Latency" value={`${design.latencyMs.toFixed(1)} ms`} />
-          )}
           <KV label="Safety gain" value={design ? `${design.safetyGainDb.toFixed(1)} dB` : '—'} />
           <KV label="Max boost" value={design ? `+${design.maxBoostDb.toFixed(1)} dB` : '—'} />
           <KV

@@ -68,7 +68,7 @@ const engine = {
 function props(roomDesign: SurveyRoomDesign | null): { state: SurveyState; engine: SurveyEngine } {
   const state = {
     ...createInitialState(),
-    design: { room: roomDesign, bands: 12, latencyMs: 2.1, safetyGainDb: -4.5 },
+    design: { room: roomDesign, bands: 12, safetyGainDb: -4.5 },
   } as unknown as SurveyState
   return { state, engine: engine as unknown as SurveyEngine }
 }

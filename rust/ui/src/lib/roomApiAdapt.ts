@@ -132,7 +132,6 @@ export function adaptAnalysis(room: RoomAnalysis, draft: SurveyDraft): AnalysisR
 export function adaptDesign(room: RoomDesignResult, draft: SurveyDraft): CorrectionDesign {
   return {
     bands: room.bands.length,
-    latencyMs: null,
     safetyGainDb: Number(room.preampDb.toFixed(1)),
     maxBoostDb: Number(
       room.bands.reduce((peak, band) => Math.max(peak, band.gainDb), 0).toFixed(1),
@@ -189,7 +188,6 @@ export function savedFromResult(
     rmsDb: null,
     rt60S: analysis.rt60S,
     safetyGainDb: design.safetyGainDb,
-    latencyMs: design.latencyMs,
     stale: false,
     profileId: result.profile.id,
     output: measuredOutput(draft) ?? undefined,

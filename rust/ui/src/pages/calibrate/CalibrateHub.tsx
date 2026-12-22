@@ -304,12 +304,6 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
                 </div>
                 <div>
                   <p className="text-[17px] font-semibold tabular-nums">
-                    {profile.latencyMs === null ? '—' : `${profile.latencyMs.toFixed(1)} ms`}
-                  </p>
-                  <p className="text-[11.5px] text-[var(--nf-color-text-tertiary)]">Latency</p>
-                </div>
-                <div>
-                  <p className="text-[17px] font-semibold tabular-nums">
                     {profile.safetyGainDb === null
                       ? '—'
                       : `${profile.safetyGainDb.toFixed(1).replace('-', '−')} dB`}

@@ -206,7 +206,6 @@ describe('survey state machine', () => {
     state = surveyReducer(state, {
       type: 'verificationMeasured',
       verification: buildVerification('pass', {
-        latencyMs: design.latencyMs,
         rt60S: analysis.rt60S,
       }),
     })
@@ -243,12 +242,11 @@ describe('survey state machine', () => {
 })
 
 describe('survey mock data', () => {
-  it('builds a designed correction with latency, safety and abstention', () => {
+  it('builds a designed correction with safety and abstention', () => {
     const draft = createDraft()
     const analysis = buildAnalysis(draft)
     const design = buildDesign(draft, analysis)
     expect(design.bands).toBeGreaterThanOrEqual(10)
-    expect(design.latencyMs).toBe(2.1)
     expect(design.safetyGainDb).toBeLessThan(0)
     expect(design.target.length).toBeGreaterThan(10)
     expect(design.after.length).toBe(design.before.length)

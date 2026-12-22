@@ -173,7 +173,6 @@ describe('DesignStep range', () => {
       stepIndex: STEP_INDEX.strength,
       design: {
         bands: 4,
-        latencyMs: 2.1,
         safetyGainDb: -3,
         maxBoostDb: 3,
         amount: 100,

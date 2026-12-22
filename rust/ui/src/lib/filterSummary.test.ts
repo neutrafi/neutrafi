@@ -10,7 +10,6 @@ describe('filterRows', () => {
       design: {
         ...(base.design as unknown as CorrectionDesign),
         bands: 12,
-        latencyMs: 2.06,
         safetyGainDb: -4.5,
       } as CorrectionDesign,
     }
@@ -19,7 +18,6 @@ describe('filterRows', () => {
       ['Strength', 'Normal'],
       ['Range', '20 Hz–10 kHz'],
       ['Bands', '12'],
-      ['Latency', '2.1 ms'],
       ['Safety gain', '−4.5 dB'],
     ])
   })

@@ -169,6 +169,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The notes on the Results step say in plain words how many spots are averaged and how left and right differ.
 - A measured spot no longer repeats that the microphone has no shared clock. Setup and Results name the timing in use.
 - The Advanced part of the strength step no longer shows a latency choice: only one option ever worked.
+- Calibrate and Listen no longer show a filter latency, which was always empty.
 
 ### Fixed
 

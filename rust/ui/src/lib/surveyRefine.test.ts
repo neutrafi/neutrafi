@@ -70,7 +70,6 @@ function savedProfile(): SavedRoomProfile {
     verifiedAt: 0,
     rmsDb: 1.4,
     rt60S: 0.31,
-    latencyMs: 2.1,
     safetyGainDb: -4.5,
     stale: false,
     profileId: PROFILE_ID,
