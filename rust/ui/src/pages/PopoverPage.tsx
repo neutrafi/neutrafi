@@ -7,8 +7,8 @@ import { CorrectionProvider, useCorrection, useCorrectionStage } from '@/hooks/u
 import { useMasterVolume } from '@/hooks/useMasterVolume'
 import { useSystemAudio } from '@/hooks/useSystemAudio'
 import { isTauri } from '@/lib/api'
-import { correctionStatus } from '@/lib/correctionStatus'
-import { litStages, SIGNAL_STAGES } from '@/lib/signalStages'
+import { switchStatus } from '@/lib/switchStatus'
+import { eqPlays, litStages, SIGNAL_STAGES } from '@/lib/signalStages'
 import { cn } from '@/lib/utils'
 import { AppWindowIcon, CloseIcon, SettingsIcon } from '@/popover/icons'
 import { hidePopover, onTrayEvent, openMain, TRAY_EVENTS } from '@/popover/trayApi'
@@ -19,17 +19,17 @@ import { PopoverTabs, type PopoverTab } from './popover/PopoverTabs'
 import { SoundTab } from './popover/SoundTab'
 
 /**
- * Header status word (S-HOME-MAC-POPOVER microcopy, GLOSSARY status words).
+ * Header status (S-HOME-MAC-POPOVER microcopy, GLOSSARY status words).
  * Clip (the output reached 0 dBFS in the last ~2 s) outranks bypass and live.
  */
 export function popoverStatus(
-  state: Parameters<typeof correctionStatus>[0],
+  state: Parameters<typeof switchStatus>[0],
   { outputMissing = false, starting = false, clipped = false } = {},
 ): { label: string; tone: StatusTone } {
   if (outputMissing) return { label: 'Output missing', tone: 'danger' }
   if (state.running && starting) return { label: 'Starting…', tone: 'measuring' }
   if (state.running && clipped) return { label: 'Clip', tone: 'danger' }
-  return correctionStatus(state)
+  return switchStatus(state)
 }
 
 /**
@@ -77,6 +77,8 @@ function PopoverRoot() {
       enabled={correction.snapshot?.settings.enabled ?? false}
       bypassed={correction.snapshot?.bypassed ?? false}
       eqHeard={correction.snapshot?.eqHeard}
+      correctionName={correction.snapshot?.correctionName}
+      eqPlays={correction.snapshot ? eqPlays(correction.snapshot) : false}
       error={correction.error}
       onEnabledChange={correction.setEnabled}
       onBypassChange={correction.setBypass}
@@ -94,7 +96,7 @@ const ICON_BUTTON =
  * tab, and the signal-path footer. The footer and header stay on every tab.
  */
 function PopoverPanel({ correction }: { correction: CorrectionSnapshot | null }) {
-  const { enabled, bypassed } = useCorrection()
+  const stage = useCorrection()
   const master = useMasterVolume()
   const audio = useSystemAudio()
   const apps = useAppsState()
@@ -105,8 +107,7 @@ function PopoverPanel({ correction }: { correction: CorrectionSnapshot | null })
   const running = audio.audio.running
   const status = popoverStatus(
     {
-      enabled,
-      bypassed,
+      ...stage,
       running,
       faulted: audio.audio.correctionFaulted === true,
       steppedAside: audio.audio.steppedAside === true,
@@ -138,7 +139,11 @@ function PopoverPanel({ correction }: { correction: CorrectionSnapshot | null })
         <div className="mt-[14px] flex h-6 shrink-0 items-center">
           <AppMark size={20} />
           <h1 className="nf-wordmark ml-2 text-[15px] leading-5">Neutrafi</h1>
-          <StatusBadge label={status.label} tone={status.tone} className="ml-auto" />
+          <StatusBadge
+            label={status.label}
+            tone={status.tone}
+            className="ml-auto min-w-0 max-w-[210px]"
+          />
           {/* Esc, a click outside or the tray icon hide the popover (HOM-18);
               this button serves keyboard and screen-reader users and shows when focused. */}
           <button

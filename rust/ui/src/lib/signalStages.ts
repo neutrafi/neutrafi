@@ -15,6 +15,11 @@ function appsActive(state: AppsState | null): boolean {
   return level || mute || ducking
 }
 
+/** Whether the EQ or the target changes the sound now. */
+export function eqPlays({ eqHeard, eqActive, targetActive }: CorrectionSnapshot): boolean {
+  return eqHeard && (eqActive || targetActive)
+}
+
 /**
  * The lit stages of the signal path, the same in the main window and the
  * popover. Nothing lights unless audio flows to an output; then Output lights,
@@ -30,9 +35,9 @@ export function litStages(
   lit.add('Output')
   if (appsActive(apps)) lit.add('Apps')
   if (!correction) return lit
-  const { settings, bypassed, stageCount, eqHeard, eqActive, targetActive, headroomDb } = correction
+  const { settings, bypassed, stageCount, headroomDb } = correction
   if (settings.enabled && !bypassed && stageCount > 0) lit.add('Correction')
-  if (eqHeard && (eqActive || targetActive)) lit.add('EQ')
+  if (eqPlays(correction)) lit.add('EQ')
   if (headroomDb <= -0.05) lit.add('Safety')
   return lit
 }

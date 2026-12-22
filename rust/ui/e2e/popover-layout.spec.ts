@@ -173,18 +173,18 @@ const MUTED = { muted: true }
 const REASON = { adjustable: false, path: 'software' }
 
 const STATES: Record<string, Answers> = {
-  'audio running, correction on': { audio: LIVE },
+  'audio running, Neutrafi on': { audio: LIVE },
   'audio running, room measured': { audio: LIVE, roomMeasured: true },
-  'correction off': { audio: LIVE, correction: { enabled: false } },
-  'correction on, audio not running': {},
-  'correction on, start failed': { fail: { start_audio: START_ERROR } },
+  'Neutrafi off': { audio: LIVE, correction: { enabled: false } },
+  'Neutrafi on, audio not running': {},
+  'Neutrafi on, start failed': { fail: { start_audio: START_ERROR } },
   'correction stopped after an error': { audio: { ...LIVE, correctionFaulted: true } },
   bypassed: { audio: LIVE, correction: { bypassed: true } },
   'direct to device': { audio: { steppedAside: true }, correction: { enabled: false } },
   muted: { audio: LIVE, volume: MUTED },
   'muted, audio not running': { volume: MUTED },
   'muted, room measured': { audio: LIVE, volume: MUTED, roomMeasured: true },
-  'muted, correction off': { audio: LIVE, volume: MUTED, correction: { enabled: false } },
+  'muted, Neutrafi off': { audio: LIVE, volume: MUTED, correction: { enabled: false } },
   'muted, no volume control': { volume: { ...MUTED, ...REASON } },
   'muted, correction stopped, long names': {
     audio: { ...LIVE, correctionFaulted: true },
@@ -221,7 +221,7 @@ for (const size of SIZES) {
     }
 
     test('Sound tab: the everyday states need no scrolling', async ({ page }) => {
-      for (const name of ['audio running, correction on', 'correction off', 'muted']) {
+      for (const name of ['audio running, Neutrafi on', 'Neutrafi off', 'muted']) {
         await open(page, STATES[name])
         await expect(page.getByRole('button', { name: 'Measure' })).toBeInViewport({ ratio: 1 })
       }

@@ -20,11 +20,11 @@ pub fn get_correction(
 /// The main switch. It rules the correction, the target and the EQ on every
 /// profile, and only the user changes it.
 #[tauri::command]
-pub fn correction_set_enabled(
+pub fn neutrafi_set_enabled(
     enabled: bool,
     app: AppHandle,
 ) -> Result<CorrectionSnapshot, CommandError> {
-    set_correction_enabled(&app, enabled).map_err(CommandError::internal)
+    set_neutrafi_enabled(&app, enabled).map_err(CommandError::internal)
 }
 
 /// Play the unsaved design of the Listen step in place of the active
@@ -319,12 +319,9 @@ fn change_sound(
     output_sounds(app)
 }
 
-/// Turn the Correction stage on or off and notify listeners, the same state
-/// change as the tray's Correction item and the plugin IPC disable action.
-pub fn set_correction_enabled(
-    app: &AppHandle,
-    enabled: bool,
-) -> Result<CorrectionSnapshot, String> {
+/// Turn the main switch on or off and notify listeners. The windows, the tray
+/// item, the command line and the shortcuts all come here.
+pub fn set_neutrafi_enabled(app: &AppHandle, enabled: bool) -> Result<CorrectionSnapshot, String> {
     let state = app.state::<AppState>();
     let snapshot = {
         let mut control = state

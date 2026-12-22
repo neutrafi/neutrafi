@@ -20,7 +20,7 @@
 //! loudness, so an A/B comparison is about the correction and not about a level
 //! jump. The stage only rules its own filters: the desktop chain (`nf-live`)
 //! also takes the EQ out during a bypass and plays the untouched input while
-//! Correction is off.
+//! Neutrafi is off.
 //!
 //! Bypass transitions are ramped over [`BYPASS_CROSSFADE_MS`] instead of
 //! switching abruptly; the cascade keeps running during bypass so un-bypassing

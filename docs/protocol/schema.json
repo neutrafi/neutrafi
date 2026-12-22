@@ -757,13 +757,21 @@
         "mute": {
           "type": "boolean"
         },
-        "correctionEnabled": {
+        "neutrafiEnabled": {
           "type": "boolean"
         },
         "bypassed": {
           "type": "boolean"
         },
         "processing": {
+          "type": "boolean"
+        },
+        "correctionName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "eqHeard": {
           "type": "boolean"
         },
         "activeProfileId": {
@@ -844,8 +852,9 @@
         "seq",
         "volume",
         "mute",
-        "correctionEnabled",
+        "neutrafiEnabled",
         "bypassed",
+        "eqHeard",
         "profiles",
         "headroomDb"
       ]
@@ -876,7 +885,7 @@
         "mute"
       ]
     },
-    "setCorrection": {
+    "setNeutrafi": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -1698,7 +1707,7 @@
         }
       }
     },
-    "message_set_correction": {
+    "message_set_neutrafi": {
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -1719,10 +1728,10 @@
           "$ref": "#/$defs/messageId"
         },
         "type": {
-          "const": "set_correction"
+          "const": "set_neutrafi"
         },
         "payload": {
-          "$ref": "#/$defs/setCorrection"
+          "$ref": "#/$defs/setNeutrafi"
         }
       }
     },
@@ -2351,7 +2360,7 @@
       "$ref": "#/$defs/message_set_mute"
     },
     {
-      "$ref": "#/$defs/message_set_correction"
+      "$ref": "#/$defs/message_set_neutrafi"
     },
     {
       "$ref": "#/$defs/message_bypass_hold"

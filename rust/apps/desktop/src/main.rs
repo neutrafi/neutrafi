@@ -358,7 +358,7 @@ fn run_gui(hidden: bool) {
             target_sample,
             headphone_import_text,
             correction_commands::get_correction,
-            correction_commands::correction_set_enabled,
+            correction_commands::neutrafi_set_enabled,
             correction_commands::correction_set_preview,
             correction_commands::correction_set_bypass,
             correction_commands::correction_set_compare_offset,

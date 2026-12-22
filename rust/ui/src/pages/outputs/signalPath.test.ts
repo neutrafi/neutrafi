@@ -55,7 +55,7 @@ describe('signal path steps', () => {
     expect(steps.map((entry) => entry.id)).toEqual([
       'source',
       'mixer',
-      'correction',
+      'neutrafi',
       'volume',
       'output',
     ])
@@ -107,29 +107,29 @@ describe('signal path steps', () => {
     })
   })
 
-  it('reports Correction on with its filter count and headroom, and flags the edge', () => {
+  it('reports Neutrafi on with its filter count and headroom, and flags the edge', () => {
     const steps = signalSteps({ device, format, correction: correction(true), volume: null })
-    const stage = step(steps, 'correction')
+    const stage = step(steps, 'neutrafi')
     expect(stage.value).toBe('On')
     expect(stage.line).toBe('9 filters · −4.0 dB headroom')
     expect(stage.changesSamples).toBe(true)
   })
 
-  it('reports Correction off as untouched sound', () => {
+  it('reports Neutrafi off as untouched sound', () => {
     const steps = signalSteps({ device, format, correction: correction(false), volume: null })
-    const stage = step(steps, 'correction')
+    const stage = step(steps, 'neutrafi')
     expect(stage.value).toBe('Off')
     expect(stage.line).toBe('Sound is not changed.')
     expect(stage.changesSamples).toBe(false)
   })
 
-  it('does not claim Correction while nothing processes the sound', () => {
+  it('does not say On while nothing processes the sound', () => {
     const inputs = { device, format, correction: correction(true), volume: null }
-    expect(step(signalSteps({ ...inputs, running: false }), 'correction')).toMatchObject({
+    expect(step(signalSteps({ ...inputs, running: false }), 'neutrafi')).toMatchObject({
       value: 'Not running',
       changesSamples: false,
     })
-    expect(step(signalSteps({ ...inputs, faulted: true }), 'correction')).toMatchObject({
+    expect(step(signalSteps({ ...inputs, faulted: true }), 'neutrafi')).toMatchObject({
       value: 'Stopped',
       changesSamples: false,
     })
@@ -154,7 +154,7 @@ describe('signal path steps', () => {
         running,
         volume: null,
       })
-      const { value, line: text, changesSamples } = step(steps, 'correction')
+      const { value, line: text, changesSamples } = step(steps, 'neutrafi')
       return [value, text, changesSamples]
     }
     expect(line({ eqActive: true })).toEqual(['On', '9 filters · your EQ · −4.0 dB headroom', true])
@@ -178,7 +178,7 @@ describe('signal path steps', () => {
   it('says Unknown for the source rate and for anything not yet read', () => {
     const steps = signalSteps({ device, format: null, correction: null, volume: null })
     expect(step(steps, 'source').value).toBe('Unknown')
-    expect(step(steps, 'correction').value).toBe('Unknown')
+    expect(step(steps, 'neutrafi').value).toBe('Unknown')
     expect(step(steps, 'volume').value).toBe('Unknown')
     expect(step(steps, 'output').value).toBe('48.0 kHz · Unknown')
     expect(step(steps, 'output').line).toContain('Buffer: Unknown.')

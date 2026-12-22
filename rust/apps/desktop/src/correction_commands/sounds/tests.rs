@@ -369,6 +369,7 @@ fn a_correction_that_cannot_be_read_is_left_out_and_says_why() {
     let snapshot = rig.control.snapshot();
     assert_eq!(snapshot.stage_count, 0);
     assert!(snapshot.correction_error.is_some());
+    assert_eq!(snapshot.status(true, false, false), "On · EQ only");
     assert_eq!(rig.control.eq(), &eq(-6.0), "the EQ still plays");
     assert_eq!(rig.published().as_deref(), Some("flat"));
     let sound = rig.control.sound_of(HEADPHONES);
@@ -398,6 +399,50 @@ fn a_changed_profile_is_heard_only_where_it_plays() {
     assert_eq!(rig.control.snapshot().stage_count, 1);
     assert!(rig.control.profile_changed(&room("den")).expect("plays"));
     assert_eq!(rig.control.snapshot().stage_count, 2);
+}
+
+#[test]
+fn the_status_names_what_is_in_the_sound() {
+    let mut rig = Rig::new("status");
+    rig.profiles.save(&headphones()).expect("save");
+    let control = &mut rig.control;
+    let status = |control: &CorrectionControl| control.snapshot().status(true, false, false);
+    assert_eq!(status(control), "On · Nothing to change");
+    control.set_eq_of(SPEAKERS, eq(-6.0));
+    assert_eq!(status(control), "On · EQ only");
+    control.set_correction(SPEAKERS, &room("den")).expect("den");
+    let name = room("den").name;
+    assert_eq!(status(control), format!("On · {name}"));
+
+    // A comparison leaves the EQ on, a bypass does not.
+    control.set_compare(true);
+    assert_eq!(status(control), "Bypassed · EQ only");
+    control.set_bypass(true);
+    assert_eq!(status(control), "Bypassed · Original sound");
+    control.set_bypass(false);
+
+    // Another output names its own correction, and a design is not the profile.
+    control
+        .set_correction(HEADPHONES, &headphones())
+        .expect("on");
+    let other = control.snapshot_of(HEADPHONES).correction_name;
+    assert_eq!(other, Some(headphones().name));
+    let design = control.snapshot().settings;
+    let preview = control.set_preview(Some(design)).expect("preview");
+    assert_eq!(preview.status(true, false, false), "On · Room correction");
+    control.set_preview(None).expect("profile");
+
+    let mut renamed = room("den");
+    renamed.name = "Attic".to_string();
+    assert!(control.profile_changed(&renamed).expect("plays"));
+    assert_eq!(status(control), "On · Attic");
+
+    let on = control.snapshot();
+    assert_eq!(on.status(false, false, false), "Not running");
+    assert_eq!(on.status(true, true, false), "Stopped");
+    let off = control.set_enabled(false).expect("off");
+    assert_eq!(off.status(true, false, false), "Off · Original sound");
+    assert_eq!(off.status(false, false, true), "Direct to device");
 }
 
 #[test]

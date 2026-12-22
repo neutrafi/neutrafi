@@ -102,8 +102,8 @@ describe('App', () => {
   it('opens with the switch on, claims nothing and starts no audio by itself', async () => {
     const start = vi.spyOn(api, 'startAudio')
     render(<App />)
-    await waitFor(() => expect(screen.getByTestId('correction-switch')).toBeChecked())
-    expect(screen.getByTestId('correction-status')).toHaveTextContent('Not running')
+    await waitFor(() => expect(screen.getByTestId('main-switch')).toBeChecked())
+    expect(screen.getByTestId('switch-status')).toHaveTextContent('Not running')
     expect(start).not.toHaveBeenCalled()
     start.mockRestore()
   })
@@ -111,7 +111,7 @@ describe('App', () => {
   it('keeps the switch as the user left it when the profile changes', async () => {
     const user = userEvent.setup()
     render(<App />)
-    const toggle = await screen.findByTestId('correction-switch')
+    const toggle = await screen.findByTestId('main-switch')
     await waitFor(() => expect(toggle).toBeChecked())
     const choose = async (from: RegExp, to: RegExp) => {
       await user.click(screen.getAllByRole('button', { name: from })[0])
@@ -165,38 +165,38 @@ describe('App', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it('only shows Correction on while the system-audio path runs', async () => {
+  it('says On only while the system-audio path runs', async () => {
     render(<App />)
     await waitFor(() => expect(screen.getByTestId('status-badge')).toHaveTextContent('Not running'))
     fireEvent.click(screen.getByTestId('audio-start'))
     await waitFor(() =>
-      expect(screen.getByTestId('status-badge')).toHaveTextContent('Correction on'),
+      expect(screen.getByTestId('status-badge')).toHaveTextContent('On · Studio room'),
     )
     expect(screen.getByTestId('status-badge')).toHaveAttribute('data-tone', 'live')
   })
 
-  it('bypassing from the Home surface never turns Correction off', async () => {
+  it('bypassing from the Home surface never turns Neutrafi off', async () => {
     render(<App />)
     await waitFor(() => expect(screen.getByTestId('status-badge')).toHaveTextContent('Not running'))
     fireEvent.click(screen.getByTestId('audio-start'))
     await waitFor(() =>
-      expect(screen.getByTestId('correction-status')).toHaveTextContent(/^Correction on · /),
+      expect(screen.getByTestId('switch-status')).toHaveTextContent('On · Studio room'),
     )
-    const switchControl = await screen.findByRole('switch', { name: 'Correction' })
+    const switchControl = await screen.findByRole('switch', { name: 'Neutrafi' })
     expect(switchControl).toBeChecked()
     const bypass = screen.getByTestId('bypass-button')
     fireEvent.pointerDown(bypass)
-    expect(screen.getByTestId('status-badge')).toHaveTextContent('Bypassed')
-    expect(screen.getByTestId('correction-status')).toHaveTextContent('Bypassed')
+    expect(screen.getByTestId('status-badge')).toHaveTextContent('Bypassed · Original sound')
+    expect(screen.getByTestId('switch-status')).toHaveTextContent('Bypassed · Original sound')
     fireEvent.pointerUp(bypass)
     expect(switchControl).toBeChecked()
-    expect(screen.getByTestId('correction-status')).toHaveTextContent(/^Correction on · /)
+    expect(screen.getByTestId('switch-status')).toHaveTextContent('On · Studio room')
   })
 
-  it('runs Correction on Linux: the switch is live and states no unavailable reason', async () => {
+  it('runs on Linux: the switch is live and states no unavailable reason', async () => {
     window.history.replaceState({}, '', '/?platform=linux')
     render(<App />)
-    const toggle = await screen.findByRole('switch', { name: 'Correction' })
+    const toggle = await screen.findByRole('switch', { name: 'Neutrafi' })
     await waitFor(() => expect(toggle).toBeEnabled())
     expect(
       screen.queryByText('Live correction needs macOS 14.2 or newer, or PipeWire on Linux.'),

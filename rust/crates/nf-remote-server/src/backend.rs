@@ -27,15 +27,15 @@ pub trait RemoteBackend: Send + Sync + 'static {
     /// Apply mute without touching volume.
     fn set_mute(&self, mute: bool) -> Result<(), BackendError>;
 
-    /// Apply the Correction switch without touching bypass.
-    fn set_correction(&self, enabled: bool) -> Result<(), BackendError>;
+    /// Turn the main switch on or off without touching bypass.
+    fn set_neutrafi(&self, enabled: bool) -> Result<(), BackendError>;
 
-    /// Momentary bypass. Must never clear the user's Correction switch.
+    /// Momentary bypass. Must never turn the main switch off.
     /// `true` when this call started the bypass, so it must end with the phone
     /// that asked; `false` when nothing changed.
     fn bypass_hold(&self) -> Result<bool, BackendError>;
 
-    /// End a momentary bypass without enabling Correction that was off.
+    /// End a momentary bypass without turning on a main switch that was off.
     fn bypass_release(&self) -> Result<(), BackendError>;
 
     /// Activate an existing profile atomically.

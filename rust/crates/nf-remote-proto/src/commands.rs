@@ -26,11 +26,11 @@ pub struct SetMute {
     pub mute: bool,
 }
 
-/// `set_correction`.
+/// `set_neutrafi`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SetCorrection {
-    /// Desired Correction switch state.
+pub struct SetNeutrafi {
+    /// Desired state of the main switch.
     pub enabled: bool,
 }
 

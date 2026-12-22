@@ -20,7 +20,7 @@ const mockApp = {
   clearNotice: jest.fn(),
   setVolume: jest.fn(),
   setMute: jest.fn(),
-  setCorrection: jest.fn(),
+  setNeutrafi: jest.fn(),
   bypassHold: jest.fn(),
   bypassRelease: jest.fn(),
   switchProfile: jest.fn(),
@@ -39,8 +39,10 @@ const CONNECTED: State = {
   seq: 1,
   volume: 0.5,
   mute: false,
-  correctionEnabled: true,
+  neutrafiEnabled: true,
   bypassed: false,
+  correctionName: 'Room',
+  eqHeard: false,
   activeProfileId: 'room',
   profiles: [],
   output: { deviceId: 'dac', name: 'USB DAC', sampleRateHz: 48_000, channels: 2 },
@@ -174,13 +176,13 @@ describe('HomeScreen', () => {
       nodes(root).find((node) => node.props.accessibilityLabel === label)
     expect(byLabel('Mute')?.props.accessibilityState).toMatchObject({ disabled: true })
     expect(byLabel('Volume')?.props.accessibilityState).toMatchObject({ disabled: true })
-    expect(byLabel('Correction')?.props.accessibilityState).toMatchObject({ disabled: true })
+    expect(byLabel('Neutrafi')?.props.accessibilityState).toMatchObject({ disabled: true })
     expect(byLabel('Output USB DAC. Change output.')?.props.accessibilityState).toMatchObject({
       disabled: true,
     })
 
-    fire(root, 'Hold to bypass correction', 'onPressIn')
-    fire(root, 'Hold to bypass correction', 'onPressOut')
+    fire(root, 'Hold to bypass Neutrafi', 'onPressIn')
+    fire(root, 'Hold to bypass Neutrafi', 'onPressOut')
     expect(mockApp.bypassHold).not.toHaveBeenCalled()
     expect(mockApp.bypassRelease).not.toHaveBeenCalled()
 
@@ -217,9 +219,9 @@ describe('HomeScreen', () => {
     fire(root, 'Mute')
     expect(mockApp.setMute).toHaveBeenCalledWith(true)
 
-    fire(root, 'Hold to bypass correction', 'onPressIn')
+    fire(root, 'Hold to bypass Neutrafi', 'onPressIn')
     expect(mockApp.bypassHold).toHaveBeenCalledTimes(1)
-    fire(root, 'Hold to bypass correction', 'onPressOut')
+    fire(root, 'Hold to bypass Neutrafi', 'onPressOut')
     expect(mockApp.bypassRelease).toHaveBeenCalledTimes(1)
 
     fire(root, 'Open')
@@ -243,29 +245,27 @@ describe('HomeScreen', () => {
     expect(text(root)).toContain('44.1 kHz')
   })
 
-  it('says what Correction does to the sound now', () => {
+  it('says what Neutrafi does to the sound now', () => {
     mockApp.phase = 'ready'
     mockApp.connection = 'connected'
-    const shown = (state: Partial<State>, kind?: string) => {
+    const shown = (state: Partial<State>) => {
       mockApp.snapshot = { ...CONNECTED, ...state }
-      mockApp.activeProfile = kind ? { id: 'room', name: 'Room', kind } : null
       const root = mount()
       const all = text(root)
       act(() => root.unmount())
       return all
     }
-    expect(shown({ processing: false }, 'speaker')).toContain('Not running')
-    expect(shown({ processing: false }, 'speaker')).not.toContain('Correction on ')
-    expect(shown({ processing: true }, 'speaker')).toContain('Correction on · speaker & room')
-    expect(shown({}, 'headphone')).toContain('Correction on · headphone')
-    expect(shown({ processing: true })).not.toContain('Correction on · speaker & room')
-    expect(shown({ bypassed: true }, 'speaker')).toContain('Bypassed · original sound')
-    expect(shown({ correctionEnabled: false }, 'speaker')).toContain(
-      'Correction off · original sound',
-    )
+    expect(shown({ processing: false })).toContain('Not running')
+    expect(shown({ processing: false })).not.toContain('On · ')
+    expect(shown({ processing: true })).toContain('On · Room')
+    expect(shown({ correctionName: undefined, eqHeard: true })).toContain('On · EQ only')
+    expect(shown({ correctionName: undefined })).toContain('On · Nothing to change')
+    expect(shown({ bypassed: true })).toContain('Bypassed · Original sound')
+    expect(shown({ bypassed: true, eqHeard: true })).toContain('Bypassed · EQ only')
+    expect(shown({ neutrafiEnabled: false })).toContain('Off · Original sound')
   })
 
-  it('gives the reason the desktop names when Correction cannot run', () => {
+  it('gives the reason the desktop names when the sound cannot be corrected', () => {
     mockApp.phase = 'ready'
     mockApp.connection = 'connected'
     mockApp.activeProfile = { id: 'room', name: 'Room', kind: 'speaker' }
@@ -292,11 +292,11 @@ describe('HomeScreen', () => {
       effectMessage: missing,
     })
     expect(faulted.split(missing)).toHaveLength(2)
-    expect(faulted).not.toContain('Correction on ')
+    expect(faulted).not.toContain('On · ')
 
     const ready = 'Ready. Correction starts with the next sound.'
     const waiting = shown({ processing: true, effectState: 'ready', effectMessage: ready })
-    expect(waiting).toContain('Correction on · speaker & room')
+    expect(waiting).toContain('On · Room')
     expect(waiting).toContain(ready)
 
     const preview = 'Preview only — start system audio to apply EQ to playback.'
@@ -315,14 +315,14 @@ describe('HomeScreen', () => {
       mockApp.snapshot = { ...CONNECTED, bypassed }
       act(() => root.render(screen()))
     }
-    fire(root, 'Hold to bypass correction', 'onPressIn')
+    fire(root, 'Hold to bypass Neutrafi', 'onPressIn')
     show(true)
     jest.advanceTimersByTime(700)
-    fire(root, 'Hold to bypass correction', 'onPressOut')
+    fire(root, 'Hold to bypass Neutrafi', 'onPressOut')
     expect(mockApp.bypassRelease).not.toHaveBeenCalled()
     show(false)
 
-    fire(root, 'Hold to bypass correction', 'onPressIn')
+    fire(root, 'Hold to bypass Neutrafi', 'onPressIn')
     expect(mockApp.bypassHold).toHaveBeenCalledTimes(2)
     jest.useRealTimers()
     act(() => root.unmount())
@@ -333,7 +333,7 @@ describe('HomeScreen', () => {
     mockApp.connection = 'connected'
     mockApp.snapshot = { ...CONNECTED, bypassed: true }
     const root = mount()
-    fire(root, 'Hold to bypass correction', 'onAccessibilityAction')
+    fire(root, 'Hold to bypass Neutrafi', 'onAccessibilityAction')
     expect(mockApp.bypassRelease).toHaveBeenCalledTimes(1)
     expect(mockApp.bypassHold).not.toHaveBeenCalled()
     act(() => root.unmount())

@@ -221,7 +221,7 @@ a panic counts one caught from the processor. There is no overload count:
 PipeWire's stream API exposes no xrun or processor-overload count to a stream.
 
 Measured in the desktop app on a private PipeWire 1.6.12 (2026-12-22): idle,
-start, stop, output switches, Correction on and off, and PulseAudio clients
+start, stop, output switches, Neutrafi on and off, and PulseAudio clients
 joining and leaving count nothing. One underrun counts when the graph quantum
 grows while a native PipeWire client that does not set `RT_PROCESS` plays, such
 as `pw-play` or `ffplay`. Such a client runs one cycle late, so in the first

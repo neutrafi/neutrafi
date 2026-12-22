@@ -103,7 +103,7 @@ omit `id`.
 
 | Query | `data` shape |
 |---|---|
-| `status` | `{ "version": string, "output": { "id": string, "name": string } \| null, "volume": { "level": number (0..1), "percent": number (0..100), "path": string }, "mute": boolean, "outputsError": string \| null, "correction": { "enabled": boolean, "bypassed": boolean }, "activeProfile": { "id": string, "name": string } \| null, "engine": { "running": boolean, "sampleRate": number, "bufferFrames": number, "starting": boolean, "startError": string \| null, "message": string } }`. When the outputs cannot be read, `outputsError` says why and `output`, `volume` and `mute` are `null` |
+| `status` | `{ "version": string, "output": { "id": string, "name": string } \| null, "volume": { "level": number (0..1), "percent": number (0..100), "path": string }, "mute": boolean, "outputsError": string \| null, "neutrafi": { "enabled": boolean, "bypassed": boolean, "status": string }, "activeProfile": { "id": string, "name": string } \| null, "engine": { "running": boolean, "sampleRate": number, "bufferFrames": number, "starting": boolean, "startError": string \| null, "message": string } }`. When the outputs cannot be read, `outputsError` says why and `output`, `volume` and `mute` are `null`. `neutrafi` is the main switch; its `status` is the text that every view shows, such as `On · Studio room` |
 | `output.list` | `{ "activeId": string \| null, "outputs": [{ "id": string, "name": string, "active": boolean }] }` — connected output devices in backend listing order |
 | `profile.list` | `{ "profiles": [{ "id": string, "name": string, "kind": string, "meta": string }], "activeId": string \| null }` |
 | `app.list` | `{ "apps": [{ "id": string, "name": string, "level": number (0..maxLevel), "muted": boolean, "status": string }], "perAppVolume": boolean, "perAppMute": boolean, "detail": string \| null }` |
@@ -129,9 +129,9 @@ stable id used by the CLI and by system-wide shortcuts.
 | `mute.on` | none | same |
 | `mute.off` | none | same |
 | `mute.toggle` | none | same |
-| `correction.on` | none | `{ "enabled": boolean, "bypassed": boolean, "running": boolean }`; `running` says whether system audio passes through Neutrafi |
-| `correction.off` | none | same |
-| `correction.toggle` | none | same |
+| `neutrafi.on` | none | `{ "enabled": boolean, "bypassed": boolean, "status": string, "running": boolean }`; `running` says whether system audio passes through Neutrafi |
+| `neutrafi.off` | none | same |
+| `neutrafi.toggle` | none | same |
 | `profile.use` | `target`: Profile name or id | `{ "profile": { "id", "name" } }` |
 | `app.volume` | `app`: app name or identifier, `percent`: 0–200 (clamped to the platform maximum) | `{ "app": { "id", "name", "level", "muted" }, "note": string \| null }`; `note` says why the saved change is not heard now |
 | `app.mute.on` | `app`: app name or identifier | same |
@@ -157,14 +157,15 @@ control reply comes after the person has answered, just before the app exits.
 The actions call the same shared desktop functions as the matching Tauri
 commands. Output switches emit the existing device and profile events; volume
 and mute changes emit `volume://changed` and poke the volume display;
-Correction changes emit `correction://changed`; Profile activation emits
+changes of the switch emit `correction://changed`; Profile activation emits
 `correction://changed` and `profile://changed` and refreshes the tray.
 
-The Correction switch is the main switch: off also takes the EQ out of the
-sound, and `profile.use` never changes it.
+`neutrafi.on` and `neutrafi.off` set the main switch, named Neutrafi. Off takes
+the correction, the target and the EQ out of the sound. `profile.use` never
+changes the switch.
 
-Where live Correction is available, turning it on also starts system audio when
-it is idle, as the tray item does. A refused start replies with `audio.start`.
+Where Neutrafi can process system audio, `neutrafi.on` also starts it when it is
+idle, as the tray item does. A refused start replies with `audio.start`.
 
 ---
 
@@ -219,7 +220,7 @@ same `apps.per_app_unsupported` error as the UI.
 {"type":"action","id":"1","action":{"name":"volume.up","step":5}}
 {"type":"result","id":"1","ok":true,"data":{"level":0.55,"muted":false,"path":"software","deviceName":"Desk Speakers"}}
 {"type":"query","id":"2","query":"status"}
-{"type":"result","id":"2","ok":true,"data":{"version":"0.1.0","output":{"id":"usb-dac","name":"Desk DAC"},"volume":{"level":0.55,"percent":55,"path":"software"},"mute":false,"correction":{"enabled":true,"bypassed":false},"activeProfile":{"id":"studio-room","name":"Studio room"},"engine":{"running":true,"sampleRate":48000.0,"bufferFrames":512,"message":"System audio is routed through Neutrafi."}}}
+{"type":"result","id":"2","ok":true,"data":{"version":"0.1.0","output":{"id":"usb-dac","name":"Desk DAC"},"volume":{"level":0.55,"percent":55,"path":"software"},"mute":false,"neutrafi":{"enabled":true,"bypassed":false,"status":"On · Studio room"},"activeProfile":{"id":"studio-room","name":"Studio room"},"engine":{"running":true,"sampleRate":48000.0,"bufferFrames":512,"message":"System audio is routed through Neutrafi."}}}
 ```
 
 ## 8. Compatibility and privacy

@@ -104,7 +104,7 @@ pub struct OutputsConfig {
     pub fallback: FallbackPolicy,
     pub priority: Vec<PriorityOutput>,
     pub return_when_reappears: bool,
-    /// macOS: with Correction off, step aside so apps reach the output directly.
+    /// macOS: with Neutrafi off, step aside so apps reach the output directly.
     pub bit_perfect_when_off: bool,
 }
 

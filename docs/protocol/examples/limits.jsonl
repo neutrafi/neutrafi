@@ -129,6 +129,10 @@
 {"file":"state.json","path":["payload","survey","pointIndex"],"value":10,"beyondSchema":true,"ok":false}
 {"file":"state.json","path":["payload","processing"],"value":false,"ok":true}
 {"file":"state.json","path":["payload","processing"],"value":"yes","ok":false}
+{"file":"state.json","path":["payload","correctionName"],"repeat":["é",80],"ok":true}
+{"file":"state.json","path":["payload","correctionName"],"repeat":["é",81],"ok":false}
+{"file":"state.json","path":["payload","correctionName"],"value":"","ok":false}
+{"file":"state.json","path":["payload","eqHeard"],"value":"yes","ok":false}
 {"file":"state.json","path":["payload","updatedAt"],"value":null,"ok":true}
 {"file":"state.json","path":["payload","updatedAt"],"repeat":["1",41],"ok":false}
 {"file":"state.json","path":["payload","effectState"],"value":"not_set_up","ok":true}

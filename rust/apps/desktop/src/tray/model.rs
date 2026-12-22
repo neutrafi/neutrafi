@@ -12,7 +12,7 @@ use crate::correction_commands::SWITCH_NAME;
 pub mod ids {
     pub const OPEN: &str = "open";
     pub const MUTE: &str = "mute";
-    pub const CORRECTION: &str = "correction";
+    pub const SWITCH: &str = "switch";
     pub const PROCESSING: &str = "processing";
     pub const BYPASS: &str = "bypass";
     pub const AB: &str = "ab";
@@ -59,8 +59,11 @@ pub struct TrayState {
     /// a backend error). A missing output is only reported when it was read.
     pub outputs_known: bool,
     pub mute: Mute,
-    pub correction_enabled: bool,
+    /// The main switch.
+    pub enabled: bool,
     pub bypassed: bool,
+    /// What the main switch does to the sound, in the words of the windows.
+    pub switch_status: String,
     /// The live system-audio tap runs.
     pub processing: bool,
     /// Live processing exists on this platform (macOS and Linux).
@@ -75,8 +78,6 @@ pub struct TrayState {
     pub volume_keys_blocked: bool,
     /// The output clipped within the last couple of seconds.
     pub clipping: bool,
-    /// Correction is off and Neutrafi is out of the audio path (macOS).
-    pub stepped_aside: bool,
     /// The effect is confirmed live on the active output (Windows checks its
     /// state file; other platforms follow `processing`).
     pub live: bool,
@@ -95,9 +96,9 @@ pub enum Status {
     NotRunning,
     Stopped,
     Clip,
-    CorrectionOff,
+    Off,
     Bypassed,
-    Live,
+    On,
 }
 
 /// The four menu-bar glyph states of design 28 (drawStatusCard).
@@ -114,17 +115,16 @@ pub enum Glyph {
 }
 
 impl Status {
-    /// Nothing audible from Neutrafi (no output, processing or Correction off)
-    /// dims the glyph; the old "output missing" dot maps here too.
+    /// Nothing audible from Neutrafi (no output, no processing or the switch
+    /// off) dims the glyph; the old "output missing" dot maps here too.
     pub fn glyph(self) -> Glyph {
         match self {
-            Status::OutputMissing
-            | Status::NotRunning
-            | Status::Stopped
-            | Status::CorrectionOff => Glyph::Off,
+            Status::OutputMissing | Status::NotRunning | Status::Stopped | Status::Off => {
+                Glyph::Off
+            }
             Status::Clip => Glyph::Clip,
             Status::Bypassed => Glyph::Bypass,
-            Status::Live => Glyph::Live,
+            Status::On => Glyph::Live,
         }
     }
 }
@@ -140,47 +140,44 @@ impl TrayState {
     }
 
     /// What the tray reports, in priority order: nothing reaches an output,
-    /// then Correction switched on without the live path running, then
-    /// clipping (it can happen with Correction on, off or bypassed), then
-    /// Correction off, bypass and live.
+    /// then Neutrafi switched on without the live path running, then clipping
+    /// (it can happen with Neutrafi on, off or bypassed), then the switch.
     pub fn status(&self) -> Status {
         if self.output_missing() {
             Status::OutputMissing
-        } else if self.correction_enabled && self.faulted {
+        } else if self.enabled && self.faulted {
             Status::Stopped
-        } else if self.correction_enabled && (!self.processing || !self.live) {
+        } else if self.enabled && (!self.processing || !self.live) {
             Status::NotRunning
         } else if self.clipping {
             Status::Clip
-        } else if !self.correction_enabled {
-            Status::CorrectionOff
+        } else if !self.enabled {
+            Status::Off
         } else if self.bypassed {
             Status::Bypassed
         } else {
-            Status::Live
+            Status::On
         }
     }
 
-    /// Tooltip line, e.g. "Neutrafi · Studio room · Live".
+    /// Tooltip line, e.g. "Neutrafi · On · Studio room".
     pub fn tooltip(&self) -> String {
         if let Some(message) = &self.effect_setup_message {
             return message.clone();
         }
-        let off = format!("{SWITCH_NAME} off");
-        let mut parts = vec!["Neutrafi"];
-        if let Some(profile) = self.active_name(&self.profiles, &self.active_profile) {
-            parts.push(profile);
-        }
-        parts.push(match self.status() {
+        let fault = match self.status() {
             Status::OutputMissing => "Output missing",
             Status::NotRunning => "Not running",
             Status::Stopped => "Stopped",
             Status::Clip => "Clipping",
-            Status::CorrectionOff if self.stepped_aside => "Direct to device",
-            Status::CorrectionOff => &off,
-            Status::Bypassed => "Bypassed",
-            Status::Live => "Live",
-        });
+            // These say themselves which correction plays, if one does.
+            Status::Off | Status::Bypassed | Status::On => {
+                return format!("{SWITCH_NAME} · {}", self.switch_status)
+            }
+        };
+        let mut parts = vec!["Neutrafi"];
+        parts.extend(self.active_name(&self.profiles, &self.active_profile));
+        parts.push(fault);
         parts.join(" · ")
     }
 
@@ -322,14 +319,14 @@ pub fn menu_entries(state: &TrayState) -> Vec<Entry> {
         state.processing,
         state.processing_supported,
     ));
-    entries.push(check(
-        ids::CORRECTION,
-        SWITCH_NAME,
-        state.correction_enabled,
+    let turn = if state.enabled { "off" } else { "on" };
+    entries.push(item(
+        ids::SWITCH,
+        &format!("Turn {SWITCH_NAME} {turn}"),
         true,
     ));
-    // A/B listening only means something while Correction is on (HOM-11).
-    let bypass_label = if state.correction_enabled {
+    // A/B listening only means something while Neutrafi is on (HOM-11).
+    let bypass_label = if state.enabled {
         "Bypass (latched)".to_string()
     } else {
         format!("Bypass (latched) — turn {SWITCH_NAME} on")
@@ -337,8 +334,8 @@ pub fn menu_entries(state: &TrayState) -> Vec<Entry> {
     entries.push(check(
         ids::BYPASS,
         &bypass_label,
-        state.correction_enabled && state.bypassed,
-        state.correction_enabled,
+        state.enabled && state.bypassed,
+        state.enabled,
     ));
     // OUT-19: only shown once the user paired two routes in Outputs.
     if let Some(target) = &state.ab_target {
@@ -366,7 +363,7 @@ pub enum Action<'a> {
     Target(&'a str),
     Output(&'a str),
     Mute,
-    Correction,
+    Switch,
     Processing,
     Bypass,
     SwitchAb,
@@ -390,7 +387,7 @@ pub fn parse_action(id: &str) -> Option<Action<'_>> {
     Some(match id {
         ids::OPEN => Action::Open,
         ids::MUTE => Action::Mute,
-        ids::CORRECTION => Action::Correction,
+        ids::SWITCH => Action::Switch,
         ids::PROCESSING => Action::Processing,
         ids::BYPASS => Action::Bypass,
         ids::AB => Action::SwitchAb,

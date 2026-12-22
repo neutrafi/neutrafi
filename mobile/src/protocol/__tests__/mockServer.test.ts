@@ -29,42 +29,42 @@ describe('MockServer', () => {
     expect(events.map((event) => event.type)).toEqual(['hello_ack', 'auth_ok', 'state'])
     const state = last(ofType(events, 'state')).payload
     expect(state.volume).toBe(68)
-    expect(state.correctionEnabled).toBe(true)
+    expect(state.neutrafiEnabled).toBe(true)
     expect(state.profiles.length).toBeGreaterThan(0)
   })
 
-  test('applies volume, mute and correction commands', async () => {
+  test('applies volume, mute and main switch commands', async () => {
     await server.connect({ demo: true })
     server.send(makeMessage('c-1', 'set_volume', { volume: 72.5 }))
     server.send(makeMessage('c-2', 'set_mute', { mute: true }))
-    server.send(makeMessage('c-3', 'set_correction', { enabled: false }))
+    server.send(makeMessage('c-3', 'set_neutrafi', { enabled: false }))
     const state: State = last(ofType(events, 'state')).payload
     expect(state.volume).toBe(72.5)
     expect(state.mute).toBe(true)
-    expect(state.correctionEnabled).toBe(false)
+    expect(state.neutrafiEnabled).toBe(false)
     expect(ofType(events, 'ack')).toHaveLength(3)
   })
 
-  test('hold-to-bypass never turns Correction off', async () => {
+  test('hold-to-bypass never turns Neutrafi off', async () => {
     await server.connect({ demo: true })
     server.send(makeMessage('c-1', 'bypass_hold', {}))
     let state: State = last(ofType(events, 'state')).payload
     expect(state.bypassed).toBe(true)
-    expect(state.correctionEnabled).toBe(true)
+    expect(state.neutrafiEnabled).toBe(true)
 
     server.send(makeMessage('c-2', 'bypass_release', {}))
     state = last(ofType(events, 'state')).payload
     expect(state.bypassed).toBe(false)
-    expect(state.correctionEnabled).toBe(true)
+    expect(state.neutrafiEnabled).toBe(true)
   })
 
-  test('a hold while Correction is off is a no-op', async () => {
+  test('a hold while Neutrafi is off is a no-op', async () => {
     await server.connect({ demo: true })
-    server.send(makeMessage('c-1', 'set_correction', { enabled: false }))
+    server.send(makeMessage('c-1', 'set_neutrafi', { enabled: false }))
     server.send(makeMessage('c-2', 'bypass_hold', {}))
     const state: State = last(ofType(events, 'state')).payload
     expect(state.bypassed).toBe(false)
-    expect(state.correctionEnabled).toBe(false)
+    expect(state.neutrafiEnabled).toBe(false)
   })
 
   test('switches outputs and rejects an unknown one', async () => {
@@ -84,8 +84,10 @@ describe('MockServer', () => {
     await server.connect({ demo: true })
     const play = (deviceId: string) => {
       server.send(makeMessage(`c-${deviceId}`, 'switch_output', { deviceId }))
-      const { profiles, activeProfileId } = last(ofType(events, 'state')).payload
-      return profiles.find((profile) => profile.id === activeProfileId)?.name
+      const state = last(ofType(events, 'state')).payload
+      const active = state.profiles.find((profile) => profile.id === state.activeProfileId)
+      expect(state.correctionName).toBe(active?.kind === 'none' ? undefined : active?.name)
+      return active?.name
     }
     expect(play('mock:headphones')).toBe('HD 600 (imported)')
     expect(play('mock:desk-speakers')).toBe('Flat')
@@ -98,7 +100,7 @@ describe('MockServer', () => {
     await server.connect({ demo: true })
     server.send(makeMessage('c-1', 'switch_profile', { profileId: 'prf_hd600' }))
     expect(last(ofType(events, 'state')).payload.activeProfileId).toBe('prf_hd600')
-    expect(last(ofType(events, 'state')).payload.correctionEnabled).toBe(true)
+    expect(last(ofType(events, 'state')).payload.neutrafiEnabled).toBe(true)
     server.send(makeMessage('c-2', 'switch_profile', { profileId: 'prf_missing' }))
     expect(last(ofType(events, 'error')).payload.code).toBe('not_available')
   })

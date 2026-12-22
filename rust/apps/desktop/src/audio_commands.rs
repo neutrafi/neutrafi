@@ -344,7 +344,7 @@ async fn start_live(
     if crate::bit_perfect::blocks_start(app).await {
         return Err(CommandError::new(
             STEPPED_ASIDE,
-            "Neutrafi is out of the audio path while Correction is off. Turn Correction on to start system audio.",
+            "Neutrafi is out of the audio path while it is off. Turn Neutrafi on to start system audio.",
         ));
     }
     let ended = {

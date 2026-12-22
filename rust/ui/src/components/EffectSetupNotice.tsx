@@ -3,7 +3,7 @@ import { AccessibleDialog } from '@/components/apps/AccessibleDialog'
 import { Button } from '@/components/ui/button'
 import { useSystemAudio } from '@/hooks/useSystemAudio'
 import * as api from '@/lib/api'
-import { needsSetup } from '@/lib/correctionStatus'
+import { needsSetup } from '@/lib/switchStatus'
 
 interface Outcome {
   tone: 'success' | 'cancelled' | 'error'

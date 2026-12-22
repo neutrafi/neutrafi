@@ -84,7 +84,7 @@ fn cases() -> Vec<Case> {
             control.set_eq(peak_eq(6.0));
             control.set_compare(true);
         }),
-        ("correction off", |control| {
+        ("neutrafi off", |control| {
             control.set_eq(peak_eq(6.0));
             control.set_enabled(false).expect("off");
         }),
@@ -181,9 +181,9 @@ pub(super) fn a_route_plays_alone_on_an_output_with_nothing_else_to_play() {
             })
     };
     assert!(rest(false, true) < 1e-6, "never used");
-    assert!(rest(false, false) < 1e-6, "never used, Correction off");
-    assert!(rest(true, false) < 1e-6, "Correction off");
-    assert!(rest(true, true) > 0.01, "the EQ plays with Correction on");
+    assert!(rest(false, false) < 1e-6, "never used, Neutrafi off");
+    assert!(rest(true, false) < 1e-6, "Neutrafi off");
+    assert!(rest(true, true) > 0.01, "the EQ plays with Neutrafi on");
 }
 
 #[test]

@@ -159,7 +159,7 @@ fn subscribe_pushes_status_changes_from_another_thread() {
     assert!(read_json_line(&mut reader).contains("\"type\":\"hello\""));
     assert!(read_json_line(&mut reader).contains("\"systemwideCorrectionActive\":true"));
 
-    // Change the live stage, as the UI Correction switch does.
+    // Change the live stage, as the main switch does.
     rig.control
         .lock()
         .expect("control")

@@ -74,7 +74,7 @@ const CLIENT_TYPES: readonly ClientMessage['type'][] = [
   'auth',
   'set_volume',
   'set_mute',
-  'set_correction',
+  'set_neutrafi',
   'bypass_hold',
   'bypass_release',
   'forget_device',

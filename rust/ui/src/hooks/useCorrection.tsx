@@ -16,11 +16,15 @@ export interface CorrectionContextValue {
   enabled: boolean
   bypassed: boolean
   latched: boolean
-  /** Whether the user's EQ is in the sound: Correction on, and no bypass that takes it out. */
+  /** Whether the user's EQ is in the sound: Neutrafi on, and no bypass that takes it out. */
   eqHeard: boolean
+  /** The correction that plays, for the status text; null without one. */
+  correctionName: string | null
+  /** Whether the EQ or the target changes the sound now. */
+  eqPlays: boolean
   /** Live whole-chain headroom (<= 0 dB), or null before the first snapshot. */
   headroomDb: number | null
-  /** Last Correction command or load error, shown beside the switch. */
+  /** Last command or load error, shown beside the switch. */
   error: string | null
   /** Resolves once the backend has the new state, or to false when it refused it. */
   setEnabled: (enabled: boolean) => Promise<boolean>
@@ -83,8 +87,8 @@ function isTextTarget(target: EventTarget | null): boolean {
 }
 
 /**
- * Correction is persistent; bypass is a temporary listening state that latches
- * after a 600 ms hold. A bypass NEVER turns Correction off.
+ * The main switch is persistent; bypass is a temporary listening state that latches
+ * after a 600 ms hold. A bypass NEVER turns Neutrafi off.
  *
  * `onBypassChange` publishes the hold-to-bypass state. A bypass takes out the
  * correction and the user's EQ, or with `keepEq` the correction only. The EQ
@@ -94,6 +98,8 @@ export function CorrectionProvider({
   enabled,
   bypassed: bypassedProp = false,
   eqHeard = enabled,
+  correctionName = null,
+  eqPlays = false,
   headroomDb = null,
   error = null,
   onEnabledChange,
@@ -103,6 +109,8 @@ export function CorrectionProvider({
   enabled: boolean
   bypassed?: boolean
   eqHeard?: boolean
+  correctionName?: string | null
+  eqPlays?: boolean
   headroomDb?: number | null
   error?: string | null
   /** May answer false, or a promise of it, when the change did not work. */
@@ -258,6 +266,8 @@ export function CorrectionProvider({
       bypassed,
       latched,
       eqHeard,
+      correctionName,
+      eqPlays,
       headroomDb,
       error,
       setEnabled,
@@ -272,6 +282,8 @@ export function CorrectionProvider({
       bypassed,
       latched,
       eqHeard,
+      correctionName,
+      eqPlays,
       headroomDb,
       error,
       setEnabled,
@@ -307,7 +319,7 @@ export function useCorrectionOnlyBypass(): void {
 /**
  * Backend controller for the dedicated Correction stage.
  *
- * It is deliberately separate from `useEq`: the Correction switch and the
+ * It is deliberately separate from `useEq`: the main switch and the
  * bypass silence the user's EQ in the chain, but never change its settings.
  */
 export function useCorrectionStage() {
@@ -390,7 +402,7 @@ export function useCorrectionStage() {
       }
       adopt(optimistic)
       try {
-        const next = await api.correctionSetEnabled(enabled)
+        const next = await api.neutrafiSetEnabled(enabled)
         if (request === generation.current) adopt(next)
         return true
       } catch (cause) {

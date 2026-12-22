@@ -55,13 +55,7 @@ fn mutating_commands_map_to_their_actions() {
             },
             Action::MuteToggle,
         ),
-        (
-            Command::Correction {
-                action: StateArg::Off,
-                json: false,
-            },
-            Action::CorrectionOff,
-        ),
+        (Command::Off { json: false }, Action::NeutrafiOff),
         (
             Command::Volume {
                 command: VolumeCommand::Set {

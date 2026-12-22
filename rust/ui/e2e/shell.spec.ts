@@ -53,7 +53,7 @@ test('volume knob supports keyboard and the editable readout', async ({ page }) 
   await expect(knob).toHaveAttribute('aria-valuenow', '42')
 })
 
-test('bypass keeps Correction on and shows the Bypassed badge', async ({ page }) => {
+test('bypass keeps Neutrafi on and shows the Bypassed badge', async ({ page }) => {
   // Freeze timers while the pointer is held so a slow assertion under parallel
   // load cannot cross the 600 ms latch threshold and turn the hold into a latch.
   await page.clock.install()
@@ -62,7 +62,7 @@ test('bypass keeps Correction on and shows the Bypassed badge', async ({ page })
   await page.clock.pauseAt(new Date(Date.now() + 1_000))
   await page.getByTestId('audio-start').click()
   await expect(page.getByTestId('audio-start')).toHaveCount(0)
-  const switchControl = page.getByRole('switch', { name: 'Correction' })
+  const switchControl = page.getByRole('switch', { name: 'Neutrafi' })
   await expect(switchControl).toBeChecked()
 
   const bypass = page.getByTestId('bypass-button')
@@ -71,7 +71,7 @@ test('bypass keeps Correction on and shows the Bypassed badge', async ({ page })
   await expect(page.getByTestId('status-badge')).toContainText('Bypassed')
   await expect(switchControl).toBeChecked()
   await page.mouse.up()
-  await expect(page.getByTestId('status-badge')).toContainText('Correction on')
+  await expect(page.getByTestId('status-badge')).toContainText('On · Studio room')
   await expect(switchControl).toBeChecked()
 })
 
@@ -82,13 +82,13 @@ test('Space holds a momentary bypass and latches after 600 ms', async ({ page })
   // the assertion time between down/up cannot itself trip the latch.
   await page.keyboard.down('Space')
   await page.keyboard.up('Space')
-  await expect(page.getByTestId('status-badge')).toContainText('Correction on')
+  await expect(page.getByTestId('status-badge')).toContainText('On · Studio room')
 
   await page.keyboard.down('Space')
   await page.waitForTimeout(700)
   await expect(page.getByTestId('status-badge')).toContainText('Bypassed')
-  await expect(page.getByTestId('correction-status')).toContainText('Bypassed')
-  await expect(page.getByRole('switch', { name: 'Correction' })).toBeChecked()
+  await expect(page.getByTestId('switch-status')).toContainText('Bypassed')
+  await expect(page.getByRole('switch', { name: 'Neutrafi' })).toBeChecked()
   await page.keyboard.up('Space')
   await expect(page.getByTestId('status-badge')).toContainText('Bypassed')
 })
@@ -133,7 +133,7 @@ test('the dense popover renders at 360 by 520 with live controls', async ({ page
   expect(box?.height).toBeCloseTo(520, 0)
 
   await expect(page.getByRole('slider', { name: 'Master volume' })).toBeVisible()
-  await expect(page.getByRole('switch', { name: 'Correction' })).toBeChecked()
+  await expect(page.getByRole('switch', { name: 'Neutrafi' })).toBeChecked()
   await expect(page.getByRole('button', { name: /Hold to bypass/i })).toBeVisible()
   // No live level meters and no fake bass/tilt sliders: only wired controls.
   await expect(page.getByRole('meter', { name: 'Left output level' })).toHaveCount(0)
@@ -168,14 +168,14 @@ test('Home fits 1280x800 without scrolling and shows the core controls', async (
   expect(scroll.main).toBeLessThanOrEqual(0)
   for (const locator of [
     page.getByRole('slider', { name: 'Master volume' }),
-    page.getByRole('switch', { name: 'Correction' }),
+    page.getByRole('switch', { name: 'Neutrafi' }),
     page.getByTestId('bypass-button'),
     page.getByRole('button', { name: /Studio room/ }),
     page.getByRole('button', { name: 'Measure', exact: true }),
   ]) {
     await expect(locator).toBeInViewport({ ratio: 1 })
   }
-  // One correction model: no A/B button, no duplicate key chip, one Measure.
+  // One main switch: no A/B button, no duplicate key chip, one Measure.
   await expect(page.getByRole('button', { name: 'A/B' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Measure', exact: true })).toHaveCount(1)
 })
@@ -192,7 +192,7 @@ test('the popover fits 360x520 with nothing clipped', async ({ page }) => {
   expect(scroll.w).toBeLessThanOrEqual(360)
   for (const locator of [
     page.getByRole('slider', { name: 'Master volume' }),
-    page.getByRole('switch', { name: 'Correction' }),
+    page.getByRole('switch', { name: 'Neutrafi' }),
     page.getByTestId('bypass-button'),
     page.getByRole('meter', { name: 'Headroom' }),
     page.getByRole('button', { name: /^(Verify|Measure)$/ }),
@@ -209,17 +209,17 @@ test('B holds a momentary bypass, latches after 600 ms and B again restores', as
   await page.keyboard.down('b')
   await expect(page.getByTestId('status-badge')).toContainText('Bypassed')
   await page.keyboard.up('b')
-  await expect(page.getByTestId('status-badge')).toContainText('Correction on')
+  await expect(page.getByTestId('status-badge')).toContainText('On · Studio room')
 
   await page.keyboard.down('b')
   await page.waitForTimeout(700)
   await page.keyboard.up('b')
   await expect(page.getByTestId('status-badge')).toContainText('Bypassed')
   await expect(page.getByTestId('bypass-button')).toContainText('press to restore')
-  await expect(page.getByRole('switch', { name: 'Correction' })).toBeChecked()
+  await expect(page.getByRole('switch', { name: 'Neutrafi' })).toBeChecked()
 
   await page.keyboard.press('b')
-  await expect(page.getByTestId('status-badge')).toContainText('Correction on')
+  await expect(page.getByTestId('status-badge')).toContainText('On · Studio room')
 })
 
 test('hold to bypass is operable from the keyboard and announces its state', async ({ page }) => {
@@ -228,10 +228,10 @@ test('hold to bypass is operable from the keyboard and announces its state', asy
   await bypass.focus()
   await page.keyboard.down('Space')
   await expect(bypass).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.getByTestId('correction-status')).toHaveText('Bypassed')
+  await expect(page.getByTestId('switch-status')).toHaveText('Bypassed · Original sound')
   await page.keyboard.up('Space')
   await expect(bypass).toHaveAttribute('aria-pressed', 'false')
-  await expect(page.getByTestId('correction-status')).toContainText('Correction on · Studio room')
+  await expect(page.getByTestId('switch-status')).toContainText('On · Studio room')
 })
 
 test('the status toast docks into the signal strip and auto-dismisses', async ({ page }) => {

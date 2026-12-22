@@ -225,7 +225,7 @@ export function applyRemoteView(
         body:
           worsePick === 'keep'
             ? `Your previous filter is kept.${reminder}`
-            : `Correction is on for ${name}.${reminder}`,
+            : `Room correction is on for ${name}.${reminder}`,
       },
     }
   }
@@ -386,7 +386,7 @@ function AllSet({
         <p className="mt-1 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
           {keptPrevious
             ? 'Your previous filter is kept.'
-            : `Correction on · ${targetName(state)} · ${strengthName(state)}`}
+            : `Room correction on · ${targetName(state)} · ${strengthName(state)}`}
         </p>
         {demo && (
           <p

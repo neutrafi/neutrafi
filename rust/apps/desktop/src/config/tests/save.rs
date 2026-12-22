@@ -414,17 +414,14 @@ pub(super) fn adding_a_shortcut_in_the_app_keeps_an_unseen_hand_added_entry() {
     shortcuts.0.remove("Ctrl+Alt+V");
     shortcuts
         .0
-        .insert("Ctrl+Alt+B".to_string(), "correction toggle".to_string());
+        .insert("Ctrl+Alt+B".to_string(), "toggle".to_string());
     manager.set_section("shortcuts", &shortcuts).expect("save");
     let saved = fs::read_to_string(&path).unwrap();
     assert!(
         saved.contains("\"Ctrl+Alt+M\" = \"mute toggle\""),
         "{saved}"
     );
-    assert!(
-        saved.contains("\"Ctrl+Alt+B\" = \"correction toggle\""),
-        "{saved}"
-    );
+    assert!(saved.contains("\"Ctrl+Alt+B\" = \"toggle\""), "{saved}");
     assert!(
         saved.contains("\"Ctrl+Alt+O\" = \"output next\""),
         "{saved}"

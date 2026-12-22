@@ -14,7 +14,7 @@
 //! before its bypass crossfade, so each gain fades together with its branch and
 //! the crossfade never sums to more than either branch's safe peak.
 //!
-//! A Bypass that takes out the EQ too, and Correction off, need no headroom:
+//! A Bypass that takes out the EQ too, and Neutrafi off, need no headroom:
 //! the correction preamp never boosts.
 
 use crate::bank::CorrectionBank;

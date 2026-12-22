@@ -1,4 +1,4 @@
-import type { ProfileSummary, State } from '../protocol/types'
+import type { State } from '../protocol/types'
 
 /** Windows: audio runs, but the effect that corrects it does not. */
 const FAULTS = ['refused', 'fault', 'not_loaded']
@@ -12,15 +12,13 @@ export function effectNote(state: State): string | null {
 }
 
 /** What the main switch does to the sound now. "On" needs audio that runs. */
-export function correctionText(state: State, profile: ProfileSummary | null): string {
-  if (!state.correctionEnabled) return 'Correction off · original sound'
+export function switchText(state: State): string {
+  if (!state.neutrafiEnabled) return 'Off · Original sound'
   // Older desktops do not say whether audio runs.
   if (state.processing === false || FAULTS.includes(state.effectState ?? ''))
     return effectNote(state) ?? 'Not running · press Start on the desktop'
-  if (state.bypassed) return 'Bypassed · original sound'
-  if (profile?.kind === 'headphone') return 'Correction on · headphone'
-  if (profile?.kind === 'speaker') return 'Correction on · speaker & room'
-  return 'Correction on'
+  if (state.bypassed) return state.eqHeard ? 'Bypassed · EQ only' : 'Bypassed · Original sound'
+  return `On · ${state.correctionName ?? (state.eqHeard ? 'EQ only' : 'Nothing to change')}`
 }
 
 /** A sample rate as devices name it: 44.1 kHz, 48 kHz. */

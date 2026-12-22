@@ -5,7 +5,7 @@ import { resetMockBackend, resetOutputsMock } from '@/lib/mock'
 
 import { PopoverPage } from '../PopoverPage'
 
-describe('PopoverPage correction switch', () => {
+describe('PopoverPage main switch', () => {
   beforeEach(() => {
     resetMockBackend()
     resetOutputsMock()
@@ -13,21 +13,19 @@ describe('PopoverPage correction switch', () => {
 
   it('says why the switch did not work and shows the state that is true', async () => {
     const refused = vi
-      .spyOn(api, 'correctionSetEnabled')
+      .spyOn(api, 'neutrafiSetEnabled')
       .mockRejectedValueOnce(new Error('the audio engine is busy'))
     render(<PopoverPage />)
-    const toggle = await screen.findByTestId('correction-switch')
+    const toggle = await screen.findByTestId('main-switch')
     await waitFor(() => expect(toggle).toBeChecked())
     fireEvent.click(toggle)
-    expect(await screen.findByTestId('correction-error')).toHaveTextContent(
-      'the audio engine is busy',
-    )
+    expect(await screen.findByTestId('switch-error')).toHaveTextContent('the audio engine is busy')
     expect(toggle).toBeChecked()
 
     // The next command that works takes the message away.
     fireEvent.click(toggle)
     await waitFor(() => expect(toggle).not.toBeChecked())
-    expect(screen.queryByTestId('correction-error')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('switch-error')).not.toBeInTheDocument()
     refused.mockRestore()
   })
 })

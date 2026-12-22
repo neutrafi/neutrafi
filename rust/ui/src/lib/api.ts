@@ -172,9 +172,9 @@ export const headphoneImportText = (text: string, name: string): Promise<Headpho
 export const getCorrection = (output: string | null = null): Promise<CorrectionSnapshot> =>
   call<CorrectionSnapshot>('get_correction', { output })
 
-/** The main switch: Correction, Target and EQ on every profile. */
-export const correctionSetEnabled = (enabled: boolean): Promise<CorrectionSnapshot> =>
-  call<CorrectionSnapshot>('correction_set_enabled', { enabled })
+/** The main switch, named Neutrafi: correction, target and EQ on every output. */
+export const neutrafiSetEnabled = (enabled: boolean): Promise<CorrectionSnapshot> =>
+  call<CorrectionSnapshot>('neutrafi_set_enabled', { enabled })
 
 /** Play an unsaved design in place of the active profile's, or `null` to end that. */
 export const correctionSetPreview = (

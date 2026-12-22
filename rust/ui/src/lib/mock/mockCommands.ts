@@ -325,7 +325,7 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
     }
     case 'get_correction':
       return snapshotOf(outputOf(args)) as T
-    case 'correction_set_enabled':
+    case 'neutrafi_set_enabled':
       mockState.correction.on = Boolean(args?.enabled)
       if (!mockState.correction.on) mockState.correction.bypassed = false
       return correctionSnapshot() as T

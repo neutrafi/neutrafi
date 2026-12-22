@@ -193,7 +193,7 @@ pub struct AppsCapabilities {
 pub struct AppsState {
     pub(super) platform: &'static str,
     pub(super) processing_enabled: bool,
-    /// Bit-perfect when Correction is off: app controls are paused.
+    /// Bit-perfect when Neutrafi is off: app controls are paused.
     pub(super) stepped_aside: bool,
     pub(super) ducking_enabled: bool,
     pub(super) duck_level: u32,
@@ -217,7 +217,7 @@ impl AppsState {
     /// Why app levels and mutes are saved but not heard now. `None` while they apply.
     pub(crate) fn levels_wait(&self) -> Option<String> {
         if !self.processing_enabled {
-            Some("Correction is off. Saved levels apply when you turn it on.".to_string())
+            Some("Neutrafi is off. Saved levels apply when you turn it on.".to_string())
         } else if !self.capabilities.per_app_volume {
             self.capabilities.detail.clone()
         } else {

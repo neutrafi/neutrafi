@@ -39,8 +39,8 @@ let json = message.to_json()?;
 let parsed = Message::parse_json(&json)?;
 assert_eq!(parsed.body.type_name(), "set_volume");
 
-// One authoritative snapshot. `bypassed` and `correction_enabled` are
-// independent; a momentary bypass never turns Correction off.
+// One authoritative snapshot. `bypassed` and `neutrafi_enabled` are
+// independent; a momentary bypass never turns Neutrafi off.
 let state: State = serde_json::from_str("...")?;
 ```
 
@@ -51,8 +51,8 @@ Key types:
 | `Hello`, `HelloAck` | `hello`, `hello_ack` | client identity, auth methods, capabilities |
 | `Auth`, `AuthOk` | `auth`, `auth_ok` | pairing token/code/session token; one-time pairing token |
 | `Ack`, `ErrorPayload` | `ack`, `error` | `replyTo` correlation and stable `ErrorCode` |
-| `State` | `state` | volume 0–100, mute, correction, bypass, profiles, output, outputs (up to 32), headroom, survey |
-| `SetVolume`, `SetMute`, `SetCorrection`, `BypassHold`, `BypassRelease`, `SwitchProfile`, `SwitchOutput` | control | exact command semantics in §9 |
+| `State` | `state` | volume 0–100, mute, main switch, bypass, what plays, profiles, output, outputs (up to 32), headroom, survey |
+| `SetVolume`, `SetMute`, `SetNeutrafi`, `BypassHold`, `BypassRelease`, `SwitchProfile`, `SwitchOutput` | control | exact command semantics in §9 |
 | `SurveyJoin`, `PositionGuidance`, `CaptureRequest`, `CaptureUpload`, `CaptureResult`, `SurveyEnded` | survey | 48 kHz mono f32le chunks; sequence + SHA-256 |
 | `PhoneLog` | `phone_log` | phone event log text, at most 131072 bytes (v1.6); the desktop redacts it again |
 

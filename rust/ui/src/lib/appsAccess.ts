@@ -10,9 +10,9 @@ export interface PerAppAccess {
   perAppUnsupported: boolean
 }
 
-/** Shown while Neutrafi steps aside for bit-perfect playback (macOS, Correction off). Linux app levels keep working. */
+/** Shown while Neutrafi steps aside for bit-perfect playback (macOS, Neutrafi off). Linux app levels keep working. */
 export const STEPPED_ASIDE_REASON =
-  'App controls are paused while Neutrafi is out of the audio path. Turn Correction on to use them.'
+  'App controls are paused while Neutrafi is out of the audio path. Turn Neutrafi on to use them.'
 
 const NO_ACCESS: PerAppAccess = {
   levelsDisabled: false,
@@ -30,7 +30,7 @@ export function perAppAccess(state: AppsState | null): PerAppAccess {
   const disabledReason = steppedAside
     ? STEPPED_ASIDE_REASON
     : processingOff
-      ? 'Correction is off. Saved levels apply when you turn it on.'
+      ? 'Neutrafi is off. Saved levels apply when you turn it on.'
       : perAppUnsupported
         ? (capability?.detail ??
           'Per-app gain is not available on this system. Apps are listed read-only.')

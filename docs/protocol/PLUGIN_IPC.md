@@ -34,7 +34,7 @@ files, measurement data, plugin state, or commands that enable processing.
 * **No credentials.** Filesystem permissions or the Windows pipe DACL are the
   authentication boundary. The endpoint is reachable only by the same user.
 * **No silent bypass.** `disable_systemwide_correction` turns the desktop's
-  Correction stage off. It never enables the plugin or bypasses the plugin;
+  main switch, named Neutrafi, off. It never enables the plugin or bypasses the plugin;
   the plugin stays in the signal path.
 
 ### Socket locations
@@ -103,7 +103,7 @@ Reply:
 
 | Field | Type | Meaning |
 |---|---|---|
-| `systemwideCorrectionActive` | boolean | The desktop plays a correction now: system audio runs, the Correction switch is on, no A/B hold is active, the store has an active profile, and the correction in use has at least one filter. A flat profile with only an EQ reports `false`. |
+| `systemwideCorrectionActive` | boolean | The desktop plays a correction now: system audio runs, the Neutrafi switch is on, no A/B hold is active, the store has an active profile, and the correction in use has at least one filter. A flat profile with only an EQ reports `false`. |
 | `activeProfileId` | string \| null | The active profile id, or `null` when none is selected. |
 
 The plugin treats this as authoritative while connected. The desktop never
@@ -128,7 +128,8 @@ Subscription is per connection and disappears on disconnect.
 
 ### `disable_systemwide_correction`
 
-Perform exactly the action of turning the desktop Correction switch off.
+Perform exactly the action of turning the main switch of the desktop app,
+named Neutrafi, off.
 
 ```json
 {"type":"disable_systemwide_correction"}
@@ -145,11 +146,10 @@ Success reply:
 }
 ```
 
-The action turns the desktop's main switch off. The correction and the EQ keep
-their settings and are out of the sound. It also releases any A/B
-bypass, and emits the existing `correction://changed` Tauri event so the UI
-re-renders. On failure the reply is an `error` with code `disable_failed` and
-the stage keeps its previous state.
+The correction, the target and the EQ keep their settings and are out of the
+sound. The action also releases any A/B bypass, and emits the existing
+`correction://changed` Tauri event so the UI re-renders. On failure the reply
+is an `error` with code `disable_failed` and the switch keeps its state.
 
 ### `error`
 
@@ -163,7 +163,7 @@ the stage keeps its previous state.
 | `version_unsupported` | The `hello` version is not supported. |
 | `invalid_message` | The line is not valid JSON or has no known `type`. |
 | `message_too_large` | The line exceeded 8192 bytes. |
-| `disable_failed` | The desktop correction stage rejected the disable action. |
+| `disable_failed` | The desktop app could not turn Neutrafi off. |
 
 ---
 
@@ -199,8 +199,8 @@ the stage keeps its previous state.
 * Every `disable_systemwide_correction` invokes
   `CorrectionControl::set_enabled(false)`, which is the same state change as
   the UI switch, then publishes the event to the Tauri app.
-* The UI listens for `correction://changed` and refreshes its Correction stage
-  snapshot.
+* The UI listens for `correction://changed` and reads its correction snapshot
+  again.
 
 ## 7. Examples
 

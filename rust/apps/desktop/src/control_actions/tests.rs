@@ -14,9 +14,9 @@ fn all_actions() -> Vec<Action> {
         Action::MuteOn,
         Action::MuteOff,
         Action::MuteToggle,
-        Action::CorrectionOn,
-        Action::CorrectionOff,
-        Action::CorrectionToggle,
+        Action::NeutrafiOn,
+        Action::NeutrafiOff,
+        Action::NeutrafiToggle,
         Action::ProfileUse {
             target: "flat".to_string(),
         },
@@ -117,9 +117,10 @@ fn a_status_without_the_outputs_still_says_the_rest() {
         serde_json::to_value(StatusReport {
             version: "1.0".to_string(),
             outputs,
-            correction: CorrectionStatus {
+            neutrafi: SwitchReport {
                 enabled: true,
                 bypassed: false,
+                status: "Not running".to_string(),
             },
             active_profile: None,
             engine: crate::audio_status_for(&AppState::default()).unwrap(),
@@ -129,7 +130,7 @@ fn a_status_without_the_outputs_still_says_the_rest() {
     let unread = report(OutputsStatus::unknown("Not now."));
     assert_eq!(unread["outputsError"], "Not now.");
     assert!(unread["output"].is_null() && unread["volume"].is_null() && unread["mute"].is_null());
-    assert_eq!(unread["correction"]["enabled"], true);
+    assert_eq!(unread["neutrafi"]["enabled"], true);
     assert_eq!(unread["engine"]["running"], false);
 
     let read = report(OutputsStatus::new(

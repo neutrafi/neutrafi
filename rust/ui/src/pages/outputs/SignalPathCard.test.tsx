@@ -50,6 +50,7 @@ const format: OutputFormat = {
 function snapshot(enabled: boolean): CorrectionSnapshot {
   return {
     output: 'out-main',
+    correctionName: 'Studio room',
     correctionError: null,
     settings: { enabled, source: 'room', bands: [], preampDb: 0 },
     bypassed: false,
@@ -68,7 +69,7 @@ function snapshot(enabled: boolean): CorrectionSnapshot {
 }
 
 function renderCard(
-  correctionEnabled: boolean | null,
+  switchOn: boolean | null,
   volumeKnown = true,
   platform: 'mac' | 'linux' | 'win' = 'mac',
   running = true,
@@ -81,9 +82,7 @@ function renderCard(
     message: '',
   })
   vi.mocked(getCorrection).mockResolvedValue(
-    correctionEnabled === null
-      ? (undefined as unknown as CorrectionSnapshot)
-      : snapshot(correctionEnabled),
+    switchOn === null ? (undefined as unknown as CorrectionSnapshot) : snapshot(switchOn),
   )
   vi.mocked(getOutputFormat).mockResolvedValue(format)
   vi.mocked(subscribe).mockResolvedValue(() => {})
@@ -123,29 +122,29 @@ describe('SignalPathCard', () => {
     vi.clearAllMocks()
   })
 
-  it('shows Correction on with the filter count and headroom', async () => {
+  it('shows Neutrafi on with the filter count and headroom', async () => {
     renderCard(true)
-    expect(await screen.findByText('Correction on')).toBeInTheDocument()
-    const correction = await within(step('correction')).findByText('9 filters · −4.0 dB headroom')
+    expect(await screen.findByText('On · Studio room')).toBeInTheDocument()
+    const correction = await within(step('neutrafi')).findByText('9 filters · −4.0 dB headroom')
     expect(correction).toBeInTheDocument()
-    expect(step('correction')).toHaveAttribute('data-changes', 'true')
-    expect(within(step('correction')).getByText('On')).toBeInTheDocument()
+    expect(step('neutrafi')).toHaveAttribute('data-changes', 'true')
+    expect(within(step('neutrafi')).getByText('On')).toBeInTheDocument()
   })
 
   it('does not claim to correct while system audio is not running', async () => {
     renderCard(true, true, 'mac', false)
     expect(await screen.findAllByText('Not running')).toHaveLength(2)
-    expect(step('correction')).toHaveAttribute('data-changes', 'false')
-    expect(screen.queryByText('Correction on')).not.toBeInTheDocument()
+    expect(step('neutrafi')).toHaveAttribute('data-changes', 'false')
+    expect(screen.queryByText('On · Studio room')).not.toBeInTheDocument()
   })
 
-  it('shows Correction off and untouched sound when Correction is off', async () => {
+  it('shows untouched sound when Neutrafi is off', async () => {
     renderCard(false)
-    expect(await screen.findByText('Correction off')).toBeInTheDocument()
+    expect(await screen.findByText('Off · Original sound')).toBeInTheDocument()
     expect(screen.queryByText('Direct to device')).not.toBeInTheDocument()
-    expect(await within(step('correction')).findByText('Sound is not changed.')).toBeInTheDocument()
-    expect(step('correction')).toHaveAttribute('data-changes', 'false')
-    expect(screen.queryByText('Correction on')).not.toBeInTheDocument()
+    expect(await within(step('neutrafi')).findByText('Sound is not changed.')).toBeInTheDocument()
+    expect(step('neutrafi')).toHaveAttribute('data-changes', 'false')
+    expect(screen.queryByText('On · Studio room')).not.toBeInTheDocument()
   })
 
   it('shows Direct to device only when bit-perfect takes Neutrafi out of the path', async () => {
@@ -153,7 +152,7 @@ describe('SignalPathCard', () => {
     try {
       renderCard(false)
       expect(await screen.findByText('Direct to device')).toBeInTheDocument()
-      expect(screen.queryByText('Correction off')).not.toBeInTheDocument()
+      expect(screen.queryByText('Off · Original sound')).not.toBeInTheDocument()
     } finally {
       await setBitPerfectWhenOff(false)
     }
@@ -187,7 +186,7 @@ describe('SignalPathCard', () => {
           'Desk Speakers changes the channels or the level, so Neutrafi stays in the audio path.',
         ),
       ).toBeInTheDocument()
-      expect(screen.getByText('Correction off')).toBeInTheDocument()
+      expect(screen.getByText('Off · Original sound')).toBeInTheDocument()
       expect(screen.queryByText('Direct to device')).not.toBeInTheDocument()
       expect(within(step('route')).getByText('trim −3.0 dB')).toBeInTheDocument()
     } finally {
@@ -207,7 +206,7 @@ describe('SignalPathCard', () => {
     renderCard(null, false)
     expect(await screen.findByText('Status unknown')).toBeInTheDocument()
     expect(within(step('source')).getByText('Unknown')).toBeInTheDocument()
-    expect(within(step('correction')).getByText('Unknown')).toBeInTheDocument()
+    expect(within(step('neutrafi')).getByText('Unknown')).toBeInTheDocument()
     expect(within(step('volume')).getByText('Unknown')).toBeInTheDocument()
     expect(
       within(screen.getByRole('list', { name: 'Signal path' })).queryByText(/bit-perfect/i),
@@ -218,7 +217,7 @@ describe('SignalPathCard', () => {
     renderCard(true)
     const slot = screen.getByTestId('signal-path-bit-perfect-slot')
     expect(within(slot).getByTestId('bit-perfect-switch')).toBeInTheDocument()
-    expect(within(slot).getByText('Bit-perfect when Correction is off')).toBeInTheDocument()
+    expect(within(slot).getByText('Bit-perfect when Neutrafi is off')).toBeInTheDocument()
     expect(await screen.findByTestId('format-controls')).toBeInTheDocument()
     expect(screen.getByRole('list', { name: 'Signal path' }).children).toHaveLength(5)
   })

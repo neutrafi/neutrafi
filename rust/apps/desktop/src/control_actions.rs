@@ -4,6 +4,7 @@
 //! OSD all follow the same path.
 
 use crate::control_ipc::{ControlError, ControlHandler};
+use crate::correction_commands::CorrectionSnapshot;
 use crate::device_commands;
 use crate::{name_match, volume_control, AppState, CommandError};
 use nf_profile::Profile;
@@ -41,12 +42,12 @@ pub enum Action {
     MuteOff,
     #[serde(rename = "mute.toggle")]
     MuteToggle,
-    #[serde(rename = "correction.on")]
-    CorrectionOn,
-    #[serde(rename = "correction.off")]
-    CorrectionOff,
-    #[serde(rename = "correction.toggle")]
-    CorrectionToggle,
+    #[serde(rename = "neutrafi.on")]
+    NeutrafiOn,
+    #[serde(rename = "neutrafi.off")]
+    NeutrafiOff,
+    #[serde(rename = "neutrafi.toggle")]
+    NeutrafiToggle,
     #[serde(rename = "profile.use")]
     ProfileUse { target: String },
     #[serde(rename = "app.volume")]
@@ -78,9 +79,9 @@ impl Action {
             Self::MuteOn => "mute.on",
             Self::MuteOff => "mute.off",
             Self::MuteToggle => "mute.toggle",
-            Self::CorrectionOn => "correction.on",
-            Self::CorrectionOff => "correction.off",
-            Self::CorrectionToggle => "correction.toggle",
+            Self::NeutrafiOn => "neutrafi.on",
+            Self::NeutrafiOff => "neutrafi.off",
+            Self::NeutrafiToggle => "neutrafi.toggle",
             Self::ProfileUse { .. } => "profile.use",
             Self::AppVolume { .. } => "app.volume",
             Self::AppMuteOn { .. } => "app.mute.on",
@@ -148,9 +149,9 @@ impl Action {
             | Self::MuteOn
             | Self::MuteOff
             | Self::MuteToggle
-            | Self::CorrectionOn
-            | Self::CorrectionOff
-            | Self::CorrectionToggle
+            | Self::NeutrafiOn
+            | Self::NeutrafiOff
+            | Self::NeutrafiToggle
             | Self::WindowShow
             | Self::AppQuit => Ok(()),
         }
@@ -198,9 +199,25 @@ pub struct VolumeStatus {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct CorrectionStatus {
+pub struct SwitchReport {
     pub enabled: bool,
     pub bypassed: bool,
+    /// What the main switch does to the sound now, such as "On · EQ only".
+    pub status: String,
+}
+
+impl SwitchReport {
+    fn new(sound: &CorrectionSnapshot, engine: &crate::AudioStatus) -> Self {
+        Self {
+            enabled: sound.settings.enabled,
+            bypassed: sound.bypassed,
+            status: sound.status(
+                engine.running,
+                engine.correction_faulted,
+                engine.stepped_aside,
+            ),
+        }
+    }
 }
 
 /// The part of the status that comes from the sound system, which can be
@@ -277,7 +294,7 @@ pub struct StatusReport {
     pub version: String,
     #[serde(flatten)]
     pub outputs: OutputsStatus,
-    pub correction: CorrectionStatus,
+    pub neutrafi: SwitchReport,
     pub active_profile: Option<NamedRef>,
     pub engine: crate::AudioStatus,
 }
@@ -410,10 +427,7 @@ async fn status_report(app: &AppHandle) -> Result<StatusReport, CommandError> {
     Ok(StatusReport {
         version: env!("CARGO_PKG_VERSION").to_string(),
         outputs,
-        correction: CorrectionStatus {
-            enabled: snapshot.settings.enabled,
-            bypassed: snapshot.bypassed,
-        },
+        neutrafi: SwitchReport::new(&snapshot, &engine),
         active_profile,
         engine,
     })
@@ -552,9 +566,9 @@ pub async fn execute_action(app: &AppHandle, action: Action) -> Result<Value, Co
             crate::osd::poke();
             to_value(&change)
         }
-        Action::CorrectionOn => correction_action(app, Some(true)).await,
-        Action::CorrectionOff => correction_action(app, Some(false)).await,
-        Action::CorrectionToggle => correction_action(app, None).await,
+        Action::NeutrafiOn => switch_action(app, Some(true)).await,
+        Action::NeutrafiOff => switch_action(app, Some(false)).await,
+        Action::NeutrafiToggle => switch_action(app, None).await,
         Action::ProfileUse { target } => activate_profile_action(app, target).await,
         Action::AppVolume {
             app: target,
@@ -620,10 +634,7 @@ pub async fn execute_action(app: &AppHandle, action: Action) -> Result<Value, Co
     }
 }
 
-async fn correction_action(
-    app: &AppHandle,
-    requested: Option<bool>,
-) -> Result<Value, CommandError> {
+async fn switch_action(app: &AppHandle, requested: Option<bool>) -> Result<Value, CommandError> {
     let enabled = match requested {
         Some(enabled) => enabled,
         None => {
@@ -635,20 +646,19 @@ async fn correction_action(
             !control.is_enabled()
         }
     };
-    let snapshot = crate::correction_commands::set_correction_enabled(app, enabled)
+    let snapshot = crate::correction_commands::set_neutrafi_enabled(app, enabled)
         .map_err(|message| CommandError::new("correction.invalid", message))?;
-    // Correction is only heard while system audio runs: start it, as the tray does.
+    // Neutrafi is only heard while system audio runs: start it, as the tray does.
     if enabled
         && crate::host_commands::live_correction_supported()
         && !crate::live_tap_running(&app.state::<AppState>())
     {
         crate::start_audio(app.clone(), app.state()).await?;
     }
-    Ok(json!({
-        "enabled": snapshot.settings.enabled,
-        "bypassed": snapshot.bypassed,
-        "running": crate::live_tap_running(&app.state::<AppState>()),
-    }))
+    let engine = crate::audio_status_for(&app.state::<AppState>())?;
+    let mut report = to_value(&SwitchReport::new(&snapshot, &engine))?;
+    report["running"] = json!(engine.running);
+    Ok(report)
 }
 
 /// Production handler for the control socket.

@@ -81,7 +81,7 @@ export interface AppContextValue {
 
   setVolume: (volume: number) => void
   setMute: (mute: boolean) => void
-  setCorrection: (enabled: boolean) => void
+  setNeutrafi: (enabled: boolean) => void
   bypassHold: () => void
   bypassRelease: () => void
   switchProfile: (profileId: string) => void

@@ -11,8 +11,8 @@ pub(super) fn plain_action_change(action: &Action, value: &Value) -> Result<Vec<
             plain_volume_change(value)
         }
         Action::MuteOn | Action::MuteOff | Action::MuteToggle => plain_mute_change(value),
-        Action::CorrectionOn | Action::CorrectionOff | Action::CorrectionToggle => {
-            plain_correction_change(value)
+        Action::NeutrafiOn | Action::NeutrafiOff | Action::NeutrafiToggle => {
+            Ok(vec![switch_line(value)])
         }
         Action::ProfileUse { .. } => plain_profile_change(value),
         Action::AppVolume { app, percent } => plain_app_change(value, app, Some(*percent)),
@@ -71,7 +71,6 @@ pub(super) fn plain_status(value: &Value) -> Result<Vec<String>, String> {
         .and_then(|engine| engine.get("running"))
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    let correction = value.get("correction").unwrap_or(&Value::Null);
     let engine = engine_object
         .map(|engine| {
             let rate = engine
@@ -106,7 +105,7 @@ pub(super) fn plain_status(value: &Value) -> Result<Vec<String>, String> {
         output,
         volume,
         format!("Mute: {mute}"),
-        correction_line(correction, engine_running),
+        switch_line(value.get("neutrafi").unwrap_or(&Value::Null)),
         named_line("Active profile", value.get("activeProfile"), "none"),
         format!("Engine: {engine}"),
     ])
@@ -148,29 +147,10 @@ pub(super) fn plain_mute_change(value: &Value) -> Result<Vec<String>, String> {
     Ok(vec![format!("Mute: {}", if muted { "on" } else { "off" })])
 }
 
-pub(super) fn plain_correction_change(value: &Value) -> Result<Vec<String>, String> {
-    let running = value
-        .get("running")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    Ok(vec![correction_line(value, running)])
-}
-
-/// The main switch, and whether the sound follows it.
-fn correction_line(correction: &Value, running: bool) -> String {
-    let flag = |key: &str| {
-        correction
-            .get(key)
-            .and_then(Value::as_bool)
-            .unwrap_or(false)
-    };
-    let state = match (flag("enabled"), running, flag("bypassed")) {
-        (false, _, _) => "off",
-        (true, false, _) => "not running",
-        (true, true, true) => "on (bypassed)",
-        (true, true, false) => "on",
-    };
-    format!("{SWITCH_NAME}: {state}")
+/// The main switch, and what it does to the sound now.
+fn switch_line(switch: &Value) -> String {
+    let status = value_str(switch, "status").unwrap_or("unknown");
+    format!("{SWITCH_NAME}: {status}")
 }
 
 pub(super) fn plain_profile_list(value: &Value) -> Result<Vec<String>, String> {

@@ -37,7 +37,7 @@ pub(crate) struct AudioStatus {
     pub(super) message: String,
     /// A callback panicked: audio passes through uncorrected until restart.
     pub(super) correction_faulted: bool,
-    /// Bit-perfect when Correction is off: Neutrafi is out of the audio path.
+    /// Bit-perfect when Neutrafi is off: Neutrafi is out of the audio path.
     pub(super) stepped_aside: bool,
     /// Windows: what the effect is doing (`ready`, `live`, `refused`, `fault`,
     /// `not_loaded`, `unsupported_format`, `not_set_up`, `not_installed`, `stopped`, `no_output`).

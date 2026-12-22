@@ -23,8 +23,8 @@ import * as api from '@/lib/api'
 import { syncExclusions } from '@/lib/appsApi'
 import { checkSummary } from '@/lib/check'
 import { subscribeOutputNotices } from '@/lib/outputsApi'
-import { correctionStatus } from '@/lib/correctionStatus'
-import { litStages } from '@/lib/signalStages'
+import { switchStatus } from '@/lib/switchStatus'
+import { eqPlays, litStages } from '@/lib/signalStages'
 import {
   FALLBACK_PROFILE_SUMMARIES,
   FLAT_PROFILE_ID,
@@ -97,7 +97,7 @@ function MainWindow() {
   const targetPoints = useTargetCurve(target.values)
   const {
     snapshot: correctionSnapshot,
-    setEnabled: setCorrectionEnabled,
+    setEnabled: setNeutrafiEnabled,
     setBypass: setCorrectionBypass,
     refresh: refreshCorrection,
   } = correction
@@ -231,9 +231,11 @@ function MainWindow() {
         enabled={correctionSnapshot?.settings.enabled ?? false}
         bypassed={correctionSnapshot?.bypassed ?? false}
         eqHeard={correctionSnapshot?.eqHeard}
+        correctionName={correctionSnapshot?.correctionName}
+        eqPlays={correctionSnapshot ? eqPlays(correctionSnapshot) : false}
         headroomDb={correctionSnapshot?.headroomDb ?? null}
         error={correction.error}
-        onEnabledChange={setCorrectionEnabled}
+        onEnabledChange={setNeutrafiEnabled}
         onBypassChange={setCorrectionBypass}
       >
         <MainShell
@@ -311,7 +313,7 @@ function MainShell({
   eq: EqController
   notice: DockMessage
 }) {
-  const { enabled, bypassed } = useCorrection()
+  const stage = useCorrection()
   const audio = useSystemAudio()
   const check = useCheck()
   const [calibrateImmersive, setCalibrateImmersive] = useState(false)
@@ -337,9 +339,8 @@ function MainShell({
   const { live, playing } = useOutputView()
   const running = audio.audio.running
   const apps = useAppsState()
-  const status = correctionStatus({
-    enabled,
-    bypassed,
+  const status = switchStatus({
+    ...stage,
     running,
     faulted: audio.audio.correctionFaulted === true,
     steppedAside: audio.audio.steppedAside === true,
@@ -404,10 +405,6 @@ function MainShell({
           profileName={profile.name}
           profileMeta={profile.meta}
           profile={shownProfile}
-          playingProfileName={
-            profiles.find(({ id }) => id === (playing?.sound.correction ?? FLAT_PROFILE_ID))
-              ?.name ?? profile.name
-          }
           onTabChange={onTabChange}
         />
       )}

@@ -12,7 +12,7 @@ describe('AppShell signal strip', () => {
           onTabChange={() => {}}
           profile={{ id: 'flat', name: 'Flat', meta: 'No correction', kind: 'flat' }}
           onProfileSelect={() => {}}
-          statusLabel="Correction off"
+          statusLabel="Off · Original sound"
           statusTone="danger"
           sampleRate={44100}
         >

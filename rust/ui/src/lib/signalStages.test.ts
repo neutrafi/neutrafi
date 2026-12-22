@@ -34,6 +34,7 @@ function appsState(patch: Partial<AppsState> = {}): AppsState {
 function snapshot(patch: Partial<CorrectionSnapshot> = {}): CorrectionSnapshot {
   return {
     output: 'out-main',
+    correctionName: null,
     correctionError: null,
     settings: { enabled: true, source: 'room', bands: [], preampDb: 0 },
     bypassed: false,
@@ -68,7 +69,7 @@ describe('lit stages of the signal path', () => {
     expect(lit(snapshot({ headroomDb: -0.01 }))).not.toContain('Safety')
   })
 
-  it('darkens the EQ with Correction, except in a comparison', () => {
+  it('darkens the EQ with Neutrafi, except in a comparison', () => {
     const off = { enabled: false, source: 'room' as const, bands: [], preampDb: 0 }
     expect(lit(snapshot({ settings: off, eqHeard: false, headroomDb: 0 }))).toEqual(['Output'])
     const bypassed = { bypassed: true, headroomDb: 0 }

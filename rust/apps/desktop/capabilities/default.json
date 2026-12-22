@@ -41,7 +41,7 @@
     "allow-target-sample",
     "allow-headphone-import-text",
     "allow-get-correction",
-    "allow-correction-set-enabled",
+    "allow-neutrafi-set-enabled",
     "allow-correction-set-preview",
     "allow-correction-set-bypass",
     "allow-correction-set-compare-offset",

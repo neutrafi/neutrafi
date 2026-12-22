@@ -59,7 +59,7 @@ export function CheckOverview({
       <p className="mt-4 max-w-[110ch] text-[11.5px] leading-4 text-[var(--nf-color-text-tertiary)]">
         Checks change what you hear while system audio runs through Neutrafi. They play after your
         EQ and before the limiter, and end when you leave the screen or stop processing. Translation
-        works best with correction on, but still runs when it is off.
+        works best with a correction, but it also runs without one.
       </p>
     </div>
   )

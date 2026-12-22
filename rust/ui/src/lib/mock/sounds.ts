@@ -57,7 +57,7 @@ export function snapshotOf(output: string | null): CorrectionSnapshot {
     keepEq: false,
     compareOffsetDb: 0,
   }
-  return correctionSnapshot(stage, sound.eq, output, sound.target)
+  return correctionSnapshot(stage, sound.eq, output, sound.target, sound.correction ?? 'flat')
 }
 
 /** Load the sound of `output`, which plays from now on. */

@@ -7,16 +7,16 @@ import { BIT_PERFECT_UNAVAILABLE, LIVE_CORRECTION_UNAVAILABLE } from '@/lib/host
 import { setBitPerfectWhenOff } from '@/lib/outputsApi'
 
 const HELP =
-  'With Correction off, apps play straight to the device. Neutrafi leaves the audio path, and app controls pause.'
+  'With Neutrafi off, apps play straight to the device. It leaves the audio path, and app controls pause.'
 /** Linux keeps app levels and mute working while Neutrafi steps aside. */
 const HELP_LINUX =
-  'With Correction off, apps play straight to the device. Neutrafi leaves the audio path. App levels and mute still work.'
+  'With Neutrafi off, apps play straight to the device. It leaves the audio path. App levels and mute still work.'
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-/** Bit-perfect when Correction is off: a switch saved to `[outputs]` in config.toml. */
+/** Bit-perfect when Neutrafi is off: a switch saved to `[outputs]` in config.toml. */
 export function BitPerfectToggle() {
   const perms = useHostPermissions()
   const [enabled, setEnabled] = useState<boolean | null>(null)
@@ -69,7 +69,7 @@ export function BitPerfectToggle() {
     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2">
       <div className="min-w-0">
         <p id={labelId} className="text-[13px] font-medium">
-          Bit-perfect when Correction is off
+          Bit-perfect when Neutrafi is off
         </p>
         <p id={helpId} className="text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
           {unavailable

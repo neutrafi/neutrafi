@@ -89,10 +89,10 @@ for (const frame of ['win', 'linux'] as const) {
     await page.setViewportSize({ width: 960, height: 760 })
     await page.goto(`/?frame=${frame}`)
     await expect(page.getByTestId('app-shell')).toBeVisible()
-    // Switch Correction off for its longer label.
-    const correction = page.getByRole('switch', { name: 'Correction' })
-    if (await correction.isChecked()) await correction.click()
-    await expect(page.getByTestId('status-badge')).toContainText('Correction off')
+    // A long profile name in the status is cut, and its first word stays.
+    const mainSwitch = page.getByRole('switch', { name: 'Neutrafi' })
+    if (await mainSwitch.isChecked()) await mainSwitch.click()
+    await expect(page.getByTestId('status-badge')).toContainText('Off · Original sound')
     await expectNoOverlap(page, [...HEADER_SELECTORS, '.nf-window-control'])
   })
 

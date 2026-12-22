@@ -189,7 +189,7 @@ describe('connection loss, offline state and reconnect', () => {
       act(() => {
         app.setVolume(12)
         app.setMute(true)
-        app.setCorrection(false)
+        app.setNeutrafi(false)
         app.bypassHold()
         app.bypassRelease()
         app.switchProfile('missing')

@@ -101,11 +101,24 @@ pub(crate) enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Turn Correction on, off or toggle it.
+    /// Turn Neutrafi on.
     ///
     /// Starts Neutrafi hidden in the tray if it is not running.
-    Correction {
-        action: StateArg,
+    On {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Turn Neutrafi off. You hear the original sound, and the app keeps running.
+    ///
+    /// Starts Neutrafi hidden in the tray if it is not running.
+    Off {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Turn Neutrafi on or off.
+    ///
+    /// Starts Neutrafi hidden in the tray if it is not running.
+    Toggle {
         #[arg(long)]
         json: bool,
     },
@@ -160,7 +173,9 @@ impl Command {
         match self {
             Command::Status { json }
             | Command::Mute { json, .. }
-            | Command::Correction { json, .. } => *json,
+            | Command::On { json }
+            | Command::Off { json }
+            | Command::Toggle { json } => *json,
             Command::Output { command } => command.json(),
             Command::Volume { command } => command.json(),
             Command::Profile { command } => command.json(),
@@ -192,11 +207,9 @@ impl Command {
                 StateArg::Off => Action::MuteOff,
                 StateArg::Toggle => Action::MuteToggle,
             }),
-            Command::Correction { action, .. } => Ok(match action {
-                StateArg::On => Action::CorrectionOn,
-                StateArg::Off => Action::CorrectionOff,
-                StateArg::Toggle => Action::CorrectionToggle,
-            }),
+            Command::On { .. } => Ok(Action::NeutrafiOn),
+            Command::Off { .. } => Ok(Action::NeutrafiOff),
+            Command::Toggle { .. } => Ok(Action::NeutrafiToggle),
             Command::Profile { command } => match command {
                 ProfileCommand::Use { target, .. } => Ok(Action::ProfileUse { target }),
                 ProfileCommand::List { .. } => Err("queries are not actions".to_string()),

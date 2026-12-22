@@ -1,8 +1,8 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { correctionStatus } from '@/lib/correctionStatus'
-import { CorrectionControls } from './CorrectionControls'
+import { switchStatus } from '@/lib/switchStatus'
+import { MainSwitchControls } from './MainSwitchControls'
 import { CorrectionProvider } from '@/hooks/useCorrection'
 import * as api from '@/lib/api'
 import { mockSetCorrectionFault, resetMockBackend } from '@/lib/mock'
@@ -10,8 +10,13 @@ import { mockSetCorrectionFault, resetMockBackend } from '@/lib/mock'
 function Harness({ initial = true, error = null }: { initial?: boolean; error?: string | null }) {
   const [enabled, setEnabled] = useState(initial)
   return (
-    <CorrectionProvider enabled={enabled} onEnabledChange={setEnabled} error={error}>
-      <CorrectionControls />
+    <CorrectionProvider
+      enabled={enabled}
+      onEnabledChange={setEnabled}
+      correctionName="Studio room"
+      error={error}
+    >
+      <MainSwitchControls />
       <output data-testid="enabled">{enabled ? 'on' : 'off'}</output>
     </CorrectionProvider>
   )
@@ -23,22 +28,42 @@ async function startAudio() {
   await waitFor(() => expect(screen.queryByTestId('audio-start')).not.toBeInTheDocument())
 }
 
-describe('correctionStatus', () => {
-  it('says Direct to device while stepped aside and Correction off', () => {
-    const off = { enabled: false, bypassed: false, running: false }
-    expect(correctionStatus({ ...off, steppedAside: true }).label).toBe('Direct to device')
-    expect(correctionStatus(off).label).toBe('Correction off')
-    const on = { enabled: true, bypassed: false, running: true, steppedAside: true }
-    expect(correctionStatus(on).label).toBe('Correction on')
+describe('switchStatus', () => {
+  const on = {
+    enabled: true,
+    bypassed: false,
+    running: true,
+    correctionName: 'Studio room',
+    eqPlays: true,
+  }
+  const label = (change: Partial<Parameters<typeof switchStatus>[0]>) =>
+    switchStatus({ ...on, ...change }).label
+
+  // The same cases as `the_status_names_what_is_in_the_sound` in Rust.
+  it('names what is in the sound', () => {
+    expect(label({})).toBe('On · Studio room')
+    expect(label({ correctionName: null })).toBe('On · EQ only')
+    expect(label({ correctionName: null, eqPlays: false })).toBe('On · Nothing to change')
+    expect(label({ bypassed: true, eqPlays: false })).toBe('Bypassed · Original sound')
+    // A comparison takes out the correction and leaves the EQ on.
+    expect(label({ bypassed: true })).toBe('Bypassed · EQ only')
+    expect(label({ enabled: false })).toBe('Off · Original sound')
+  })
+
+  it('says On only while audio runs through Neutrafi', () => {
+    expect(label({ running: false })).toBe('Not running')
+    expect(label({ faulted: true })).toBe('Stopped')
+    expect(label({ enabled: false, running: false, steppedAside: true })).toBe('Direct to device')
+    expect(label({ steppedAside: true })).toBe('On · Studio room')
   })
 })
 
-describe('CorrectionControls', () => {
+describe('MainSwitchControls', () => {
   beforeEach(() => {
     resetMockBackend()
   })
 
-  it('shows a Correction error next to the switch', () => {
+  it('shows an error next to the switch', () => {
     render(<Harness error="Correction could not be saved." />)
     expect(screen.getByRole('alert')).toHaveTextContent('Correction could not be saved.')
   })
@@ -54,7 +79,7 @@ describe('CorrectionControls', () => {
       'Ready. Correction starts with the next sound.',
     )
     await waitFor(() =>
-      expect(screen.getByTestId('correction-status')).toHaveTextContent('Correction on'),
+      expect(screen.getByTestId('switch-status')).toHaveTextContent('On · Studio room'),
     )
     window.history.replaceState({}, '', '/')
   })
@@ -75,7 +100,7 @@ describe('CorrectionControls', () => {
     expect(await screen.findByTestId('effect-message')).toHaveTextContent(
       'Correction needs 2 to 8 channels',
     )
-    expect(screen.getByTestId('correction-status')).toHaveTextContent('Not running')
+    expect(screen.getByTestId('switch-status')).toHaveTextContent('Not running')
     expect(screen.queryByTestId('audio-start')).not.toBeInTheDocument()
     window.history.replaceState({}, '', '/')
   })
@@ -83,16 +108,14 @@ describe('CorrectionControls', () => {
   it('says Not running until the system-audio path starts', async () => {
     render(<Harness />)
     await waitFor(() =>
-      expect(screen.getByTestId('correction-status')).toHaveTextContent('Not running'),
+      expect(screen.getByTestId('switch-status')).toHaveTextContent('Not running'),
     )
-    expect(screen.getByTestId('correction-status')).toHaveClass(
+    expect(screen.getByTestId('switch-status')).toHaveClass(
       'text-[var(--nf-color-feedback-warning)]',
     )
     await startAudio()
     await waitFor(() =>
-      expect(screen.getByTestId('correction-status')).toHaveTextContent(
-        'Correction on · speaker & room',
-      ),
+      expect(screen.getByTestId('switch-status')).toHaveTextContent('On · Studio room'),
     )
   })
 
@@ -105,11 +128,11 @@ describe('CorrectionControls', () => {
         'Correction stopped after an internal error. Audio is playing uncorrected.',
       ),
     )
-    expect(screen.getByTestId('correction-status')).toHaveTextContent('Stopped')
+    expect(screen.getByTestId('switch-status')).toHaveTextContent('Stopped')
 
     fireEvent.click(screen.getByTestId('correction-restart'))
     await waitFor(() => expect(screen.queryByTestId('correction-fault')).not.toBeInTheDocument())
-    expect(screen.getByTestId('correction-status')).toHaveTextContent('Correction on')
+    expect(screen.getByTestId('switch-status')).toHaveTextContent('On · Studio room')
   })
 
   it('says why audio could not start next to Retry', async () => {
@@ -121,17 +144,17 @@ describe('CorrectionControls', () => {
     start.mockRestore()
   })
 
-  it('bypasses momentarily without turning Correction off', async () => {
+  it('bypasses momentarily without turning Neutrafi off', async () => {
     render(<Harness />)
     await startAudio()
-    const switchControl = screen.getByRole('switch', { name: 'Correction' })
+    const switchControl = screen.getByRole('switch', { name: 'Neutrafi' })
     const bypass = screen.getByTestId('bypass-button')
     expect(switchControl).toBeChecked()
 
     fireEvent.pointerDown(bypass)
     expect(bypass).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByTestId('enabled')).toHaveTextContent('on')
-    expect(screen.getByTestId('correction-status')).toHaveTextContent('Bypassed')
+    expect(screen.getByTestId('switch-status')).toHaveTextContent('Bypassed · Original sound')
 
     fireEvent.pointerUp(bypass)
     expect(bypass).toHaveAttribute('aria-pressed', 'false')
@@ -139,7 +162,7 @@ describe('CorrectionControls', () => {
     expect(screen.getByTestId('enabled')).toHaveTextContent('on')
   })
 
-  it('latches after 600 ms and stays bypassed while Correction remains on', async () => {
+  it('latches after 600 ms and stays bypassed while Neutrafi remains on', async () => {
     render(<Harness />)
     await startAudio()
     vi.useFakeTimers()
@@ -152,10 +175,10 @@ describe('CorrectionControls', () => {
     expect(bypass).toHaveAttribute('aria-pressed', 'true')
     expect(bypass).toHaveTextContent('Bypassed · press to restore')
     expect(screen.getByTestId('enabled')).toHaveTextContent('on')
-    expect(screen.getByRole('switch', { name: 'Correction' })).toBeChecked()
+    expect(screen.getByRole('switch', { name: 'Neutrafi' })).toBeChecked()
   })
 
-  it('does not restore a latched bypass after Correction is cycled off and on', async () => {
+  it('does not restore a latched bypass after Neutrafi is cycled off and on', async () => {
     render(<Harness />)
     await startAudio()
     vi.useFakeTimers()
@@ -167,25 +190,23 @@ describe('CorrectionControls', () => {
     fireEvent.pointerUp(bypass)
     expect(bypass).toHaveAttribute('aria-pressed', 'true')
 
-    const switchControl = screen.getByRole('switch', { name: 'Correction' })
+    const switchControl = screen.getByRole('switch', { name: 'Neutrafi' })
     fireEvent.click(switchControl)
     expect(screen.getByTestId('enabled')).toHaveTextContent('off')
     fireEvent.click(switchControl)
     expect(screen.getByTestId('enabled')).toHaveTextContent('on')
     expect(screen.getByTestId('bypass-button')).toHaveAttribute('aria-pressed', 'false')
-    expect(screen.getByTestId('correction-status')).toHaveTextContent(
-      'Correction on · speaker & room',
-    )
+    expect(screen.getByTestId('switch-status')).toHaveTextContent('On · Studio room')
   })
 
-  it('disables bypass when Correction is switched off', async () => {
+  it('disables bypass when Neutrafi is switched off', async () => {
     render(<Harness />)
     await screen.findByTestId('audio-start')
-    fireEvent.click(screen.getByRole('switch', { name: 'Correction' }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Neutrafi' }))
     expect(screen.getByTestId('enabled')).toHaveTextContent('off')
     expect(screen.getByTestId('bypass-button')).toBeDisabled()
-    expect(screen.getByTestId('correction-status')).toHaveTextContent('Correction off')
-    expect(screen.getByText('Turn Correction on to bypass.')).toBeInTheDocument()
+    expect(screen.getByTestId('switch-status')).toHaveTextContent('Off · Original sound')
+    expect(screen.getByText('Turn Neutrafi on to bypass.')).toBeInTheDocument()
   })
 
   it('says what macOS waits for while a start is under way', async () => {
@@ -208,7 +229,7 @@ describe('CorrectionControls', () => {
     const bypass = screen.getByTestId('bypass-button')
     fireEvent.keyDown(window, { key: 'b' })
     expect(bypass).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByTestId('correction-status')).toHaveTextContent('Bypassed')
+    expect(screen.getByTestId('switch-status')).toHaveTextContent('Bypassed · Original sound')
     fireEvent.keyUp(window, { key: 'b' })
     expect(bypass).toHaveAttribute('aria-pressed', 'false')
     expect(screen.getByTestId('enabled')).toHaveTextContent('on')
@@ -222,8 +243,8 @@ describe('CorrectionControls', () => {
     bypass.focus()
     fireEvent.keyDown(bypass, { key: ' ' })
     expect(bypass).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByTestId('correction-status')).toHaveAttribute('role', 'status')
-    expect(screen.getByTestId('correction-status')).toHaveTextContent('Bypassed')
+    expect(screen.getByTestId('switch-status')).toHaveAttribute('role', 'status')
+    expect(screen.getByTestId('switch-status')).toHaveTextContent('Bypassed · Original sound')
     fireEvent.keyUp(bypass, { key: ' ' })
     expect(bypass).toHaveAttribute('aria-pressed', 'false')
   })

@@ -174,7 +174,7 @@ describe('Apps tab', () => {
     expect(screen.getByTestId('mixer-row-com.spotify.client')).toHaveTextContent('Muted')
   })
 
-  it('labels an app excluded from Correction as skipping it, with no level or mute', () => {
+  it('labels an app excluded from correction as skipping it, with no level or mute', () => {
     renderTab(appsState({ apps: [ardour] }))
     expect(screen.getByTestId('mixer-row-org.ardour')).toHaveTextContent('Skips correction')
     expect(screen.queryByRole('slider', { name: 'Ardour level' })).not.toBeInTheDocument()
@@ -186,7 +186,7 @@ describe('Apps tab', () => {
     const slider = screen.getByRole('slider', { name: 'Spotify level' })
     expect(slider).toBeDisabled()
     expect(slider).toHaveAccessibleDescription(
-      'Correction is off. Saved levels apply when you turn it on.',
+      'Neutrafi is off. Saved levels apply when you turn it on.',
     )
     expect(screen.getByRole('button', { name: 'Mute Spotify' })).toBeDisabled()
   })

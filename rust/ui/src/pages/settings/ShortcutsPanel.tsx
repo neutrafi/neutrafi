@@ -51,7 +51,7 @@ const appShortcuts = (
     ],
   },
   {
-    title: 'Correction',
+    title: 'Bypass',
     rows: [
       { keys: ['Space', 'B'], does: 'Hold to hear the original sound; release to go back' },
       { keys: ['Hold 0.6 s'], does: 'Keep the original sound after you let go' },

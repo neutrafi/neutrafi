@@ -20,7 +20,7 @@ test('profile-switch', async ({ page }) => {
     await page.waitForTimeout(350)
     await clickLike(page, page.getByRole('menuitemradio', { name: /^Flat/ }))
     await expect(chip).toContainText('Flat')
-    await expect(status).toContainText('Correction on')
+    await expect(status).toContainText('On ·')
     await page.waitForTimeout(600)
 
     await clickLike(page, chip)
@@ -28,7 +28,7 @@ test('profile-switch', async ({ page }) => {
     await page.waitForTimeout(350)
     await clickLike(page, page.getByRole('menuitemradio', { name: /^Studio room/ }))
     await expect(chip).toContainText('Studio room')
-    await expect(status).toContainText('Correction on')
+    await expect(status).toContainText('On ·')
     await page.waitForTimeout(600)
     await zoomOut(page)
     await page.waitForTimeout(400)

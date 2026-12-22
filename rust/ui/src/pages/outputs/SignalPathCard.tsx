@@ -8,7 +8,8 @@ import {
   type OutputsState,
 } from '@/lib/outputsApi'
 import type { Platform } from '@/lib/platform'
-import { correctionStatus } from '@/lib/correctionStatus'
+import { eqPlays } from '@/lib/signalStages'
+import { switchStatus } from '@/lib/switchStatus'
 import { cn } from '@/lib/utils'
 import { FormatControls } from './FormatControls'
 import { signalSteps } from './signalPath'
@@ -51,21 +52,23 @@ export function SignalPathCard({
     route,
   })
   const bitPerfect = useBitPerfectSetting()
-  // The same rule as the desktop's step-aside: macOS and Linux, setting on, Correction off
+  // The same rule as the desktop's step-aside: macOS and Linux, setting on, Neutrafi off
   // and a route that changes nothing.
   const wantsAside = correction?.settings.enabled === false && bitPerfect && platform !== 'win'
   const keptBy = wantsAside && route && !isPlainRoute(route) ? route : null
   const steppedAside = wantsAside && !keptBy
   const status = correction
-    ? correctionStatus({
+    ? switchStatus({
         enabled: correction.settings.enabled,
         bypassed: correction.bypassed,
         running,
+        correctionName: correction.correctionName,
+        eqPlays: eqPlays(correction),
         faulted,
         steppedAside,
       }).label
     : 'Status unknown'
-  const changed = steps.some((step) => step.id === 'correction' && step.changesSamples)
+  const changed = steps.some((step) => step.id === 'neutrafi' && step.changesSamples)
 
   return (
     <section

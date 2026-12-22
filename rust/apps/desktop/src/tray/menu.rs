@@ -84,7 +84,7 @@ pub(super) fn on_menu(app: &AppHandle, id: &str) {
         Action::Settings => open_main(app, Some("settings"), None, None),
         Action::Quit => request_quit(app),
         Action::Bypass => toggle_bypass(app),
-        Action::Correction => toggle_correction(app),
+        Action::Switch => toggle_switch(app),
         Action::Processing => {
             let on = !crate::live_tap_running(&app.state::<AppState>());
             spawn_processing(app, on);
@@ -181,16 +181,16 @@ pub(super) fn toggle_bypass(app: &AppHandle) {
     emit_correction(app, &snapshot);
 }
 
-/// Same state change as the Home Correction switch (`correction_set_enabled`
-/// flipped). Like the switch, turning it on also starts the
-/// system-audio path when it is idle.
-pub(super) fn toggle_correction(app: &AppHandle) {
+/// Same state change as the main switch on Home (`neutrafi_set_enabled`
+/// flipped). Like there, turning it on also starts the system-audio path when
+/// it is idle.
+pub(super) fn toggle_switch(app: &AppHandle) {
     let state = app.state::<AppState>();
     let enabled = match state.correction.lock() {
         Ok(control) => !control.is_enabled(),
         Err(_) => return,
     };
-    match crate::correction_commands::set_correction_enabled(app, enabled) {
+    match crate::correction_commands::set_neutrafi_enabled(app, enabled) {
         Ok(_) => {
             if enabled
                 && crate::host_commands::live_correction_supported()
@@ -199,7 +199,11 @@ pub(super) fn toggle_correction(app: &AppHandle) {
                 spawn_processing(app, true);
             }
         }
-        Err(message) => report(app, &format!("Couldn't change {SWITCH_NAME}."), &message),
+        Err(message) => report(
+            app,
+            &format!("Couldn't turn {SWITCH_NAME} on or off."),
+            &message,
+        ),
     }
 }
 

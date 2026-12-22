@@ -1,6 +1,6 @@
 /**
  * Hold-to-bypass gesture rules (glossary: hold longer than 600 ms to latch).
- * A short hold restores Correction on release. A longer hold latches: the
+ * A short hold restores the sound on release. A longer hold latches: the
  * bypass stays on after release, and the next press releases it. The protocol
  * has no latch message, so the phone only decides when to send
  * `bypass_release`; the desktop keeps a hold until it is released.

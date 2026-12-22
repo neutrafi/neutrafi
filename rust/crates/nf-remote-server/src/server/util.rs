@@ -11,7 +11,7 @@ pub(crate) fn is_client_body(body: &MessageBody) -> bool {
             | MessageBody::Auth(_)
             | MessageBody::SetVolume(_)
             | MessageBody::SetMute(_)
-            | MessageBody::SetCorrection(_)
+            | MessageBody::SetNeutrafi(_)
             | MessageBody::BypassHold(_)
             | MessageBody::BypassRelease(_)
             | MessageBody::ForgetDevice(_)
@@ -58,7 +58,7 @@ pub(crate) fn is_known_type(value: &str) -> bool {
             | "state"
             | "set_volume"
             | "set_mute"
-            | "set_correction"
+            | "set_neutrafi"
             | "bypass_hold"
             | "bypass_release"
             | "forget_device"

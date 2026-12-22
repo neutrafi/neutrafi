@@ -168,7 +168,7 @@ export async function setReturnWhenReappears(enabled: boolean): Promise<OutputsS
   return call<OutputsState>('outputs_set_return_when_reappears', { enabled })
 }
 
-/** Step aside while Correction is off (macOS and Linux). Saved to config.toml. */
+/** Step aside while Neutrafi is off (macOS and Linux). Saved to config.toml. */
 export async function setBitPerfectWhenOff(enabled: boolean): Promise<void> {
   await call<void>('outputs_set_bit_perfect_when_off', { enabled })
 }

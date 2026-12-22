@@ -20,9 +20,9 @@ describe('useMainSwitch', () => {
   beforeEach(() => resetMockBackend())
 
   it('starts audio only after the switch is on', async () => {
-    await api.correctionSetEnabled(false)
+    await api.neutrafiSetEnabled(false)
     const refused = vi
-      .spyOn(api, 'correctionSetEnabled')
+      .spyOn(api, 'neutrafiSetEnabled')
       .mockRejectedValueOnce(new Error('the audio engine is busy'))
     const { result } = renderHook(() => useMainSwitch(), { wrapper: Window })
     await waitFor(() => expect(result.current?.perms).toBeTruthy())

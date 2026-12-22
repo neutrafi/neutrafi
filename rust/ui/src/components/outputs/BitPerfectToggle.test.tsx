@@ -40,7 +40,7 @@ describe('BitPerfectToggle', () => {
     vi.mocked(getConfig).mockResolvedValue(snapshot(true))
     render(<BitPerfectToggle />)
     const toggle = await screen.findByRole('switch', {
-      name: 'Bit-perfect when Correction is off',
+      name: 'Bit-perfect when Neutrafi is off',
     })
     await waitFor(() => expect(toggle).toBeChecked())
     expect(toggle).not.toBeDisabled()
@@ -51,7 +51,7 @@ describe('BitPerfectToggle', () => {
     vi.mocked(setBitPerfectWhenOff).mockResolvedValue(undefined)
     render(<BitPerfectToggle />)
     const toggle = await screen.findByRole('switch', {
-      name: 'Bit-perfect when Correction is off',
+      name: 'Bit-perfect when Neutrafi is off',
     })
     await waitFor(() => expect(toggle).not.toBeDisabled())
     expect(toggle).not.toBeChecked()
@@ -65,7 +65,7 @@ describe('BitPerfectToggle', () => {
     vi.mocked(getConfig).mockResolvedValue(snapshot(false))
     render(<BitPerfectToggle />)
     const toggle = await screen.findByRole('switch', {
-      name: 'Bit-perfect when Correction is off',
+      name: 'Bit-perfect when Neutrafi is off',
     })
     expect(toggle).toBeDisabled()
     expect(screen.getByText(LIVE_CORRECTION_UNAVAILABLE)).toBeInTheDocument()
@@ -77,7 +77,7 @@ describe('BitPerfectToggle', () => {
     vi.mocked(getConfig).mockResolvedValue(snapshot(false))
     render(<BitPerfectToggle />)
     const toggle = await screen.findByRole('switch', {
-      name: 'Bit-perfect when Correction is off',
+      name: 'Bit-perfect when Neutrafi is off',
     })
     expect(toggle).toBeDisabled()
     expect(screen.getByText(BIT_PERFECT_UNAVAILABLE)).toBeInTheDocument()
@@ -89,7 +89,7 @@ describe('BitPerfectToggle', () => {
     vi.mocked(setBitPerfectWhenOff).mockRejectedValue(new Error('Config file is read-only.'))
     render(<BitPerfectToggle />)
     const toggle = await screen.findByRole('switch', {
-      name: 'Bit-perfect when Correction is off',
+      name: 'Bit-perfect when Neutrafi is off',
     })
     await waitFor(() => expect(toggle).not.toBeDisabled())
     fireEvent.click(toggle)

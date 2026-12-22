@@ -40,7 +40,7 @@ pub struct HostPermissions {
     pub live_correction: bool,
     /// Room measurement: the platforms with an installed measurement backend.
     pub room_measurement: bool,
-    /// Whether Neutrafi can step out of the audio path when Correction is off.
+    /// Whether Neutrafi can step out of the audio path when it is off.
     pub bit_perfect: bool,
 }
 
@@ -526,7 +526,7 @@ fn run_effect_setup(_app: &AppHandle, _output_id: &str) -> Result<(), CommandErr
 }
 
 /// Refresh the session and status after setup finished, and start correction
-/// when Correction is on and no session is running.
+/// when Neutrafi is on and no session is running.
 async fn after_effect_setup(app: &AppHandle) {
     #[cfg(windows)]
     {

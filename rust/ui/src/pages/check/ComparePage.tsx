@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { AlertTriangle, ArrowLeft, Check, CircleAlert } from 'lucide-react'
-import { CorrectionControls } from '@/components/CorrectionControls'
+import { MainSwitchControls } from '@/components/MainSwitchControls'
 import { Button } from '@/components/ui/button'
 import { NumberInput } from '@/components/ui/number-input'
 import { Switch } from '@/components/ui/switch'
@@ -194,7 +194,7 @@ export function ComparePage({ onBack }: { onBack: () => void }) {
 
             <div className="mt-5 border-t border-[var(--nf-ink-line)] pt-4">
               <p className="nf-group-label">Correction A/B</p>
-              <CorrectionControls className="mt-2 max-w-[260px]" compact />
+              <MainSwitchControls className="mt-2 max-w-[260px]" compact />
               <p className="nf-meta mt-2 leading-4">
                 Bypass on this screen takes out the correction only. Your EQ stays on both sides.
               </p>

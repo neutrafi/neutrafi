@@ -2,7 +2,6 @@ mod args;
 mod json;
 mod plain;
 mod start;
-use super::plain::plain_correction_change;
 use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -69,13 +68,8 @@ pub(super) fn parses_every_cli_command() {
         }
     ));
     assert!(matches!(
-        parse(&["neutrafi", "correction", "toggle"])
-            .unwrap()
-            .command,
-        Command::Correction {
-            action: StateArg::Toggle,
-            ..
-        }
+        parse(&["neutrafi", "toggle"]).unwrap().command,
+        Command::Toggle { json: false }
     ));
     assert!(matches!(
         parse(&["neutrafi", "profile", "use", "Studio room"])
@@ -252,46 +246,11 @@ pub(super) fn bundle_path_finds_the_enclosing_app() {
 }
 
 #[test]
-pub(super) fn plain_status_uses_not_running_when_the_engine_is_stopped() {
-    let stopped = serde_json::json!({
-        "version": "0.1.0",
-        "correction": { "enabled": true, "bypassed": false },
-        "engine": { "running": false, "sampleRate": 0.0, "bufferFrames": 0, "message": "stopped" }
-    });
-    let lines = plain_status(&stopped).expect("plain status");
-    assert!(
-        lines.iter().any(|line| line == "Correction: not running"),
-        "{lines:?}"
-    );
-    let running = serde_json::json!({
-        "version": "0.1.0",
-        "correction": { "enabled": true, "bypassed": true },
-        "engine": { "running": true, "sampleRate": 48000.0, "bufferFrames": 256, "message": "ok" }
-    });
-    let lines = plain_status(&running).expect("plain status");
-    assert!(
-        lines.iter().any(|line| line == "Correction: on (bypassed)"),
-        "{lines:?}"
-    );
-}
-
-#[test]
-pub(super) fn correction_change_reports_switch_and_path_separately() {
-    let off = serde_json::json!({ "enabled": false, "bypassed": false, "running": false });
-    assert_eq!(
-        plain_correction_change(&off).unwrap(),
-        vec!["Correction: off"]
-    );
-    let idle = serde_json::json!({ "enabled": true, "bypassed": false, "running": false });
-    assert_eq!(
-        plain_correction_change(&idle).unwrap(),
-        vec!["Correction: not running"]
-    );
-    let on = serde_json::json!({ "enabled": true, "bypassed": false, "running": true });
-    assert_eq!(
-        plain_correction_change(&on).unwrap(),
-        vec!["Correction: on"]
-    );
+pub(super) fn the_old_correction_command_is_gone() {
+    for state in ["on", "off", "toggle"] {
+        assert!(parse(&["neutrafi", state]).is_ok(), "{state}");
+        assert!(parse(&["neutrafi", "correction", state]).is_err());
+    }
 }
 
 #[test]

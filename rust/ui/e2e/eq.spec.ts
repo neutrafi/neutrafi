@@ -21,7 +21,7 @@ test('loads the EQ console with ten graphic bands and flat response', async ({ p
   await expect(page.getByTestId('toast')).toContainText('Preview mode')
 })
 
-test('Sound has no second on/off or Preview controls (one Correction model)', async ({ page }) => {
+test('Sound has no second on/off or Preview controls (one main switch)', async ({ page }) => {
   await expect(page.getByRole('switch', { name: 'EQ on' })).toHaveCount(0)
   await expect(page.getByText('Processing')).toHaveCount(0)
   await expect(page.getByRole('button', { name: /system audio/i })).toHaveCount(0)
@@ -62,7 +62,7 @@ Filter: ON PK Fc 1000 Hz Gain 4 dB Q 1.0`
   await expect(page.getByLabel('Equalizer APO configuration')).toHaveValue(/Filter: ON PK/)
 })
 
-test('the Home Correction switch starts the system-audio path', async ({ page }) => {
+test('the switch on Home starts the system-audio path', async ({ page }) => {
   await page.getByRole('tab', { name: 'Home' }).click()
   await expect(page.getByText('System audio idle')).toBeVisible()
   await page.getByTestId('audio-start').click()

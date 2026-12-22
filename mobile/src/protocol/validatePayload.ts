@@ -289,9 +289,11 @@ export function validatePayload(type: MessageType, p: JsonObject): void {
       integer(p.seq, `${path}.seq`, 0, Number.MAX_SAFE_INTEGER)
       number(p.volume, `${path}.volume`, 0, 100)
       boolean(p.mute, `${path}.mute`)
-      boolean(p.correctionEnabled, `${path}.correctionEnabled`)
+      boolean(p.neutrafiEnabled, `${path}.neutrafiEnabled`)
       boolean(p.bypassed, `${path}.bypassed`)
       optional(p, 'processing', path, boolean)
+      optional(p, 'correctionName', path, upTo(80))
+      boolean(p.eqHeard, `${path}.eqHeard`)
       optional(p, 'activeProfileId', path, id)
       list(p.profiles, `${path}.profiles`, 0, 128).forEach((profile, index) =>
         validateProfile(profile, `${path}.profiles[${index}]`),
@@ -316,7 +318,7 @@ export function validatePayload(type: MessageType, p: JsonObject): void {
     case 'set_mute':
       boolean(p.mute, `${path}.mute`)
       return
-    case 'set_correction':
+    case 'set_neutrafi':
       boolean(p.enabled, `${path}.enabled`)
       return
     case 'bypass_hold':

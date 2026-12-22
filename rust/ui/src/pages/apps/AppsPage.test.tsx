@@ -148,7 +148,7 @@ describe('AppsPage live reload and system mixer rows', () => {
       /App controls are paused/.test(note.textContent ?? ''),
     )
     expect(pausedNotes).toHaveLength(1)
-    expect(pausedNotes[0]).toHaveTextContent('Turn Correction on to use them.')
+    expect(pausedNotes[0]).toHaveTextContent('Turn Neutrafi on to use them.')
     expect(screen.getByRole('slider', { name: 'Chrome level' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Add app' })).toBeDisabled()
   })

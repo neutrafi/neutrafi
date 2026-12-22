@@ -9,7 +9,7 @@ import { useLevelDrag } from '@/hooks/useLevelDrag'
 
 const NO_OUTPUT = 'No output · choose one in Outputs'
 const HELP_NOTE =
-  'Click an app icon to mute it. Skips correction means Correction leaves the app alone.'
+  'Click an app icon to mute it. Skips correction means Neutrafi leaves the app alone.'
 
 /**
  * The Apps tab: a small mixer. The first row is the master volume; then one
@@ -167,7 +167,7 @@ function AppMixRow({
   onMute,
 }: {
   app: AppLevel
-  /** Levels are paused for every app (permission, Correction off, build). */
+  /** Levels are paused for every app (permission, Neutrafi off, build). */
   levelsDisabled: boolean
   /** The system mixer cannot set this app's level until it plays. */
   notPlaying: boolean

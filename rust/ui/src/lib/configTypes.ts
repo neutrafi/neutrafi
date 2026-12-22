@@ -42,7 +42,7 @@ interface OutputsConfig {
   fallback: FallbackValue
   priority: PriorityOutput[]
   return_when_reappears: boolean
-  /** macOS and Linux: with Correction off, step aside so apps reach the output directly. */
+  /** macOS and Linux: with Neutrafi off, step aside so apps reach the output directly. */
   bit_perfect_when_off: boolean
 }
 

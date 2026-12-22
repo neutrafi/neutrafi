@@ -24,7 +24,7 @@ import {
 } from '@/lib/survey'
 
 interface VerifyBlocker {
-  kind: 'profile' | 'correction' | 'bypass' | 'audio' | 'output' | 'route'
+  kind: 'profile' | 'switch' | 'bypass' | 'audio' | 'output' | 'route'
   action: 'start' | 'restart' | 'select' | null
   text: string
   label: string | null
@@ -76,7 +76,7 @@ async function playOnMeasuredChannels(draft: SurveyDraft, outputs: OutputsState)
   if (route) await setActiveRoute(route.id)
 }
 
-/** Read what must be true before a sweep measures the saved Correction. */
+/** Read what must be true before a sweep measures the saved correction. */
 async function readVerifyBlockers(profileId: string, draft: SurveyDraft): Promise<VerifyBlocker[]> {
   const measuredUid = draft.setup.outputUid
   const [{ playing, sounds }, correction, outputs] = await Promise.all([
@@ -101,17 +101,17 @@ async function readVerifyBlockers(profileId: string, draft: SurveyDraft): Promis
   }
   if (!correction.settings.enabled) {
     blockers.push({
-      kind: 'correction',
+      kind: 'switch',
       action: 'start',
-      text: 'Correction is off, so the sweep would measure the room without it.',
-      label: 'Turn Correction on',
+      text: 'Neutrafi is off, so the sweep would measure the room without correction.',
+      label: 'Turn Neutrafi on',
     })
   }
   if (correction.bypassed) {
     blockers.push({
       kind: 'bypass',
       action: 'start',
-      text: 'Correction is bypassed, so the sweep would hear the original sound.',
+      text: 'Neutrafi is bypassed, so the sweep would hear the original sound.',
       label: 'Clear bypass',
     })
   }
@@ -278,7 +278,7 @@ export function useVerifyCheck({
       try {
         if (blocker.kind === 'profile') {
           await api.profileActivate(profileId, measuredOutput(draftRef.current))
-        } else if (blocker.kind === 'correction') await api.correctionSetEnabled(true)
+        } else if (blocker.kind === 'switch') await api.neutrafiSetEnabled(true)
         else if (blocker.kind === 'bypass') await api.correctionSetBypass(false)
         else if (blocker.kind === 'output') {
           if (blocker.action === 'select') await selectOutput(draftRef.current.setup.outputUid)

@@ -3,8 +3,8 @@ import * as api from '../lib/api'
 import type { AudioStatus } from '../types'
 
 /**
- * Shared system-audio path state. The path is part of the single Correction
- * model: the Home Correction switch starts it and the Sound page re-applies
+ * Shared system-audio path state. The path is part of the main
+ * switch model: the switch on Home starts it and the Sound page re-applies
  * EQ edits to it. Module-level so every surface sees the same status.
  */
 interface AudioSnapshot {

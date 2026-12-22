@@ -5,7 +5,7 @@ test('tray-tabs', async ({ page }) => {
   await installCursor(page)
   await page.goto('/popover')
   await expect(page.getByRole('group', { name: 'Neutrafi menu-bar popover' })).toBeVisible()
-  await expect(page.getByTestId('correction-switch')).toBeVisible()
+  await expect(page.getByTestId('main-switch')).toBeVisible()
 
   const tabs = page.getByRole('tablist', { name: 'Popover sections' })
   const sound = page.getByRole('tab', { name: 'Sound' })

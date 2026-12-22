@@ -7,12 +7,12 @@ import { Row, SettingsCard, SettingsPanel, messageOf } from './SettingsParts'
 
 const FORMATS = ['AU', 'VST3', 'CLAP'] as const
 
-/** Systemwide correction plus an installed plugin may correct twice. */
+/** Neutrafi on plus an installed plugin may correct twice. */
 export function hasPluginConflict(systemwideOn: boolean, status: PluginStatus | null): boolean {
   return systemwideOn && (status?.installed.length ?? 0) > 0
 }
 
-/** The correction switch when mounted inside the app; null in isolation. */
+/** The main switch when mounted inside the app; null in isolation. */
 function useOptionalCorrection(): CorrectionContextValue | null {
   try {
     return useCorrection()
@@ -62,10 +62,9 @@ export function PluginPanel() {
           <div className="min-w-0 flex-1">
             <p className="text-[13px] font-semibold">Correction may be applied twice</p>
             <p className="mt-0.5 text-[12px] leading-[18px]">
-              Systemwide correction is on and the plugin is installed. Sound that passes through
-              both gets the correction twice, which can sound too bright or boomy. Turn systemwide
-              correction off while you use the plugin, or keep the plugin bypassed. Neutrafi will
-              not change this on its own.
+              Neutrafi is on and the plugin is installed. Sound that passes through both gets the
+              correction twice, which can sound too bright or boomy. Turn Neutrafi off while you use
+              the plugin, or keep the plugin bypassed. Neutrafi will not change this on its own.
             </p>
           </div>
           <Button
@@ -73,7 +72,7 @@ export function PluginPanel() {
             onClick={() => correction?.setEnabled(false)}
             data-testid="plugin-turn-off-systemwide"
           >
-            Turn off systemwide correction
+            Turn Neutrafi off
           </Button>
         </div>
       )}

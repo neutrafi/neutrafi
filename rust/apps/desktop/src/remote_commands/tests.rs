@@ -317,7 +317,7 @@ pub(super) fn backend_drives_the_live_correction_stage_and_reports_it() {
     assert_eq!(state.volume, 72.5);
     assert!(state.mute);
     assert!(state.bypassed);
-    assert!(state.correction_enabled, "bypass never disables Correction");
+    assert!(state.neutrafi_enabled, "a bypass never turns Neutrafi off");
     assert!(state.headroom_db <= 0.0);
     assert_eq!(
         events.lock().unwrap().last().map(|event| event.bypassed),
@@ -326,12 +326,12 @@ pub(super) fn backend_drives_the_live_correction_stage_and_reports_it() {
     // The hold is an atomic on the live stage, not a bank rebuild.
     let held_build = runtime.consumer.read().build_id();
 
-    backend.set_correction(false).unwrap();
+    backend.set_neutrafi(false).unwrap();
     let state = backend.state();
-    assert!(!state.correction_enabled);
+    assert!(!state.neutrafi_enabled);
     assert!(
         state.bypassed,
-        "disabling Correction leaves the hold visible"
+        "turning Neutrafi off leaves the hold visible"
     );
     let published = *runtime.consumer.read();
     assert!(
@@ -343,7 +343,7 @@ pub(super) fn backend_drives_the_live_correction_stage_and_reports_it() {
 
     backend.bypass_release().unwrap();
     assert!(!backend.state().bypassed);
-    assert!(!backend.state().correction_enabled);
+    assert!(!backend.state().neutrafi_enabled);
 
     // A change made by the desktop UI (here directly on the shared
     // control) is reported to the phone without a phone command.
@@ -409,22 +409,26 @@ pub(super) fn backend_switches_profiles_and_applies_their_correction() {
     );
     let after = backend.state();
     assert_eq!(after.active_profile_id.as_deref(), Some("flat"));
-    assert!(after.correction_enabled, "Flat leaves the switch alone");
+    assert!(after.neutrafi_enabled, "Flat leaves the switch alone");
+    assert_eq!(after.correction_name, None);
     assert_eq!(control.lock().unwrap().snapshot().stage_count, 0);
 
-    backend.set_correction(false).unwrap();
+    backend.set_neutrafi(false).unwrap();
     backend.switch_profile("headphone-test").unwrap();
     assert!(
-        !backend.state().correction_enabled,
+        !backend.state().neutrafi_enabled,
         "a corrected profile leaves the switch alone too"
     );
-    backend.set_correction(true).unwrap();
+    backend.set_neutrafi(true).unwrap();
     let headphone_state = backend.state();
     assert_eq!(
         headphone_state.active_profile_id.as_deref(),
         Some("headphone-test")
     );
-    assert!(headphone_state.correction_enabled);
+    assert!(headphone_state.neutrafi_enabled);
+    let played = headphone_state.correction_name.as_deref();
+    assert_eq!(played, Some("Headphone test"), "the phone names it");
+    assert!(!headphone_state.eq_heard);
     let snapshot = control.lock().unwrap().snapshot();
     assert_eq!(snapshot.settings.source, CorrectionSource::Headphone);
     assert_eq!(snapshot.settings.bands.len(), 1);
@@ -509,7 +513,7 @@ fn a_phone_gets_an_answer_while_macos_waits_for_the_user() {
         last_known.output.expect("last known output").device_id,
         "dac"
     );
-    assert!(last_known.correction_enabled);
+    assert!(last_known.neutrafi_enabled);
     control.lock().unwrap().set_bypass(true);
     assert!(backend.state().bypassed, "our own state is always current");
 

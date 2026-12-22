@@ -14,14 +14,20 @@ pub struct State {
     pub volume: f64,
     /// Master mute.
     pub mute: bool,
-    /// User's Correction switch.
-    pub correction_enabled: bool,
+    /// The main switch, named Neutrafi in every app (v1.8).
+    pub neutrafi_enabled: bool,
     /// True only while a hold-to-bypass is active.
     pub bypassed: bool,
     /// Whether audio runs through the desktop now (v1.7). Without it the main
     /// switch changes nothing yet. Absent on older desktops.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub processing: Option<bool>,
+    /// Name of the correction that plays on the output now (v1.8). Absent when
+    /// none does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub correction_name: Option<String>,
+    /// Whether the EQ or the target changes the sound now (v1.8).
+    pub eq_heard: bool,
     /// Active profile id, when one is active.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub active_profile_id: Option<String>,
@@ -60,6 +66,9 @@ impl State {
         validate_finite("headroomDb", self.headroom_db, -24.0, 24.0)?;
         if let Some(id) = &self.active_profile_id {
             validate_message_id(id)?;
+        }
+        if let Some(name) = &self.correction_name {
+            validate_text("correctionName", name, 80)?;
         }
         if self.profiles.len() > MAX_STATE_PROFILES {
             return Err(invalid(

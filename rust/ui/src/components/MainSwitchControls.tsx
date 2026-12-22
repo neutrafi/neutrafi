@@ -3,14 +3,13 @@ import { Switch } from '@/components/ui/switch'
 import { useCorrection } from '@/hooks/useCorrection'
 import { useMainSwitch } from '@/hooks/useMainSwitch'
 import { useSystemAudio } from '@/hooks/useSystemAudio'
-import { blockedByOutput, correctionStatus } from '@/lib/correctionStatus'
+import { blockedByOutput, switchStatus } from '@/lib/switchStatus'
 import { LIVE_CORRECTION_UNAVAILABLE } from '@/lib/hostApi'
 import { cn } from '@/lib/utils'
 
-interface CorrectionControlsProps {
+interface MainSwitchControlsProps {
   className?: string
   compact?: boolean
-  profileLabel?: string
 }
 
 /** Shown when a correction callback hit an internal error. Matches the desktop's group notice. */
@@ -18,22 +17,19 @@ export const CORRECTION_FAULT_MESSAGE =
   'Correction stopped after an internal error. Audio is playing uncorrected. Restart correction to try again.'
 
 /**
- * The single correction control model: one Correction switch, one
- * Hold-to-bypass button (pointer hold, Space/Enter/B hold) and one status word.
- * Turning Correction on also starts the system-audio path when it is idle, so
- * no second "Start" or "Processing" control is needed anywhere.
+ * The main switch, named Neutrafi, one Hold-to-bypass button (pointer hold,
+ * Space/Enter/B hold) and one status text. Turning Neutrafi on also starts the
+ * system-audio path when it is idle, so no second "Start" or "Processing"
+ * control is needed anywhere.
  */
-export function CorrectionControls({
-  className,
-  compact = false,
-  profileLabel = 'speaker & room',
-}: CorrectionControlsProps) {
+export function MainSwitchControls({ className, compact = false }: MainSwitchControlsProps) {
   const {
     enabled,
     bypassed,
     latched,
-    error: correctionError,
-
+    correctionName,
+    eqPlays,
+    error: switchError,
     beginBypass,
     endBypass,
     releaseBypass,
@@ -58,10 +54,12 @@ export function CorrectionControls({
     endBypass()
   }
 
-  const status = correctionStatus({
+  const status = switchStatus({
     enabled,
     bypassed,
     running: audio.running,
+    correctionName,
+    eqPlays,
     faulted,
     steppedAside,
   })
@@ -79,12 +77,12 @@ export function CorrectionControls({
             ? 'text-[var(--nf-color-text-primary)]'
             : 'text-[var(--nf-color-text-secondary)]',
       )}
-      data-testid="correction-status"
+      data-testid="switch-status"
     >
       {status.label}
     </p>
   ) : (
-    // Design 28 master card: "On · Studio room" under the Correction label.
+    // Design 28 master card: "On · Studio room" under the switch label.
     <p
       role="status"
       aria-live="polite"
@@ -96,9 +94,9 @@ export function CorrectionControls({
             ? 'font-medium text-[var(--nf-color-text-primary)]'
             : 'text-[var(--nf-color-text-secondary)]',
       )}
-      data-testid="correction-status"
+      data-testid="switch-status"
     >
-      {status.tone === 'live' ? `${status.label} · ${profileLabel}` : status.label}
+      {status.label}
     </p>
   )
 
@@ -149,24 +147,24 @@ export function CorrectionControls({
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <label
-            htmlFor="correction-enabled"
+            htmlFor="main-switch"
             className={cn(
               compact ? 'text-[12px] font-medium' : 'block text-[15px] font-semibold leading-5',
               enabled ? 'text-foreground' : 'text-[var(--nf-color-text-tertiary)]',
             )}
           >
-            Correction
+            Neutrafi
           </label>
           {!compact && statusLine}
         </div>
         <Switch
-          id="correction-enabled"
+          id="main-switch"
           checked={enabled}
-          // Without live correction the switch can still turn an enabled Correction off.
+          // Without live correction the switch can still turn Neutrafi off.
           disabled={!canRun && !enabled}
           onCheckedChange={(next) => void turn(next)}
-          aria-label="Correction"
-          data-testid="correction-switch"
+          aria-label="Neutrafi"
+          data-testid="main-switch"
           className={
             compact
               ? undefined
@@ -177,9 +175,9 @@ export function CorrectionControls({
 
       {compact && statusLine}
 
-      {correctionError && (
-        <p role="alert" className="nf-note mt-2" data-tone="danger" data-testid="correction-error">
-          {correctionError}
+      {switchError && (
+        <p role="alert" className="nf-note mt-2" data-tone="danger" data-testid="switch-error">
+          {switchError}
         </p>
       )}
 
@@ -260,12 +258,12 @@ export function CorrectionControls({
       )}
       {!enabled && (
         <p className="mt-1.5 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
-          Turn Correction on to bypass.
+          Turn Neutrafi on to bypass.
         </p>
       )}
       <span id="bypass-hint" className="sr-only">
         Hold the button or the B key to bypass. Hold longer than half a second to keep it bypassed,
-        then press again to restore. Correction stays on.
+        then press again to restore. Neutrafi stays on.
       </span>
     </div>
   )

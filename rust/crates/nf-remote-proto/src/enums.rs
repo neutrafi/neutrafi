@@ -17,7 +17,7 @@ pub enum Platform {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Capability {
-    /// Volume/mute/Correction/profile control.
+    /// Volume/mute/main switch/profile control.
     Control,
     /// Join a survey as a phone microphone.
     SurveyMic,

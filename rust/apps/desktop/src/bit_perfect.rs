@@ -1,8 +1,8 @@
-//! Bit-perfect when Correction is off (macOS and Linux). With the setting on and
-//! Correction off, Neutrafi stops its live engine, which releases the tap and
+//! Bit-perfect when Neutrafi is off (macOS and Linux). With the setting on and
+//! the main switch off, Neutrafi stops its live engine, which releases the tap and
 //! the aggregate device, so apps reach the output without Neutrafi in the
 //! path. A route that moves or changes the sound needs Neutrafi there, so it
-//! stays then. Turning Correction on, or the setting off, starts the engine
+//! stays then. Turning Neutrafi on, or the setting off, starts the engine
 //! again through the same `start_audio` command the UI uses.
 
 use crate::{AppHandle, AppState, Manager};
@@ -10,11 +10,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use tauri::Emitter;
 
-/// True while the setting and Correction ask Neutrafi to step aside. Read by
+/// True while the setting and the main switch ask Neutrafi to step aside. Read by
 /// the status and Apps commands and by `start_audio`, which refuses to start.
 static STEPPED_ASIDE: AtomicBool = AtomicBool::new(false);
 /// True when live audio must run once Neutrafi is back in the audio path
-/// (Correction on, the setting off or another route): stepping aside stopped it
+/// (switched on, the setting off or another route): stepping aside stopped it
 /// or refused it.
 static RESUME: AtomicBool = AtomicBool::new(false);
 /// One `apply` at a time: quick toggles must not interleave a stop and a start.
@@ -29,7 +29,7 @@ enum Step {
 
 fn next_step(resume: &AtomicBool, aside: bool, running: bool) -> Step {
     if !aside {
-        // Turning Correction on does not start audio by itself.
+        // Turning Neutrafi on does not start audio by itself.
         if resume.swap(false, Ordering::AcqRel) {
             return Step::Start;
         }
@@ -47,11 +47,11 @@ pub(crate) const LIVE_ENGINE: bool = cfg!(any(target_os = "macos", target_os = "
 /// is asked last: that takes a question to the system.
 fn steps_aside(
     setting: bool,
-    correction_on: bool,
+    switch_on: bool,
     live_engine: bool,
     route_is_plain: impl FnOnce() -> bool,
 ) -> bool {
-    setting && !correction_on && live_engine && route_is_plain()
+    setting && !switch_on && live_engine && route_is_plain()
 }
 
 /// The rule for the settings and the output of this moment. Blocking.
@@ -71,8 +71,8 @@ pub(crate) fn stepped_aside() -> bool {
     STEPPED_ASIDE.load(Ordering::Acquire)
 }
 
-/// Whether `start_audio` must refuse. Reads the setting and Correction now, not
-/// the flag `sync` sets later, so a Correction switch-on never races its own start.
+/// Whether `start_audio` must refuse. Reads the setting and the switch now, not
+/// the flag `sync` sets later, so a switch-on never races its own start.
 pub(crate) async fn blocks_start(app: &AppHandle) -> bool {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || aside_now(&app))
@@ -80,7 +80,7 @@ pub(crate) async fn blocks_start(app: &AppHandle) -> bool {
         .unwrap_or(false)
 }
 
-/// Move the live path to match the setting, Correction and the route in use.
+/// Move the live path to match the setting, the main switch and the route in use.
 /// Runs on a blocking task, so callers may hold the correction lock when they
 /// call it.
 pub(crate) fn sync(app: &AppHandle) {

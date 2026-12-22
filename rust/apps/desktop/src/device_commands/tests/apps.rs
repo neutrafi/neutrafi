@@ -271,9 +271,9 @@ fn live_controls_allow_boost_and_keep_ducking() {
 #[test]
 fn levels_wait_with_a_reason_while_nothing_applies_them() {
     let config = crate::config::AppsConfig::default();
-    let state_of = |service: &DeviceService, live, group, correction_on| {
+    let state_of = |service: &DeviceService, live, group, switch_on| {
         let mut state = build_apps_state(service, &AppsSettings::default(), &config).unwrap();
-        show_waiting_levels(&mut state, live, group, correction_on);
+        show_waiting_levels(&mut state, live, group, switch_on);
         let (volume, mute, detail) = state.capability_summary();
         (state.processing_enabled, volume, mute, detail.unwrap())
     };
@@ -281,14 +281,14 @@ fn levels_wait_with_a_reason_while_nothing_applies_them() {
     let live = (true, true, true, "test taps".to_string());
     assert_eq!(state_of(&taps, true, false, true), live);
     assert_eq!(state_of(&taps, true, false, false), live);
-    // The page says to turn Correction on, which starts the engine.
+    // The page says to turn Neutrafi on, which starts the engine.
     assert!(!state_of(&taps, false, false, false).0);
-    // Correction is already on: only the idle engine is to blame.
+    // Neutrafi is already on: only the idle engine is to blame.
     let idle = state_of(&taps, false, false, true);
     assert_eq!((idle.0, idle.1, idle.2), (true, false, false));
     assert!(idle.3.contains("not processing audio"), "{}", idle.3);
-    for correction_on in [true, false] {
-        let group = state_of(&taps, false, true, correction_on);
+    for switch_on in [true, false] {
+        let group = state_of(&taps, false, true, switch_on);
         assert_eq!((group.0, group.1, group.2), (true, false, false));
         assert!(group.3.contains("while a group plays"), "{}", group.3);
     }
@@ -299,15 +299,15 @@ fn levels_wait_with_a_reason_while_nothing_applies_them() {
         Vec::new(),
         ProcessAudioCapability::system_mixer(150, "mixer"),
     );
-    let waits = |service: &DeviceService, live, group, correction_on| {
+    let waits = |service: &DeviceService, live, group, switch_on| {
         let mut state = build_apps_state(service, &AppsSettings::default(), &config).unwrap();
-        show_waiting_levels(&mut state, live, group, correction_on);
+        show_waiting_levels(&mut state, live, group, switch_on);
         state.levels_wait()
     };
     assert_eq!(waits(&taps, true, false, true), None);
     assert!(waits(&taps, false, false, false)
         .unwrap()
-        .starts_with("Correction is off."));
+        .starts_with("Neutrafi is off."));
     assert!(waits(&taps, false, false, true)
         .unwrap()
         .contains("not processing audio"));

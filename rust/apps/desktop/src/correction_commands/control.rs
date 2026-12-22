@@ -1,8 +1,9 @@
 use super::sounds::target_layer;
 use super::{
     triple_buffer, Arc, AtomicBool, AtomicU32, BTreeMap, ChainHeadroom, CheckControl,
-    CorrectionBank, CorrectionRuntime, CorrectionSettings, CorrectionSnapshot, CorrectionStage,
-    EqEngine, EqPacket, GlobalEq, Ordering, OutputSound, Producer, ProfileStore, SoundStore,
+    CorrectionBank, CorrectionRuntime, CorrectionSettings, CorrectionSnapshot, CorrectionSource,
+    CorrectionStage, EqEngine, EqPacket, GlobalEq, Ordering, OutputSound, Producer, ProfileStore,
+    SoundStore,
 };
 use nf_eq::ParametricBand;
 
@@ -35,6 +36,8 @@ pub struct CorrectionControl {
     pub(super) others: BTreeMap<String, OutputSound>,
     /// Where the corrections of the outputs are read from.
     pub(super) profiles: Option<ProfileStore>,
+    /// Name of the profile whose correction is loaded, if it has one.
+    pub(super) correction_name: Option<String>,
     /// Why the correction of the output that plays is left out.
     pub(super) correction_error: Option<String>,
     /// Tells the live chain that the sound published last is another output's.
@@ -122,6 +125,7 @@ impl Default for CorrectionControl {
             sound: OutputSound::default(),
             others: BTreeMap::new(),
             profiles: None,
+            correction_name: None,
             correction_error: None,
             new_output: Arc::new(AtomicBool::new(false)),
             audition: None,
@@ -150,7 +154,7 @@ impl CorrectionControl {
     }
 
     /// Processing latency of the active correction bank in samples: 0 without
-    /// speaker delay or with Correction off, the fixed windowed-sinc bulk
+    /// speaker delay or with the main switch off, the fixed windowed-sinc bulk
     /// latency with a delay.
     pub fn latency_samples(&self) -> usize {
         if self.is_enabled() {
@@ -261,8 +265,22 @@ impl CorrectionControl {
             sample_rate: self.sample_rate,
             channel_delay_ms: played.delay_ms,
             output: self.output().map(str::to_string),
+            correction_name: self.played_name(),
             correction_error: self.correction_error.clone(),
         }
+    }
+
+    /// What the correction that plays is called. A preview belongs to no
+    /// profile yet, so it goes by the name of its layer.
+    fn played_name(&self) -> Option<String> {
+        let layer = match self.played().settings.source {
+            CorrectionSource::None => return None,
+            CorrectionSource::Room => "Room correction",
+            CorrectionSource::Headphone => "Headphone correction",
+        };
+        let saved = self.correction_name.as_deref();
+        let name = saved.filter(|_| self.preview.is_none()).unwrap_or(layer);
+        Some(name.to_string())
     }
 
     /// The filters of the preference target that plays with this correction.
@@ -354,14 +372,14 @@ impl CorrectionControl {
         self.change(|control| control.delay_ms = delay)
     }
 
-    /// Whether the target and the EQ are in the sound: Correction is on, and either
-    /// nothing is bypassed or a comparison takes out the correction only.
+    /// Whether the target and the EQ are in the sound: the main switch is on, and
+    /// either nothing is bypassed or a comparison takes out the correction only.
     fn eq_heard(&self) -> bool {
         self.is_enabled() && (!self.is_bypassed() || self.compare.load(Ordering::Relaxed))
     }
 
     /// The automatic attenuation of the sound heard now (<= 0), for the Safety
-    /// meter. Correction off attenuates nothing. A bypass keeps the correction
+    /// meter. The main switch off attenuates nothing. A bypass keeps the correction
     /// preamp only, and every other state adds the headroom of its branch.
     fn heard_headroom_db(&self) -> f32 {
         if !self.is_enabled() {

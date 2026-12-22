@@ -71,7 +71,7 @@ describe('NFRP v1 fixtures', () => {
       'position_update',
       'remote_action',
       'remote_view',
-      'set_correction',
+      'set_neutrafi',
       'set_mute',
       'set_volume',
       'state',

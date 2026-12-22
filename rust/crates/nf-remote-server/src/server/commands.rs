@@ -2,7 +2,7 @@ use super::{ConnectionState, HandleOutcome, RemoteServer};
 use crate::backend::BackendError;
 use nf_remote_proto::{
     BypassHold, BypassRelease, Capability, ErrorCode, MessageBody, MicStreamStop, MotionState,
-    SetCorrection, SetMute, SetVolume, SwitchOutput, SwitchProfile,
+    SetMute, SetNeutrafi, SetVolume, SwitchOutput, SwitchProfile,
 };
 use std::time::Instant;
 use tokio::net::TcpStream;
@@ -51,13 +51,13 @@ impl RemoteServer {
                 )
                 .await
             }
-            MessageBody::SetCorrection(SetCorrection { enabled }) => {
+            MessageBody::SetNeutrafi(SetNeutrafi { enabled }) => {
                 self.apply(
                     websocket,
                     connection,
                     &id,
                     &request_type,
-                    self.inner.backend.set_correction(enabled),
+                    self.inner.backend.set_neutrafi(enabled),
                 )
                 .await
             }

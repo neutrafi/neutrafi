@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import { CorrectionControls } from './CorrectionControls'
+import { MainSwitchControls } from './MainSwitchControls'
 import { CorrectionProvider } from '@/hooks/useCorrection'
 import * as hostApi from '@/lib/hostApi'
 import { resetMockBackend } from '@/lib/mock'
@@ -10,7 +10,7 @@ vi.mock('@/lib/hostApi', async (importOriginal) => ({
   hostPermissions: vi.fn(),
 }))
 
-describe('CorrectionControls without live correction', () => {
+describe('MainSwitchControls without live correction', () => {
   it('disables the switch and states the one reason', async () => {
     resetMockBackend()
     vi.mocked(hostApi.hostPermissions).mockResolvedValue({
@@ -23,14 +23,14 @@ describe('CorrectionControls without live correction', () => {
     } as unknown as hostApi.HostPermissions)
     render(
       <CorrectionProvider enabled={false} onEnabledChange={() => {}}>
-        <CorrectionControls />
+        <MainSwitchControls />
       </CorrectionProvider>,
     )
 
     await waitFor(() =>
       expect(screen.getByText(hostApi.LIVE_CORRECTION_UNAVAILABLE)).toBeInTheDocument(),
     )
-    expect(screen.getByRole('switch', { name: 'Correction' })).toBeDisabled()
+    expect(screen.getByRole('switch', { name: 'Neutrafi' })).toBeDisabled()
     expect(screen.queryByTestId('audio-start')).not.toBeInTheDocument()
   })
 })

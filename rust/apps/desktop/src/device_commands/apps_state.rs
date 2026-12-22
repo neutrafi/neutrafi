@@ -257,17 +257,12 @@ pub(super) fn build_apps_state(
 
 /// Say why saved levels wait while nothing applies them. Without a system
 /// mixer only the live engine does, and a group plays without app levels.
-pub(super) fn show_waiting_levels(
-    state: &mut AppsState,
-    live: bool,
-    group: bool,
-    correction_on: bool,
-) {
+pub(super) fn show_waiting_levels(state: &mut AppsState, live: bool, group: bool, switch_on: bool) {
     if live || state.capabilities.system_mixer || !state.capabilities.per_app_volume {
         return;
     }
-    if !group && !correction_on {
-        // Turning Correction on starts the engine; the page says so.
+    if !group && !switch_on {
+        // Turning Neutrafi on starts the engine; the page says so.
         state.processing_enabled = false;
         return;
     }
@@ -286,7 +281,7 @@ pub(super) fn show_waiting_levels(
 /// `show_waiting_levels` for the running app. Blocking.
 fn with_waiting_levels(app: &AppHandle, mut state: AppsState) -> AppsState {
     let shared = app.state::<AppState>();
-    let correction_on = shared
+    let switch_on = shared
         .correction
         .lock()
         .map_or(true, |control| control.is_enabled());
@@ -294,7 +289,7 @@ fn with_waiting_levels(app: &AppHandle, mut state: AppsState) -> AppsState {
         &mut state,
         crate::live_tap_running(&shared),
         running_group_id().is_some(),
-        correction_on,
+        switch_on,
     );
     state
 }

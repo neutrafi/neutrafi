@@ -18,7 +18,7 @@ pub(crate) type LiveSession = crate::windows_audio::WindowsLiveSession;
 
 pub(crate) struct AppState {
     /// Owns the correction, the EQ and the main switch. Shared with the remote backend and the plugin IPC endpoint so phone,
-    /// DAW and desktop UI Correction commands drive the same live stage.
+    /// DAW and desktop UI commands drive the same live stage.
     pub(crate) correction: Arc<Mutex<CorrectionControl>>,
     /// Live survey IRs kept on the desktop side; only handles cross IPC.
     pub(crate) captures: Arc<capture_store::CaptureStore>,

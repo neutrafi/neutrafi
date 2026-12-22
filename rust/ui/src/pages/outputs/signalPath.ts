@@ -12,7 +12,7 @@ import type { CorrectionSnapshot } from '@/types'
 import { formatDb, kHz } from './formatModel'
 
 export interface SignalStep {
-  id: 'source' | 'mixer' | 'correction' | 'volume' | 'route' | 'output'
+  id: 'source' | 'mixer' | 'neutrafi' | 'volume' | 'route' | 'output'
   label: string
   value: string
   /** One line on what the step does. */
@@ -34,20 +34,20 @@ export interface SignalInputs {
   route: OutputRoute | null
 }
 
-/** What Correction, the target and the EQ do to the samples, from the backend's own numbers. */
-function correctionStep({
+/** What the correction, the target and the EQ do to the samples, from the backend's own numbers. */
+function neutrafiStep({
   correction,
   running,
   faulted,
 }: Pick<SignalInputs, 'correction' | 'running' | 'faulted'>): SignalStep {
   const step = (value: string, line: string, changesSamples = false): SignalStep => ({
-    id: 'correction',
-    label: 'Correction',
+    id: 'neutrafi',
+    label: 'Neutrafi',
     value,
     line,
     changesSamples,
   })
-  if (!correction) return step('Unknown', 'Correction status is not loaded yet.')
+  if (!correction) return step('Unknown', 'The status is not loaded yet.')
   if (!correction.settings.enabled) return step('Off', 'Sound is not changed.')
   if (!running) return step('Not running', 'Sound is not changed.')
   if (faulted) return step('Stopped', 'Correction hit an error. Sound is not changed.')
@@ -155,7 +155,7 @@ export function signalSteps({
       line: 'Mixes every app. Apps at another rate are converted.',
       changesSamples: true,
     },
-    correctionStep({ correction, running, faulted }),
+    neutrafiStep({ correction, running, faulted }),
     volumeStep,
     ...routeStep({ route, running, faulted }),
     {

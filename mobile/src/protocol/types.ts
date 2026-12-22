@@ -130,10 +130,15 @@ export interface State {
   seq: number
   volume: number
   mute: boolean
-  correctionEnabled: boolean
+  /** The main switch, named Neutrafi. */
+  neutrafiEnabled: boolean
   bypassed: boolean
   /** Whether audio runs through the desktop now (v1.7); absent on older desktops. */
   processing?: boolean
+  /** Name of the correction that plays on the output now; absent when none does. */
+  correctionName?: string
+  /** Whether the EQ or the target changes the sound now. */
+  eqHeard: boolean
   activeProfileId?: string
   profiles: ProfileSummary[]
   output?: OutputInfo
@@ -151,7 +156,7 @@ interface SetVolume {
 interface SetMute {
   mute: boolean
 }
-interface SetCorrection {
+interface SetNeutrafi {
   enabled: boolean
 }
 type BypassHold = Record<string, never>
@@ -539,7 +544,7 @@ export type ErrorMessage = Envelope<'error', ErrorPayload>
 type StateMessage = Envelope<'state', State>
 type SetVolumeMessage = Envelope<'set_volume', SetVolume>
 type SetMuteMessage = Envelope<'set_mute', SetMute>
-type SetCorrectionMessage = Envelope<'set_correction', SetCorrection>
+type SetNeutrafiMessage = Envelope<'set_neutrafi', SetNeutrafi>
 type BypassHoldMessage = Envelope<'bypass_hold', BypassHold>
 type BypassReleaseMessage = Envelope<'bypass_release', BypassRelease>
 type ForgetDeviceMessage = Envelope<'forget_device', ForgetDevice>
@@ -571,7 +576,7 @@ export type Message =
   | StateMessage
   | SetVolumeMessage
   | SetMuteMessage
-  | SetCorrectionMessage
+  | SetNeutrafiMessage
   | BypassHoldMessage
   | BypassReleaseMessage
   | ForgetDeviceMessage
@@ -603,7 +608,7 @@ export type ClientMessage = Extract<
       | 'auth'
       | 'set_volume'
       | 'set_mute'
-      | 'set_correction'
+      | 'set_neutrafi'
       | 'bypass_hold'
       | 'bypass_release'
       | 'forget_device'

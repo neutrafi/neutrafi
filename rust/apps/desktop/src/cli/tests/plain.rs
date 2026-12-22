@@ -25,10 +25,10 @@ fn plain_action_change_picks_the_formatter_for_each_action_family() {
         plain_action_change(&Action::MuteToggle, &muted).unwrap(),
         vec!["Mute: on"]
     );
-    let correction = json!({"enabled": false});
+    let switch = json!({"enabled": true, "status": "On · Studio room"});
     assert_eq!(
-        plain_action_change(&Action::CorrectionToggle, &correction).unwrap(),
-        vec!["Correction: off"]
+        plain_action_change(&Action::NeutrafiToggle, &switch).unwrap(),
+        vec!["Neutrafi: On · Studio room"]
     );
     let profile = json!({"profile": {"name": "Night", "id": "p1"}});
     assert_eq!(
@@ -123,7 +123,7 @@ fn plain_status_reports_every_field_of_a_running_engine() {
         "output": {"name": "Speakers", "id": "s1"},
         "volume": {"level": 0.5, "path": "output", "muted": false},
         "mute": true,
-        "correction": {"enabled": true, "bypassed": true},
+        "neutrafi": {"enabled": true, "bypassed": true, "status": "Bypassed · Original sound"},
         "activeProfile": {"name": "Night", "id": "p1"},
         "engine": {"running": true, "sampleRate": 48000.0, "bufferFrames": 256,
                    "latencyMs": 5.5, "message": "ok"}
@@ -135,7 +135,7 @@ fn plain_status_reports_every_field_of_a_running_engine() {
             "Output: Speakers (s1)",
             "Volume: 50% (output)",
             "Mute: on",
-            "Correction: on (bypassed)",
+            "Neutrafi: Bypassed · Original sound",
             "Active profile: Night (p1)",
             "Engine: running - 48000 Hz, 256 frames - 5.5 ms latency - ok",
         ]
@@ -145,7 +145,7 @@ fn plain_status_reports_every_field_of_a_running_engine() {
 #[test]
 fn plain_status_marks_a_stopped_engine_and_missing_sections() {
     let stopped = json!({
-        "correction": {"enabled": true, "bypassed": false},
+        "neutrafi": {"enabled": true, "bypassed": false, "status": "Not running"},
         "engine": {"running": false, "sampleRate": 0.0, "bufferFrames": 0,
                    "latencyMs": 0.0, "message": "idle"}
     });
@@ -153,11 +153,11 @@ fn plain_status_marks_a_stopped_engine_and_missing_sections() {
     assert_eq!(lines[0], "Neutrafi unknown");
     assert_eq!(lines[1], "Output: none");
     assert_eq!(lines[3], "Mute: off");
-    assert_eq!(lines[4], "Correction: not running");
+    assert_eq!(lines[4], "Neutrafi: Not running");
     assert_eq!(lines[6], "Engine: stopped - 0 Hz, 0 frames - idle");
 
     let empty = plain_status(&json!({})).unwrap();
-    assert_eq!(empty[4], "Correction: off");
+    assert_eq!(empty[4], "Neutrafi: unknown");
     assert_eq!(empty[6], "Engine: unknown");
 }
 
@@ -167,7 +167,7 @@ fn plain_status_says_what_it_knows_while_the_outputs_cannot_be_read() {
         "version": "1.2.3",
         "output": null, "volume": null, "mute": null,
         "outputsError": "Not now.",
-        "correction": {"enabled": true, "bypassed": false},
+        "neutrafi": {"enabled": true, "bypassed": false, "status": "Not running"},
         "activeProfile": {"name": "Night", "id": "p1"},
         "engine": {"running": false, "starting": true, "sampleRate": 0.0, "bufferFrames": 0,
                    "latencyMs": 0.0, "message": "Waiting for permission."}
@@ -179,7 +179,7 @@ fn plain_status_says_what_it_knows_while_the_outputs_cannot_be_read() {
             "Output: unknown - Not now.",
             "Volume: unknown",
             "Mute: unknown",
-            "Correction: not running",
+            "Neutrafi: Not running",
             "Active profile: Night (p1)",
             "Engine: starting - Waiting for permission.",
         ]
@@ -208,16 +208,7 @@ fn plain_output_list_marks_the_active_output_and_handles_empty() {
 }
 
 #[test]
-fn plain_correction_and_mute_change_read_their_flags() {
-    assert_eq!(
-        plain_correction_change(&json!({"enabled": true, "running": true, "bypassed": false}))
-            .unwrap(),
-        vec!["Correction: on"]
-    );
-    assert_eq!(
-        plain_correction_change(&json!({})).unwrap(),
-        vec!["Correction: off"]
-    );
+fn plain_mute_change_reads_its_flag() {
     assert_eq!(
         plain_mute_change(&json!({"muted": true})).unwrap(),
         vec!["Mute: on"]
@@ -289,10 +280,10 @@ fn plain_app_change_uses_the_reported_name_and_level() {
         vec!["Spotify (sp): volume 50%"]
     );
     let mut waiting = value.clone();
-    waiting["note"] = json!("Correction is off.");
+    waiting["note"] = json!("Neutrafi is off.");
     assert_eq!(
         plain_app_change(&waiting, "spotify", Some(50)).unwrap(),
-        vec!["Spotify (sp): volume 50%", "Correction is off."]
+        vec!["Spotify (sp): volume 50%", "Neutrafi is off."]
     );
     assert_eq!(
         plain_app_change(&json!({}), "spotify", None).unwrap(),

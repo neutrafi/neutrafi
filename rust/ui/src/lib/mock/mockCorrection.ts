@@ -33,6 +33,7 @@ export function correctionSnapshot(
   eq = mockState.eqAudition ?? mockState.settings,
   output = mockState.playing,
   target = mockState.target,
+  profileId = mockState.activeProfileId,
 ): CorrectionSnapshot {
   const { on, design, preview, bypassed, keepEq, compareOffsetDb } = state
   const settings = { ...clone(preview ?? design), enabled: on }
@@ -51,9 +52,13 @@ export function correctionSnapshot(
   }
   // Mirrors CorrectionSnapshot::headroom_db with safety.autoGain on: the
   // correction preamp, plus the cut that covers the largest boost while the
-  // correction plays. Zero when Correction is off. The preview leaves out the EQ.
+  // correction plays. Zero when Neutrafi is off. The preview leaves out the EQ.
   const preampDb = Math.min(settings.preampDb, 0)
   const headroomDb = on ? preampDb - (bypassed ? 0 : Math.max(0, peakGainDb)) : 0
+  // Mirrors CorrectionControl::played_name: a preview belongs to no profile yet.
+  const layer = settings.source === 'room' ? 'Room correction' : 'Headphone correction'
+  const saved = preview ? null : mockState.profiles.find((profile) => profile.id === profileId)
+  const correctionName = settings.source === 'none' ? null : (saved?.name ?? layer)
   return {
     settings,
     bypassed,
@@ -70,6 +75,7 @@ export function correctionSnapshot(
     // The browser mock does not model the Align arrival times delay.
     channelDelayMs: [0, 0],
     output,
+    correctionName,
     correctionError: null,
   }
 }

@@ -43,8 +43,8 @@ export function GeneralPanel() {
                 ? systemAudio.audio.message
                 : (systemAudio.error ??
                   (systemAudio.audio.running
-                    ? "Neutrafi is applying Correction to your computer's sound. Stop it to hear the original sound."
-                    : 'System audio is idle. Start it from Correction on Home.'))}
+                    ? "Your computer's sound passes through Neutrafi. Stop it to hear the original sound."
+                    : 'System audio is idle. Start it on Home, under Neutrafi.'))}
         </Row>
         <Row
           label="Setup guide"

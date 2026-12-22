@@ -345,7 +345,7 @@ pub(super) fn the_reported_headroom_is_what_the_heard_sound_gets() {
     assert_eq!(on.headroom_db, preamp + control.applied_headroom.active_db);
 
     // Compare still plays the EQ, a bypass plays only the preamp, and
-    // Correction off plays the input as it is.
+    // Neutrafi off plays the input as it is.
     let compare = control.set_compare(true);
     assert_eq!(
         compare.headroom_db,

@@ -17,15 +17,15 @@ describe('The EQ and Target pages while their sound is not heard', () => {
     ['User EQ', 'your EQ is not heard'],
     ['Target', 'this target is not heard'],
   ])('%s says why, and one button brings the sound back', async (view, effect) => {
-    await api.correctionSetEnabled(false)
+    await api.neutrafiSetEnabled(false)
     const user = userEvent.setup()
     render(<App />)
     await user.click(await screen.findByRole('tab', { name: 'EQ' }))
     await user.click(await screen.findByRole('button', { name: view }))
     await waitFor(async () =>
-      expect(await notice()).toHaveTextContent(`Correction is off, so ${effect}`),
+      expect(await notice()).toHaveTextContent(`Neutrafi is off, so ${effect}`),
     )
-    await user.click(within(await notice()).getByRole('button', { name: 'Turn Correction on' }))
+    await user.click(within(await notice()).getByRole('button', { name: 'Turn Neutrafi on' }))
     await waitFor(async () => expect((await api.getCorrection()).settings.enabled).toBe(true))
 
     // The button starts system audio too: nothing is heard without it.

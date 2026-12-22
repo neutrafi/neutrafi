@@ -511,11 +511,13 @@ describe('remote survey screens', () => {
     const screen = renderView(
       viewOf('done', {
         title: 'All set',
-        body: 'Correction is on for Studio room. Next reminder in 3 months.',
+        body: 'Room correction is on for Studio room. Next reminder in 3 months.',
       }),
     )
     expect(screen.texts).toContain('All set')
-    expect(screen.texts).toContain('Correction is on for Studio room. Next reminder in 3 months.')
+    expect(screen.texts).toContain(
+      'Room correction is on for Studio room. Next reminder in 3 months.',
+    )
     expect(screen.labels).toEqual([])
   })
 

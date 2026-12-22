@@ -6,7 +6,7 @@
 `Home · Calibrate · EQ · Check · Apps · Outputs · Settings`; a 28 px signal
 strip under the tabs reports the active signal path
 (`Apps › Correction › EQ › Safety › Output`). The title bar carries the app
-mark, output menu, correction status and the settings gear. `⌘1…7` /
+mark, output menu, the status of the main switch and the settings gear. `⌘1…7` /
 `Ctrl+1…7` switch tabs; the tablist is a roving-tabindex ARIA tablist.
 On Windows and Linux the header is also the title bar: 48 px high on Windows
 with 46 × 32 caption buttons at the top right, and 46 px high on Linux with
@@ -74,15 +74,15 @@ danger. Status badges always include text.
   another may play. It follows the playing output until the user picks one, and
   the notice leads back. Viewing changes nothing you hear. Everything that
   measures live sound belongs to the playing output.
-- `StatusBadge`, `VolumeKnob`, `CorrectionControls`, `Meters`, `ResponseCurve`
-  and `EqGraph` — status text, the master volume arc, persistent Correction
+- `StatusBadge`, `VolumeKnob`, `MainSwitchControls`, `Meters`, `ResponseCurve`
+  and `EqGraph` — status text, the master volume arc, the main switch
   with hold-to-bypass, input/output/headroom meters, and token-aware response
-  charts. Correction is the main switch: off, or bypassed, the EQ is out of the
-  sound too, and no profile changes the switch. Bypass never turns Correction
+  charts. The main switch is named Neutrafi: off, or bypassed, the EQ is out of the
+  sound too, and no profile changes the switch. Bypass never turns Neutrafi
   off; a 600 ms hold latches it and `Space` is the global bypass key. Every
-  status word comes from `lib/correctionStatus.ts` and every lit signal stage
+  status text comes from `lib/switchStatus.ts` and every lit signal stage
   from `lib/signalStages.ts`, so all views agree.
-- `HomePage` — current output and volume, correction controls, the output in view,
+- `HomePage` — current output and volume, the main switch, the output in view,
   setup checklist, room measurement summary, re-measure reminder and recent
   profile cards.
 - `SoundPage` — the `User EQ` / `Target` views. `NotHeardNotice` says why the EQ

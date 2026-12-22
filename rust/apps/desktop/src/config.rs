@@ -64,7 +64,7 @@ fallback = "system"
 # priority = [{ name = "Desk Speakers", id = "..." }]
 priority = []
 return_when_reappears = false
-# macOS: with Correction off, Neutrafi leaves the audio path so apps play straight to the output. Per-app levels pause meanwhile.
+# macOS: while it is off, Neutrafi leaves the audio path so apps play straight to the output. Per-app levels pause meanwhile.
 bit_perfect_when_off = false
 
 [volume_keys]
@@ -109,7 +109,7 @@ log_level = "info"
 [shortcuts]
 # "Ctrl+Alt+O" = "output next"
 # "Ctrl+Alt+1" = "output set 'Desk Speakers'"
-# "Ctrl+Alt+B" = "correction toggle"
+# "Ctrl+Alt+B" = "toggle"
 "##
 );
 mod types;

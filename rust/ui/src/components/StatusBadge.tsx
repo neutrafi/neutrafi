@@ -10,9 +10,14 @@ export interface StatusBadgeProps {
 
 export function StatusBadge({ label, tone = 'live', className }: StatusBadgeProps) {
   return (
-    <span className={cn('nf-badge', className)} data-tone={tone} data-testid="status-badge">
+    <span
+      className={cn('nf-badge', className)}
+      data-tone={tone}
+      data-testid="status-badge"
+      title={label}
+    >
       <span className="nf-badge-dot" aria-hidden="true" />
-      {label}
+      <span className="truncate leading-4">{label}</span>
     </span>
   )
 }

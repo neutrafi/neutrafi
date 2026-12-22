@@ -70,9 +70,9 @@ fn every_shortcut_command_maps_to_its_action() {
         ("mute on", MuteOn),
         ("mute off", MuteOff),
         ("mute toggle", MuteToggle),
-        ("correction on", CorrectionOn),
-        ("correction off", CorrectionOff),
-        ("correction toggle", CorrectionToggle),
+        ("on", NeutrafiOn),
+        ("off", NeutrafiOff),
+        ("toggle", NeutrafiToggle),
         (
             "profile use Night",
             ProfileUse {

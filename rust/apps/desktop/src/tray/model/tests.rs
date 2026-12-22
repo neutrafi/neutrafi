@@ -20,15 +20,15 @@ fn live_state() -> TrayState {
         active_output: Some("usb".to_string()),
         outputs_known: true,
         mute: Mute::Available { muted: false },
-        correction_enabled: true,
+        enabled: true,
         bypassed: false,
+        switch_status: "On · Studio room".to_string(),
         processing: true,
         processing_supported: true,
         ab_target: None,
         volume_keys: None,
         volume_keys_blocked: false,
         clipping: false,
-        stepped_aside: false,
         live: true,
         faulted: false,
         effect_setup_message: None,
@@ -105,7 +105,6 @@ fn toggles_mirror_state() {
     let mut state = live_state();
     let entries = menu_entries(&state);
     assert!(checked(&entries, ids::PROCESSING));
-    assert!(checked(&entries, ids::CORRECTION));
     assert!(!checked(&entries, ids::BYPASS));
     assert!(enabled(&entries, ids::BYPASS));
 
@@ -115,11 +114,24 @@ fn toggles_mirror_state() {
     assert!(checked(&entries, ids::BYPASS));
     assert!(!checked(&entries, ids::PROCESSING));
 
-    // Correction off: bypass is unticked and disabled.
-    state.correction_enabled = false;
+    // Neutrafi off: bypass is unticked and disabled.
+    state.enabled = false;
     let entries = menu_entries(&state);
     assert!(!checked(&entries, ids::BYPASS));
     assert!(!enabled(&entries, ids::BYPASS));
+}
+
+#[test]
+fn the_switch_item_says_what_a_click_does() {
+    let label = |state: &TrayState| match find(&menu_entries(state), ids::SWITCH) {
+        Some(Entry::Item { label, .. }) => label.clone(),
+        other => panic!("no switch item: {other:?}"),
+    };
+    let mut state = live_state();
+    assert_eq!(label(&state), "Turn Neutrafi off");
+    state.enabled = false;
+    assert_eq!(label(&state), "Turn Neutrafi on");
+    assert_eq!(parse_action(ids::SWITCH), Some(Action::Switch));
 }
 
 #[test]
@@ -174,7 +186,7 @@ fn disabled_items_say_why_in_their_label() {
     state.profiles.clear();
     state.mute = Mute::Unavailable;
     state.processing_supported = false;
-    state.correction_enabled = false;
+    state.enabled = false;
     let entries = menu_entries(&state);
     assert!(entries.iter().any(|entry| matches!(
         entry,
@@ -190,7 +202,7 @@ fn disabled_items_say_why_in_their_label() {
     );
     assert_eq!(
         label_of(&entries, ids::BYPASS),
-        "Bypass (latched) — turn Correction on"
+        "Bypass (latched) — turn Neutrafi on"
     );
     state.outputs.clear();
     assert_eq!(
@@ -228,26 +240,26 @@ fn ab_item_appears_only_with_a_pair() {
 #[test]
 fn status_follows_priority_and_maps_to_four_glyphs() {
     let mut state = live_state();
-    assert_eq!(state.status(), Status::Live);
+    assert_eq!(state.status(), Status::On);
     assert_eq!(state.status().glyph(), Glyph::Live);
 
     state.bypassed = true;
     assert_eq!(state.status(), Status::Bypassed);
     assert_eq!(state.status().glyph(), Glyph::Bypass);
 
-    // Clip outranks bypass and Correction off: the output clips either way.
+    // Clip outranks bypass and Neutrafi off: the output clips either way.
     state.clipping = true;
     assert_eq!(state.status(), Status::Clip);
-    state.correction_enabled = false;
+    state.enabled = false;
     assert_eq!(state.status(), Status::Clip);
     assert_eq!(state.status().glyph(), Glyph::Clip);
 
     state.clipping = false;
-    assert_eq!(state.status(), Status::CorrectionOff);
+    assert_eq!(state.status(), Status::Off);
     assert_eq!(state.status().glyph(), Glyph::Off);
 
     // Not running outranks a stale clip latch.
-    state.correction_enabled = true;
+    state.enabled = true;
     state.clipping = true;
     state.processing = false;
     assert_eq!(state.status(), Status::NotRunning);
@@ -270,14 +282,14 @@ fn platforms_without_live_processing_do_not_claim_live() {
     let mut state = TrayState {
         processing_supported: false,
         outputs_known: false,
-        correction_enabled: true,
+        enabled: true,
         ..TrayState::default()
     };
     assert_eq!(state.status(), Status::NotRunning);
     assert_eq!(state.status().glyph(), Glyph::Off);
-    state.correction_enabled = false;
+    state.enabled = false;
     assert_eq!(state.status().glyph(), Glyph::Off);
-    state.correction_enabled = true;
+    state.enabled = true;
     state.processing = true;
     state.live = true;
     state.bypassed = true;
@@ -312,24 +324,21 @@ fn a_fault_says_stopped_and_a_missing_effect_offers_setup() {
 #[test]
 fn tooltip_names_profile_and_status() {
     let mut state = live_state();
-    assert_eq!(state.tooltip(), "Neutrafi · Studio room · Live");
-    state.bypassed = true;
-    assert_eq!(state.tooltip(), "Neutrafi · Studio room · Bypassed");
+    assert_eq!(state.tooltip(), "Neutrafi · On · Studio room");
     state.clipping = true;
     assert_eq!(state.tooltip(), "Neutrafi · Studio room · Clipping");
     state.clipping = false;
-    state.correction_enabled = false;
-    assert_eq!(state.tooltip(), "Neutrafi · Studio room · Correction off");
-    state.stepped_aside = true;
-    assert_eq!(state.tooltip(), "Neutrafi · Studio room · Direct to device");
-    state.correction_enabled = true;
+    state.enabled = false;
+    state.switch_status = "Off · Original sound".to_string();
+    assert_eq!(state.tooltip(), "Neutrafi · Off · Original sound");
+    state.enabled = true;
     state.processing = false;
     assert_eq!(state.tooltip(), "Neutrafi · Studio room · Not running");
     state.active_output = None;
     assert_eq!(state.tooltip(), "Neutrafi · Studio room · Output missing");
 
     let other = TrayState {
-        correction_enabled: true,
+        enabled: true,
         ..TrayState::default()
     };
     assert_eq!(other.tooltip(), "Neutrafi · Not running");

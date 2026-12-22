@@ -153,13 +153,13 @@ describe('ListenStep', () => {
     expect(api.correctionSetPreview).toHaveBeenLastCalledWith(previewSettings(next))
   })
 
-  it('says why both sides sound the same while Correction is off', async () => {
+  it('says why both sides sound the same while Neutrafi is off', async () => {
     const user = userEvent.setup()
     render(<ListenStep {...props(room)} />, false)
     expect(await screen.findByTestId('not-heard-notice')).toHaveTextContent(
-      'Correction is off, so Before and After sound the same.',
+      'Neutrafi is off, so Before and After sound the same.',
     )
-    await user.click(screen.getByRole('button', { name: 'Turn Correction on' }))
+    await user.click(screen.getByRole('button', { name: 'Turn Neutrafi on' }))
     expect(onEnabledChange).toHaveBeenCalledWith(true)
   })
 

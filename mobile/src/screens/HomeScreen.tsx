@@ -29,7 +29,7 @@ import {
   initialBypassGesture,
   type BypassGesture,
 } from '../state/bypassLatch'
-import { correctionText, effectNote, rateText } from '../state/soundText'
+import { effectNote, rateText, switchText } from '../state/soundText'
 import { useTheme } from '../theme/ThemeProvider'
 
 // Filled icon paths from the Neutrafi icon set (settings, volume-2, mute, chevron-down).
@@ -82,7 +82,7 @@ export function HomeScreen() {
     clearNotice,
     setVolume,
     setMute,
-    setCorrection,
+    setNeutrafi,
     bypassHold,
     bypassRelease,
     switchProfile,
@@ -206,8 +206,8 @@ export function HomeScreen() {
   }
 
   const volume = snapshot.volume
-  const correctionOn = snapshot.correctionEnabled
-  const soundNow = correctionText(snapshot, activeProfile)
+  const switchOn = snapshot.neutrafiEnabled
+  const soundNow = switchText(snapshot)
   const note = effectNote(snapshot)
   const profileName = activeProfile?.name ?? 'No profile'
   const outputs = snapshot.outputs ?? []
@@ -368,7 +368,7 @@ export function HomeScreen() {
         >
           <View style={{ flex: 1 }}>
             <Text style={{ color: theme.color.ink, fontSize: 16, fontWeight: '600' }}>
-              Correction
+              Neutrafi
             </Text>
             <Text style={{ color: theme.color.inkSecondary, fontSize: 13, marginTop: 2 }}>
               {soundNow}
@@ -383,22 +383,22 @@ export function HomeScreen() {
             ) : null}
           </View>
           <Toggle
-            label="Correction"
-            value={correctionOn}
-            onChange={setCorrection}
+            label="Neutrafi"
+            value={switchOn}
+            onChange={setNeutrafi}
             disabled={!controlsEnabled}
           />
         </View>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Hold to bypass correction"
+          accessibilityLabel="Hold to bypass Neutrafi"
           accessibilityHint="Hold to hear the original sound. Hold longer to keep it on until you tap again."
           accessibilityActions={[
-            { name: 'activate', label: bypassed ? 'Release bypass' : 'Bypass correction' },
+            { name: 'activate', label: bypassed ? 'Release bypass' : 'Bypass Neutrafi' },
           ]}
           onAccessibilityAction={onBypassActivate}
-          accessibilityState={{ disabled: !controlsEnabled || !correctionOn, selected: bypassed }}
-          disabled={!controlsEnabled || !correctionOn}
+          accessibilityState={{ disabled: !controlsEnabled || !switchOn, selected: bypassed }}
+          disabled={!controlsEnabled || !switchOn}
           onPressIn={onBypassIn}
           onPressOut={onBypassOut}
           style={({ pressed }) => [
@@ -411,7 +411,7 @@ export function HomeScreen() {
               gap: 8,
               alignItems: 'center',
               justifyContent: 'center',
-              opacity: controlsEnabled && correctionOn ? 1 : 0.5,
+              opacity: controlsEnabled && switchOn ? 1 : 0.5,
             },
           ]}
         >
@@ -425,9 +425,9 @@ export function HomeScreen() {
           )}
         </Pressable>
         <Meta>
-          {correctionOn
+          {switchOn
             ? 'Hold to hear the original sound, without correction and EQ. Hold longer to keep it until you tap.'
-            : 'Turn Correction on to A/B.'}
+            : 'Turn Neutrafi on to A/B.'}
         </Meta>
       </Card>
 
@@ -476,7 +476,7 @@ export function HomeScreen() {
       <ProfilePicker
         visible={picker === 'profile'}
         title="Profile"
-        subtitle="Switches the active profile. Correction stays on or off as it is."
+        subtitle="Switches the active profile. Neutrafi stays on or off as it is."
         rows={profileRows}
         onSelect={switchProfile}
         onClose={() => setPicker(null)}

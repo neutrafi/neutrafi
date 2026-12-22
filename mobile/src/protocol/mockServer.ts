@@ -64,9 +64,10 @@ export class MockServer {
     seq: 0,
     volume: 68,
     mute: false,
-    correctionEnabled: true,
+    neutrafiEnabled: true,
     bypassed: false,
     processing: true,
+    eqHeard: false,
     activeProfileId: 'prf_studio',
     profiles: [
       { id: 'prf_studio', name: 'Studio room', kind: 'speaker', correctionEnabled: true },
@@ -193,14 +194,14 @@ export class MockServer {
         this.ack(message)
         this.publishState()
         return
-      case 'set_correction':
-        this.state.correctionEnabled = message.payload.enabled
+      case 'set_neutrafi':
+        this.state.neutrafiEnabled = message.payload.enabled
         this.ack(message)
         this.publishState()
         return
       case 'bypass_hold':
-        // Hold-to-bypass never turns Correction off.
-        this.state.bypassed = this.state.correctionEnabled
+        // Hold-to-bypass never turns Neutrafi off.
+        this.state.bypassed = this.state.neutrafiEnabled
         this.ack(message)
         this.publishState()
         return
@@ -443,8 +444,10 @@ export class MockServer {
   }
 
   private snapshot(): State {
+    const active = this.state.profiles.find((profile) => profile.id === this.state.activeProfileId)
     return {
       ...this.state,
+      correctionName: active && active.kind !== 'none' ? active.name : undefined,
       profiles: this.state.profiles.map((profile) => ({ ...profile })),
       output: this.state.output ? { ...this.state.output } : undefined,
       outputs: this.state.outputs?.map((output) => ({ ...output })),

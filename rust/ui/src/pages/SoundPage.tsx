@@ -51,7 +51,7 @@ export function SoundPage({
         <div>
           <h1 className="text-[28px] font-semibold leading-9 tracking-[-0.03em]">EQ</h1>
           <p className="mt-1 max-w-[72ch] text-[13px] leading-5 text-[var(--nf-color-text-secondary)]">
-            One signal path · EQ and target shape the same Correction
+            One signal path · correction, target and EQ share one switch
           </p>
         </div>
         <div className="flex items-center gap-3 pt-1">

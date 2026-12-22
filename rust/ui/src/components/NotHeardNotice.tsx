@@ -3,7 +3,7 @@ import { EffectSetupNotice } from '@/components/EffectSetupNotice'
 import { useCorrection } from '@/hooks/useCorrection'
 import { useMainSwitch } from '@/hooks/useMainSwitch'
 import { useSystemAudio } from '@/hooks/useSystemAudio'
-import { SWITCH_IS_OFF, TURN_SWITCH_ON, blockedByOutput, needsSetup } from '@/lib/correctionStatus'
+import { SWITCH_IS_OFF, TURN_SWITCH_ON, blockedByOutput, needsSetup } from '@/lib/switchStatus'
 import { LIVE_CORRECTION_UNAVAILABLE } from '@/lib/hostApi'
 
 /**

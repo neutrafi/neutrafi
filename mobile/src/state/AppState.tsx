@@ -556,9 +556,9 @@ export function AppStateProvider({
     [nextId, session],
   )
 
-  const setCorrection = useCallback(
+  const setNeutrafi = useCallback(
     (enabled: boolean) => {
-      session.send(makeMessage(nextId('m'), 'set_correction', { enabled }))
+      session.send(makeMessage(nextId('m'), 'set_neutrafi', { enabled }))
     },
     [nextId, session],
   )
@@ -673,7 +673,7 @@ export function AppStateProvider({
     micBlocked,
     setVolume,
     setMute,
-    setCorrection,
+    setNeutrafi,
     bypassHold,
     bypassRelease,
     switchProfile,

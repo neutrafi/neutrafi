@@ -13,11 +13,11 @@ describe('Sound tab', () => {
     resetOutputsMock()
   })
 
-  it('renders the Sound tab: knob, correction, profile and output', async () => {
+  it('renders the Sound tab: knob, main switch, profile and output', async () => {
     render(<PopoverPage />)
     const popover = screen.getByTestId('dense-popover')
     expect(within(popover).getByRole('slider', { name: 'Master volume' })).toBeInTheDocument()
-    expect(await screen.findByRole('switch', { name: 'Correction' })).toBeInTheDocument()
+    expect(await screen.findByRole('switch', { name: 'Neutrafi' })).toBeInTheDocument()
     expect(screen.getByTestId('bypass-button')).toHaveTextContent('Hold to bypass')
     expect(await screen.findByTestId('popover-output')).toHaveTextContent('Main Output')
     expect(screen.getByTestId('profile-chip')).toHaveTextContent('Studio room')
@@ -76,13 +76,13 @@ describe('Sound tab', () => {
     expect(outputLine('Main Output', 'software')).toBe('Main Output · software volume')
   })
 
-  it('says Stopped, not Correction on, after a correction fault, with the reason and a restart', async () => {
+  it('says Stopped, not On, after a correction fault, with the reason and a restart', async () => {
     mockSetCorrectionFault(true)
     render(<PopoverPage />)
     fireEvent.click(await screen.findByTestId('audio-start'))
-    const status = screen.getByTestId('correction-status')
+    const status = screen.getByTestId('switch-status')
     await waitFor(() => expect(status).toHaveTextContent(/Stopped/))
-    expect(status).not.toHaveTextContent(/Correction on/)
+    expect(status).not.toHaveTextContent(/On ·/)
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Correction stopped after an internal error',
     )
@@ -108,12 +108,12 @@ describe('Sound tab', () => {
     window.history.replaceState({}, '', '/')
   })
 
-  it('says why Bypass is unavailable while Correction is off', async () => {
+  it('says why Bypass is unavailable while Neutrafi is off', async () => {
     render(<PopoverPage />)
-    const toggle = await screen.findByRole('switch', { name: 'Correction' })
+    const toggle = await screen.findByRole('switch', { name: 'Neutrafi' })
     if (toggle.getAttribute('aria-checked') === 'true') fireEvent.click(toggle)
     await waitFor(() => expect(screen.getByTestId('bypass-button')).toBeDisabled())
-    expect(screen.getByText('Turn Correction on to bypass.')).toBeInTheDocument()
+    expect(screen.getByText('Turn Neutrafi on to bypass.')).toBeInTheDocument()
   })
 
   it('Verify opens the room of the output that plays, not the room measured last', async () => {

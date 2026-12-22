@@ -7,9 +7,11 @@
     "seq": 42,
     "volume": 68.0,
     "mute": false,
-    "correctionEnabled": true,
+    "neutrafiEnabled": true,
     "bypassed": false,
     "processing": true,
+    "correctionName": "Studio room",
+    "eqHeard": true,
     "activeProfileId": "prf_studio",
     "profiles": [
       {

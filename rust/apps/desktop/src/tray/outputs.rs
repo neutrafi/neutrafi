@@ -34,7 +34,6 @@ pub(super) struct RouteView {
 pub(super) async fn gather(app: &AppHandle) -> TrayState {
     let mut state = TrayState {
         processing_supported: crate::host_commands::live_correction_supported(),
-        stepped_aside: crate::bit_perfect::stepped_aside(),
         ..TrayState::default()
     };
 
@@ -57,11 +56,6 @@ pub(super) async fn gather(app: &AppHandle) -> TrayState {
 
     {
         let app_state = app.state::<AppState>();
-        if let Ok(control) = app_state.correction.lock() {
-            let snapshot = control.snapshot();
-            state.correction_enabled = snapshot.settings.enabled;
-            state.bypassed = snapshot.bypassed;
-        }
         state.processing = crate::live_tap_running(&app_state);
         if let Ok(audio) = crate::audio_status_for(&app_state) {
             state.faulted = audio.correction_faulted;
@@ -87,8 +81,15 @@ pub(super) async fn gather(app: &AppHandle) -> TrayState {
                 }
             }
         }
+        if let Ok(control) = app_state.correction.lock() {
+            let sound = control.snapshot();
+            state.enabled = sound.settings.enabled;
+            state.bypassed = sound.bypassed;
+            let aside = crate::bit_perfect::stepped_aside();
+            state.switch_status = sound.status(state.live, state.faulted, aside);
+        }
+        state.clipping = clip::clipped();
     }
-    state.clipping = clip::clipped();
     {
         let app = app.clone();
         if let Ok(change) = tauri::async_runtime::spawn_blocking(move || {

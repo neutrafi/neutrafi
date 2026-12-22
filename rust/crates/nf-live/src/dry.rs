@@ -5,7 +5,7 @@ use crate::{Listening, PROCESS_FADE_MS};
 
 /// Mixes the filtered sound with what replaces it: the input at the
 /// correction preamp and channel timing for a bypass, or the untouched input
-/// while Correction is off. Both mixes are linear ramps between signals that
+/// while Neutrafi is off. Both mixes are linear ramps between signals that
 /// are level-safe on their own, so a fade is never louder than its two ends.
 #[derive(Default)]
 pub(crate) struct Dry {

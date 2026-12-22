@@ -19,7 +19,7 @@ protocol requires or permits linking AGPL-3.0 desktop code into the companion.
 
 The Neutrafi Remote Protocol (NFRP) lets a phone on the same local network:
 
-* mirror the desktop master volume, mute, Correction state, bypass state,
+* mirror the desktop master volume, mute, main switch, bypass state,
   active profile, outputs and headroom;
 * change those controls with explicit commands;
 * join a desktop room survey as a measurement microphone, receive position
@@ -415,20 +415,20 @@ fails is answered with `not_available`.
 ```
 
 Sets mute. When `mute` is true, volume remains unchanged but the output is
-muted. Setting `mute: false` restores volume; it never modifies Correction.
+muted. Setting `mute: false` restores volume; it never changes the main switch.
 Like `set_volume`, it uses the device's own mute when writable, otherwise
 Neutrafi's software mute.
 
-#### `set_correction`
+#### `set_neutrafi`
 
 ```json
 { "enabled": true }
 ```
 
-Turns the desktop's main switch on or off. Off takes the correction and the
-user's EQ out of the sound. It never changes bypass: disabling
-Correction while bypassed leaves `bypassed` true until release, and the UI
-shows both. A command to disable while a bypass hold is active is rejected with
+Turns the desktop's main switch, named Neutrafi, on or off. Off takes the
+correction, the target and the user's EQ out of the sound. It never changes
+bypass: turning Neutrafi off while bypassed leaves `bypassed` true until
+release, and the UI shows both. A command to disable while a bypass hold is active is rejected with
 `not_available` and `retryable: true` if the desktop enforces hold-to-bypass
 exclusivity; otherwise it succeeds and release restores enabled state.
 
@@ -438,8 +438,8 @@ exclusivity; otherwise it succeeds and release restores enabled state.
 {}
 ```
 
-Momentary A/B. Bypasses Correction and the user's EQ while held; it MUST NOT set
-`correctionEnabled` to false. Idempotent: a second hold while already held is
+Momentary A/B. Bypasses the correction and the user's EQ while held; it MUST NOT
+set `neutrafiEnabled` to false. Idempotent: a second hold while already held is
 `ack`ed and does not extend beyond the release. When the phone that started the
 bypass disconnects, the desktop ends it. A bypass that the desktop or another
 phone started goes on.
@@ -450,9 +450,9 @@ phone started goes on.
 {}
 ```
 
-Ends a hold and restores the pre-hold Correction state. If no hold is active,
-`ack` with no state change. Releasing never enables Correction that was off
-before the hold.
+Ends a hold and restores the sound from before it. If no hold is active,
+`ack` with no state change. Releasing never turns on a main switch that was
+off before the hold.
 
 #### `forget_device`
 
@@ -481,7 +481,7 @@ disconnect.
 Activates an existing profile. Unknown ids are `not_available` and do not
 change the active profile. Switching profiles may change `output`
 and the active correction as a side effect; the resulting `state` shows all of
-it. It never changes `correctionEnabled`.
+it. It never changes `neutrafiEnabled`.
 
 #### `switch_output`
 
@@ -694,9 +694,11 @@ one snapshot. `seq` increases by one per emitted snapshot.
 | `seq` | integer | yes | ≥ 0, monotonic per authenticated session. |
 | `volume` | number | yes | 0–100. |
 | `mute` | boolean | yes | |
-| `correctionEnabled` | boolean | yes | The main switch: correction and EQ are out of the sound while it is false. No profile changes it. |
+| `neutrafiEnabled` | boolean | yes | The main switch, named Neutrafi: correction, target and EQ are out of the sound while it is false. No profile changes it. |
 | `bypassed` | boolean | yes | True only while a hold is active. |
 | `processing` | boolean | no | Whether audio runs through the desktop now. While it is false the main switch and a bypass change nothing yet, and the phone shows `effectMessage`, or "Not running" when there is none or `effectState` is `stopped`. Absent on older desktops. |
+| `correctionName` | string | no | Name of the correction that plays on the output now (1–80 characters). Absent when none does. |
+| `eqHeard` | boolean | yes | Whether the EQ or the target changes the sound now. The phone shows `On · <correctionName>`, `On · EQ only` or `On · Nothing to change` from these two fields. |
 | `activeProfileId` | string \| absent | no | `null`/absent means no profile. |
 | `profiles` | array | yes | At least 0; entries `{id, name, kind, correctionEnabled}`. `kind` is `"speaker"`, `"headphone"` or `"none"`. |
 | `output` | object \| absent | no | `{deviceId, name, sampleRateHz, channels}`. Absent means no output/permission. |
@@ -707,7 +709,7 @@ one snapshot. `seq` increases by one per emitted snapshot.
 | `effectState` | string \| absent | no | Live-correction state code, 1–32 characters of `a`–`z` and `_`, when the desktop reports one: `not_installed`, `not_set_up`, `ready`, `live`, `refused`, `fault`, `not_loaded`, `unsupported_format`, `no_output` or `stopped`. |
 | `effectMessage` | string \| absent | no | Short plain-text state for the phone, such as `Correction is not set up on Speakers.` (1–300 characters). |
 
-A phone MUST render `bypassed` and `correctionEnabled` independently. It MUST
+A phone MUST render `bypassed` and `neutrafiEnabled` independently. It MUST
 show mute and volume independently of the desktop's own volume changes.
 
 #### `position_guidance`
@@ -1046,11 +1048,11 @@ Sweep captures keep using `capture_request` / `capture_upload`.
 
 | Command | Applies to | State effect | Never does |
 |---|---|---|---|
-| `set_volume` | master volume | `volume` | Change mute, Correction, profile |
-| `set_mute` | master mute | `mute` | Change volume or Correction |
-| `set_correction` | Correction switch | `correctionEnabled` | Release an active bypass |
-| `bypass_hold` | momentary A/B | `bypassed = true` only while held | Set `correctionEnabled = false` |
-| `bypass_release` | momentary A/B | restores pre-hold Correction | Enable Correction that was off |
+| `set_volume` | master volume | `volume` | Change mute, main switch, profile |
+| `set_mute` | master mute | `mute` | Change volume or main switch |
+| `set_neutrafi` | main switch | `neutrafiEnabled` | Release an active bypass |
+| `bypass_hold` | momentary A/B | `bypassed = true` only while held | Set `neutrafiEnabled = false` |
+| `bypass_release` | momentary A/B | restores the sound from before the hold | Turn on a main switch that was off |
 | `switch_profile` | active profile | profile + side effects in one snapshot | Partially apply a profile |
 | `switch_output` | default output | output + profile binding side effects in one snapshot | Change the set of outputs |
 | `phone_log` | desktop log folder | none; the desktop saves a `phone.log.<day>` file | Change control state or the survey |
@@ -1263,3 +1265,4 @@ remote support.
 | 1.5 | 2026-12-17 | Additive: optional `state.outputs` list (at most 32 entries), capability `switch_output`, and client message `switch_output` to switch the desktop default output on the same path as its Outputs page. No wire-major change; older peers ignore it (§7.1, §7.2). |
 | 1.6 | 2026-12-19 | Additive: capability `phone_log` and client message `phone_log`, carrying the phone's redacted event log (at most 131072 bytes). The desktop redacts it again and saves it as `phone.log.<day>` in its log folder (§7.1, §7.2). No wire-major change; older peers answer `unknown_message` and the phone never sends it. |
 | 1.7 | 2026-12-22 | Additive: optional `state.processing`, whether audio runs through the desktop, and optional `state.effectState` and `state.effectMessage`, the state of the Windows live correction and its text (§7.1). `state.survey` also names the live survey a phone may join before it joins, and a `state` follows every desktop-side change of the main switch, a bypass, the profile and the audio (§7.2). No wire-major change; older peers ignore the fields. |
+| 1.8 | 2026-12-22 | The main switch is named Neutrafi: `state.correctionEnabled` is now `state.neutrafiEnabled` and `set_correction` is now `set_neutrafi`. Nothing used the old names outside this repository, so there is no alias. New: optional `state.correctionName` and required `state.eqHeard`, which say what the desktop plays now (§7.1, §7.2). |

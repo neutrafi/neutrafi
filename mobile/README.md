@@ -11,24 +11,24 @@ account, cloud relay or telemetry.
 
 ## What is here
 
-| Path                                        | Purpose                                                                                |
-| ------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `App.tsx`                                   | Shell: theme, safe areas, three bottom tabs, pairing modal                             |
-| `src/screens/PairScreen.tsx`                | S-MOB-PAIR: QR scan + 6-digit code, paired state, forget                               |
-| `src/screens/HomeScreen.tsx`                | S-MOB-HOME: SVG volume knob, mute, Correction, hold-to-bypass, profiles, output picker |
-| `src/screens/CalibrateScreen.tsx`           | S-MOB-MEASURE / POSITION / RESULT: consent, top-down map, capture, result              |
-| `src/screens/SettingsScreen.tsx`            | Appearance accent card, About, licence, protocol version, privacy                      |
-| `src/components/`                           | Liquid Glass UI primitives, knob, map, chart, tab bar                                  |
-| `src/protocol/types.ts`                     | Typed messages mirroring `docs/protocol/schema.json`                                   |
-| `src/protocol/messages.ts`                  | Parse/encode + shape validation                                                        |
-| `src/protocol/client.ts`                    | Typed WebSocket client + transport seam                                                |
-| `src/protocol/pinnedTransport.ts`           | WebSocket transport over the native pinned-TLS module                                  |
-| `src/protocol/session.ts`                   | Switchable demo and real desktop session; real is the default with the native module   |
-| `src/protocol/capture.ts`                   | 48 kHz mono f32 microphone capture and chunking                                        |
-| `src/protocol/mockServer.ts`                | In-process desktop: handshake, control, output switching, simple survey                |
-| `src/protocol/{sha256,pcm,knob,pairing}.ts` | Pure helpers with unit tests                                                           |
-| `modules/neutrafi-pinned-ws/`               | Local Expo module: Swift/Kotlin pinned TLS + PCM capture                               |
-| `src/theme/`                                | Liquid Glass mobile tokens (light + dark, system)                                      |
+| Path                                        | Purpose                                                                                 |
+| ------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `App.tsx`                                   | Shell: theme, safe areas, three bottom tabs, pairing modal                              |
+| `src/screens/PairScreen.tsx`                | S-MOB-PAIR: QR scan + 6-digit code, paired state, forget                                |
+| `src/screens/HomeScreen.tsx`                | S-MOB-HOME: SVG volume knob, mute, main switch, hold-to-bypass, profiles, output picker |
+| `src/screens/CalibrateScreen.tsx`           | S-MOB-MEASURE / POSITION / RESULT: consent, top-down map, capture, result               |
+| `src/screens/SettingsScreen.tsx`            | Appearance accent card, About, licence, protocol version, privacy                       |
+| `src/components/`                           | Liquid Glass UI primitives, knob, map, chart, tab bar                                   |
+| `src/protocol/types.ts`                     | Typed messages mirroring `docs/protocol/schema.json`                                    |
+| `src/protocol/messages.ts`                  | Parse/encode + shape validation                                                         |
+| `src/protocol/client.ts`                    | Typed WebSocket client + transport seam                                                 |
+| `src/protocol/pinnedTransport.ts`           | WebSocket transport over the native pinned-TLS module                                   |
+| `src/protocol/session.ts`                   | Switchable demo and real desktop session; real is the default with the native module    |
+| `src/protocol/capture.ts`                   | 48 kHz mono f32 microphone capture and chunking                                         |
+| `src/protocol/mockServer.ts`                | In-process desktop: handshake, control, output switching, simple survey                 |
+| `src/protocol/{sha256,pcm,knob,pairing}.ts` | Pure helpers with unit tests                                                            |
+| `modules/neutrafi-pinned-ws/`               | Local Expo module: Swift/Kotlin pinned TLS + PCM capture                                |
+| `src/theme/`                                | Liquid Glass mobile tokens (light + dark, system)                                       |
 
 Screens use a 390 × 844 reference, 44 pt targets and bottom tabs
 **Home / Calibrate / Settings**, with no AR. The phone follows its own light/dark setting.
@@ -47,7 +47,7 @@ npx expo start              # Expo Go on a phone, or a development build
 
 `npx expo start` in Expo Go has no native module, so that build can only show the demo desktop and the Pair screen says so. A development or release build contains the native module and uses the real transport by default. Camera QR scanning needs a physical device or development build; on a simulator without a camera, use the manual six-digit code.
 
-One build does both: tap **Try the demo desktop** to run the in-process `MockServer` in any build, and **Forget** or pairing a real desktop leaves the demo again. The demo completes the handshake, mirrors a realistic state snapshot with three outputs, switches volume, mute, Correction, profiles and outputs, and runs a simple nine-point survey. It does not show the desktop-led step-by-step measurement: that needs a real desktop. Six digits are always a real pairing code when the module is present; only in the forced demo-only mode (`EXPO_PUBLIC_NEUTRAFI_TRANSPORT=mock`) is the demo the only choice. The mock pairing token is stored with Expo SecureStore (Keychain / Keystore) so a restart in demo mode opens the demo again; a restart after a real pairing connects to the real desktop. **Forget** removes the stored pairing. The accent colour chosen in Settings is stored separately and keeps its value across pairing changes.
+One build does both: tap **Try the demo desktop** to run the in-process `MockServer` in any build, and **Forget** or pairing a real desktop leaves the demo again. The demo completes the handshake, mirrors a realistic state snapshot with three outputs, switches volume, mute, Neutrafi, profiles and outputs, and runs a simple nine-point survey. It does not show the desktop-led step-by-step measurement: that needs a real desktop. Six digits are always a real pairing code when the module is present; only in the forced demo-only mode (`EXPO_PUBLIC_NEUTRAFI_TRANSPORT=mock`) is the demo the only choice. The mock pairing token is stored with Expo SecureStore (Keychain / Keystore) so a restart in demo mode opens the demo again; a restart after a real pairing connects to the real desktop. **Forget** removes the stored pairing. The accent colour chosen in Settings is stored separately and keeps its value across pairing changes.
 
 ## Development build with the real transport
 
@@ -112,7 +112,7 @@ Jest covers:
 - pairing URI parsing;
 - the mock/network session seam, token selection and pin requirement;
 - native f32 base64 decoding, protocol chunk splitting and WSS URL building;
-- mock control semantics (bypass never disables Correction), output switching and the survey flow.
+- mock control semantics (a bypass never turns Neutrafi off), output switching and the survey flow.
 
 ## Known gaps / next steps
 

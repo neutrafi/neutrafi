@@ -164,7 +164,7 @@ impl TestSounds {
 pub(crate) const MEASURING: &str = "audio.measuring";
 
 /// Lock this for a whole start. A second start would fail and detach the
-/// running session from its controls: turning Correction on while Neutrafi is
+/// running session from its controls: turning Neutrafi on while it is
 /// out of the audio path starts audio from the switch and from `bit_perfect`.
 pub(crate) fn one_at_a_time() -> &'static AsyncMutex<()> {
     &GATE.starting

@@ -25,7 +25,7 @@ macro_rules! required_methods {
             Ok(())
         }
 
-        fn set_correction(&self, _enabled: bool) -> Result<(), BackendError> {
+        fn set_neutrafi(&self, _enabled: bool) -> Result<(), BackendError> {
             Ok(())
         }
 
@@ -114,8 +114,8 @@ impl RemoteBackend for Scripted {
         self.inner.set_mute(mute)
     }
 
-    fn set_correction(&self, enabled: bool) -> Result<(), BackendError> {
-        self.inner.set_correction(enabled)
+    fn set_neutrafi(&self, enabled: bool) -> Result<(), BackendError> {
+        self.inner.set_neutrafi(enabled)
     }
 
     fn bypass_hold(&self) -> Result<bool, BackendError> {

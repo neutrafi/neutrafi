@@ -1,7 +1,7 @@
 import { AudioWaveform, CircleAlert } from 'lucide-react'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { CorrectionControls } from '@/components/CorrectionControls'
+import { MainSwitchControls } from '@/components/MainSwitchControls'
 import { HeadroomMeter } from '@/components/Meters'
 import { headroomDetail } from '@/components/headroomDetail'
 import { ResponseCurve } from '@/components/ResponseCurve'
@@ -13,7 +13,7 @@ import { useHostPermissions } from '@/hooks/useHostPermissions'
 import { useMasterVolume } from '@/hooks/useMasterVolume'
 import { useOutputView } from '@/hooks/useOutputView'
 import { useSystemAudio } from '@/hooks/useSystemAudio'
-import { NOT_APPLIED } from '@/lib/correctionStatus'
+import { switchStatus } from '@/lib/switchStatus'
 import { ROOM_MEASUREMENT_UNAVAILABLE } from '@/lib/measureApi'
 import { formatAge, loadRoomProfile } from '@/lib/survey'
 import { HomeSetupChecklist } from '@/onboarding/HomeSetupChecklist'
@@ -47,7 +47,6 @@ interface HomePageProps {
   correction: CorrectionSnapshot | null
   /** What plays now, for the volume card. Left out, it is what is on screen. */
   playing?: CorrectionSnapshot | null
-  playingProfileName?: string
   targetValues: TargetValues
   targetPoints: ResponsePoint[]
   targetPreset: TargetPresetId
@@ -71,7 +70,7 @@ function formatFrequency(hz: number): string {
 }
 
 /**
- * What the chain plays while Correction is on, drawn against the target: the
+ * What the chain plays while Neutrafi is on, drawn against the target: the
  * filters of the correction, the target itself where it is a layer of its own,
  * and the EQ tab's. A filter response, not a room measurement; Home has none to
  * show. A filter for one side counts for that side only, and the curve is the
@@ -130,20 +129,17 @@ export function HomePage({
   targetPreset,
   profileName,
   profileMeta,
-  playingProfileName = profileName,
   profile = null,
   onTabChange,
 }: HomePageProps) {
-  const { enabled, bypassed } = useCorrection()
+  const stage = useCorrection()
   const { live, shown } = useOutputView()
   const { audio } = useSystemAudio()
-  const notApplied = !live
-    ? undefined
-    : !enabled
-      ? NOT_APPLIED.off
-      : bypassed
-        ? NOT_APPLIED.bypassed
-        : undefined
+  // Laid over the chart of filters that are not in the sound now.
+  const notApplied =
+    live && (!stage.enabled || stage.bypassed)
+      ? switchStatus({ ...stage, running: true }).label
+      : undefined
   const canMeasure = useHostPermissions()?.roomMeasurement !== false
 
   // A room correction is designed to a target of its own, so the target of the
@@ -384,7 +380,7 @@ export function HomePage({
           </div>
 
           <div className="border-t border-[var(--nf-color-border-subtle)] pt-5">
-            <CorrectionControls profileLabel={playingProfileName} />
+            <MainSwitchControls />
           </div>
 
           <HeadroomMeter

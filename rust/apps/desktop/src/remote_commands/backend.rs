@@ -220,20 +220,22 @@ impl RemoteBackend for DesktopRemoteBackend {
         let heard = self.heard();
         // The live Correction stage is the source of truth, so the phone sees
         // the same switch and A/B state as the desktop UI.
-        let (correction_enabled, bypassed, headroom_db, software_volume) = self
-            .correction
-            .lock()
-            .ok()
-            .map(|control| {
-                let snapshot = control.snapshot();
-                (
-                    snapshot.settings.enabled,
-                    snapshot.bypassed,
-                    f64::from(snapshot.headroom_db),
-                    control.software_volume(),
-                )
-            })
-            .unwrap_or((false, false, 0.0, 1.0));
+        let (neutrafi_enabled, bypassed, eq_heard, correction_name, headroom_db, software_volume) =
+            self.correction
+                .lock()
+                .ok()
+                .map(|control| {
+                    let snapshot = control.snapshot();
+                    (
+                        snapshot.settings.enabled,
+                        snapshot.bypassed,
+                        snapshot.eq_plays(),
+                        snapshot.correction_name.map(|name| fit(name, 80)),
+                        f64::from(snapshot.headroom_db),
+                        control.software_volume(),
+                    )
+                })
+                .unwrap_or((false, false, false, None, 0.0, 1.0));
         let (level, mute, output, outputs) = match heard {
             Some(heard) => (
                 heard.volume.level,
@@ -272,9 +274,11 @@ impl RemoteBackend for DesktopRemoteBackend {
             // 0–100 on the wire, rounded to 0.01 so a phone value echoes back.
             volume: (f64::from(level) * 10_000.0).round() / 100.0,
             mute,
-            correction_enabled,
+            neutrafi_enabled,
             bypassed,
             processing: Some(self.processing()),
+            correction_name,
+            eq_heard,
             active_profile_id: list.active_id,
             profiles: profiles
                 .into_iter()
@@ -317,8 +321,8 @@ impl RemoteBackend for DesktopRemoteBackend {
         ))
     }
 
-    fn set_correction(&self, enabled: bool) -> Result<(), BackendError> {
-        // Bypass is intentionally independent: disabling Correction while a
+    fn set_neutrafi(&self, enabled: bool) -> Result<(), BackendError> {
+        // Bypass is intentionally independent: turning Neutrafi off while a
         // hold is active leaves `bypassed` true until release.
         let snapshot = self
             .correction()?

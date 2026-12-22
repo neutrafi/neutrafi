@@ -265,7 +265,7 @@ describe('settings panels', () => {
     expect(screen.queryByTestId('plugin-conflict')).not.toBeInTheDocument()
   })
 
-  it('conflict rule needs both systemwide correction and an installed plugin', () => {
+  it('conflict rule needs both Neutrafi on and an installed plugin', () => {
     const none = { platform: 'x', installed: [], scannedPaths: [] }
     const some = {
       platform: 'x',

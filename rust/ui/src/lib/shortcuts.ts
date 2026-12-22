@@ -9,7 +9,7 @@ export type ShortcutChoice =
   | 'volume.up'
   | 'volume.down'
   | 'mute.toggle'
-  | 'correction.toggle'
+  | 'neutrafi.toggle'
   | 'profile.use'
   | 'app.mute'
   | 'open'
@@ -30,7 +30,7 @@ export const SHORTCUT_CHOICES: ReadonlyArray<ShortcutChoiceOption> = [
   { value: 'volume.up', label: 'Volume up' },
   { value: 'volume.down', label: 'Volume down' },
   { value: 'mute.toggle', label: 'Mute on or off' },
-  { value: 'correction.toggle', label: 'Correction on or off' },
+  { value: 'neutrafi.toggle', label: 'Turn Neutrafi on or off' },
   { value: 'profile.use', label: 'Use Profile…', target: 'profiles' },
   { value: 'app.mute', label: 'Mute app…', target: 'apps' },
   { value: 'open', label: 'Open Neutrafi' },
@@ -80,8 +80,8 @@ export function buildShortcutCommand(choice: ShortcutChoice, target = ''): strin
       return 'volume down'
     case 'mute.toggle':
       return 'mute toggle'
-    case 'correction.toggle':
-      return 'correction toggle'
+    case 'neutrafi.toggle':
+      return 'toggle'
     case 'profile.use':
       return `profile use ${shellQuote(target)}`
     case 'app.mute':
@@ -143,6 +143,7 @@ function parseShortcutCommand(command: string): ParsedShortcutCommand | null {
   const words = splitCommand(command)
   if (!words || words.length === 0) return null
   if (words.length === 1 && words[0] === 'open') return { choice: 'open' }
+  if (words.length === 1 && words[0] === 'toggle') return { choice: 'neutrafi.toggle' }
   if (words.length === 2) {
     const key = `${words[0]} ${words[1]}`
     if (key === 'output next') return { choice: 'output.next' }
@@ -151,7 +152,6 @@ function parseShortcutCommand(command: string): ParsedShortcutCommand | null {
     if (key === 'volume up') return { choice: 'volume.up' }
     if (key === 'volume down') return { choice: 'volume.down' }
     if (key === 'mute toggle') return { choice: 'mute.toggle' }
-    if (key === 'correction toggle') return { choice: 'correction.toggle' }
   }
   if (words.length === 3) {
     if (words[0] === 'output' && words[1] === 'set') {
@@ -189,8 +189,8 @@ export function describeShortcut(command: string, targets: ShortcutTargets): str
       return 'Volume down'
     case 'mute.toggle':
       return 'Mute on or off'
-    case 'correction.toggle':
-      return 'Correction on or off'
+    case 'neutrafi.toggle':
+      return 'Turn Neutrafi on or off'
     case 'profile.use':
       return `Use Profile ${resolveTarget(targets, 'profiles', parsed.target ?? '')}`
     case 'app.mute':

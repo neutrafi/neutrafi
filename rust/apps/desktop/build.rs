@@ -31,7 +31,7 @@ const APP_COMMANDS: &[&str] = &[
     "target_sample",
     "headphone_import_text",
     "get_correction",
-    "correction_set_enabled",
+    "neutrafi_set_enabled",
     "correction_set_preview",
     "correction_set_bypass",
     "correction_set_compare_offset",

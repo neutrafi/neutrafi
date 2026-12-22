@@ -6,7 +6,7 @@
 //!
 //! ```text
 //! get_correction          -> source, bands, preamp/headroom, bypass state
-//! correction_set_enabled  -> the main switch, never changed by a profile
+//! neutrafi_set_enabled    -> the main switch, never changed by a profile
 //! correction_set_preview  -> play an unsaved design from the Listen step
 //! correction_set_bypass   -> atomic hold-to-bypass, no recompile
 //! outputs_sounds          -> correction, target and EQ of every output
@@ -33,8 +33,8 @@ use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 /// Name of the main switch in the tray menu and the command line. The words of
-/// the windows are in `rust/ui/src/lib/correctionStatus.ts`.
-pub const SWITCH_NAME: &str = "Correction";
+/// the windows are in `rust/ui/src/lib/switchStatus.ts`.
+pub const SWITCH_NAME: &str = "Neutrafi";
 
 mod snapshot;
 pub use snapshot::*;

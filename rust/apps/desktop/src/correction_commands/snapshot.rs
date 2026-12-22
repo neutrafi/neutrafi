@@ -24,8 +24,8 @@ pub struct CorrectionSnapshot {
     pub settings: CorrectionSettings,
     pub bypassed: bool,
     /// Whether the target and the user's EQ are in the sound: not while
-    /// Correction is off, and not during a bypass. Compare keeps both on both
-    /// sides.
+    /// the main switch is off, and not during a bypass. Compare keeps both on
+    /// both sides.
     pub eq_heard: bool,
     /// Whether the EQ that plays has a filter or a preamp to apply. A flat EQ
     /// changes nothing, heard or not.
@@ -37,7 +37,7 @@ pub struct CorrectionSnapshot {
     /// Compare branches play at matched loudness. 0 when the step is closed.
     pub compare_offset_db: f32,
     /// Automatic attenuation of the sound heard now, in dB (<= 0): 0 while
-    /// Correction is off, the correction preamp during a bypass, otherwise the
+    /// the main switch is off, the correction preamp during a bypass, otherwise the
     /// preamp plus the whole-chain headroom of the branch that plays.
     pub headroom_db: f32,
     pub preamp_db: f32,
@@ -50,8 +50,43 @@ pub struct CorrectionSnapshot {
     /// The output all of this belongs to: the one that plays, by device uid or
     /// group id. `None` before the first one.
     pub output: Option<String>,
+    /// The correction that plays: the name of its profile, or of the layer for a
+    /// design that is not saved yet. `None` without a correction.
+    pub correction_name: Option<String>,
     /// Why the correction of that output is left out of the sound, if it is.
     pub correction_error: Option<String>,
+}
+
+impl CorrectionSnapshot {
+    /// Whether the target or the EQ changes the sound now.
+    pub fn eq_plays(&self) -> bool {
+        self.eq_heard && (self.eq_active || self.target_active)
+    }
+
+    /// Status text of the main switch for the tray and the command line, in the
+    /// words of `switchStatus` in `rust/ui/src/lib/switchStatus.ts`.
+    pub fn status(&self, running: bool, faulted: bool, stepped_aside: bool) -> String {
+        if !self.settings.enabled {
+            return if stepped_aside {
+                "Direct to device"
+            } else {
+                "Off · Original sound"
+            }
+            .to_string();
+        }
+        if !running {
+            return "Not running".to_string();
+        }
+        if faulted {
+            return "Stopped".to_string();
+        }
+        let eq = self.eq_plays().then_some("EQ only");
+        if self.bypassed {
+            return format!("Bypassed · {}", eq.unwrap_or("Original sound"));
+        }
+        let plays = self.correction_name.as_deref().or(eq);
+        format!("On · {}", plays.unwrap_or("Nothing to change"))
+    }
 }
 
 /// Result of [`CorrectionControl::bypass_crossfade_selftest`].

@@ -1,4 +1,4 @@
-//! Control commands from a paired phone: mute, Correction, bypass, profile
+//! Control commands from a paired phone: mute, the main switch, bypass, profile
 //! switch and the control rate limit.
 #![allow(
     clippy::unwrap_used,
@@ -14,7 +14,7 @@ mod common;
 
 use common::*;
 use nf_remote_proto::{
-    Capability, ErrorCode, MessageBody, SetCorrection, SetMute, SetVolume, State, SwitchProfile,
+    Capability, ErrorCode, MessageBody, SetMute, SetNeutrafi, SetVolume, State, SwitchProfile,
 };
 use std::time::Duration;
 
@@ -53,13 +53,13 @@ async fn mute_correction_and_bypass_update_the_snapshot() {
     let state = command_state(
         &mut socket,
         "c-1",
-        MessageBody::SetCorrection(SetCorrection { enabled: false }),
-        "set_correction",
+        MessageBody::SetNeutrafi(SetNeutrafi { enabled: false }),
+        "set_neutrafi",
     )
     .await;
-    assert!(!state.correction_enabled);
+    assert!(!state.neutrafi_enabled);
 
-    // Bypass with Correction off must not switch Correction on or bypass.
+    // Bypass with Neutrafi off must not turn Neutrafi on or bypass.
     let state = command_state(
         &mut socket,
         "b-1",
@@ -68,16 +68,16 @@ async fn mute_correction_and_bypass_update_the_snapshot() {
     )
     .await;
     assert!(!state.bypassed);
-    assert!(!state.correction_enabled);
+    assert!(!state.neutrafi_enabled);
 
     let state = command_state(
         &mut socket,
         "c-2",
-        MessageBody::SetCorrection(SetCorrection { enabled: true }),
-        "set_correction",
+        MessageBody::SetNeutrafi(SetNeutrafi { enabled: true }),
+        "set_neutrafi",
     )
     .await;
-    assert!(state.correction_enabled);
+    assert!(state.neutrafi_enabled);
 
     let state = command_state(
         &mut socket,
@@ -96,11 +96,11 @@ async fn mute_correction_and_bypass_update_the_snapshot() {
     )
     .await;
     assert!(!state.bypassed);
-    assert!(state.correction_enabled, "release keeps Correction on");
+    assert!(state.neutrafi_enabled, "release keeps Neutrafi on");
 
     for call in [
         "set_mute:true",
-        "set_correction:false",
+        "set_neutrafi:false",
         "bypass_hold",
         "bypass_release",
     ] {
@@ -131,8 +131,8 @@ async fn switch_profile_applies_it_and_refuses_an_unknown_id() {
     .await;
     assert_eq!(state.active_profile_id.as_deref(), Some("prf_hd600"));
     assert!(
-        state.correction_enabled,
-        "a profile leaves Correction as it is"
+        state.neutrafi_enabled,
+        "a profile leaves the main switch as it is"
     );
 
     send(

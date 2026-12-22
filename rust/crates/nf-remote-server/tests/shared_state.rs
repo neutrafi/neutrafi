@@ -42,8 +42,8 @@ impl RemoteBackend for Gated {
     fn set_mute(&self, mute: bool) -> Result<(), BackendError> {
         self.inner.set_mute(mute)
     }
-    fn set_correction(&self, enabled: bool) -> Result<(), BackendError> {
-        self.inner.set_correction(enabled)
+    fn set_neutrafi(&self, enabled: bool) -> Result<(), BackendError> {
+        self.inner.set_neutrafi(enabled)
     }
     fn bypass_hold(&self) -> Result<bool, BackendError> {
         self.inner.bypass_hold()
@@ -101,17 +101,17 @@ async fn a_phone_that_leaves_does_not_end_a_bypass_it_did_not_start() {
     let (mut socket, _, _, _) =
         pair_phone(&server, &ticket, "Phone", vec![Capability::Control]).await;
 
-    // With Correction off there is nothing to bypass, so this holds nothing.
-    backend.state.lock().unwrap().correction_enabled = false;
+    // With Neutrafi off there is nothing to bypass, so this holds nothing.
+    backend.state.lock().unwrap().neutrafi_enabled = false;
     send(&mut socket, "b-1", MessageBody::BypassHold(BypassHold {})).await;
     receive_ack(&mut socket, "bypass_hold").await;
     assert!(!backend.state.lock().unwrap().bypassed);
 
-    // The desktop then turns Correction on and starts its own bypass, and a
+    // The desktop then turns Neutrafi on and starts its own bypass, and a
     // hold on top of it does not make the bypass this phone's.
     {
         let mut state = backend.state.lock().unwrap();
-        state.correction_enabled = true;
+        state.neutrafi_enabled = true;
         state.bypassed = true;
     }
     send(&mut socket, "b-2", MessageBody::BypassHold(BypassHold {})).await;

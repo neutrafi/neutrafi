@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { correctionSetEnabled } from './api'
+import { neutrafiSetEnabled } from './api'
 import { resetMockBackend } from './mock'
 import { createSurveyEngine } from './roomApi'
 
@@ -15,13 +15,13 @@ describe('survey analysis without recordings', () => {
 })
 
 describe('the seat check', () => {
-  it('refuses to measure while Correction is off', async () => {
-    await correctionSetEnabled(false)
+  it('refuses to measure while Neutrafi is off', async () => {
+    await neutrafiSetEnabled(false)
     const engine = createSurveyEngine({ persist: false })
     engine.startSurvey()
     await engine.verify()
     expect(engine.getState().verification).toBeNull()
-    expect(engine.getState().error).toMatch(/^Correction is off, so the sweep would measure/)
+    expect(engine.getState().error).toMatch(/^Neutrafi is off, so the sweep would measure/)
     engine.dispose()
     resetMockBackend()
   })

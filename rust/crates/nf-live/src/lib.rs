@@ -18,7 +18,7 @@
 //! control thread when it next writes; the audio thread never frees memory.
 //!
 //! Listening states: [`Dry`] decides what replaces the Correction and the EQ.
-//! While Correction is off that is the untouched input. A bypass plays the
+//! While Neutrafi is off that is the untouched input. A bypass plays the
 //! input at the correction preamp and channel timing, without Correction and
 //! without EQ. Compare takes out the correction only, inside the correction
 //! stage, so the EQ is the same on both of its sides. The filters keep running
@@ -442,7 +442,7 @@ impl LiveChain {
     }
 
     /// Total latency of the live chain: the active correction bank's latency
-    /// while Correction is on, plus the limiter lookahead.
+    /// while Neutrafi is on, plus the limiter lookahead.
     pub fn latency_samples(&self) -> usize {
         let bank = self.correction.bank();
         let correction = if bank.enabled() {

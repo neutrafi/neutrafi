@@ -22,8 +22,8 @@
 //! server -> disable_systemwide_correction {ok, systemwideCorrectionActive, activeProfileId}
 //! ```
 //!
-//! Disabling is the same state change as turning the desktop Correction switch
-//! off: the stage is disabled without discarding its bands, A/B bypass is
+//! Disabling is the same state change as turning Neutrafi off in the desktop
+//! app: the stage is disabled without discarding its bands, A/B bypass is
 //! released, and `correction://changed` is emitted so the UI refreshes. The
 //! endpoint never edits the plugin's state and never enables anything.
 
@@ -56,7 +56,7 @@ const POLL_INTERVAL: Duration = Duration::from_millis(250);
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IpcStatus {
-    /// The desktop plays a correction now: system audio runs, the Correction
+    /// The desktop plays a correction now: system audio runs, the main
     /// switch is on, no A/B hold is active, and the selected profile has a
     /// correction to play.
     pub systemwide_correction_active: bool,
@@ -142,7 +142,7 @@ impl IpcCore {
         }
     }
 
-    /// Perform the same action as switching the UI Correction switch off.
+    /// Turn Neutrafi off in the desktop app, as the main switch does.
     ///
     /// Returns an error only when the correction stage rejects the settings;
     /// the stage keeps its previous state in that case. Never bypasses the

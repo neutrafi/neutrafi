@@ -13,7 +13,7 @@ fn action_commands_accept_json_and_keep_the_action() {
         vec!["neutrafi", "volume", "up", "--json"],
         vec!["neutrafi", "volume", "down", "5", "--json"],
         vec!["neutrafi", "mute", "toggle", "--json"],
-        vec!["neutrafi", "correction", "on", "--json"],
+        vec!["neutrafi", "on", "--json"],
         vec!["neutrafi", "profile", "use", "Flat", "--json"],
         vec!["neutrafi", "app", "volume", "Spotify", "35", "--json"],
         vec!["neutrafi", "app", "mute", "Spotify", "on", "--json"],

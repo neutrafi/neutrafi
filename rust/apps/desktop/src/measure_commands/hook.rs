@@ -165,9 +165,9 @@ pub(super) fn check_obstacle(
     } else if faulted {
         Some("Correction stopped after an error. Restart it before checking.")
     } else if !correction.is_enabled() {
-        Some("Correction is off, so the sweep would measure the room without it.")
+        Some("Neutrafi is off, so the sweep would measure the room without correction.")
     } else if correction.is_bypassed() {
-        Some("Correction is bypassed, so the sweep would hear the original sound.")
+        Some("Neutrafi is bypassed, so the sweep would hear the original sound.")
     } else {
         None
     }

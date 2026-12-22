@@ -90,13 +90,13 @@ test('Plugin card lists formats and warns about double correction', async ({ pag
   await expect(page.getByTestId('plugin-format-VST3')).toContainText('Installed')
   await expect(page.getByTestId('plugin-format-AU')).toContainText('Not installed')
 
-  // Correction is on in the preview, so the double-correction warning shows.
+  // Neutrafi is on in the preview, so the double-correction warning shows.
   const warning = page.getByTestId('plugin-conflict')
   await expect(warning).toBeVisible()
   await expect(warning).toContainText('applied twice')
   await page.getByTestId('plugin-turn-off-systemwide').click()
   await expect(warning).toBeHidden()
-  await expect(page.getByTestId('status-badge')).toContainText('Correction off')
+  await expect(page.getByTestId('status-badge')).toContainText('Off · Original sound')
 })
 
 test('Plugin card shows no warning when no plugin is installed', async ({ page }) => {

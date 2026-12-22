@@ -63,7 +63,7 @@ export interface AudioStatus {
   message: string
   /** A correction callback hit an internal error; audio passes through uncorrected. */
   correctionFaulted?: boolean
-  /** Bit-perfect when Correction is off: Neutrafi is out of the audio path (macOS). */
+  /** Bit-perfect when Neutrafi is off: Neutrafi is out of the audio path (macOS). */
   steppedAside?: boolean
   /** Windows: what the effect is doing. */
   effectState?: string
@@ -187,7 +187,7 @@ export interface CorrectionSettings {
 export interface CorrectionSnapshot {
   settings: CorrectionSettings
   bypassed: boolean
-  /** False while Correction is off or bypassed, so the target and the EQ are not in the sound. */
+  /** False while Neutrafi is off or bypassed, so the target and the EQ are not in the sound. */
   eqHeard: boolean
   /** The EQ has a filter or a preamp to apply; a flat one changes nothing. */
   eqActive: boolean
@@ -195,7 +195,7 @@ export interface CorrectionSnapshot {
   targetActive: boolean
   /** Listen-step loudness offset in dB matching the two Compare branches; 0 when closed. */
   compareOffsetDb: number
-  /** Automatic attenuation (<= 0 dB) of the sound heard now; 0 while Correction is off. */
+  /** Automatic attenuation (<= 0 dB) of the sound heard now; 0 while Neutrafi is off. */
   headroomDb: number
   preampDb: number
   peakGainDb: number
@@ -206,6 +206,8 @@ export interface CorrectionSnapshot {
   channelDelayMs: [number, number]
   /** The output all of this belongs to, by device or group id. */
   output: string | null
+  /** The correction that plays: its profile, or the layer for a design that is not saved. */
+  correctionName: string | null
   /** Why the correction of that output is left out of the sound, if it is. */
   correctionError: string | null
 }

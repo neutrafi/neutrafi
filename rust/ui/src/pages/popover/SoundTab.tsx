@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from 'react'
-import { CORRECTION_FAULT_MESSAGE } from '@/components/CorrectionControls'
+import { CORRECTION_FAULT_MESSAGE } from '@/components/MainSwitchControls'
 import { EffectSetupNotice } from '@/components/EffectSetupNotice'
-import { blockedByOutput, correctionStatus } from '@/lib/correctionStatus'
+import { blockedByOutput, switchStatus } from '@/lib/switchStatus'
 import { HeadroomMeter } from '@/components/Meters'
 import { ProfileChip } from '@/components/ProfileChip'
 import { VolumeKnob } from '@/components/VolumeKnob'
@@ -159,7 +159,7 @@ export function SoundTab({
           </div>
 
           <div className="flex w-[156px] min-w-0 flex-col pt-[6px]">
-            <PopoverCorrection />
+            <PopoverSwitch />
             <div className="nf-pop-headroom mt-5">
               <HeadroomMeter compact headroomDb={headroomDb} />
             </div>
@@ -218,17 +218,19 @@ export function SoundTab({
 }
 
 /**
- * The popover's correction column: switch, status line and the hold-to-bypass
- * capsule. Same model as CorrectionControls (one switch that also starts an
+ * The popover's main switch column: switch, status line and the hold-to-bypass
+ * capsule. Same model as MainSwitchControls (one switch that also starts an
  * idle audio path, pointer/Space/Enter/B hold, 600 ms latch), laid out to the
  * popover design.
  */
-function PopoverCorrection() {
+function PopoverSwitch() {
   const {
     enabled,
     bypassed,
     latched,
-    error: correctionError,
+    correctionName,
+    eqPlays,
+    error: switchError,
     beginBypass,
     endBypass,
     releaseBypass,
@@ -253,11 +255,12 @@ function PopoverCorrection() {
   const effectFault =
     effectState === 'refused' || effectState === 'fault' || effectState === 'not_loaded'
   const faultText = effectFault ? audio.message : CORRECTION_FAULT_MESSAGE
-  // The same words as the glossary and the spoken status.
-  const shown = correctionStatus({
+  const shown = switchStatus({
     enabled,
     bypassed,
     running,
+    correctionName,
+    eqPlays,
     faulted,
     steppedAside: audio.steppedAside === true,
   }).label
@@ -266,16 +269,14 @@ function PopoverCorrection() {
     <>
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <label
-            htmlFor="correction-enabled"
-            className="block text-[14px] font-semibold leading-[17px]"
-          >
-            Correction
+          <label htmlFor="main-switch" className="block text-[14px] font-semibold leading-[17px]">
+            Neutrafi
           </label>
           <p
             role="status"
             aria-live="polite"
-            data-testid="correction-status"
+            title={shown}
+            data-testid="switch-status"
             className={cn(
               'mt-1 truncate text-[12px] leading-[15px]',
               !enabled || !running || faulted
@@ -285,27 +286,27 @@ function PopoverCorrection() {
                   : 'text-[var(--nf-color-text-secondary)]',
             )}
           >
-            <span aria-hidden="true">{shown}</span>
+            {shown}
           </p>
         </div>
         <Switch
-          id="correction-enabled"
+          id="main-switch"
           checked={enabled}
-          // Without live correction the switch can still turn an enabled Correction off.
+          // Without live correction the switch can still turn Neutrafi off.
           disabled={!canRun && !enabled}
           onCheckedChange={(next) => void turn(next)}
-          aria-label="Correction"
-          data-testid="correction-switch"
+          aria-label="Neutrafi"
+          data-testid="main-switch"
         />
       </div>
 
-      {correctionError && (
+      {switchError && (
         <p
           role="alert"
-          data-testid="correction-error"
+          data-testid="switch-error"
           className="mt-1 text-[11px] leading-[14px] text-[var(--nf-color-feedback-danger)]"
         >
-          {correctionError}
+          {switchError}
         </p>
       )}
 
@@ -388,12 +389,12 @@ function PopoverCorrection() {
       </button>
       {!enabled && (
         <p className="mt-1 text-[11px] leading-[14px] text-[var(--nf-color-text-tertiary)]">
-          Turn Correction on to bypass.
+          Turn Neutrafi on to bypass.
         </p>
       )}
       <span id="bypass-hint" className="sr-only">
         Hold the button or the B key to hear the original sound. Hold longer than half a second to
-        keep it bypassed, then press again to restore. Correction stays on.
+        keep it bypassed, then press again to restore. Neutrafi stays on.
       </span>
     </>
   )

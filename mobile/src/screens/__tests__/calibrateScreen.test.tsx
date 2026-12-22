@@ -13,8 +13,9 @@ const mockApp = {
   snapshot: {
     volume: 0.5,
     mute: false,
-    correctionEnabled: true,
+    neutrafiEnabled: true,
     bypassed: false,
+    eqHeard: false,
     profiles: [],
     headroomDb: 0,
   },
@@ -45,7 +46,7 @@ const mockApp = {
   desktopName: 'Studio desktop',
   setVolume: jest.fn(),
   setMute: jest.fn(),
-  setCorrection: jest.fn(),
+  setNeutrafi: jest.fn(),
   bypassHold: jest.fn(),
   bypassRelease: jest.fn(),
   switchProfile: jest.fn(),
@@ -150,8 +151,9 @@ beforeEach(() => {
   mockApp.snapshot = {
     volume: 0.5,
     mute: false,
-    correctionEnabled: true,
+    neutrafiEnabled: true,
     bypassed: false,
+    eqHeard: false,
     profiles: [],
     headroomDb: 0,
   } as never
@@ -176,8 +178,9 @@ describe('CalibrateScreen', () => {
     mockApp.snapshot = {
       volume: 0.5,
       mute: false,
-      correctionEnabled: true,
+      neutrafiEnabled: true,
       bypassed: false,
+      eqHeard: false,
       profiles: [],
       headroomDb: 0,
       output: { deviceId: 'dac', name: 'USB DAC', sampleRateHz: 48_000, channels: 2 },

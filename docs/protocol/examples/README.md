@@ -23,11 +23,11 @@ Files (one per message type):
 | `hello_ack.json` | desktop → phone | auth methods and server capabilities |
 | `auth.json` | phone → desktop | pairing code (QR/token variants use `token`) |
 | `auth_ok.json` | desktop → phone | session token + one-time pairing token |
-| `state.json` | desktop → phone | authoritative volume/mute/Correction/state snapshot |
+| `state.json` | desktop → phone | authoritative volume/mute/main switch/state snapshot |
 | `set_volume.json` | phone → desktop | volume 0–100 |
 | `set_mute.json` | phone → desktop | mute |
-| `set_correction.json` | phone → desktop | Correction switch |
-| `bypass_hold.json` | phone → desktop | momentary A/B (never disables Correction) |
+| `set_neutrafi.json` | phone → desktop | main switch |
+| `bypass_hold.json` | phone → desktop | momentary A/B (never turns Neutrafi off) |
 | `bypass_release.json` | phone → desktop | restore pre-hold state |
 | `forget_device.json` | phone → desktop | forget this paired phone on the desktop (v1.4) |
 | `switch_profile.json` | phone → desktop | active profile |

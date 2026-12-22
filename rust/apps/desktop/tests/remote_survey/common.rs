@@ -28,8 +28,10 @@ impl TestBackend {
                 seq: 0,
                 volume: 50.0,
                 mute: false,
-                correction_enabled: true,
+                neutrafi_enabled: true,
                 bypassed: false,
+                correction_name: None,
+                eq_heard: false,
                 processing: None,
                 active_profile_id: None,
                 profiles: vec![],
@@ -60,15 +62,15 @@ impl RemoteBackend for TestBackend {
         Ok(())
     }
 
-    fn set_correction(&self, enabled: bool) -> Result<(), BackendError> {
-        self.state.lock().unwrap().correction_enabled = enabled;
+    fn set_neutrafi(&self, enabled: bool) -> Result<(), BackendError> {
+        self.state.lock().unwrap().neutrafi_enabled = enabled;
         Ok(())
     }
 
     fn bypass_hold(&self) -> Result<bool, BackendError> {
         let mut state = self.state.lock().unwrap();
-        let started = state.correction_enabled && !state.bypassed;
-        state.bypassed = state.correction_enabled;
+        let started = state.neutrafi_enabled && !state.bypassed;
+        state.bypassed = state.neutrafi_enabled;
         Ok(started)
     }
 

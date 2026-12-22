@@ -5,7 +5,7 @@ import type { ConfigSnapshot } from '@/lib/configTypes'
 import { getVolume, subscribeVolumeChanges, type VolumeChange } from '@/lib/volumeApi'
 import type { CorrectionSnapshot } from '@/types'
 
-/** The Correction status, kept current from `correction://changed`; null until loaded. */
+/** What the main switch and the correction do, kept current from `correction://changed`; null until loaded. */
 export function useCorrectionStatus(): CorrectionSnapshot | null {
   const [snapshot, setSnapshot] = useState<CorrectionSnapshot | null>(null)
   useEffect(() => {

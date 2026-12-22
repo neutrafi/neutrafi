@@ -7,14 +7,16 @@ import { mockState } from '@/lib/mock/mockState'
 
 import { PopoverPage, popoverStatus } from './PopoverPage'
 
+const ROOM = { correctionName: 'Studio room', eqPlays: false }
+
 describe('PopoverPage', () => {
   beforeEach(() => {
     resetMockBackend()
     resetOutputsMock()
   })
 
-  it('maps processing and output state to the header status word', () => {
-    const on = { enabled: true, bypassed: false, running: true }
+  it('maps processing and output state to the header status', () => {
+    const on = { enabled: true, bypassed: false, running: true, ...ROOM }
     const idle = { ...on, running: false }
     expect(popoverStatus(on, { outputMissing: true })).toEqual({
       label: 'Output missing',
@@ -24,23 +26,23 @@ describe('PopoverPage', () => {
       label: 'Not running',
       tone: 'warning',
     })
-    expect(popoverStatus(on)).toEqual({ label: 'Correction on', tone: 'live' })
+    expect(popoverStatus(on)).toEqual({ label: 'On · Studio room', tone: 'live' })
     expect(popoverStatus({ ...on, bypassed: true })).toEqual({
-      label: 'Bypassed',
+      label: 'Bypassed · Original sound',
       tone: 'bypassed',
     })
     expect(popoverStatus(on, { starting: true }).label).toBe('Starting…')
     // Bypass only matters while audio runs through the chain.
     expect(popoverStatus({ ...idle, bypassed: true }).label).toBe('Not running')
     expect(popoverStatus({ ...idle, enabled: false })).toEqual({
-      label: 'Correction off',
+      label: 'Off · Original sound',
       tone: 'danger',
     })
   })
 
-  it('is not Live while Correction is off or stopped, though audio runs', () => {
-    const running = { enabled: false, bypassed: false, running: true }
-    expect(popoverStatus(running)).toEqual({ label: 'Correction off', tone: 'danger' })
+  it('is not live while Neutrafi is off or stopped, though audio runs', () => {
+    const running = { enabled: false, bypassed: false, running: true, ...ROOM }
+    expect(popoverStatus(running)).toEqual({ label: 'Off · Original sound', tone: 'danger' })
     expect(popoverStatus({ ...running, enabled: true, faulted: true })).toEqual({
       label: 'Stopped',
       tone: 'danger',
@@ -48,7 +50,7 @@ describe('PopoverPage', () => {
   })
 
   it('shows a red Clip while the clip latch holds, below output missing and starting', () => {
-    const on = { enabled: true, bypassed: false, running: true }
+    const on = { enabled: true, bypassed: false, running: true, ...ROOM }
     const clipped = true
     expect(popoverStatus(on, { clipped })).toEqual({ label: 'Clip', tone: 'danger' })
     expect(popoverStatus({ ...on, bypassed: true }, { clipped }).label).toBe('Clip')
@@ -58,16 +60,16 @@ describe('PopoverPage', () => {
     expect(popoverStatus({ ...on, running: false }, { clipped }).label).toBe('Not running')
   })
 
-  it('keeps Open Neutrafi and Close reachable and shows the correction state', async () => {
+  it('keeps Open Neutrafi and Close reachable and shows the status', async () => {
     render(<PopoverPage />)
     expect(screen.getByRole('button', { name: 'Close popover' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Settings' })).toBeInTheDocument()
-    const status = await screen.findByTestId('correction-status')
+    const status = await screen.findByTestId('switch-status')
     await waitFor(() => expect(status).toHaveTextContent(/Not running/))
     expect(screen.getByRole('list', { name: 'Signal path' })).toHaveTextContent(/Correction off/)
     fireEvent.click(await screen.findByTestId('audio-start'))
-    await waitFor(() => expect(status).toHaveTextContent(/Correction on/))
-    expect(screen.getByTestId('status-badge')).toHaveTextContent('Correction on')
+    await waitFor(() => expect(status).toHaveTextContent('On · Studio room'))
+    expect(screen.getByTestId('status-badge')).toHaveTextContent('On · Studio room')
     expect(screen.getByRole('list', { name: 'Signal path' })).toHaveTextContent(/Correction on/)
   })
 
@@ -84,7 +86,7 @@ describe('PopoverPage', () => {
     render(<PopoverPage />)
     await waitFor(() => expect(lit()).toEqual(expect.arrayContaining(['Correction on', 'EQ on'])))
 
-    const toggle = screen.getByRole('switch', { name: /Correction/ })
+    const toggle = screen.getByRole('switch', { name: 'Neutrafi' })
     fireEvent.click(toggle)
     await waitFor(() => expect(lit()).not.toContain('EQ on'))
     expect(lit()).not.toContain('Correction on')
@@ -111,7 +113,7 @@ describe('PopoverPage', () => {
     const path = screen.getByRole('list', { name: 'Signal path' })
     await waitFor(() => expect(path).toHaveTextContent(/Output on/))
     await waitFor(() =>
-      expect(screen.getByTestId('correction-status')).toHaveTextContent(/Correction on/),
+      expect(screen.getByTestId('switch-status')).toHaveTextContent('On · Nothing to change'),
     )
     expect(path).toHaveTextContent(/Correction off/)
   })

@@ -339,8 +339,8 @@ export function SettingsScreen() {
               version, request ids and server events.
             </Body>
             <Body muted style={{ fontSize: 13, lineHeight: 20 }}>
-              Control covers volume, mute, Correction, hold-to-bypass, profiles, outputs and state
-              snapshots. Survey capture is 48 kHz mono f32 in chunks with sequence numbers and
+              Control covers volume, mute, Neutrafi on or off, hold-to-bypass, profiles, outputs and
+              state snapshots. Survey capture is 48 kHz mono f32 in chunks with sequence numbers and
               SHA-256. There is no cloud, account or telemetry path.
             </Body>
             <Card style={{ gap: 6 }}>

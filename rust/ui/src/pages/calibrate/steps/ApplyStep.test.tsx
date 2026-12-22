@@ -295,7 +295,7 @@ describe('ApplyStep', () => {
     renderStep({ savedProfile, verification: buildVerification('pass'), accepted: true })
 
     expect(screen.getByText('Measured today')).toBeInTheDocument()
-    expect(screen.getByText('Correction on · Living-room warm · Normal')).toBeInTheDocument()
+    expect(screen.getByText('Room correction on · Living-room warm · Normal')).toBeInTheDocument()
     expect(
       screen.getByText('A reminder only. Neutrafi never listens in the background.'),
     ).toBeInTheDocument()

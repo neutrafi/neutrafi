@@ -53,6 +53,8 @@ impl OutputSound {
 
 /// What a profile gives the chain, apart from the main switch.
 struct Design {
+    /// What the profile is called.
+    name: Option<String>,
     settings: CorrectionSettings,
     delay_ms: [f32; 2],
     night_amount: f32,
@@ -64,6 +66,7 @@ impl Default for Design {
     /// An output without a correction.
     fn default() -> Self {
         Self {
+            name: None,
             settings: CorrectionSettings::default(),
             delay_ms: [0.0; 2],
             night_amount: 0.0,
@@ -87,6 +90,7 @@ impl Design {
             _ => ([0.0; 2], 0.0),
         };
         Ok(Self {
+            name: Some(profile.name.clone()),
             settings,
             delay_ms,
             night_amount,
@@ -198,6 +202,7 @@ impl CorrectionControl {
 
     fn play_design(&mut self, design: Design) -> Result<CorrectionSnapshot, String> {
         let auto_headroom = std::mem::replace(&mut self.auto_headroom, design.auto_headroom);
+        let name = std::mem::replace(&mut self.correction_name, design.name);
         let applied = self.change(|control| {
             control.settings = CorrectionSettings {
                 enabled: control.settings.enabled,
@@ -208,6 +213,7 @@ impl CorrectionControl {
         });
         if applied.is_err() {
             self.auto_headroom = auto_headroom;
+            self.correction_name = name;
             return applied;
         }
         self.limiter_ceiling_dbfs

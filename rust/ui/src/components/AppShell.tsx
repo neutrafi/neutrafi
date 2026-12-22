@@ -119,7 +119,7 @@ export function AppShell({
   notice,
   checkLabel,
 }: AppShellProps) {
-  // A latched output clip outranks the correction state (design 28 status pills).
+  // A latched output clip outranks the switch status (design 28 status pills).
   const clipped = useClipped()
   // Every tab shares this scroll area; a new one starts at its top.
   const main = useRef<HTMLElement>(null)
@@ -186,7 +186,7 @@ export function AppShell({
             <StatusBadge
               label={clipped ? 'Clip' : statusLabel}
               tone={clipped ? 'danger' : statusTone}
-              className="h-8"
+              className="nf-switch-badge h-8 max-w-[190px]"
             />
             <button
               type="button"

@@ -74,7 +74,7 @@ export function createSurveyEngine(options: SurveyEngineOptions = {}): SurveyEng
         throw new ApiError({
           code: 'room.verify.correction_off',
           message:
-            'Correction is off, so the sweep would measure the room without it. Turn Correction on, then verify again.',
+            'Neutrafi is off, so the sweep would measure the room without correction. Turn Neutrafi on, then verify again.',
         })
       }
       return verifyPosition(draft, design, undefined, previous)

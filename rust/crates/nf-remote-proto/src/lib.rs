@@ -42,8 +42,8 @@
 //! ## State model
 //!
 //! [`State`] is the authoritative snapshot. `bypassed` and
-//! `correction_enabled` are independent: a momentary bypass never turns the
-//! Correction switch off. See the protocol §9.
+//! `neutrafi_enabled` are independent: a momentary bypass never turns the
+//! main switch off. See the protocol §9.
 //!
 //! ## Survey capture
 //!
