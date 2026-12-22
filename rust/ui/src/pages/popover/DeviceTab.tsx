@@ -176,7 +176,7 @@ export function DeviceTab({ audio }: { audio: AudioStatus }) {
       )}
 
       <div className="flex items-center justify-between gap-3">
-        <p data-testid="device-format" className="min-w-0 truncate text-[12px] leading-4">
+        <p data-testid="device-format" className="min-w-0 text-balance text-[12px] leading-4">
           {formatLine(rate, frames, liveRate, bitDepth)}
         </p>
         <Button

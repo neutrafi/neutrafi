@@ -210,7 +210,7 @@ describe('Apps tab', () => {
     )
     const slider = screen.getByRole('slider', { name: 'Spotify level' })
     expect(slider).toBeDisabled()
-    expect(slider).toHaveAccessibleDescription('Starts when this app plays.')
+    expect(slider).toHaveAccessibleDescription('Not playing')
   })
 
   it('shows an empty state when no app plays', () => {

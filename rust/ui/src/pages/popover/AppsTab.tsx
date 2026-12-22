@@ -220,9 +220,10 @@ function AppMixRow({
         {notPlaying && !levelsDisabled && (
           <p
             id={noteId}
+            title="Starts when this app plays."
             className="truncate text-[11px] leading-[14px] text-[var(--nf-color-text-tertiary)]"
           >
-            Starts when this app plays.
+            Not playing
           </p>
         )}
       </div>
