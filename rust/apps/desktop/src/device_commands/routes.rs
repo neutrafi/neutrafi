@@ -59,6 +59,21 @@ pub(super) fn route_unavailable(route: &StoredRoute, devices: &[AudioDevice]) ->
         || route.left_channel == route.right_channel
 }
 
+/// Why `route` cannot play, for a route that is [`route_unavailable`].
+pub(super) fn why_unavailable(route: &StoredRoute, devices: &[AudioDevice]) -> String {
+    match output_device(devices, &route.device_id).filter(|device| device.alive) {
+        None => format!("{} cannot play: its device is not connected.", route.name),
+        Some(device) => format!(
+            "{} cannot play: it needs channels {} and {}, and {} has {}.",
+            route.name,
+            route.left_channel,
+            route.right_channel,
+            device.name,
+            device.output_channels
+        ),
+    }
+}
+
 pub(super) fn default_route_for<'a>(
     routes: &'a [StoredRoute],
     devices: &[AudioDevice],
@@ -177,7 +192,10 @@ pub(super) fn apply_route_id(
     if route_unavailable(&route, &devices) {
         return Err(CommandError::new(
             "outputs.route_unavailable",
-            "Device not connected. Rebind this route first.",
+            format!(
+                "{} Rebind this route first.",
+                why_unavailable(&route, &devices)
+            ),
         ));
     }
     service.backend().set_default_output(&route.device_id)?;

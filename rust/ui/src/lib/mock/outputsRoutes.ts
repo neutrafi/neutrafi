@@ -31,6 +31,18 @@ export function routeAvailable(state: OutputsState, route: OutputRoute): boolean
   return Boolean(device?.connected)
 }
 
+export function requireAvailable(state: OutputsState, route: OutputRoute): void {
+  if (routeAvailable(state, route)) return
+  const device = state.devices.find((entry) => entry.id === route.deviceId)
+  const why = device?.connected
+    ? `it needs channels ${route.leftChannel} and ${route.rightChannel}, and ${device.name} has ${device.channels}`
+    : 'its device is not connected'
+  throw new OutputsApiError(
+    'outputs.route_unavailable',
+    `${route.name} cannot play: ${why}. Rebind this route first.`,
+  )
+}
+
 export function newId(prefix: string): string {
   return `${prefix}-${Math.random().toString(36).slice(2, 9)}`
 }
@@ -126,12 +138,7 @@ export async function changeSampleRate(deviceId: string, rate: number): Promise<
 export async function setActiveRoute(id: string): Promise<OutputsState> {
   const state = ensureStore()
   const route = findRoute(state, id)
-  if (!routeAvailable(state, route)) {
-    throw new OutputsApiError(
-      'outputs.route_unavailable',
-      'Device not connected. Rebind this route first.',
-    )
-  }
+  requireAvailable(state, route)
   state.activeRouteId = id
   playDevice(state, route.deviceId)
   return clone(state)

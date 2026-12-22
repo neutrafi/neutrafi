@@ -223,6 +223,7 @@ use routes::route_with_id;
 use routes::seed_route_for_device;
 use routes::seed_routes;
 use routes::unique_id;
+use routes::why_unavailable;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[cfg(any(target_os = "macos", test))]
 use service::activity_percent;

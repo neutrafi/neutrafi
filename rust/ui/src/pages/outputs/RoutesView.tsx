@@ -288,7 +288,13 @@ export function RoutesView({
             setRebinding(null)
           }}
           onApplyWithoutOutput={() => {
-            onNotice(`${rebinding.name} is kept but stays unavailable until the device returns.`)
+            const connected = state.devices.some(
+              (device) => device.id === rebinding.deviceId && device.connected,
+            )
+            const until = connected
+              ? `has outputs ${rebinding.leftChannel}–${rebinding.rightChannel} again`
+              : 'returns'
+            onNotice(`${rebinding.name} is kept but stays unavailable until the device ${until}.`)
             setRebinding(null)
           }}
         />

@@ -7,6 +7,7 @@ import {
   newId,
   outputDevice,
   playDevice,
+  requireAvailable,
   routeAvailable,
 } from './outputsRoutes'
 import { playOn } from './sounds'
@@ -33,13 +34,7 @@ export async function switchAb(): Promise<OutputsState> {
   const [a, b] = state.abPair
   const targetId = state.activeRouteId === a ? b : a
   const target = findRoute(state, targetId)
-  if (!routeAvailable(state, target)) {
-    const label = targetId === a ? 'A' : 'B'
-    throw new OutputsApiError(
-      'outputs.ab_unavailable',
-      `${label} is disconnected, staying on the other route.`,
-    )
-  }
+  requireAvailable(state, target)
   state.activeRouteId = targetId
   playDevice(state, target.deviceId)
   return clone(state)

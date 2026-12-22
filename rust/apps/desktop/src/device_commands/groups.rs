@@ -369,10 +369,7 @@ pub(super) fn resolve_group(
         else {
             unavailable.push(CommandError::new(
                 "outputs.group_device_missing",
-                format!(
-                    "{} is unavailable: its device is disconnected or lacks those channels.",
-                    route.name
-                ),
+                why_unavailable(route, devices),
             ));
             continue;
         };

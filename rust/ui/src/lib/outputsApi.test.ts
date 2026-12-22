@@ -212,7 +212,7 @@ describe('outputs mock', () => {
     await expect(setActiveRoute('route-cue')).resolves.toBeTruthy()
 
     resetOutputsMock('mac', 'missing')
-    await expect(switchAb()).rejects.toThrow(/disconnected/)
+    await expect(switchAb()).rejects.toThrow('its device is not connected')
   })
 
   it('mutates group destination mute and trim', async () => {

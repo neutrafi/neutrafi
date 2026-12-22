@@ -92,7 +92,7 @@ fn a_playing_group_drops_a_lost_destination_and_keeps_the_rest() {
     ));
     assert_eq!(routes, vec!["main"]);
     let notice = notice.expect("notice names the lost destination");
-    assert!(notice.contains("near is unavailable"), "{notice}");
+    assert!(notice.contains("near cannot play"), "{notice}");
     assert!(notice.ends_with("Playing on the remaining outputs."));
 
     // Plug it back: rebuild with both and clear the notice.
@@ -109,7 +109,7 @@ fn a_playing_group_drops_a_lost_destination_and_keeps_the_rest() {
     // Nothing left: stop with the reason.
     match group_change(&settings, &[], "group-a", &running, false) {
         GroupChange::Stop(reason) => {
-            assert!(reason.contains("main is unavailable"), "{reason}");
+            assert!(reason.contains("main cannot play"), "{reason}");
             assert!(reason.ends_with("The group stopped."));
         }
         other => panic!("expected a stop, got {other:?}"),

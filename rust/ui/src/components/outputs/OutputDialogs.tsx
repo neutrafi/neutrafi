@@ -66,10 +66,19 @@ export function RebindDialog({
   onApplyWithoutOutput: () => void
   onClose: () => void
 }) {
+  const channelsNow = device?.connected ? device.channels : null
+  const reason =
+    channelsNow === null
+      ? 'That device isn’t connected.'
+      : `That device has ${channelsNow} ${channelsNow === 1 ? 'output' : 'outputs'} now.`
   return (
     <AccessibleDialog
-      title="This route was made for a different output"
-      description={`“${route.name}” used ${device?.name ?? 'a disconnected device'} · outputs ${route.leftChannel}–${route.rightChannel}. That device isn’t connected.`}
+      title={
+        channelsNow === null
+          ? 'This route was made for a different output'
+          : 'The device lacks the outputs of this route'
+      }
+      description={`“${route.name}” used ${device?.name ?? 'a disconnected device'} · outputs ${route.leftChannel}–${route.rightChannel}. ${reason}`}
       eyebrow="Rebind route"
       onClose={onClose}
       testId="rebind-dialog"
@@ -104,7 +113,8 @@ export function RebindDialog({
         </div>
       ) : (
         <p className="nf-well px-4 py-5 text-center text-[12.5px] text-[var(--nf-color-text-secondary)]">
-          No suggestion. Connect the original device, then rescan.
+          No suggestion. Connect {channelsNow === null ? 'the original device' : 'another output'},
+          then rescan.
         </p>
       )}
     </AccessibleDialog>

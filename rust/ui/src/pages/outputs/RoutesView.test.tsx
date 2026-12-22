@@ -60,4 +60,34 @@ describe('RoutesView compare pair', () => {
     expect(await editor('win', 8)).toBe(false)
     expect(await editor('mac', 16)).toBe(false)
   })
+
+  it('says why a route needs a rebind: the device is gone, or it lacks the outputs', async () => {
+    const reason = async (connected: boolean) => {
+      resetOutputsMock('mac', 'default')
+      const state = await outputsApi.getOutputsState()
+      Object.assign(
+        state.devices.find((device) => device.id === 'out-main')!,
+        {
+          name: 'Studio DAC',
+          connected,
+          channels: 2,
+        },
+      )
+      state.routes.find((route) => route.id === 'route-near')!.unavailable = true
+      const onNotice = vi.fn()
+      const { unmount } = render(<RoutesView state={state} onState={vi.fn()} onNotice={onNotice} />)
+      fireEvent.click(screen.getByRole('button', { name: 'Rebind Nearfields' }))
+      const text = screen.getByTestId('rebind-dialog').textContent
+      fireEvent.click(screen.getByRole('button', { name: 'Apply without output' }))
+      unmount()
+      return `${text} ${onNotice.mock.lastCall}`
+    }
+    const gone = await reason(false)
+    expect(gone).toContain('That device isn’t connected.')
+    expect(gone).toContain('until the device returns.')
+    const smaller = await reason(true)
+    expect(smaller).toContain('used Studio DAC · outputs 3–4. That device has 2 outputs now.')
+    expect(smaller).toContain('until the device has outputs 3–4 again.')
+    expect(smaller).not.toContain('isn’t connected')
+  })
 })

@@ -68,6 +68,29 @@ fn a_route_is_unavailable_when_its_output_cannot_carry_it() {
 }
 
 #[test]
+fn a_route_that_cannot_play_says_what_is_missing() {
+    let service = service_with(vec![interface("Studio DAC", 2)], Vec::new());
+    let mut settings = DeviceSettings {
+        routes: vec![
+            route("Rear", "Studio DAC", 3, 4),
+            route("Desk", "Unplugged", 1, 2),
+        ],
+        ..DeviceSettings::default()
+    };
+    let mut refused = |id: &str| apply_route_id(&service, &mut settings, id).expect_err(id);
+    let (rear, desk) = (refused("Rear"), refused("Desk"));
+    assert_eq!(rear.code, "outputs.route_unavailable");
+    assert_eq!(
+        rear.message,
+        "Rear cannot play: it needs channels 3 and 4, and Studio DAC has 2. Rebind this route first."
+    );
+    assert_eq!(
+        desk.message,
+        "Desk cannot play: its device is not connected. Rebind this route first."
+    );
+}
+
+#[test]
 fn the_default_route_is_the_first_usable_one_for_that_output() {
     let mut dead = sample_output("dev-dead", "Dead");
     dead.alive = false;
