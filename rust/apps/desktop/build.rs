@@ -189,6 +189,7 @@ fn main() {
     println!("cargo:rerun-if-changed=src/media_keys/macos.m");
     println!("cargo:rerun-if-changed=src/osd/macos.m");
     println!("cargo:rerun-if-changed=src/panel.m");
+    println!("cargo:rerun-if-changed=src/quit.m");
     println!("cargo:rerun-if-changed=src/tray/appearance.m");
     println!("cargo:rerun-if-changed=windows-app-manifest.xml");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
@@ -198,6 +199,7 @@ fn main() {
             .file("src/media_keys/macos.m")
             .file("src/osd/macos.m")
             .file("src/panel.m")
+            .file("src/quit.m")
             .file("src/tray/appearance.m")
             .flag("-fobjc-arc")
             .compile("neutrafi_desktop_native");

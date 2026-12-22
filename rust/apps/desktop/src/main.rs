@@ -131,6 +131,29 @@ fn main() {
     }
 }
 
+/// ⌘Q and Quit in the app menu, the Dock or another app ask first while a
+/// survey runs, as Quit in the menu bar does. A logout or shutdown never waits.
+#[cfg(target_os = "macos")]
+fn ask_before_quit(app: &AppHandle) {
+    static APP: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
+    extern "C" {
+        fn nf_ask_before_quit(may_quit: extern "C" fn() -> bool) -> bool;
+    }
+    extern "C" fn may_quit() -> bool {
+        let app = APP.get().filter(|_| tray::survey_running());
+        if let Some(app) = app {
+            tray::request_quit(app);
+        }
+        app.is_none()
+    }
+    let _ = APP.set(app.clone());
+    // SAFETY: called on the main thread during setup, after tao set its app delegate. The shim
+    // keeps `may_quit`, a plain function that lives as long as the program.
+    if !unsafe { nf_ask_before_quit(may_quit) } {
+        tracing::warn!("Neutrafi cannot ask before macOS quits it during a survey");
+    }
+}
+
 fn run_gui(hidden: bool) {
     if hidden {
         if control_ipc::probe_running() {
@@ -150,6 +173,8 @@ fn run_gui(hidden: bool) {
             // Before anything else touches audio: undo a takeover a crash left behind.
             #[cfg(target_os = "linux")]
             linux_audio::recover_after_crash(app.handle());
+            #[cfg(target_os = "macos")]
+            ask_before_quit(app.handle());
             let config = config::install(app.handle());
             app.manage(config);
             dropout_counters::start();
