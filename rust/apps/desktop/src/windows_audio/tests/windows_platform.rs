@@ -36,6 +36,8 @@ impl Platform for TempWindowsPlatform {
 fn the_session_writes_and_locks_in_a_temporary_data_folder_on_windows() {
     let _guard = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
     let dir = temp("windows-session");
+    // Setup makes both folders; the app cannot.
+    fs::create_dir_all(dir.join("live")).expect("live dir");
     fs::create_dir_all(dir.join("state")).expect("state dir");
     let out = output(OUT_A, "Speakers");
     let platform = Arc::new(TempWindowsPlatform {
