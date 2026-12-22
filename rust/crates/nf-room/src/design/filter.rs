@@ -1,7 +1,7 @@
 use super::{
-    build_candidates, deviation_metrics, enforce_caps, narrow_null_mask, optimal_gain,
-    refine_gains, squared_error, DesignError, DesignRequest, FilterDesign, RoomBand,
-    DEFAULT_MAX_BANDS, SKIRT_BOOST_DB,
+    build_candidates, deviation_metrics, dot, enforce_caps, narrow_null_mask,
+    predicted_correction_db, refine_gains, residual, Candidate, DesignError, DesignRequest,
+    FilterDesign, PlacedBand, RoomBand, DEFAULT_MAX_BANDS, SKIRT_BOOST_DB,
 };
 
 /// Fit peaking IIR bands to `target - measured` under the request's caps.
@@ -77,18 +77,25 @@ pub fn design_filter(request: &DesignRequest<'_>) -> Result<FilterDesign, Design
         })
         .collect();
 
-    // The most boost allowed at each frequency. Bands reach past the range
-    // they are fitted to, so the frequencies outside it are watched as well.
-    let outside = outside_range(caps.min_frequency_hz, caps.max_frequency_hz, nyquist);
+    // The most boost allowed at each frequency. Bands peak between the design
+    // points and reach past the range, so other frequencies are watched as well.
+    let (min_hz, max_hz) = (caps.min_frequency_hz, caps.max_frequency_hz);
+    let boost_limit = |protected: bool| match protected {
+        true => SKIRT_BOOST_DB.min(caps.max_boost_db),
+        false => caps.max_boost_db,
+    };
+    let checks = check_frequencies(frequencies[0].max(20.0), min_hz, max_hz, nyquist);
     let max_boost_db: Vec<f64> = null_mask
         .iter()
-        .map(|null| match null {
-            true => SKIRT_BOOST_DB.min(caps.max_boost_db),
-            false => caps.max_boost_db,
-        })
-        .chain(outside.iter().map(|_| SKIRT_BOOST_DB))
+        .map(|null| boost_limit(*null))
+        .chain(checks.iter().map(|hz| {
+            let next = frequencies.partition_point(|point| point < hz);
+            let in_null =
+                (1..frequencies.len()).contains(&next) && null_mask[next - 1] && null_mask[next];
+            boost_limit(in_null || *hz <= min_hz || *hz >= max_hz)
+        }))
         .collect();
-    let watched: Vec<f64> = frequencies.iter().copied().chain(outside).collect();
+    let watched: Vec<f64> = frequencies.iter().copied().chain(checks).collect();
 
     let candidates =
         build_candidates(&watched, frequencies.len(), request.sample_rate, caps.max_q)?;
@@ -96,78 +103,64 @@ pub fn design_filter(request: &DesignRequest<'_>) -> Result<FilterDesign, Design
         return Err(DesignError::TooFewPoints(frequencies.len()));
     }
 
-    let mut selected: Vec<(usize, f64)> = Vec::new();
+    let mut selected: Vec<PlacedBand> = Vec::new();
     let mut predicted = vec![0.0; watched.len()];
     let max_iterations = caps.max_bands.min(DEFAULT_MAX_BANDS);
     for _ in 0..max_iterations {
-        let residual: Vec<f64> = goal
-            .iter()
-            .zip(predicted.iter())
-            .map(|(goal, predicted)| goal - predicted)
-            .collect();
-        let mut best: Option<(usize, f64, f64)> = None; // candidate, gain, improvement
-        for (candidate_index, candidate) in candidates.iter().enumerate() {
+        let residual = residual(&goal, &predicted);
+        let mut best: Option<(&Candidate, f64)> = None;
+        let mut most = 1e-6; // the improvement of the best one
+        for candidate in &candidates {
             if null_mask[candidate.frequency_index] {
                 continue;
             }
-            let gain = optimal_gain(&residual, &candidate.response);
-            if gain.abs() < 0.05 {
+            let fit = dot(&residual, &candidate.response);
+            let gain = fit / candidate.energy;
+            // The limits can only make a band less useful than it is here.
+            if gain.abs() < 0.05 || gain * fit <= most {
                 continue;
             }
             let gain = enforce_caps(&predicted, &candidate.response, gain, caps, &max_boost_db);
-            if gain.abs() < 0.05 {
-                continue;
-            }
-            let improvement = squared_error(&residual)
-                - squared_error(
-                    &residual
-                        .iter()
-                        .zip(candidate.response.iter())
-                        .map(|(residual, response)| residual - gain * response)
-                        .collect::<Vec<_>>(),
-                );
-            if improvement > 1e-6
-                && best
-                    .as_ref()
-                    .is_none_or(|(_, _, best_improvement)| improvement > *best_improvement)
-            {
-                best = Some((candidate_index, gain, improvement));
+            let improvement = gain * (2.0 * fit - gain * candidate.energy);
+            if gain.abs() >= 0.05 && improvement > most {
+                best = Some((candidate, gain));
+                most = improvement;
             }
         }
-        let Some((candidate_index, gain, _)) = best else {
+        let Some((candidate, gain)) = best else {
             break;
         };
-        let response = &candidates[candidate_index].response;
-        for (slot, unit) in predicted.iter_mut().zip(response.iter()) {
-            *slot += gain * unit;
+        let place = |gain| PlacedBand::new(candidate, gain, request.sample_rate, &watched);
+        let gain = enforce_caps(&predicted, &place(gain).unit(), gain, caps, &max_boost_db);
+        if gain == 0.0 {
+            break;
         }
-        selected.push((candidate_index, gain));
+        let band = place(gain);
+        band.add_to(&mut predicted, 1.0);
+        selected.push(band);
     }
 
     refine_gains(
         &mut selected,
-        &candidates,
         &goal,
         &mut predicted,
         caps,
         &max_boost_db,
+        request.sample_rate,
+        &watched,
     );
-    selected.retain(|(_, gain)| gain.abs() >= 0.05);
 
     let bands: Vec<RoomBand> = selected
         .iter()
-        .map(|(candidate_index, gain)| {
-            let candidate = &candidates[*candidate_index];
-            RoomBand {
-                frequency_hz: candidate.frequency_hz,
-                gain_db: *gain,
-                q: candidate.q,
-            }
+        .filter(|band| band.gain_db.abs() >= 0.05)
+        .map(|band| RoomBand {
+            frequency_hz: band.candidate.frequency_hz,
+            gain_db: band.gain_db,
+            q: band.candidate.q,
         })
         .collect();
 
-    predicted.truncate(frequencies.len());
-    let correction_db = predicted;
+    let correction_db = predicted_correction_db(&bands, request.sample_rate, &frequencies)?;
     let predicted_db: Vec<f64> = measured
         .iter()
         .zip(correction_db.iter())
@@ -189,14 +182,15 @@ pub fn design_filter(request: &DesignRequest<'_>) -> Result<FilterDesign, Design
     })
 }
 
-/// Frequencies below and above a limited design range, 24 per octave from 20 Hz
-/// to 20 kHz.
-fn outside_range(min_hz: f64, max_hz: f64, nyquist: f64) -> Vec<f64> {
-    let steps = || (0..).map(|step| 2.0_f64.powf(f64::from(step) / 24.0));
-    let below = steps().map(|ratio| min_hz / ratio);
-    let above = steps().map(|ratio| max_hz * ratio);
-    below
-        .take_while(|hz| *hz > 20.0)
-        .chain(above.take_while(|hz| *hz < 20_000.0_f64.min(nyquist)))
+/// Frequencies where the limits are checked besides the design points: 96 per
+/// octave from 20 Hz to 20 kHz, and both ends of the design range. Band centres
+/// are 1/12 octave apart from `centre_hz` on, so each of them is one of these.
+fn check_frequencies(centre_hz: f64, min_hz: f64, max_hz: f64, nyquist: f64) -> Vec<f64> {
+    let (low, high) = (20.0, 20_000.0_f64.min(nyquist));
+    let step = |hz: f64| (96.0 * (hz / centre_hz).log2()) as i32;
+    (step(low)..=step(high))
+        .map(|step| centre_hz * 2.0_f64.powf(f64::from(step) / 96.0))
+        .chain([min_hz, max_hz])
+        .filter(|hz| *hz > low && *hz < high)
         .collect()
 }

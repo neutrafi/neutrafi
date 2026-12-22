@@ -6,6 +6,12 @@ use nf_eq::{BiquadCoeffs, FilterKind};
 use nf_target::{response_db, TargetParams};
 use proptest::prelude::*;
 
+mod rooms;
+use rooms::{living_room, seeded_room};
+
+/// How far the summed bands may go past a limit before it is a broken promise.
+const TOLERANCE_DB: f64 = 0.1;
+
 fn synthetic_room_response(fs: u32) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
     let room = ShoeboxRoom::with_rt60(
         ShoeboxDimensions::new(5.0, 4.0, 3.0),
@@ -65,8 +71,8 @@ fn design_reduces_one_third_octave_deviation_by_thirty_percent() {
         .iter()
         .copied()
         .fold(f64::INFINITY, f64::min);
-    assert!(max <= 6.0 + 1e-6, "max correction {max}");
-    assert!(min >= -12.0 - 1e-6, "min correction {min}");
+    assert!(max <= 6.0 + TOLERANCE_DB, "max correction {max}");
+    assert!(min >= -12.0 - TOLERANCE_DB, "min correction {min}");
     assert!(design.preamp_db <= 0.0);
 }
 
@@ -94,7 +100,7 @@ fn narrow_null_is_not_filled() {
         .map(|(index, _)| index)
         .unwrap();
     assert!(
-        design.correction_db[index] <= SKIRT_BOOST_DB + 1e-6,
+        design.correction_db[index] <= SKIRT_BOOST_DB + TOLERANCE_DB,
         "null got {} dB of boost",
         design.correction_db[index]
     );
@@ -121,7 +127,7 @@ fn a_narrow_null_does_not_stop_the_boost_around_it() {
     let target = vec![0.0; freqs.len()];
     let design = design_filter(&DesignRequest::new(&freqs, &measured, &target, 48_000)).unwrap();
     assert!(
-        design.correction_db[null] <= SKIRT_BOOST_DB + 1e-6,
+        design.correction_db[null] <= SKIRT_BOOST_DB + TOLERANCE_DB,
         "null got {} dB of boost",
         design.correction_db[null]
     );
@@ -222,8 +228,39 @@ fn caps_limit_large_cuts_and_boosts() {
     assert!(design
         .correction_db
         .iter()
-        .all(|value| *value >= -12.0 - 1e-6 && *value <= 6.0 + 1e-6));
+        .all(|value| *value >= -12.0 - TOLERANCE_DB && *value <= 6.0 + TOLERANCE_DB));
     assert!(design.bands.iter().all(|band| band.gain_db >= -12.0 - 1e-6));
+}
+
+#[test]
+fn the_limits_hold_between_the_design_points() {
+    let room = living_room();
+    let excess = room.excess(&room.design().bands, 20.1);
+    assert!(excess <= TOLERANCE_DB, "living room: {excess:.2} dB over");
+    for seed in 0..30 {
+        let room = seeded_room(seed);
+        let excess = room.excess(&room.design().bands, 20.1);
+        assert!(excess <= TOLERANCE_DB, "room {seed}: {excess:.2} dB over");
+    }
+}
+
+#[test]
+fn a_placed_band_has_the_response_of_its_filter() {
+    let freqs = log_frequencies(5.0, 23_900.0, 500);
+    for candidate in build_candidates(&freqs, 480, 48_000, 18.0).unwrap() {
+        for gain_db in [-12.0, 1.0, 6.0] {
+            let placed = PlacedBand::new(&candidate, gain_db, 48_000, &freqs).response;
+            let band = RoomBand {
+                frequency_hz: candidate.frequency_hz,
+                gain_db,
+                q: candidate.q,
+            };
+            let filter = predicted_correction_db(&[band], 48_000, &freqs).unwrap();
+            for ((hz, placed), filter) in freqs.iter().zip(placed).zip(filter) {
+                assert!((placed - filter).abs() < 1e-3, "{band:?} at {hz} Hz");
+            }
+        }
+    }
 }
 
 #[test]

@@ -5,7 +5,52 @@ pub(crate) struct Candidate {
     pub(crate) frequency_hz: f64,
     pub(crate) frequency_index: usize,
     pub(crate) q: f64,
+    /// Response at 1 dB of gain.
     pub(crate) response: Vec<f64>,
+    /// Sum of the squared response over the designed frequencies.
+    pub(crate) energy: f64,
+}
+
+/// sin(w/2)^2 at each frequency, where w is its angle for each sample.
+fn half_sines_squared(frequencies: &[f64], sample_rate: u32) -> Vec<f64> {
+    frequencies
+        .iter()
+        .map(|hz| {
+            (std::f64::consts::PI * hz / f64::from(sample_rate))
+                .sin()
+                .powi(2)
+        })
+        .collect()
+}
+
+/// The dB response of one peaking band, in terms of `half_sines_squared`. The
+/// designer needs about a million of these values. This way each one takes less
+/// than half the time of `BiquadCoeffs::response_db`.
+fn band_response(
+    centre_hz: f64,
+    gain_db: f64,
+    q: f64,
+    sample_rate: u32,
+    squares: &[f64],
+) -> Vec<f64> {
+    let coefficients = BiquadCoeffs::new(
+        FilterKind::Peaking,
+        sample_rate as f32,
+        centre_hz as f32,
+        gain_db as f32,
+        q as f32,
+    );
+    // |a + b/z + c/z^2|^2 is a parabola in sin(w/2)^2.
+    let power = |a: f64, b: f64, c: f64| {
+        let (flat, slope) = ((a + b + c).powi(2), -4.0 * (a * b + 4.0 * a * c + b * c));
+        move |square: f64| flat + square * (slope + square * 16.0 * a * c)
+    };
+    let above = power(coefficients.b0, coefficients.b1, coefficients.b2);
+    let below = power(1.0, coefficients.a1, coefficients.a2);
+    squares
+        .iter()
+        .map(|square| 10.0 * (above(*square) / below(*square)).log10())
+        .collect()
 }
 
 /// Bands centred on the first `designed` frequencies, evaluated at all of them.
@@ -31,6 +76,7 @@ pub(crate) fn build_candidates(
         .into_iter()
         .map(|q| q.min(max_q))
         .collect::<Vec<_>>();
+    let squares = half_sines_squared(frequencies, sample_rate);
     let mut candidates = Vec::with_capacity(centers.len() * qs.len());
     for center in centers {
         let frequency_index = frequencies
@@ -38,21 +84,12 @@ pub(crate) fn build_candidates(
             .position(|hz| *hz >= center)
             .unwrap_or(designed - 1);
         for q in &qs {
-            let coefficients = BiquadCoeffs::new(
-                FilterKind::Peaking,
-                sample_rate as f32,
-                center as f32,
-                1.0,
-                *q as f32,
-            );
-            let response = frequencies
-                .iter()
-                .map(|hz| f64::from(coefficients.response_db(*hz as f32, sample_rate as f32)))
-                .collect();
+            let response = band_response(center, 1.0, *q, sample_rate, &squares);
             candidates.push(Candidate {
                 frequency_hz: center,
                 frequency_index,
                 q: *q,
+                energy: dot(&response[..designed], &response[..designed]),
                 response,
             });
         }
@@ -60,22 +97,51 @@ pub(crate) fn build_candidates(
     Ok(candidates)
 }
 
-pub(crate) fn optimal_gain(residual: &[f64], unit: &[f64]) -> f64 {
-    let mut numerator = 0.0;
-    let mut denominator = 0.0;
-    for (residual, unit) in residual.iter().zip(unit.iter()) {
-        numerator += residual * unit;
-        denominator += unit * unit;
-    }
-    if denominator <= 1e-12 {
-        0.0
-    } else {
-        numerator / denominator
-    }
+/// Sum of the products, over the length of the shorter one.
+pub(crate) fn dot(left: &[f64], right: &[f64]) -> f64 {
+    left.iter().zip(right).map(|(a, b)| a * b).sum()
 }
 
-pub(crate) fn squared_error(values: &[f64]) -> f64 {
-    values.iter().map(|value| value * value).sum()
+/// A chosen band and the response it has at its gain. The skirts of a band do
+/// not grow exactly with its gain, so a scaled 1 dB response is not enough to
+/// keep a limit.
+pub(crate) struct PlacedBand<'a> {
+    pub(crate) candidate: &'a Candidate,
+    pub(crate) gain_db: f64,
+    pub(crate) response: Vec<f64>,
+}
+
+impl<'a> PlacedBand<'a> {
+    pub(crate) fn new(
+        candidate: &'a Candidate,
+        gain_db: f64,
+        sample_rate: u32,
+        frequencies: &[f64],
+    ) -> Self {
+        Self {
+            candidate,
+            gain_db,
+            response: band_response(
+                candidate.frequency_hz,
+                gain_db,
+                candidate.q,
+                sample_rate,
+                &half_sines_squared(frequencies, sample_rate),
+            ),
+        }
+    }
+
+    /// The response for each dB of gain, near this gain.
+    pub(crate) fn unit(&self) -> Vec<f64> {
+        self.response.iter().map(|db| db / self.gain_db).collect()
+    }
+
+    /// Add this band to `predicted`, or take it out with a `sign` of -1.
+    pub(crate) fn add_to(&self, predicted: &mut [f64], sign: f64) {
+        for (slot, db) in predicted.iter_mut().zip(&self.response) {
+            *slot += sign * db;
+        }
+    }
 }
 
 pub(crate) fn enforce_caps(
@@ -115,35 +181,32 @@ pub(crate) fn enforce_caps(
     clamped
 }
 
+/// `goal` less `predicted` at the designed frequencies.
+pub(crate) fn residual(goal: &[f64], predicted: &[f64]) -> Vec<f64> {
+    goal.iter().zip(predicted).map(|(a, b)| a - b).collect()
+}
+
 pub(crate) fn refine_gains(
-    selected: &mut [(usize, f64)],
-    candidates: &[Candidate],
+    selected: &mut [PlacedBand],
     goal: &[f64],
     predicted: &mut [f64],
     caps: FilterCaps,
     max_boost_db: &[f64],
+    sample_rate: u32,
+    frequencies: &[f64],
 ) {
     for _ in 0..3 {
-        for (candidate_index, gain) in selected.iter_mut() {
-            let candidate = &candidates[*candidate_index];
-            if gain.abs() < 1e-9 {
-                continue;
+        for band in selected.iter_mut() {
+            band.add_to(predicted, -1.0);
+            let wanted =
+                dot(&residual(goal, predicted), &band.candidate.response) / band.candidate.energy;
+            let gain = enforce_caps(predicted, &band.unit(), wanted, caps, max_boost_db);
+            // Without a better gain the band stays: others may rely on its cut
+            // to keep their boost inside the limits.
+            if gain != 0.0 {
+                *band = PlacedBand::new(band.candidate, gain, sample_rate, frequencies);
             }
-            for (slot, unit) in predicted.iter_mut().zip(candidate.response.iter()) {
-                *slot -= *gain * unit;
-            }
-            let residual: Vec<f64> = goal
-                .iter()
-                .zip(predicted.iter())
-                .map(|(goal, predicted)| goal - predicted)
-                .collect();
-            let proposed = optimal_gain(&residual, &candidate.response);
-            let new_gain =
-                enforce_caps(predicted, &candidate.response, proposed, caps, max_boost_db);
-            *gain = new_gain;
-            for (slot, unit) in predicted.iter_mut().zip(candidate.response.iter()) {
-                *slot += new_gain * unit;
-            }
+            band.add_to(predicted, 1.0);
         }
     }
 }

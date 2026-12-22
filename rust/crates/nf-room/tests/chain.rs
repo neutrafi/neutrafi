@@ -82,7 +82,7 @@ fn synthetic_measurement_chain_recovers_and_reduces_deviation() {
     assert!(design
         .correction_db
         .iter()
-        .all(|value| *value >= -12.0 - 1e-6 && *value <= 6.0 + 1e-6));
+        .all(|value| *value >= -12.1 && *value <= 6.1));
 }
 
 #[test]

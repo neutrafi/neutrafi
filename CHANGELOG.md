@@ -166,6 +166,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The Boost and Cut limits of a room correction hold at every frequency. Before, filters could add up between the measured points, in one test room to 7.5 dB with a Boost limit of 6 dB.
 - Deleting a room profile also deletes its measured room from the disk: the impulse responses, the microphone calibration file and the target data. Before, only the versions for "Keep previous filter" were removed.
 - A duplicated room profile has its own copy of the room. Before, a new target, a refine or "Keep previous filter" on one could change the other, and "Keep previous filter" never worked on a copy.
 - On macOS, every way to quit asks before it ends a running survey. Logging out never waits.

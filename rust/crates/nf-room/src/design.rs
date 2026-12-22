@@ -9,11 +9,14 @@
 //!
 //! * only peaking bands, so the result is causal and stable;
 //! * per-band gain in `[-max_cut, +max_boost]` (default −12…+6 dB);
-//! * the **summed** predicted correction never exceeds the boost/cut caps;
+//! * the **summed** correction never exceeds the boost/cut caps;
 //! * outside the design range the correction adds at most [`SKIRT_BOOST_DB`];
 //! * a narrow, deep null in the measurement is never filled: the skirts of the
 //!   bands beside it add at most [`SKIRT_BOOST_DB`] there. The null detector
 //!   runs on the measured curve.
+//!
+//! The last three hold at every frequency, not only at those of the request, to
+//! within 0.1 dB.
 //!
 //! The designer is deliberately fed a smoothed response: fitting a raw
 //! 1/48-octave room curve would chase reflection combing. `design_filter` does
@@ -209,7 +212,8 @@ mod metrics;
 #[cfg(test)]
 mod tests;
 use candidates::{
-    build_candidates, enforce_caps, narrow_null_mask, optimal_gain, refine_gains, squared_error,
+    build_candidates, dot, enforce_caps, narrow_null_mask, refine_gains, residual, Candidate,
+    PlacedBand,
 };
 
 pub use filter::design_filter;
