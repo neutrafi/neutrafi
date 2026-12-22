@@ -78,12 +78,13 @@ pub(crate) fn publish_current(correction: &Mutex<CorrectionControl>) {
 /// Starts the Windows live session for the current default output.
 pub(crate) fn start_session(
     app: &AppHandle,
-    _runtime: CorrectionRuntime,
+    runtime: CorrectionRuntime,
 ) -> Result<WindowsLiveSession, String> {
     let state = app.state::<crate::AppState>();
     let params = unless_measuring(state.live_params());
     let notify = notify_for(app);
     WindowsLiveSession::start(params, notify)
+        .map(|session| session.count_clips(runtime.clip_blocks))
 }
 
 #[cfg(windows)]

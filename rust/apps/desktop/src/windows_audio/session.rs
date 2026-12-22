@@ -10,7 +10,7 @@ use nf_audio_windows::state::{EffectState, CORRECTED_RATES};
 use nf_live::LiveParams;
 use notify::{Event, RecursiveMode, Watcher};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
@@ -37,6 +37,8 @@ struct Core {
     not_loaded: bool,
     activity_since: Option<Instant>,
     paths: Option<OutputPaths>,
+    /// Bumped when the effect reports new clipped blocks; the tray watches it.
+    clips: Arc<AtomicU32>,
 }
 
 impl Core {
@@ -52,6 +54,7 @@ impl Core {
             not_loaded: false,
             activity_since: None,
             paths: None,
+            clips: Arc::default(),
         }
     }
 
@@ -260,6 +263,12 @@ impl WindowsLiveSession {
         })
     }
 
+    /// Counts the clips that the effect reports in `counter`.
+    pub(crate) fn count_clips(self, counter: Arc<AtomicU32>) -> Self {
+        self.shared.lock_core().clips = counter;
+        self
+    }
+
     /// The idle state to show before a session starts.
     pub(crate) fn idle_state() -> LiveState {
         Self::idle_state_on(platform::system())
@@ -458,6 +467,12 @@ fn reload_state(shared: &Shared, watched: bool) {
     match read {
         Ok(state) => {
             let changed = watched && core.effect != state;
+            let clips = |state: &Option<EffectState>| state.as_ref().map_or(0, |state| state.clips);
+            // The effect counts from 0 again each time it loads.
+            let (before, now) = (clips(&core.effect), clips(&state));
+            if watched && now != before && now != 0 {
+                core.clips.fetch_add(1, Ordering::Relaxed);
+            }
             core.effect = state;
             core.confirm(changed, shared.activity_grace, Instant::now());
             core.state_error = None;

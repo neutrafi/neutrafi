@@ -207,3 +207,39 @@ fn an_effect_removed_while_correction_runs_offers_the_setup_again() {
     session.stop();
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn clips_that_the_effect_reports_are_counted_for_the_tray() {
+    let _guard = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+    let dir = temp("clips");
+    let platform = Arc::new(FakePlatform::new(&dir));
+    let path = paths_for(&dir, OUT_A).state;
+    let report = |clips: u32| {
+        let mut state = state(true, true, SettingsStatus::Accepted);
+        state.clips = clips;
+        fs::write(&path, state.to_bytes().unwrap()).expect("state");
+    };
+    // Left from an earlier run: nothing clips now.
+    report(5);
+    let counter = Arc::new(AtomicU32::new(0));
+    let session = WindowsLiveSession::start_on(
+        platform.clone(),
+        params(-3.0),
+        platform.notify(),
+        Duration::from_secs(2),
+    )
+    .expect("start")
+    .count_clips(Arc::clone(&counter));
+    let counted = |want: u32| wait_for(1500, || counter.load(Ordering::SeqCst) == want);
+    report(6);
+    assert!(counted(1), "{counter:?}");
+    // The effect starts again and counts from 0.
+    report(0);
+    assert!(wait_for(1500, || session.info().state.is_live()));
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(counter.load(Ordering::SeqCst), 1);
+    report(2);
+    assert!(counted(2), "{counter:?}");
+    session.stop();
+    let _ = fs::remove_dir_all(dir);
+}
