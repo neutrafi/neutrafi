@@ -32,7 +32,7 @@ export function RouteRow({
   return (
     <li
       className={cn(
-        'grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-2 px-5 py-3.5 lg:grid-cols-[minmax(200px,1.2fr)_110px_80px_80px_70px_auto] lg:items-center',
+        'grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-2 px-5 py-3.5 lg:grid-cols-[minmax(200px,1.2fr)_110px_80px_80px_70px_132px] lg:items-center',
         active && 'bg-[var(--nf-ink-tint)]',
       )}
       data-testid={`route-row-${route.id}`}
