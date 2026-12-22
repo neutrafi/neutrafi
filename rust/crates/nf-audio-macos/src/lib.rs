@@ -35,6 +35,7 @@ mod dropouts;
 mod exclusions;
 mod group;
 pub mod measurement;
+mod output_channels;
 mod tap;
 mod watcher;
 
@@ -130,10 +131,18 @@ pub trait StereoProcessor: Send {
         let _ = (sample_rate, max_frames);
     }
     fn process(&mut self, input: &[f32], output: &mut [f32], frames: usize);
+    /// The channels of the output device, counted from 0, that take left and
+    /// right of the block `process` just made. The others stay silent. A group
+    /// has channels of its own and does not ask.
+    fn channels(&self) -> [u16; 2] {
+        [0, 1]
+    }
 }
 
 struct CallbackContext {
     processor: Box<dyn StereoProcessor>,
+    /// Where the last block went. A fault leaves the sound there.
+    channels: [u16; 2],
     mixer: AppMixer,
     /// Set when a callback panicked. Audio then passes through uncorrected
     /// until the session is rebuilt.
@@ -392,6 +401,7 @@ impl MacAudioSession {
 
         processor.prepare(info.sample_rate, 8192);
         let mut context = Box::new(CallbackContext {
+            channels: processor.channels(),
             processor,
             mixer: AppMixer::new(),
             faulted: AtomicBool::new(false),
@@ -589,6 +599,7 @@ unsafe extern "C" fn callback(ctx: *mut c_void, input: *const f32, output: *mut 
             fail_point::hit();
             if let Some(input) = input {
                 context.processor.process(input, output, frames as usize);
+                context.channels = context.processor.channels();
             }
         });
         if !finished {

@@ -11,6 +11,7 @@
 #include <unistd.h>
 #include "app_taps.h"
 #include "live_private.h"
+#include "measurement_private.h"
 
 #define NF_LIVE_BUNDLE_MAX 256
 #define NF_LIVE_MAX_FRAMES 8192
@@ -141,37 +142,6 @@ static bool wait_for_rate(AudioObjectID device, Float64 expected, Float64 *actua
     return false;
 }
 
-uint32_t nf_live_write_output(AudioBufferList *output, const float *stereo, uint32_t frames) {
-    if (output->mNumberBuffers == 0) return 0;
-    AudioBuffer *first = &output->mBuffers[0];
-    const uint32_t channels = first->mNumberChannels;
-    if (!first->mData || channels == 0) return 0;
-    const uint32_t wanted = first->mDataByteSize / (channels * (uint32_t)sizeof(float));
-    const uint32_t count = frames < wanted ? frames : wanted;
-    float *left = (float *)first->mData;
-    if (channels >= 2) {
-        for (uint32_t i = 0; i < count; i++) {
-            left[i * channels + 0] = stereo[i * 2 + 0];
-            left[i * channels + 1] = stereo[i * 2 + 1];
-        }
-        return wanted;
-    }
-    AudioBuffer *second = output->mNumberBuffers > 1 ? &output->mBuffers[1] : NULL;
-    if (second && second->mData && second->mNumberChannels == 1 &&
-        second->mDataByteSize >= first->mDataByteSize) {
-        float *right = (float *)second->mData;
-        for (uint32_t i = 0; i < count; i++) {
-            left[i] = stereo[i * 2 + 0];
-            right[i] = stereo[i * 2 + 1];
-        }
-        return wanted;
-    }
-    for (uint32_t i = 0; i < count; i++) {
-        left[i] = 0.5f * (stereo[i * 2 + 0] + stereo[i * 2 + 1]);
-    }
-    return wanted;
-}
-
 static OSStatus live_io_proc(AudioObjectID device,
                              const AudioTimeStamp *now,
                              const AudioBufferList *input_data,
@@ -228,7 +198,7 @@ static OSStatus live_io_proc(AudioObjectID device,
 
     // The output asked for more frames than the tap delivered: the tail stays
     // the silence written above, which is an underrun.
-    if (nf_live_write_output(output_data, g_output, frames) > frames) {
+    if (nf_live_write_output(g_ctx, output_data, g_output, frames) > frames) {
         nf_dropout_note_underrun();
     }
     return noErr;
@@ -368,9 +338,15 @@ static int start_pipeline(NSArray<NSNumber *> *excluded,
     NSString *tap_uid = (__bridge NSString *)tap_uid_ref;
 
     NSString *aggregate_uid = [NSString stringWithFormat:@"com.neutrafi.live.%@", [[NSUUID UUID] UUIDString]];
+    // Every channel of the device: a route can play on any two of them.
+    uint32_t output_channels = 0;
+    if (nf_measure_get_channel_count(output, kAudioObjectPropertyScopeOutput, &output_channels) != noErr ||
+        output_channels < 2) {
+        output_channels = 2;
+    }
     NSDictionary *subdevice = @{
         @kAudioSubDeviceUIDKey: output_uid,
-        @kAudioSubDeviceOutputChannelsKey: @2,
+        @kAudioSubDeviceOutputChannelsKey: @(output_channels),
     };
     NSDictionary *tap_entry = @{
         @kAudioSubTapUIDKey: tap_uid,
