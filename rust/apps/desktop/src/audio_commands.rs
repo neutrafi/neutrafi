@@ -10,6 +10,12 @@ use crate::eq_commands::current_settings;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use crate::tray;
 
+/// One start at a time. Turning Correction on while Neutrafi is out of the
+/// audio path starts audio twice: from the switch and from `bit_perfect`. The
+/// slower start would fail and detach the running session from its controls.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+static STARTING: tauri::async_runtime::Mutex<()> = tauri::async_runtime::Mutex::const_new(());
+
 /// Plain reason where live system audio cannot run. The UI has the same text.
 #[cfg_attr(any(target_os = "macos", target_os = "linux"), allow(dead_code))]
 const LIVE_CORRECTION_UNAVAILABLE: &str =
@@ -131,6 +137,7 @@ pub(crate) async fn start_audio(
 ) -> Result<AudioStatus, CommandError> {
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
+        let _one_at_a_time = STARTING.lock().await;
         if crate::bit_perfect::blocks_start(&app) {
             return Err(CommandError::new(
                 "audio.stepped_aside",
