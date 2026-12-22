@@ -18,4 +18,4 @@
 
 **Licensing.** Prose is CC-BY-4.0. The schema, examples and reference code are
 `MIT OR Apache-2.0`. The protocol is documented so the permissively licensed
-mobile companion can be a separate work from the GPL-3.0 desktop application.
+mobile companion can be a separate work from the AGPL-3.0 desktop application.

@@ -4,7 +4,7 @@
 **Wire version:** `1`. **Transport:** local Unix domain socket or Windows named pipe.
 
 This protocol is the local control channel between the Neutrafi desktop app
-(GPL-3.0) and the Neutrafi Monitor Correction plugin. It exists so the
+(AGPL-3.0) and the Neutrafi Monitor Correction plugin. It exists so the
 plugin's double-correction banner can offer a working **Disable systemwide**
 action instead of instruction-only text.
 
