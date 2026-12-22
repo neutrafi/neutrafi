@@ -245,7 +245,6 @@ function setupHint(state: SurveyState, measurementAvailable: boolean): string | 
     (state.draft.setup.outputPair ?? 0) + 1 >= (state.draft.setup.outputChannels ?? 0)
   )
     return 'Choose a valid output channel pair.'
-  if (!phone && !state.draft.setup.timingTested) return 'Test the timing reference first.'
   return null
 }
 

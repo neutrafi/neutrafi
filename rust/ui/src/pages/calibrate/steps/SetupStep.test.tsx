@@ -182,13 +182,12 @@ describe('Confirm your setup', () => {
   })
 
   it('keeps the timing reference under the Advanced disclosure', () => {
-    const { engine } = renderSetup(setupState({}, { timing: 'acoustic', timingTested: false }))
+    const { engine } = renderSetup(setupState({}, { timing: 'acoustic' }))
 
     expect(screen.getByText('Advanced · Use a loopback cable for timing')).toBeInTheDocument()
     const select = screen.getByLabelText('Timing reference')
     fireEvent.change(select, { target: { value: 'loopback' } })
     expect(engine.getState().draft.setup.timing).toBe('loopback')
-    expect(engine.getState().draft.setup.timingTested).toBe(false)
   })
 })
 

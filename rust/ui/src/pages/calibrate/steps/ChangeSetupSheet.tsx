@@ -106,7 +106,6 @@ export function ChangeSetupSheet({
       outputPair,
       channelMode,
       timing,
-      ...(timing !== draft.setup.timing ? { timingTested: false } : {}),
       name,
       seat,
       ...(picksPhone ? { flatMicFor: undefined } : {}),

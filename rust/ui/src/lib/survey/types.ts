@@ -88,8 +88,6 @@ export interface SurveySetup {
   /** `stereo` measures left then right; `both` measures the summed response. */
   channelMode: SurveyChannelMode
   timing: TimingReference
-  timingTested: boolean
-  timingMessage: string
   /** `phone` skips the computer microphone and level steps; defaults to `device`. */
   micSource?: MicSource
   /** The paired phone that records, once it was the only one connected. */

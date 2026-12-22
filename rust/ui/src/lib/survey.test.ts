@@ -58,15 +58,11 @@ describe('survey state machine', () => {
     expect(state.level).toBeNull()
   })
 
-  it('blocks Setup until name, input, output and timing are valid', () => {
+  it('blocks Setup until the name is valid', () => {
     let state = started()
     state = apply(state, { type: 'setSetup', patch: { name: '   ' } })
     expect(canContinue(state)).toBe(false)
     state = apply(state, { type: 'setSetup', patch: { name: 'Studio room' } })
-    expect(canContinue(state)).toBe(true)
-    state = apply(state, { type: 'setSetup', patch: { timingTested: false } })
-    expect(canContinue(state)).toBe(false)
-    state = apply(state, { type: 'setSetup', patch: { timingTested: true } })
     expect(canContinue(state)).toBe(true)
   })
 

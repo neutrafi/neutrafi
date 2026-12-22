@@ -393,7 +393,6 @@ export function SetupStep({
                 onChange={(event) =>
                   engine.setSetup({
                     timing: event.target.value as 'loopback' | 'acoustic' | 'none',
-                    timingTested: false,
                   })
                 }
               >
@@ -401,43 +400,7 @@ export function SetupStep({
                 <option value="acoustic">Automatic (acoustic)</option>
                 <option value="none">None · magnitude only</option>
               </select>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => {
-                  engine.setSetup({
-                    timingTested: true,
-                    timingMessage:
-                      timingUsed === 'loopback'
-                        ? 'Loopback reference selected. Timing is measured with each capture.'
-                        : timingUsed === 'acoustic'
-                          ? 'No reference to test. Each sweep is lined up by its own sound.'
-                          : 'No phase alignment or time-of-flight',
-                  })
-                }}
-              >
-                Test reference
-              </Button>
             </div>
-            <p
-              className="mt-1.5 flex items-center gap-1.5 font-mono text-[11px]"
-              style={{
-                color: draft.setup.timingTested
-                  ? 'var(--nf-color-feedback-live)'
-                  : 'var(--nf-color-feedback-warning)',
-              }}
-            >
-              {draft.setup.timingTested ? (
-                <Check className="h-3 w-3" aria-hidden="true" />
-              ) : (
-                <AlertTriangle className="h-3 w-3" aria-hidden="true" />
-              )}
-              {draft.setup.timingTested
-                ? draft.setup.timingMessage
-                : draft.setup.timing === 'none'
-                  ? 'No phase alignment or time-of-flight'
-                  : 'Test the reference before continuing.'}
-            </p>
             {draft.setup.timing === 'loopback' && timingUsed !== 'loopback' && !phoneMic && (
               <Hint warn>
                 This input has one channel, so it cannot take a loopback cable. The sweep still

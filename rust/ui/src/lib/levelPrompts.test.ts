@@ -38,8 +38,6 @@ function draft(patch: Partial<SurveyDraft['setup']> = {}): Pick<SurveyDraft, 'se
       sampleRate: 48_000,
       channelMode: 'stereo',
       timing: 'acoustic',
-      timingTested: true,
-      timingMessage: '',
       ...patch,
     },
   }

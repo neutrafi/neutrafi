@@ -151,9 +151,7 @@ export function createDraft(overrides: Partial<SurveyDraft> = {}): SurveyDraft {
           sampleRate: 0,
           inputChannels: 0,
           channelMode: 'stereo',
-          timing: 'loopback',
-          timingTested: false,
-          timingMessage: '',
+          timing: 'acoustic',
         }
       : {
           input: PREVIEW_INPUT_DEVICES[0].name,
@@ -165,9 +163,7 @@ export function createDraft(overrides: Partial<SurveyDraft> = {}): SurveyDraft {
           sampleRate: PREVIEW_INPUT_DEVICES[0].nominalSampleRate,
           inputChannels: PREVIEW_INPUT_DEVICES[0].inputChannels,
           channelMode: 'stereo',
-          timing: 'loopback',
-          timingTested: true,
-          timingMessage: 'Reference heard on both channels · 3.1 ms',
+          timing: 'acoustic',
         },
     anchors: ['left', 'right'],
     points: makePoints('seat'),
@@ -202,7 +198,6 @@ export function createDemoDraft(base: SurveyDraft = createDraft()): SurveyDraft 
     name: 'Demo room (simulated)',
     points,
     finishedEarly: false,
-    setup: { ...base.setup, timingTested: true },
   }
 }
 
@@ -224,7 +219,7 @@ export function measuredOutput(draft: SurveyDraft): string | null {
   return outputUid === '' || isMockUid(outputUid) ? null : outputUid
 }
 
-/** Stored drafts from the browser mock must not bring the fake mic or timing back. */
+/** Stored drafts from the browser mock must not bring the fake mic back. */
 function stripStoredMocks(setup: SurveySetup): SurveySetup {
   // Browser preview and tests keep their mock devices; only the desktop app strips them.
   if (!isLiveMeasurementAvailable()) return setup
@@ -239,8 +234,6 @@ function stripStoredMocks(setup: SurveySetup): SurveySetup {
           inputUid: '',
           sampleRate: 0,
           inputChannels: 0,
-          timingTested: false,
-          timingMessage: '',
         }
       : {}),
     ...(outputMock ? { output: '', outputUid: '', outputChannels: 0, outputPair: 0 } : {}),

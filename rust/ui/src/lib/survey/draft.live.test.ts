@@ -8,7 +8,7 @@ vi.mock('@/lib/measureApi', async (importOriginal) => ({
 import { createDraft, readDraft } from './draft'
 
 describe('live survey drafts', () => {
-  it('start empty without a mock microphone, output or timing test', () => {
+  it('start empty without a mock microphone or output', () => {
     const draft = createDraft()
     expect(draft.setup.input).toBe('')
     expect(draft.setup.inputUid).toBe('')
@@ -17,8 +17,6 @@ describe('live survey drafts', () => {
     expect(draft.setup.sampleRate).toBe(0)
     expect(draft.setup.inputChannels).toBe(0)
     expect(draft.setup.outputChannels).toBe(0)
-    expect(draft.setup.timingTested).toBe(false)
-    expect(draft.setup.timingMessage).toBe('')
   })
 
   it('strips a mock microphone from a stored draft', () => {
@@ -30,8 +28,6 @@ describe('live survey drafts', () => {
         inputUid: 'mock-umik-1',
         output: 'System output',
         outputUid: 'mock-system-output',
-        timingTested: true,
-        timingMessage: 'Reference heard on both channels, 3.1 ms',
       },
     }
     const read = readDraft(stored)
@@ -39,7 +35,5 @@ describe('live survey drafts', () => {
     expect(read?.setup.inputUid).toBe('')
     expect(read?.setup.output).toBe('')
     expect(read?.setup.outputUid).toBe('')
-    expect(read?.setup.timingTested).toBe(false)
-    expect(read?.setup.timingMessage).toBe('')
   })
 })
