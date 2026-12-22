@@ -446,7 +446,9 @@ static int start_pipeline(NSArray<NSNumber *> *excluded,
         nf_live_set_error(err, err_len, "out of memory");
         return -9;
     }
-    g_max_frames = actual_frames;
+    // The whole buffer: the device may raise its frame count while it runs, and
+    // a longer block than this is dropped.
+    g_max_frames = NF_LIVE_MAX_FRAMES;
     if (!g_process || !g_ctx) {
         cleanup();
         nf_live_set_error(err, err_len, "no processor");
