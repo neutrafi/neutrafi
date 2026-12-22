@@ -29,7 +29,7 @@ import {
   initialBypassGesture,
   type BypassGesture,
 } from '../state/bypassLatch'
-import { correctionText, rateText } from '../state/soundText'
+import { correctionText, effectNote, rateText } from '../state/soundText'
 import { useTheme } from '../theme/ThemeProvider'
 
 // Filled icon paths from the Neutrafi icon set (settings, volume-2, mute, chevron-down).
@@ -208,6 +208,7 @@ export function HomeScreen() {
   const volume = snapshot.volume
   const correctionOn = snapshot.correctionEnabled
   const soundNow = correctionText(snapshot, activeProfile)
+  const note = effectNote(snapshot)
   const profileName = activeProfile?.name ?? 'No profile'
   const outputs = snapshot.outputs ?? []
   const output = snapshot.output
@@ -372,12 +373,12 @@ export function HomeScreen() {
             <Text style={{ color: theme.color.inkSecondary, fontSize: 13, marginTop: 2 }}>
               {soundNow}
             </Text>
-            {snapshot.effectMessage && snapshot.effectMessage !== soundNow ? (
+            {note && note !== soundNow ? (
               <Text
                 testID="effect-message"
                 style={{ color: theme.color.inkSecondary, fontSize: 12, marginTop: 2 }}
               >
-                {snapshot.effectMessage}
+                {note}
               </Text>
             ) : null}
           </View>

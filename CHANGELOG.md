@@ -186,6 +186,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A wired microphone that is unplugged during live locating is noticed after three seconds: the clicks stop, and the survey names the microphone and waits.
 - On macOS, a spot can be measured with a wired microphone while live locating runs. Locating kept the microphone, so the sweep was refused as already running.
 - On Linux and Windows, live locating with a wired microphone hears the clicks for as long as you hold it. It recorded only the first tenth of a second, so the speakers were never found.
+- Before audio starts on Windows, Home on the phone says "Not running · press Start on the desktop" instead of the desktop's text about a preview.
 - A long turn of the phone's volume knob sets the volume you stop at. After about a second it said "Too many requests" and lost the last value.
 - Leaving a measurement on the phone stays left. A message still on its way could open the measurement screen, or the microphone, again.
 - Live locating stops with a reason when the phone app goes to the background, instead of listening to silence.

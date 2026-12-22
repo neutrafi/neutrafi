@@ -686,7 +686,7 @@ one snapshot. `seq` increases by one per emitted snapshot.
 | `mute` | boolean | yes | |
 | `correctionEnabled` | boolean | yes | The main switch: correction and EQ are out of the sound while it is false. No profile changes it. |
 | `bypassed` | boolean | yes | True only while a hold is active. |
-| `processing` | boolean | no | Whether audio runs through the desktop now. While it is false the main switch and a bypass change nothing yet, and the phone shows `effectMessage`, or "Not running" when there is none. Absent on older desktops. |
+| `processing` | boolean | no | Whether audio runs through the desktop now. While it is false the main switch and a bypass change nothing yet, and the phone shows `effectMessage`, or "Not running" when there is none or `effectState` is `stopped`. Absent on older desktops. |
 | `activeProfileId` | string \| absent | no | `null`/absent means no profile. |
 | `profiles` | array | yes | At least 0; entries `{id, name, kind, correctionEnabled}`. `kind` is `"speaker"`, `"headphone"` or `"none"`. |
 | `output` | object \| absent | no | `{deviceId, name, sampleRateHz, channels}`. Absent means no output/permission. |
