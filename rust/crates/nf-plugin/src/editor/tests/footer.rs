@@ -181,13 +181,19 @@ fn footer_draws_the_format_line_the_status_and_the_latency() {
 }
 
 #[test]
-fn a_profile_error_names_the_last_good_profile_only_when_one_is_kept() {
+fn a_profile_error_says_flat_only_when_nothing_plays() {
     let mut snapshot = EditorSnapshot::default();
     snapshot.status.state = ProfileRuntimeState::Error;
     snapshot.status.profile_id = Some("studio".to_string());
     let (text, tone) = footer_status(&snapshot, false, true, false);
     assert_eq!(text, "Profile error \u{00B7} last good kept");
     assert_eq!(tone, FooterTone::Danger);
+
+    // A stored correction stays on when a file cannot be loaded.
+    snapshot.status.profile_id = None;
+    snapshot.result_db.fill(-1.0);
+    let (text, _) = footer_status(&snapshot, false, true, false);
+    assert_eq!(text, "Profile error \u{00B7} last good kept");
 }
 
 #[test]

@@ -133,8 +133,9 @@ pub(super) fn footer_status(
     } else if snapshot.status.sample_rate_mismatch {
         ("Rate mismatch · recomputed", FooterTone::Warning)
     } else if snapshot.status.state == ProfileRuntimeState::Error {
-        // `profile_id` is only set when a last good profile is still in use.
-        if snapshot.status.profile_id.is_some() {
+        // `profile_id` is only set when a last good profile is still in use; a
+        // stored correction has none and stays on as well.
+        if snapshot.status.profile_id.is_some() || snapshot.plays_a_correction() {
             ("Profile error · last good kept", FooterTone::Danger)
         } else {
             ("Profile error · staying flat", FooterTone::Danger)

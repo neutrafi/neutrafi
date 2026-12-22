@@ -96,6 +96,11 @@ impl EditorSnapshot {
         self.status.profile_id.is_some()
             || self.status.state == crate::profile::ProfileRuntimeState::StoredCorrection
     }
+
+    /// Whether the banks that play change the sound at all.
+    pub fn plays_a_correction(&self) -> bool {
+        self.latency_samples > 0 || self.result_db.iter().any(|gain| gain.abs() >= 0.1)
+    }
 }
 
 #[cfg(test)]

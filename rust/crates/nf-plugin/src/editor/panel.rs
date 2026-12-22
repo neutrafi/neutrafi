@@ -468,7 +468,7 @@ pub(super) fn systemwide_active(state: &EditorState, snapshot: &EditorSnapshot) 
 fn changes_the_sound(state: &EditorState, snapshot: &EditorSnapshot) -> bool {
     state.params.correction_enabled.value()
         && !state.params.bypass.value()
-        && (snapshot.latency_samples > 0 || snapshot.result_db.iter().any(|gain| gain.abs() >= 0.1))
+        && snapshot.plays_a_correction()
 }
 
 pub(super) fn current_profile_label(state: &EditorState, snapshot: &EditorSnapshot) -> String {
