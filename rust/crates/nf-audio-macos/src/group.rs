@@ -76,8 +76,6 @@ pub enum GroupError {
     DeviceDisconnected(String),
     #[error("devices disagree on sample rate: {first} Hz and {other} Hz")]
     RateMismatch { first: f64, other: f64 },
-    #[error("system audio runs at {tap} Hz but the group devices run at {group} Hz")]
-    TapRate { tap: f64, group: f64 },
     #[error("channels {left} and {right} are not a stereo pair on `{uid}`")]
     ChannelsInvalid { uid: String, left: u32, right: u32 },
     #[error("two destinations share output channel {channel} on `{uid}`")]

@@ -203,9 +203,7 @@ pub(super) fn start_group_engine(
 fn group_start_error(error: &nf_audio_macos::GroupError) -> CommandError {
     use nf_audio_macos::GroupError;
     let code = match error {
-        GroupError::RateMismatch { .. } | GroupError::TapRate { .. } => {
-            "outputs.group_clock_mismatch"
-        }
+        GroupError::RateMismatch { .. } => "outputs.group_clock_mismatch",
         GroupError::DeviceMissing(_) | GroupError::DeviceDisconnected(_) => {
             "outputs.group_device_missing"
         }

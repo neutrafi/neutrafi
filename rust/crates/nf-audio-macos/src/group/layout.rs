@@ -198,6 +198,7 @@ pub(super) fn locate(streams: &[u32], channel: u32) -> Option<Slot> {
 }
 
 /// Validate the aggregate Core Audio built and map every destination onto it.
+/// The tap may report another rate: Core Audio converts it to the aggregate's.
 pub(crate) fn plan_layout(
     destinations: &[GroupDestination],
     devices: &[(String, DeviceFacts)],
@@ -216,12 +217,6 @@ pub(crate) fn plan_layout(
     }
     if layout.tap.channels != 2 || layout.tap.float32 == 0 {
         return unsupported("the system audio tap is not stereo float".to_string());
-    }
-    if !same_rate(layout.tap.sample_rate, rate) {
-        return Err(GroupError::TapRate {
-            tap: layout.tap.sample_rate,
-            group: rate,
-        });
     }
     if layout
         .outputs
