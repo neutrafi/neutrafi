@@ -14,7 +14,8 @@ pub struct MonitorProcessor {
     /// one before it while an earlier change is still fading.
     latency_samples: u32,
     pub(super) eq: EqBank,
-    /// Identity of the last adopted [`BankSet`]; 0 before the first publish.
+    /// Identity of the last adopted [`BankSet`]; 0 before the first publish and
+    /// after a reset, so the caller adopts the published set again.
     pub(super) banks_build_id: u64,
     /// User parametric stages.
     pub(super) states: [[BiquadState; 2]; MAX_PARAMETRIC_BANDS],
@@ -119,7 +120,6 @@ impl MonitorProcessor {
     /// Called from the audio thread when a fresh publication is observed. Only
     /// the changed half has its filter state cleared; it never allocates.
     pub fn set_banks(&mut self, banks: BankSet) {
-        let first_publish = self.banks_build_id == 0;
         self.sample_rate = banks.sample_rate();
         self.banks_build_id = banks.build_id();
         self.latency_samples = banks.correction.latency_samples() as u32;
@@ -127,7 +127,7 @@ impl MonitorProcessor {
             self.correction.set_bank(banks.correction);
         }
         if banks.eq.build_id() != self.eq.build_id() {
-            if first_publish || banks.eq.sample_rate() != self.eq.sample_rate() {
+            if !self.running || banks.eq.sample_rate() != self.eq.sample_rate() {
                 self.eq = banks.eq;
                 self.previous_eq = banks.eq;
                 self.reset_eq_states();
@@ -190,6 +190,8 @@ impl MonitorProcessor {
         [self.head_dry, self.head_active] = self.auto_linear;
         self.raw = RawPath::default();
         self.running = false;
+        // A change that waited for a fade is dropped above.
+        self.banks_build_id = 0;
     }
 
     /// Process one stereo block in place.

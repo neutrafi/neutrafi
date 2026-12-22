@@ -179,6 +179,37 @@ fn a_target_change_seen_by_process_requests_a_reload_and_no_change_does_not() {
 }
 
 #[test]
+fn a_change_that_waits_for_a_fade_survives_a_host_reset() {
+    let mut plugin = MonitorCorrection::default();
+    let mut producer = plugin.producer.take().expect("no worker yet");
+    let mut left = [0.5_f32; 64];
+    let mut right = left;
+    // Each block is shorter than a fade, so the last change is still waiting
+    // when the host stops.
+    for preamp_db in [-1.0, -2.0, -6.0] {
+        let eq = nf_eq::GlobalEq {
+            preamp_db,
+            ..nf_eq::GlobalEq::default()
+        };
+        let _recycled = producer.write(BankSet::new(
+            nf_correction::CorrectionBank::flat(48_000),
+            crate::processor::EqBank::from_settings(48_000, &eq).expect("EQ bank"),
+        ));
+        process_stereo(&mut plugin, &mut left, &mut right);
+    }
+
+    plugin.reset();
+    left.fill(0.5);
+    right.fill(0.5);
+    process_stereo(&mut plugin, &mut left, &mut right);
+    assert!(
+        (left[0] - 0.2506).abs() < 1e-3,
+        "the earlier setting still plays: {}",
+        left[0]
+    );
+}
+
+#[test]
 fn empty_block_is_a_no_op() {
     let mut plugin = MonitorCorrection::default();
     let mut left: Vec<f32> = Vec::new();
