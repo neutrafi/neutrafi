@@ -140,6 +140,29 @@ fn a_runtime_target_that_goes_away_moves_the_output_to_the_next_sink() {
 }
 
 #[test]
+fn an_output_that_appears_after_every_output_left_is_used() {
+    let Some(pipe) = pipe::start() else { return };
+    wait_for_sinks();
+    let client = Client::connect();
+    let session = start_session(&pipe, 1.0);
+    for name in ["fake-speakers", "fake-headphones"] {
+        let id = client::snapshot().id(name).expect("sink id");
+        let _ = client.registry.destroy_global(id);
+        client.sync();
+    }
+    pipe::wait_for(WAIT, || session.info().target.is_empty()).expect("no output is left");
+
+    let runtime = client.create_sink("runtime-sink", 500);
+    pipe::wait_for(WAIT, || session.info().target == "runtime-sink")
+        .expect("the new output is used");
+    await_graph("the output links to the new sink", |snap| {
+        snap.linked("neutrafi-output", "runtime-sink")
+    });
+    session.stop();
+    client.destroy(runtime);
+}
+
+#[test]
 fn restore_after_crash_undoes_a_takeover_that_was_left_behind() {
     let Some(pipe) = pipe::start() else { return };
     wait_for_sinks();

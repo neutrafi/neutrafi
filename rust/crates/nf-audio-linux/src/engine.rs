@@ -265,6 +265,11 @@ fn on_change(state: &Rc<RefCell<State>>, change: Change) {
             st.reapply_moves();
             st.reconcile_all();
         }
+        // Every output was gone and this is the first one back.
+        Change::SinkAdded(_) if st.live && !st.recovering && st.target.is_none() => {
+            let next = choose_target(&st.graph.borrow(), st.previous.clone());
+            st.retarget(next);
+        }
         Change::SinkAdded(_) => {}
         Change::Stream(id) => st.reconcile(id),
         Change::StreamRemoved(id) => st.forget(id),
