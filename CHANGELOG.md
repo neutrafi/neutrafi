@@ -171,6 +171,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Settings › General says why system audio did not start, and Diagnostics says which check to run first.
 - Home offers Measure until a room is measured.
 - A click beside the first-launch setup no longer ends it. Escape, Skip setup and the close button still do.
+- The signal-to-noise figure of a recording is no longer 3.4 dB too high. The recordings and their limits did not change.
 - A wired microphone that is unplugged during live locating is noticed after three seconds: the clicks stop, and the survey names the microphone and waits.
 - On macOS, a spot can be measured with a wired microphone while live locating runs. Locating kept the microphone, so the sweep was refused as already running.
 - On Linux and Windows, live locating with a wired microphone hears the clicks for as long as you hold it. It recorded only the first tenth of a second, so the speakers were never found.

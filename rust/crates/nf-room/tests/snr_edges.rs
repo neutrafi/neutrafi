@@ -1,7 +1,9 @@
 //! Peak-to-floor and band SNR through the public API: rejected inputs, a
 //! known noise floor, the 120 dB cap and the pass thresholds.
 
+use nf_room::add_white_noise;
 use nf_room::analysis::{band_snr, estimate_snr_db, BandSnr, BAND_SNR_MIN_DB};
+use nf_room::sweep::{Sweep, SweepSpec};
 
 #[test]
 fn peak_snr_refuses_empty_or_out_of_range_input() {
@@ -18,12 +20,32 @@ fn peak_snr_is_none_when_the_peak_window_is_silent() {
 }
 
 #[test]
-fn peak_snr_compares_the_peak_with_the_median_pre_arrival_power() {
-    let mut ir = vec![0.01; 200];
-    ir[100] = 1.0;
-    // 10 log10(1.0 / 0.01^2) = 40 dB; the 16 ms window at 8 kHz starts at 84.
-    let snr = estimate_snr_db(&ir, 8_000, 100).expect("snr");
-    assert!((snr - 40.0).abs() < 1e-9, "{snr}");
+fn peak_snr_compares_the_peak_with_the_noise_power_before_it() {
+    // White noise of RMS 0.01 under a peak of 1: 40 dB.
+    let noise = add_white_noise(&[1.0; 48_000], 40.0, 7).expect("noise");
+    let mut ir: Vec<f64> = noise.iter().map(|sample| sample - 1.0).collect();
+    ir[47_000] = 1.0;
+    let snr = estimate_snr_db(&ir, 48_000, 47_000).expect("snr");
+    assert!((snr - 40.0).abs() < 0.3, "{snr}");
+    // A single loud click in the quiet part does not count as noise.
+    ir[1_000] = 0.9;
+    let clicked = estimate_snr_db(&ir, 48_000, 47_000).expect("snr");
+    assert!((clicked - snr).abs() < 0.01, "{clicked}");
+}
+
+#[test]
+fn a_sweep_in_noise_as_loud_as_itself_stays_far_above_20_db() {
+    // The loopback check refuses under 20 dB. A 5 s sweep lifts its impulse
+    // response about 48 dB above the noise of the recording, so no usable
+    // recording comes near that limit.
+    let sweep = Sweep::new(SweepSpec::default()).expect("sweep");
+    let mut played = vec![0.0; 24_000];
+    played.extend_from_slice(sweep.samples());
+    played.extend_from_slice(&[0.0; 24_000]);
+    let recording = add_white_noise(&played, 0.0, 3).expect("noise");
+    let deconvolution = sweep.deconvolve(&recording).expect("deconvolve");
+    let snr = estimate_snr_db(deconvolution.aligned(), 48_000, 24_000).expect("snr");
+    assert!((snr - 48.4).abs() < 1.5, "{snr}");
 }
 
 #[test]

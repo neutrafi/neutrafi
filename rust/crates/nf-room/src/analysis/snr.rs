@@ -1,11 +1,16 @@
 use crate::fft;
 
+/// Median of the squares of Gaussian noise, as a share of their mean: the
+/// median of the chi-squared distribution with one degree of freedom.
+const MEDIAN_TO_MEAN_POWER: f64 = 0.454_936;
+
 /// Estimate the SNR of a deconvolved IR from the quiet region before the direct
 /// sound.
 ///
-/// `direct_index` should be the direct peak. The estimate compares the energy in
-/// a short window around the peak with the median pre-arrival power in an
-/// equally long window. Returns `None` when there is not enough pre-arrival
+/// `direct_index` should be the direct peak. The estimate compares the peak power
+/// in a short window around it with the noise power before that window. The noise
+/// power comes from the median, which a click or distortion before the peak does
+/// not move. Returns `None` when there is not enough pre-arrival
 /// data or the IR is silent.
 pub fn estimate_snr_db(ir: &[f64], sample_rate: u32, direct_index: usize) -> Option<f64> {
     if ir.is_empty() || !(8_000..=384_000).contains(&sample_rate) {
@@ -38,7 +43,7 @@ pub fn estimate_snr_db(ir: &[f64], sample_rate: u32, direct_index: usize) -> Opt
     // band-limited measurement is a short pulse, so comparing its peak power
     // with the per-sample noise floor is the meaningful quantity; integrating
     // both over a 2 ms window would just trade signal support for noise.
-    Some(10.0 * (peak_power / median).log10())
+    Some(10.0 * (peak_power * MEDIAN_TO_MEAN_POWER / median).log10())
 }
 
 /// Signal-to-noise ratio of an impulse response in the three capture-check bands.
