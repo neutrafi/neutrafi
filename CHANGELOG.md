@@ -39,7 +39,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Settings › Diagnostics shows underruns and panics on Linux. PipeWire reports no overloads, so that count is left out instead of showing 0.
 - The tray window has Sound, Apps and Device tabs. Apps is a small mixer with the master volume and a level and mute for each app; Device picks the output and shows its rate, bit depth and buffer.
 - Outputs shows the signal path of the output in use, from the app to the device, with Format controls for sample rate, buffer size and bit depth in that card and in each other output's Format section. They change the device on macOS and Linux; Windows shows them read-only and opens its Sound settings. A bit-depth change asks first. On Linux every Format change asks first, because Neutrafi saves it as a WirePlumber rule and restarts the sound server; Default removes Neutrafi's setting, and an output that is not an ALSA device (such as Bluetooth) shows them read-only with the reason.
-- On macOS, Bit-perfect when Neutrafi is off (in the signal path card, or `bit_perfect_when_off` under `[outputs]`) takes the app out of the audio path while Neutrafi is switched off. The status reads Direct to device and app controls pause. On an output without hardware volume, the volume keys change nothing and say why.
+- On macOS and Linux, Bit-perfect when Neutrafi is off (in the signal path card, or `bit_perfect_when_off` under `[outputs]`) takes the app out of the audio path while Neutrafi is switched off. The status reads Direct to device. On macOS app controls pause then, and on an output without hardware volume the volume keys change nothing and say why.
 - Online headphone search in the EQ import sheet, off by default. The switch in Settings › Privacy stays disabled until a source gives written permission to share its measurements.
 - The phone lists desktops found on the network when pairing, and finds a paired desktop that changed address by its certificate pin.
 - The phone reaches the desktop over Tailscale. Enter the computer's Tailscale address by hand when you pair; the code, the certificate pin and encryption are the same as on the local network. The phone and the pairing sheet say Direct connection instead of Local network only.
@@ -101,7 +101,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Refine starts from the target the room has now. Before, it went back to the target of the last measurement and undid a change made on the EQ page.
 - The filters of a room correction are fitted together, so it comes nearer to the target, mostly near the ends of its range. A saved room keeps its filters until you change its target, refine it or measure it again.
 - A survey runs the level check again when another microphone or another phone takes over, before it measures more spots.
-- A limited correction range adds at most 0.25 dB below its start, as it already did above its end. Before, the filters could add up to 6 dB just below the range.
 - One narrow dip no longer stops the correction from lifting the frequencies around it. The dip itself is still not filled; the filters beside it may add up to 0.25 dB there.
 - Refine asks before it adds spots on another output than the room was measured on, and names both. Before, it took the new output at once.
 - The main switch is named Neutrafi in the window, the tray, the phone, the plugin and the command line (`neutrafi on`, `off` and `toggle`). Turning it off, or holding Bypass, plays the original sound: no correction, Target or EQ. Profiles no longer change it.
@@ -168,9 +167,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- A room correction adds at most 0.25 dB below its range also when the range starts at 20 Hz, down to 5 Hz. Before, it could boost up to 6 dB there, which only makes the woofer work.
+- A room correction adds at most 0.25 dB outside its range, from 5 Hz up. Before, it could boost up to 6 dB just below or above the range, also below 20 Hz, where that only makes the woofer work.
 - The Boost and Cut limits of a room correction hold at every frequency. Before, filters could add up between the measured points, in one test room to 7.5 dB with a Boost limit of 6 dB.
-- Deleting a room profile also deletes its measured room from the disk: the impulse responses, the microphone calibration file and the target data. Before, only the versions for "Keep previous filter" were removed.
+- Deleting a room profile also deletes its measured room from the disk: the impulse responses, the microphone calibration file and the target data. The versions for "Keep previous filter" go too.
 - A duplicated room profile has its own copy of the room. Before, a new target, a refine or "Keep previous filter" on one could change the other, and "Keep previous filter" never worked on a copy.
 - On macOS, every way to quit asks before it ends a running survey. Logging out never waits.
 - On Linux, opening the settings file or a link no longer freezes the app on desktops without an opener service.
@@ -225,7 +224,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Paired phones can be listed and forgotten while Remote is off, and pairing with another desktop keeps the old one if it fails.
 - A microphone that changes the sound itself (noise suppression, echo cancellation, automatic gain) is refused in the level check and in the sweeps.
 - Room curves are true 1/6-octave averages and stay level at both ends of the sweep. The microphone's calibration file is taken out of the measured curves, and files with decimal commas are read.
-- With a limited Range the filter no longer boosts above it: up to 5.6 dB before, at most 0.25 dB now.
 - Noise is judged for each speaker, and refused recordings are deleted.
 - The seat check compares the same seat, leaves the EQ and Night out, and is refused with a reason when the Correction cannot be heard.
 - Changing the target, the strength or a spot after Apply saves and checks the new filter. Before, Apply checked the old one again.
@@ -266,7 +264,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - On macOS, app levels say when they wait for audio to run.
 - A damaged device settings file is kept as `<name>.json.bad` before it is replaced.
 - A refine that checks worse restores the previous filter and keeps it active, also after a restart. The room files are copied and checked before the swap, so a failed copy leaves the active room intact.
-- Deleting a profile also removes its saved previous and refined room versions.
 - A survey without recordings stops with a clear error instead of analysing a simulated room or an unrelated imported file.
 - Room results show a dash or nothing where RT60, latency, coverage or uncertainty was not measured, instead of invented numbers. Speaker distances start empty, the level meter says Not checked yet until a level check runs, and Verify reports how many captures clipped.
 - A phone calibration file no longer becomes the default for wired microphones.
@@ -284,7 +281,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Removing an app's level on Windows and Linux returns that app to 100 % in the system mixer, and rows whose control is paused say why.
 - App levels, Direct to device and processing errors update in every window, and the tray header shows Direct to device while Neutrafi is out of the path.
 - Number fields keep what you type until Enter or until you leave the field, then clamp it to the allowed range. Arrow keys apply at once.
-- Compare pair saves every click and keeps at most two outputs.
+- Compare pair saves every click and keeps at most two routes.
 - A group that cannot start names the group and the sample rates that do not match.
 - Exclusions are disabled, with the reason, on a Mac that cannot apply them.
 - Messages about output changes show on every page, not only on Outputs.
