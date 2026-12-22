@@ -456,6 +456,7 @@ export function AppStateProvider({
       reconnector.stop()
       pairingGenerationRef.current += 1
       const generation = pairingGenerationRef.current
+      const wasPaired = pairedRef.current
       session.disconnect()
       markOnline(false)
       try {
@@ -476,9 +477,10 @@ export function AppStateProvider({
         return 'paired'
       } catch (error) {
         if (generation !== pairingGenerationRef.current) return 'failed'
-        pairedRef.current = false
         markOnline(false)
-        setPhase('pair')
+        // The desktop this phone was paired with stays paired: go back to it.
+        setPhase(wasPaired ? 'ready' : 'pair')
+        if (wasPaired) reconnector.start()
         void logError('pair.failed', error)
         setPairingError(plainErrorText(error))
         return isPairingRefused(error) ? 'refused' : 'failed'

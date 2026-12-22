@@ -82,16 +82,12 @@ export class Reconnector {
       } catch {
         result = 'failed'
       }
-      if (result === 'failed') {
-        this.retryIndex += 1
-      } else if (result === 'ok') {
-        this.stop()
-      } else if (result === 'missing' || result === 'stopped' || result === 'refused') {
-        this.stop()
-      }
+      if (result === 'failed') this.retryIndex += 1
+      // Whoever ended this try also stopped the retries, or started them again since.
+      else if (result !== 'stopped') this.stop()
       this.inFlight = null
       this.onConnecting(false)
-      if (result === 'failed' && this.active) this.schedule()
+      this.schedule()
       return result
     })()
     this.inFlight = operation

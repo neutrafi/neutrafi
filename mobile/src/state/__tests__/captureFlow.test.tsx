@@ -273,3 +273,30 @@ describe('desktop messages out of order', () => {
     act(() => harness.root.unmount())
   })
 })
+
+describe('pairing another desktop', () => {
+  beforeEach(() => jest.useFakeTimers())
+  afterEach(() => jest.useRealTimers())
+
+  test('that fails keeps the desktop this phone was paired with', async () => {
+    const { harness, transports, behavior } = await mountConnected()
+    act(() => harness.app.openPair())
+    behavior.authError = { code: 'pairing_invalid', message: 'That code is wrong.' }
+    await act(async () => {
+      await harness.app.pair({
+        code: '901234',
+        host: '192.168.1.60',
+        fingerprint: `sha256:${'b'.repeat(64)}`,
+      })
+    })
+    expect(harness.app.showPair).toBe(true)
+    expect(harness.app.pairingError).toMatch(/code/i)
+    expect(harness.app.phase).toBe('ready')
+
+    behavior.authError = null
+    await advance(1_000)
+    expect(transports).toHaveLength(3)
+    expect(harness.app.connection).toBe('connected')
+    act(() => harness.root.unmount())
+  })
+})

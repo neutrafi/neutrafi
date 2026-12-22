@@ -22,4 +22,19 @@ describe('Reconnector next try', () => {
     reconnector.stop()
     expect(times.at(-1)).toBeNull()
   })
+
+  test('a replaced try that ends late leaves the retries started after it running', async () => {
+    let end!: (result: 'stopped') => void
+    const attempt = jest.fn(() => new Promise<'stopped'>((resolve) => (end = resolve)))
+    const reconnector = new Reconnector(attempt)
+    reconnector.start()
+    await jest.advanceTimersByTimeAsync(1_000)
+    // Pairing another desktop stops the retries; when it fails they start again.
+    reconnector.stop()
+    reconnector.start()
+    end('stopped')
+    await jest.advanceTimersByTimeAsync(1_000)
+    expect(attempt).toHaveBeenCalledTimes(2)
+    reconnector.stop()
+  })
 })
