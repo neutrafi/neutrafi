@@ -28,6 +28,10 @@ beforeEach(() => {
 function renderWorkspace(onReset = vi.fn(), overrides: Partial<EqWorkspaceProps> = {}) {
   const props = {
     snapshot: defaultUiState(),
+    canUndo: false,
+    canRedo: false,
+    onUndo: vi.fn(),
+    onRedo: vi.fn(),
     onReset,
     onPreamp: vi.fn(),
     onGraphicBand: vi.fn(),

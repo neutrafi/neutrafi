@@ -416,6 +416,10 @@ function MainShell({
           snapshot={snapshot}
           view={soundView}
           onViewChange={onSoundViewChange}
+          canUndo={eq.canUndo}
+          canRedo={eq.canRedo}
+          onUndo={eq.undo}
+          onRedo={eq.redo}
           onReset={() => void eq.resetAll()}
           onPreamp={eq.setPreamp}
           onGraphicBand={eq.setGraphicBand}

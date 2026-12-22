@@ -58,6 +58,13 @@ const appShortcuts = (
     ],
   },
   {
+    title: 'EQ page',
+    rows: [
+      { keys: [command, 'Z'], does: 'Undo the last change of the EQ' },
+      { keys: [command, 'Shift', 'Z'], does: 'Redo it' },
+    ],
+  },
+  {
     title: 'Volume knob (when focused)',
     rows: [
       { keys: ['↑', '→'], does: 'Louder by 1; with Shift by 10' },

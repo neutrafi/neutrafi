@@ -5,6 +5,7 @@ import { BandStrip } from '@/components/eq/BandStrip'
 import { ImportSheet, readSource } from '@/components/eq/ImportSheet'
 import { LibraryRail } from '@/components/eq/LibraryRail'
 import { MenuButton } from '@/components/eq/MenuButton'
+import { UndoButtons } from '@/components/eq/UndoButtons'
 import { GraphicEq } from '@/components/GraphicEq'
 import { EqGraph, EqGraphHelp } from '@/components/EqGraph'
 import { EqInspector } from '@/components/EqInspector'
@@ -47,6 +48,10 @@ const MODES: ReadonlyArray<{ id: EditorMode; label: string }> = [
 
 export interface EqWorkspaceProps {
   snapshot: UiState
+  canUndo: boolean
+  canRedo: boolean
+  onUndo: () => void
+  onRedo: () => void
   onReset: () => void
   onPreamp: (value: number) => void
   onGraphicBand: (index: number, gainDb: number) => void
@@ -81,6 +86,10 @@ function isEditable(target: EventTarget | null): boolean {
 /** Library rail plus the EQ editor for the EQ tab's User EQ view. */
 export function EqWorkspace({
   snapshot,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
   onReset,
   onPreamp,
   onGraphicBand,
@@ -354,6 +363,12 @@ export function EqWorkspace({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
+            <UndoButtons
+              canUndo={canUndo}
+              canRedo={canRedo}
+              onUndo={edit(onUndo)}
+              onRedo={edit(onRedo)}
+            />
             <div className="nf-segmented nf-segmented-md" role="group" aria-label="Editor mode">
               {MODES.map((item, index) => (
                 <button
