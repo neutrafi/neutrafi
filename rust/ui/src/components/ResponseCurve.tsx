@@ -322,12 +322,20 @@ export function ResponseCurve({
       }
 
       if (overlay) {
-        ctx.fillStyle = withAlpha(surface, 0.72)
+        // Fade what is drawn instead of painting over it, so the card shows through,
+        // and clear a rim for the words: the curve often runs through the middle.
+        ctx.globalCompositeOperation = 'destination-out'
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.72)'
         ctx.fillRect(0, 0, width, canvasHeight)
-        ctx.fillStyle = cssVar('--nf-color-text-primary', '#FFFFFF')
         ctx.font = `600 ${compact ? 10 : 12}px ui-sans-serif, system-ui`
         ctx.textAlign = 'center'
         ctx.textBaseline = 'middle'
+        ctx.lineWidth = 8
+        ctx.lineJoin = 'round'
+        ctx.strokeStyle = '#000000'
+        ctx.strokeText(overlay, width / 2, canvasHeight / 2)
+        ctx.globalCompositeOperation = 'source-over'
+        ctx.fillStyle = cssVar('--nf-color-text-primary', '#FFFFFF')
         ctx.fillText(overlay, width / 2, canvasHeight / 2)
       }
     }
