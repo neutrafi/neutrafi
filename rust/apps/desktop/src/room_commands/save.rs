@@ -70,15 +70,35 @@ fn same_measurement(left: &RoomAnalysis, right: &RoomAnalysis) -> bool {
         })
 }
 
-/// Where a new save goes: the id made from `name`, and the profile it replaces
-/// when that id already holds this same measurement. Another measurement keeps
-/// its profile and its room folder, so the new one gets the next free number.
+/// The profile that owns its room folder and holds this same measurement.
+fn holds_measurement(app_data: &Path, profile: &Profile, analysis: &RoomAnalysis) -> bool {
+    room_ref_of(profile).is_ok_and(|room| {
+        room.profile_id == profile.id
+            && load_design_input(app_data, profile)
+                .is_ok_and(|stored| same_measurement(&stored.analysis, analysis))
+    })
+}
+
+/// Where a new save goes: the id, and the profile it replaces when that already
+/// holds this same measurement. Another measurement keeps its profile and its
+/// room folder, so the new one gets the next free number behind `name`.
 fn new_profile_slot(
     app_data: &Path,
     store: &ProfileStore,
     name: &str,
     analysis: &RoomAnalysis,
 ) -> (String, Option<Profile>) {
+    // A resumed survey can have another name than the room it saved.
+    if !analysis.survey_id.is_empty() {
+        let list = store.list().map(|list| list.profiles).unwrap_or_default();
+        let saved = list
+            .iter()
+            .filter_map(|summary| store.get(&summary.id).ok())
+            .find(|profile| holds_measurement(app_data, profile, analysis));
+        if let Some(profile) = saved {
+            return (profile.id.clone(), Some(profile));
+        }
+    }
     let base = format!("room-{}", slug(name));
     let mut number = 1;
     loop {
@@ -87,16 +107,10 @@ fn new_profile_slot(
             _ => format!("{base}-{number}"),
         };
         match store.get(&id) {
-            Ok(profile) => {
-                let same = room_ref_of(&profile).is_ok_and(|room| {
-                    room.profile_id == id
-                        && load_design_input(app_data, &profile)
-                            .is_ok_and(|stored| same_measurement(&stored.analysis, analysis))
-                });
-                if same {
-                    return (id, Some(profile));
-                }
+            Ok(profile) if holds_measurement(app_data, &profile, analysis) => {
+                return (id, Some(profile));
             }
+            Ok(_) => {}
             // A room folder outlives its profile while another profile names it.
             Err(crate::profile_store::StoreError::NotFound(_))
                 if !app_data.join("room").join(&id).exists() =>
@@ -119,11 +133,16 @@ fn free_name(store: &ProfileStore, name: String) -> Result<String, RoomCommandEr
         .iter()
         .map(|profile| profile.name.to_lowercase())
         .collect();
+    // "Den 2" goes on as "Den 3", not as "Den 2 2".
+    let numbered = name
+        .rsplit_once(' ')
+        .and_then(|(stem, digits)| Some((stem, digits.parse::<u8>().ok()?)));
+    let (stem, last) = numbered.unwrap_or((&name, 1));
+    let mut number = u32::from(last);
     let mut free = name.clone();
-    let mut number = 1;
     while taken.contains(&free.to_lowercase()) {
         number += 1;
-        free = format!("{name} {number}");
+        free = format!("{stem} {number}");
     }
     Ok(free)
 }

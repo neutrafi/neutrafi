@@ -87,8 +87,10 @@ function browserProfile(name: string, input: RoomSaveInput, id = `room-${slug(na
 /** Like the desktop: a name another profile already has gets the next free number. */
 async function freeName(name: string): Promise<string> {
   const taken = (await api.profileList()).profiles.map((profile) => profile.name.toLowerCase())
+  const [, stem, last] = /^(.*) (\d{1,2})$/.exec(name) ?? [null, name, '1']
   let free = name
-  for (let number = 2; taken.includes(free.toLowerCase()); number += 1) free = `${name} ${number}`
+  for (let number = Number(last) + 1; taken.includes(free.toLowerCase()); number += 1)
+    free = `${stem} ${number}`
   return free
 }
 

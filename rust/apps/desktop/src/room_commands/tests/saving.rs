@@ -340,6 +340,26 @@ fn a_new_measurement_never_replaces_another_profile_of_the_same_name() {
 }
 
 #[test]
+fn a_resumed_survey_saves_over_its_own_room_whatever_the_name() {
+    let temp = TempDir::new();
+    let store = ProfileStore::new(temp.path.join("profiles"));
+    let save = |name: &str, survey: &str| {
+        let mut request = save_request(name, None);
+        request.analysis.survey_id = survey.to_string();
+        save_room_profile_blocking(temp.path.clone(), store.clone(), request)
+            .expect("save")
+            .profile
+    };
+    save("Den", "first");
+    let second = save("Den", "second");
+    assert_eq!(second.name, "Den 2");
+    // The draft took the name of the room, which another room could not have.
+    let again = save("Den 2", "second");
+    assert_eq!((again.id, again.name), (second.id, second.name));
+    assert_eq!(save("Den 2", "third").name, "Den 3");
+}
+
+#[test]
 fn saving_a_measurement_again_keeps_the_version_it_replaces() {
     let temp = TempDir::new();
     let store = ProfileStore::new(temp.path.join("profiles"));
