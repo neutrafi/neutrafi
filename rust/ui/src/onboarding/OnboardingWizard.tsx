@@ -267,6 +267,9 @@ function PermissionsStep() {
       .catch((e: unknown) => setError(messageOf(e)))
   useEffect(() => {
     void refresh()
+    // The user may change a switch in System Settings and come back.
+    window.addEventListener('focus', refresh)
+    return () => window.removeEventListener('focus', refresh)
   }, [])
 
   const allow = async () => {

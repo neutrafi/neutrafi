@@ -60,6 +60,22 @@ describe('onboarding', () => {
     expect(getOnboarding().wizardDone).toBe(true)
   })
 
+  it('reads the microphone access again when the window comes back', async () => {
+    const user = userEvent.setup()
+    window.history.replaceState({}, '', '/?mockMic=denied')
+    render(<OnboardingHost />)
+    openWizard()
+    await screen.findByRole('radio', { name: /Main Output/ })
+    await user.click(screen.getByTestId('wizard-next'))
+    const status = await screen.findByTestId('wizard-mic-status')
+    await waitFor(() => expect(status).toHaveTextContent('Blocked'))
+    // Allowed in System Settings meanwhile.
+    window.history.replaceState({}, '', '/?mockMic=authorized')
+    window.dispatchEvent(new Event('focus'))
+    await waitFor(() => expect(status).toHaveTextContent('Allowed'))
+    window.history.replaceState({}, '', '/')
+  })
+
   it('on macOS the volume-keys step explains the way first and stays open after Allow', async () => {
     const user = userEvent.setup()
     render(<OnboardingHost />)
