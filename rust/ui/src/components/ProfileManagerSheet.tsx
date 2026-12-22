@@ -111,11 +111,13 @@ export function ProfileManagerSheet({
   const duplicate = (id: string) =>
     void run(async () => {
       const profile = await api.profileGet(id)
+      // Fresh ids, so a profile saved since this sheet opened is never replaced.
+      const rows = (await api.profileList()).profiles
       const copy = duplicateProfile(
         profile,
-        (list?.profiles ?? []).map((row) => row.id),
+        rows.map((row) => row.id),
       )
-      await api.profileSave(copy)
+      await api.profileCreate(copy)
       return `Created ${copy.name}.`
     })
 

@@ -128,6 +128,22 @@ describe('ProfileManagerSheet import and export', () => {
     created.mockRestore()
   })
 
+  it('never replaces a profile that was saved while the sheet was open', async () => {
+    const user = userEvent.setup()
+    await renderSheet()
+    // The phone or another window saves one under the id the copy would get.
+    const desk = { ...seedProfiles()[0], id: 'studio-room-copy', name: 'Desk' }
+    await api.profileCreate(desk)
+
+    await user.click(screen.getByRole('button', { name: 'Duplicate Studio room' }))
+
+    expect(await screen.findByTestId('manage-profiles-notice')).toHaveTextContent(
+      'Created Studio room copy.',
+    )
+    expect(await api.profileGet('studio-room-copy')).toEqual(desk)
+    expect((await api.profileGet('studio-room-copy-2')).name).toBe('Studio room copy')
+  })
+
   it('does nothing when the Open panel is cancelled', async () => {
     const user = userEvent.setup()
     vi.mocked(open).mockResolvedValue(null)
