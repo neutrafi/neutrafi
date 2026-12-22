@@ -304,8 +304,8 @@ export function TranslationCheck({ onExit }: { onExit: () => void }) {
                   thumbLabel="Emulation level offset"
                 />
                 <p className="nf-meta mt-2 leading-4">
-                  0 dB is the automatic match. Reset level returns here; the safety clip still
-                  limits any boost.
+                  0 dB is the automatic match. Reset level returns here; the limiter still catches
+                  any boost that is too loud.
                 </p>
               </div>
             </section>

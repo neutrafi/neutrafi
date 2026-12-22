@@ -2,7 +2,7 @@
 //!
 //! The Check tab's listening overrides (mono, solo, a level offset and a
 //! playback-device emulation) play in their own stage after EQ and before
-//! the safety clip (`nf_live::CheckStage`):
+//! the limiter (`nf_live::CheckStage`):
 //!
 //! ```text
 //! check_get    -> current override and whether a live session plays it
@@ -43,7 +43,7 @@ const DEVICE_EVENT: &str = "device://changed";
 
 /// Quietest level offset the Check stage accepts, in dB.
 pub const MIN_CHECK_OFFSET_DB: f32 = -40.0;
-/// Loudest level offset, in dB. Any boost is bounded by the safety clip.
+/// Loudest level offset, in dB. Any boost is bounded by the limiter.
 pub const MAX_CHECK_OFFSET_DB: f32 = 6.0;
 /// A filter list is a few lines; anything bigger is not one.
 const MAX_FILE_BYTES: usize = 64 * 1024;
