@@ -122,6 +122,15 @@ impl OutputsState {
         Some((device.id.clone(), device.name.clone()))
     }
 
+    /// The id and name of the output whose sound plays: a running group, or
+    /// the active output.
+    pub(crate) fn playing_output(&self) -> Option<(String, String)> {
+        match self.groups.iter().find(|group| group.playing) {
+            Some(group) => Some((group.id.clone(), group.name.clone())),
+            None => self.active_output(),
+        }
+    }
+
     /// Connected output devices in backend listing order.
     pub(crate) fn connected_outputs(&self) -> Vec<(String, String)> {
         self.devices

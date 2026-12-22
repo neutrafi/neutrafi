@@ -80,6 +80,34 @@ fn active_output_moves_off_an_unplugged_default() {
 }
 
 #[test]
+fn a_running_group_is_the_output_that_plays() {
+    let service = service_with(vec![sample_output("dev-a", "Main Output")], Vec::new());
+    let mut settings = DeviceSettings::default();
+    let mut state = build_outputs_state(
+        &service,
+        &mut settings,
+        &profiles(&TempDir::new()),
+        &crate::config::OutputsConfig::default(),
+    )
+    .expect("state");
+    assert_eq!(state.playing_output(), state.active_output());
+    let group = |id: &str, name: &str, playing| UiGroup {
+        id: id.to_string(),
+        name: name.to_string(),
+        sample_rate: 48_000.0,
+        destinations: Vec::new(),
+        playing,
+        error: None,
+        notice: None,
+    };
+    state.groups = vec![group("g1", "Desk", false), group("g2", "House", true)];
+    assert_eq!(
+        state.playing_output(),
+        Some(("g2".to_string(), "House".to_string()))
+    );
+}
+
+#[test]
 fn active_output_is_none_without_any_output() {
     let service = service_with(Vec::new(), Vec::new());
     let mut settings = DeviceSettings::default();

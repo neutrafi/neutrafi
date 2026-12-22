@@ -204,6 +204,7 @@ pub struct CorrectionStatus {
 #[derive(Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OutputsStatus {
+    /// The output that plays: the rest of the report is about it.
     pub output: Option<NamedRef>,
     pub volume: Option<VolumeStatus>,
     pub mute: Option<bool>,
@@ -259,7 +260,7 @@ async fn outputs_status(app: &AppHandle) -> OutputsStatus {
     }
     match read_outputs(app).await {
         Ok(outputs) => OutputsStatus::new(
-            outputs.active_output(),
+            outputs.playing_output(),
             volume_control::current_in(&app.state::<AppState>()),
         ),
         Err(error) => OutputsStatus::unknown(error.message),
