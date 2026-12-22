@@ -2,7 +2,7 @@ use super::dto::{
     BandSnrDto, CaptureSummaryDto, CaptureTargetRequest, DoneDto, ErrorDto, LevelDto, ProgressDto,
     SpectrumPointDto, TakeDto, WarningDto,
 };
-use super::job::clear_active;
+use super::job::{clear_active, measure_error};
 use crate::app_state::AppState;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use crate::app_state::LiveSession;
@@ -125,15 +125,17 @@ pub(crate) fn build_hook(
     }))
 }
 
+/// Forward the events of one job. `pause` keeps the locating clicks silent
+/// until the sweep is over.
 pub(super) fn pump_events(
     app: AppHandle,
     job_id: String,
     session: MeasurementSession,
     capture_target: Option<CaptureTargetRequest>,
     metadata: crate::capture_store::CaptureMetadata,
+    pause: crate::wired_tracking::SweepPause,
 ) {
-    let mut disconnected = false;
-    loop {
+    let ended = loop {
         match session.recv_timeout(Duration::from_millis(100)) {
             Ok(SessionEvent::Progress(progress)) => {
                 let _ = app.emit(
@@ -160,64 +162,47 @@ pub(super) fn pump_events(
                 );
             }
             Ok(SessionEvent::Done(result)) => {
-                let state = app.state::<AppState>();
-                match done_payload(
+                break done_payload(
                     &job_id,
                     result,
                     capture_target.as_ref(),
-                    &state.captures,
-                    metadata.clone(),
-                ) {
-                    Ok(payload) => {
-                        let _ = app.emit("measure://done", payload);
-                    }
-                    Err(error) => {
-                        let _ = app.emit(
-                            "measure://error",
-                            ErrorDto {
-                                job_id: job_id.clone(),
-                                code: error.code.clone(),
-                                message: error.message.clone(),
-                            },
-                        );
-                    }
-                }
-                break;
-            }
-            Ok(SessionEvent::Error(error)) => {
-                let _ = app.emit(
-                    "measure://error",
-                    ErrorDto {
-                        job_id: job_id.clone(),
-                        code: error.code().to_string(),
-                        message: error.to_string(),
-                    },
+                    &app.state::<AppState>().captures,
+                    metadata,
                 );
-                break;
             }
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                if session.is_finished() {
-                    continue;
-                }
-            }
+            Ok(SessionEvent::Error(error)) => break Err(measure_error(error)),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                disconnected = true;
-                break;
+                break Err(CommandError::new(
+                    "measure.internal",
+                    "Measurement worker exited without a result",
+                ));
             }
         }
-    }
+    };
     let _ = session.join();
-    if disconnected {
-        let _ = app.emit(
-            "measure://error",
-            ErrorDto {
-                job_id: job_id.clone(),
-                code: "measure.internal".to_string(),
-                message: "Measurement worker exited without a result".to_string(),
-            },
-        );
-    }
-    clear_active(&job_id);
+    settle(&job_id, pause, || {
+        let _ = match ended {
+            Ok(payload) => app.emit("measure://done", payload),
+            Err(error) => app.emit(
+                "measure://error",
+                ErrorDto {
+                    job_id: job_id.clone(),
+                    code: error.code,
+                    message: error.message,
+                },
+            ),
+        };
+    });
+}
+
+/// End a job, then announce it. The page starts the next sweep as soon as it
+/// hears of the end: an old job would still count as busy, and clicks that
+/// restart late would play over that sweep.
+pub(super) fn settle<P>(job_id: &str, pause: P, announce: impl FnOnce()) {
+    clear_active(job_id);
+    drop(pause);
+    announce();
 }
 
 pub(super) fn band_snr_dto(ir: &[f32], sample_rate: u32) -> Option<BandSnrDto> {

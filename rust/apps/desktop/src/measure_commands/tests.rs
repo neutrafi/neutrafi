@@ -159,3 +159,42 @@ fn the_loopback_cable_gives_the_arrival_time_of_each_speaker() {
     // Without the cable the latency is unknown, so there is no arrival to report.
     assert_eq!(stored_arrival_ms("left", 700, 144, false), None);
 }
+
+/// The locating clicks, which play again once the pause for a sweep is dropped.
+struct Clicks(Arc<std::sync::atomic::AtomicBool>);
+
+impl Drop for Clicks {
+    fn drop(&mut self) {
+        self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+#[test]
+fn the_page_hears_of_the_end_only_when_the_next_sweep_can_start() {
+    let backend = Interface {
+        latency: 0,
+        acoustic: 0,
+        plan: None,
+        sink: None,
+    };
+    let session = MeasurementSession::start_with(
+        request().into_config().expect("config"),
+        nf_measure::SessionOptions::new().with_backend(Box::new(backend)),
+    )
+    .expect("start");
+    *ACTIVE_JOB.lock().expect("lock") = Some(ActiveJob {
+        id: "sweep".to_string(),
+        control: session.control(),
+    });
+    let clicking = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let mut heard = false;
+    hook::settle("sweep", Clicks(clicking.clone()), || {
+        heard = true;
+        assert!(!measuring(), "the old job still counts as busy");
+        assert!(
+            clicking.load(std::sync::atomic::Ordering::SeqCst),
+            "the clicks would restart over the next sweep"
+        );
+    });
+    assert!(heard);
+}

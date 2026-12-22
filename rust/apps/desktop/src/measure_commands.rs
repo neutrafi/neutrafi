@@ -185,8 +185,14 @@ pub async fn measure_start(
     std::thread::Builder::new()
         .name("nf-measure-events".to_string())
         .spawn(move || {
-            let _pause = pause;
-            pump_events(app, pump_id, session, capture_target, capture_metadata)
+            pump_events(
+                app,
+                pump_id,
+                session,
+                capture_target,
+                capture_metadata,
+                pause,
+            );
         })
         .map_err(|error| {
             clear_active(&job_id);
