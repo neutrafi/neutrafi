@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { defaultBand } from '@/lib/eq'
 import type { CorrectionSettings, GlobalEq } from '@/types'
-import { appliedResponse, largestCorrection } from './HomePage'
+import { appliedResponse, curveName, largestCorrection } from './HomePage'
 
 const flatEq: GlobalEq = {
   enabled: true,
@@ -43,6 +43,19 @@ describe('Home correction curve', () => {
     // can miss the exact centre of a narrow filter, so this allows 0.5 dB.
     const largest = largestCorrection(appliedResponse(flatEq, { ...profile, bands }))
     expect(largest?.db).toBeCloseTo(-6, 0)
+  })
+
+  it('names what bends it', () => {
+    const boost = { ...defaultBand(), frequencyHz: 1000, gainDb: 9, q: 1 }
+    const eq = { ...flatEq, parametric: { enabled: true, bands: [boost] } }
+    const flat = { ...profile, bands: [] }
+    const bass = { bassDb: 6, tiltDb: 0, trebleDb: 0, earGainDb: 0 }
+    expect(curveName(flatEq, flat)).toBe('Correction')
+    expect(curveName(flatEq, profile)).toBe('Correction')
+    expect(curveName(eq, flat)).toBe('EQ')
+    expect(curveName({ ...eq, enabled: false }, flat)).toBe('Correction')
+    expect(curveName(eq, profile)).toBe('Correction + EQ')
+    expect(curveName(eq, flat, bass)).toBe('Correction + EQ')
   })
 
   it('marks nothing under 1 dB', () => {

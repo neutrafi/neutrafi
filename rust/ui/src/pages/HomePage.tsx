@@ -104,6 +104,19 @@ export function largestCorrection(points: ResponsePoint[]): ResponsePoint | null
   return largest && Math.abs(largest.db) >= 1 ? largest : null
 }
 
+/** What bends the curve, so an EQ over a flat correction is not called one. */
+export function curveName(
+  settings: GlobalEq,
+  correction: CorrectionSettings | null,
+  target: TargetValues | null = null,
+): string {
+  const bends = (points: ResponsePoint[]) => points.some((point) => Math.abs(point.db) >= 0.05)
+  const eq = bends(appliedResponse(settings, null))
+  const corrects = bends(appliedResponse({ ...settings, enabled: false }, correction, target))
+  if (!eq) return 'Correction'
+  return corrects ? 'Correction + EQ' : 'EQ'
+}
+
 /** Height of a flex-grown box, so the canvas fills whatever the card leaves it. */
 function useBoxHeight<T extends HTMLElement>(fallback: number) {
   const ref = useRef<T>(null)
@@ -145,15 +158,14 @@ export function HomePage({
   // A room correction is designed to a target of its own, so the target of the
   // output is not in its sound.
   const roomTarget = profile ? roomTargetName(profile) : null
-  const correctedPoints = useMemo(
-    () =>
-      appliedResponse(
-        settings,
-        correction?.settings ?? null,
-        correction?.settings.source === 'room' ? null : targetValues,
-      ),
-    [settings, correction, targetValues],
-  )
+  const [correctedPoints, curve] = useMemo(() => {
+    const layers = [
+      settings,
+      correction?.settings ?? null,
+      correction?.settings.source === 'room' ? null : targetValues,
+    ] as const
+    return [appliedResponse(...layers), curveName(...layers)]
+  }, [settings, correction, targetValues])
   const marker = notApplied ? null : largestCorrection(correctedPoints)
   const master = useMasterVolume()
   const shownId = shown?.id
@@ -232,7 +244,7 @@ export function HomePage({
                     className="h-[3px] w-[18px] rounded-full bg-[var(--nf-color-chart-series-corrected)] shadow-[0_0_6px_var(--nf-glow)]"
                     aria-hidden="true"
                   />
-                  Correction
+                  {curve}
                 </li>
               </ul>
             </div>

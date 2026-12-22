@@ -422,3 +422,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Find your speakers draws the microphone at the right speaker in one piece, and Retry stays in view after a failed check.
 - Change setup and Hardware check name each connection as the Outputs page does, such as "Virtual" and "Built-in".
 - An output chosen on the Outputs page or in the tray completes "Choose your output" on Home. Only the setup wizard did.
+- The curve on Home is named after what bends it: Correction, EQ or both. An EQ over a flat correction was called Correction.
