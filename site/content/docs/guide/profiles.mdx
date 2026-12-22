@@ -1,11 +1,11 @@
 ---
 title: Profiles and Targets
-description: Switch Profiles and choose or fine-tune Targets for your room or headphones.
+description: Choose the Profile of an output and choose or fine-tune Targets for your room or headphones.
 ---
 
-A Profile is the saved bundle for one setup: a speaker and room, or a headphone. Switching Profile is one action.
+A Profile is a saved Correction for one setup: a speaker and room, or a headphone. Each output plays one Profile and keeps it, so you do not switch by hand when you change from speakers to headphones.
 
-<Clip name="profile-switch" caption="Open the Profile chip on Home and switch Profiles. The Correction switch stays as you left it." />
+<Clip name="profile-switch" caption="Open the menu in the top bar and choose another Profile for the output. The Correction switch stays as you left it." />
 
 ## Switch a Profile
 
@@ -13,19 +13,19 @@ A Profile is the saved bundle for one setup: a speaker and room, or a headphone.
 
 <Step>
 
-**Open the Profile menu.** On <Ui>Home</Ui>, click the Profile chip in the header.
+**Open the menu in the top bar.** Click the name of the output at the top of the window. The upper part lists your outputs. The lower part lists the Profiles for the output you see.
 
 </Step>
 
 <Step>
 
-**Pick a Profile.** Choose a saved Profile from the <Ui>Profiles</Ui> menu. The Correction switch does not change with the Profile. A Profile without a correction, such as Flat, plays your EQ only.
+**Pick a Profile.** Choose a saved Profile. It belongs to that output from now on. The Correction switch does not change with the Profile. With a Profile without a correction, such as Flat, the output plays its Target and EQ only.
 
 </Step>
 
 <Step>
 
-**Manage Profiles.** Choose <Ui>Manage profiles…</Ui> to rename, duplicate, export or delete a Profile.
+**Manage Profiles.** Choose <Ui>Manage profiles…</Ui> to rename, duplicate, export or delete a Profile. When you delete a Profile that outputs use, they play without a correction and Neutrafi names them. Flat cannot be deleted.
 
 </Step>
 
@@ -37,7 +37,7 @@ A Profile is the saved bundle for one setup: a speaker and room, or a headphone.
 
 <Step>
 
-**Open the Target view.** On the <Ui>EQ</Ui> tab, press <Ui>Target</Ui>.
+**Open the Target view.** On the <Ui>EQ</Ui> tab, press <Ui>Target</Ui>. Each output has its own Target, and you hear a change at once when that output plays.
 
 </Step>
 
@@ -103,7 +103,7 @@ From [rust/README.md](https://github.com/neutrafi/neutrafi/blob/main/rust/README
 
 - `output` binding.
 - `correction`: none, headphone or a room reference.
-- `eq`: the Target and your EQ.
+- `eq`: the Target. Your EQ is not in the Profile: it belongs to the output.
 - `safety` settings.
 - `latencyMode`.
 - `provenance`.

@@ -105,8 +105,9 @@ The engine uses RBJ biquads and the Equalizer APO IIR vocabulary:
 - Graphic bands are 31, 62, 125, 250, 500, 1k, 2k, 4k, 8k, 16k Hz, Q 1.0.
 - Parametric bands support Both/Left/Right routing and 0.1–18 Q.
 - Preamp is applied before filters.
-- A hard ±1.0 safety clip prevents invalid output; the UI offers suggested
-  headroom (`-max boost`) and should be used before relying on the clip.
+- The engine on its own clips at ±1.0, so that no output is invalid. The desktop
+  chain leaves that clip out and ends in a limiter instead. The UI suggests a
+  preamp from the real peak of correction, target and EQ together.
 - `response_db` is evaluated in f64 so low-frequency shelves do not lose
   precision.
 
@@ -129,7 +130,9 @@ Channel: L | R | L R | Both
 ```
 
 `GraphicEQ` accepts arbitrary points and interpolates them onto the 10 ISO
-bands. Unsupported Equalizer APO features (Convolution, VST, Delay, Copy,
+bands. An export writes each graphic band as a `Filter` line under the comment
+`# Graphic bands`, because Equalizer APO draws a `GraphicEQ` line differently;
+an import of such a file sets the ten sliders again. Unsupported Equalizer APO features (Convolution, VST, Delay, Copy,
 Includes) are intentionally rejected, not silently ignored.
 
 ## Profile document
@@ -140,7 +143,8 @@ or a room reference), `eq` (the target), `safety`, `latencyMode` and
 newer versions are rejected, never silently reinterpreted. Room data is a
 relative path plus SHA-256; profiles never store absolute paths or audio blobs.
 Correction gains are capped at **+6 dB boost / −12 dB cut**; the EQ, which
-belongs to the output, keeps the engine's ±24 dB limits. Unknown top-level fields are preserved on save.
+belongs to an output and not to a Profile, keeps the engine's ±24 dB limits.
+Unknown top-level fields are preserved on save.
 
 The full schema and validation rules are documented in
 `crates/nf-profile/src/lib.rs`; `fixtures/profiles/example-profile.json` is a

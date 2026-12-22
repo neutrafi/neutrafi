@@ -6,7 +6,7 @@
 `Home · Calibrate · EQ · Check · Apps · Outputs · Settings`; a 28 px signal
 strip under the tabs reports the active signal path
 (`Apps › Correction › EQ › Safety › Output`). The title bar carries the app
-mark, profile chip, correction status and the settings gear. `⌘1…7` /
+mark, output menu, correction status and the settings gear. `⌘1…7` /
 `Ctrl+1…7` switch tabs; the tablist is a roving-tabindex ARIA tablist.
 On Windows and Linux the header is also the title bar: 48 px high on Windows
 with 46 × 32 caption buttons at the top right, and 46 px high on Linux with
@@ -66,9 +66,14 @@ danger. Status badges always include text.
 
 - `AppShell` + `TabBar` — title bar, top tabs, signal strip, skip link and
   immersive mode for the full-window survey.
-- `ProfileChip` + `ProfileManagerSheet` — the active profile from `profile_list`,
-  a seeded Studio room and Flat on a fresh install, and create, rename, delete
-  and switch actions. The browser mock keeps the same in-memory list.
+- `ProfileChip` + `ProfileManagerSheet` — in the main window the output menu: the
+  outputs with their correction and EQ, then the profiles for the output in view.
+  In the popover the profile of the playing output only. The sheet creates,
+  renames and deletes profiles. The browser mock keeps the same in-memory list.
+- `useOutputView` + `ViewedOutputNotice` — the window views one output while
+  another may play. It follows the playing output until the user picks one, and
+  the notice leads back. Viewing changes nothing you hear. Everything that
+  measures live sound belongs to the playing output.
 - `StatusBadge`, `VolumeKnob`, `CorrectionControls`, `Meters`, `ResponseCurve`
   and `EqGraph` — status text, the master volume arc, persistent Correction
   with hold-to-bypass, input/output/headroom meters, and token-aware response
@@ -77,7 +82,7 @@ danger. Status badges always include text.
   off; a 600 ms hold latches it and `Space` is the global bypass key. Every
   status word comes from `lib/correctionStatus.ts` and every lit signal stage
   from `lib/signalStages.ts`, so all views agree.
-- `HomePage` — current output and volume, correction controls, active profile,
+- `HomePage` — current output and volume, correction controls, the output in view,
   setup checklist, room measurement summary, re-measure reminder and recent
   profile cards.
 - `SoundPage` — the `User EQ` / `Target` views. `NotHeardNotice` says why the EQ
@@ -100,7 +105,8 @@ danger. Status badges always include text.
 - `AppsPage` — per-app attenuation and mute, ducking controls and DAW
   exclusions, with platform capability notes.
 - `OutputsPage` — Devices, Routes & Compare and experimental Groups views with
-  device rows, route editing, sample-rate dialogs and group cards.
+  device rows, the correction, target and EQ of each output, route editing,
+  sample-rate dialogs and group cards.
 - `SettingsPage` — Appearance, General (including the Open at login switch),
   Shortcuts (recorded system-wide shortcuts plus the built-in keys), HUD, Remote
   devices, Plugin, Permissions, Privacy, Diagnostics and About panels, including
@@ -121,8 +127,8 @@ preferences in memory. `neutrafi.appearance.v1` is only a first-paint cache;
 the file is the truth. Appearance slider saves are trailing and debounced, and a
 failed save shows its error beside the control that changed. Onboarding is stored under `neutrafi.onboarding.v1`;
 survey drafts, recordings and refine records use the guarded local-storage
-helpers. Profiles live in the Tauri app data directory (`profiles/<id>.json`
-plus `active.json`); the browser mock keeps the same documents in memory so
+helpers. Profiles live in the Tauri app data directory (`profiles/<id>.json`),
+and the sound of each output in `sound.json` next to them; the browser mock keeps the same documents in memory so
 preview mode remains interactive. Every storage access is guarded with
 try/catch.
 

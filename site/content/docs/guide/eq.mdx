@@ -7,7 +7,9 @@ EQ is your own tone shaping on top of Correction. The desktop app and the plugin
 
 You hear the EQ while the Correction switch is on. With Correction off, or during Bypass, the EQ is out of the sound too. You can still edit it, and the page says why you do not hear it, with one button that puts it right. To use the EQ alone, keep the switch on and choose a Profile without a correction, such as Flat.
 
-Neutrafi remembers the EQ you hear, unsaved edits included. It comes back after a restart.
+Each output has its own EQ, so your headphones and your speakers can sound different. The page shows the output that plays. To edit another one, choose it in the menu in the top bar. See [Outputs](/docs/guide/outputs#each-output-has-its-own-sound).
+
+Neutrafi remembers the EQ of each output, unsaved edits included. It comes back after a restart.
 
 <Clip name="eq-graphic" caption="On the EQ tab, choose Graphic, raise the 1k Hz fader and press Auto to set the preamp headroom." />
 
@@ -69,7 +71,7 @@ Neutrafi remembers the EQ you hear, unsaved edits included. It comes back after 
 
 <Step>
 
-**Adjust the band.** Drag the node or edit <Ui>Frequency</Ui>, <Ui>Gain</Ui> and <Ui>Q</Ui>. Choose <Ui>Both channels</Ui>, <Ui>Left</Ui> or <Ui>Right</Ui> for routing.
+**Adjust the band.** Drag the node or edit <Ui>Frequency</Ui>, <Ui>Gain</Ui> and <Ui>Q</Ui>. Choose <Ui>Both channels</Ui>, <Ui>Left</Ui> or <Ui>Right</Ui> for routing. When left and right differ, the graph draws a solid line for the left side and a dashed line for the right.
 
 </Step>
 
@@ -106,7 +108,7 @@ Neutrafi remembers the EQ you hear, unsaved edits included. It comes back after 
 </Steps>
 
 <Callout type="warn" title="Headroom">
-A boost can push a loud peak past full scale. In the desktop app the limiter then turns the peak down. Press <Ui>Auto</Ui> to set the suggested headroom of `-max boost` before you rely on it.
+A boost can push a loud peak past full scale. In the desktop app the limiter then turns the peak down. Press <Ui>Auto</Ui> to set the suggested preamp, so that the limiter has nothing to do. Auto uses the real peak of all that this output plays: its Correction, its Target and your EQ together.
 </Callout>
 
 ## Details
@@ -144,7 +146,9 @@ Channel: L | R | L R | all
 
 `Filter` types are `PK` (peaking), `LS` and `HS` (shelves), `LP` and `HP` (passes), `NO` (notch), `BP` (band-pass) and `AP` (all-pass).
 
-`GraphicEQ` accepts arbitrary points. Neutrafi sets its ten graphic bands so that together they play the curve's level at the ten band frequencies, within ±12 dB. Between them the sound can differ from the curve, so the import is an approximation of Equalizer APO's arbitrary-band engine. A `GraphicEQ` line with exactly the ten band frequencies sets the ten faders instead. That is how Neutrafi writes its own export. Two `GraphicEQ` lines add up.
+`GraphicEQ` accepts arbitrary points. Neutrafi sets its ten graphic bands so that together they play the curve's level at the ten band frequencies, within ±12 dB. Between them the sound can differ from the curve, so the import is an approximation of Equalizer APO's arbitrary-band engine. A `GraphicEQ` line with exactly the ten band frequencies sets the ten faders instead. Two `GraphicEQ` lines add up.
+
+Neutrafi exports each graphic band as a `Filter` line of its own, under the comment `# Graphic bands`. Equalizer APO then plays the same curve as Neutrafi. When you import such a file into Neutrafi, these lines set the ten faders again.
 
 `Channel` applies to the `Filter` lines after it. Neutrafi has one preamp and one graphic EQ for both channels, so a `Preamp` or `GraphicEQ` line for one channel only is skipped. The import lists each skipped line with the reason.
 

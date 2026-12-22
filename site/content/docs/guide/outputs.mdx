@@ -1,11 +1,11 @@
 ---
 title: Outputs
-description: Choose the output, read the signal path card, change the sample rate, buffer and bit depth, and use Bit-perfect when Correction is off.
+description: Choose the output, give each output its own sound, read the signal path card, change the sample rate, buffer and bit depth, and use Bit-perfect when Correction is off.
 ---
 
-The Outputs page chooses the device that plays your sound. The card at the top shows the output in use, from the app to the device. Below it, each connected output lists its own controls. Sample rate, buffer and bit depth change the device for every app that uses it. macOS and Linux let Neutrafi change them. On Windows they are read-only.
+The Outputs page chooses the device that plays your sound. The card at the top shows the output in use, from the app to the device. Below it, each connected output lists its own sound and its own controls. Sample rate, buffer and bit depth change the device for every app that uses it. macOS and Linux let Neutrafi change them. On Windows they are read-only.
 
-<Clip name="outputs-choose" caption="On Outputs, press Use this output on a device row to make it the output in use. The page confirms the change above the list." />
+<Clip name="outputs-choose" caption="On Outputs, press Listen here on a device row to play the sound there. The page confirms the change above the list." />
 
 ## Choose an output
 
@@ -19,7 +19,7 @@ The Outputs page chooses the device that plays your sound. The card at the top s
 
 <Step>
 
-**Choose the device.** Press <Ui>Use this output</Ui> on the device row. The row shows <Ui>In use</Ui> when it is the output in use. A device that is disconnected cannot be chosen.
+**Choose the device.** Press <Ui>Listen here</Ui> on the device row. The row shows <Ui>Playing</Ui> when the sound plays there. A device that is disconnected cannot be chosen.
 
 </Step>
 
@@ -33,13 +33,51 @@ The Outputs page chooses the device that plays your sound. The card at the top s
 
 Only stereo outputs are listed. Press <Ui>Scan again</Ui> after you connect a device that does not appear. The fallback rules for a disconnected output are in [config file](/docs/guide/config-file).
 
+## Each output has its own sound
+
+Your speakers and your headphones need different corrections. Neutrafi keeps a Correction, a Target and an EQ for each output, and a group counts as one output. When the sound moves to another output, for any reason, Neutrafi loads the sound of that output with it. The Correction switch stays one switch for all of them.
+
+Each row on Devices shows the <Ui>Correction</Ui>, <Ui>Target</Ui> and <Ui>EQ</Ui> of its output. An output you use for the first time starts with no correction, a flat Target and a flat EQ.
+
+<Clip name="output-view" caption="Open the output menu in the top bar and choose another output to see and edit its sound. The notice names the output that plays, and Back to Main Output returns to it." />
+
+<Steps>
+
+<Step>
+
+**Open the sound of an output.** Press <Ui>Edit sound</Ui> on its row, or choose the output in the menu in the top bar. Home and EQ then show that output. This does not change where the sound plays, and you can also do it for an output that is not connected.
+
+</Step>
+
+<Step>
+
+**Make your changes.** A notice says which output you are editing and which one plays. Changes to an output that does not play are saved to it, and you hear them when it plays. Compare, the blind test, the meters and the signal path always belong to the output that plays.
+
+</Step>
+
+<Step>
+
+**Go back.** Press the <Ui>Back to</Ui> button in the notice. The window then follows the output that plays again. It also does so after a restart.
+
+</Step>
+
+<Step>
+
+**Copy a sound.** Press <Ui>Copy from…</Ui> on a row and choose another output. The row takes the Target and the EQ of that output. The Correction is not copied, because it was made for one device. If the old EQ was not saved, Neutrafi first saves it in your EQ library and tells you its name.
+
+</Step>
+
+</Steps>
+
+Outputs that are not connected now are listed under <Ui>Outputs used before</Ui>. The tray, the shortcuts, the command line and the phone always act on the output that plays.
+
 ## The signal path card
 
 The card at the top of Devices describes the output in use. It has five steps, from left to right:
 
 - **Source** shows <Ui>Unknown</Ui>. Neutrafi does not read an app's own sample rate, so it never guesses it.
 - **System mixer** shows the rate the system mixes at. Every app is mixed here, and apps at another rate are converted.
-- **Correction** shows <Ui>Off</Ui>, <Ui>On</Ui>, <Ui>Bypassed</Ui> or <Ui>Not running</Ui>. When it is on, the line under it lists the number of filters, your EQ and the headroom, or says that there is nothing to apply.
+- **Correction** shows <Ui>Off</Ui>, <Ui>On</Ui>, <Ui>Bypassed</Ui> or <Ui>Not running</Ui>. When it is on, the line under it lists the number of filters, the Target, your EQ and the headroom, or says that there is nothing to apply.
 - **Volume** shows the level and whether it is set on the device, by the system mixer, or by Neutrafi.
 - **Output** shows the rate and bit depth the device receives, with the buffer size.
 
