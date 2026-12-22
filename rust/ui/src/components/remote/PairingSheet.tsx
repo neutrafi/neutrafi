@@ -286,6 +286,7 @@ export function PairingSheet({
           inline ? 'h-[120px] w-[120px]' : 'h-[156px] w-[156px]',
         )}
         data-testid="phone-handoff-qr"
+        role="img"
         aria-label="Phone pairing QR code"
       >
         {qr?.uri === activePairing?.uri && qr?.svg ? (
