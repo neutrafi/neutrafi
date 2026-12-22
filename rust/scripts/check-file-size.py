@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Fail when a tracked source file is longer than 700 lines.
 
-Long files are split by topic into modules instead. Vendored code in
-rust/third_party is exempt. Run with `python3 -I` from anywhere inside the
-repository.
+Long files are split by topic into modules instead. Run with `python3 -I` from
+anywhere inside the repository.
 """
 
 import subprocess
@@ -15,11 +14,10 @@ EXTENSIONS = {
     ".rs", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".m", ".mm", ".h", ".c", ".py", ".sh",
     ".swift", ".kt", ".kts", ".java",
 }
-EXEMPT_PREFIXES = ("rust/third_party/",)
 
 
 def checked(path):
-    return Path(path).suffix in EXTENSIONS and not path.startswith(EXEMPT_PREFIXES)
+    return Path(path).suffix in EXTENSIONS
 
 
 def too_long(files):
@@ -33,7 +31,6 @@ def self_test():
         "rust/a.rs": long_text,
         "mobile/ios/M.swift": long_text,
         "rust/ok.rs": "x\n" * MAX_LINES,
-        "rust/third_party/v.rs": long_text,
         "README.md": long_text,
     }
     assert too_long(files) == [("rust/a.rs", MAX_LINES + 1), ("mobile/ios/M.swift", MAX_LINES + 1)], too_long(files)
