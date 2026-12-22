@@ -2,7 +2,7 @@
 //! it whole with a temporary file and replacement, and only when the state
 //! changed. Never called from `APOProcess`.
 
-use crate::fsx::write_atomic;
+use nf_audio_windows::atomic::write_atomic;
 use nf_audio_windows::ids::effect_state_path;
 use nf_audio_windows::state::EffectState;
 use std::path::PathBuf;

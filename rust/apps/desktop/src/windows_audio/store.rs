@@ -5,10 +5,9 @@
 use nf_audio_windows::ids::{effect_state_path, live_lock_path, live_settings_path};
 use nf_audio_windows::state::{parse_state, EffectState, MAX_STATE_BYTES};
 use nf_live::LiveParams;
-use std::fs::{self, OpenOptions};
-use std::io::{self, Read, Write};
+use std::fs;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Largest settings file the DLL accepts.
 pub const MAX_SETTINGS_BYTES: usize = 64 * 1024;
@@ -49,70 +48,15 @@ impl OutputPaths {
     }
 }
 
-/// Writes `bytes` to a temporary file beside `path` and replaces `path`.
+/// Replaces the settings file in one step, creating its folder when missing.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-    }
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let parent = path
-        .parent()
-        .ok_or_else(|| "the target file has no folder".to_string())?;
-    let name = path
-        .file_name()
-        .ok_or_else(|| "the target file has no name".to_string())?;
-    let temp = parent.join(format!(
-        ".{}.{}.{}.tmp",
-        name.to_string_lossy(),
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    let written = (|| -> io::Result<()> {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temp)?;
-        file.write_all(bytes)?;
-        file.sync_all()?;
-        Ok(())
-    })();
-    if let Err(error) = written {
-        let _ = fs::remove_file(&temp);
-        return Err(error.to_string());
-    }
-    if let Err(error) = replace(&temp, path) {
-        let _ = fs::remove_file(&temp);
-        return Err(error.to_string());
-    }
-    Ok(())
-}
-
-#[cfg(windows)]
-fn replace(from: &Path, to: &Path) -> io::Result<()> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Storage::FileSystem::{
-        MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
+    let write = || {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        nf_audio_windows::atomic::write_atomic(path, bytes)
     };
-    let from: Vec<u16> = from.as_os_str().encode_wide().chain([0]).collect();
-    let to: Vec<u16> = to.as_os_str().encode_wide().chain([0]).collect();
-    // SAFETY: both strings are NUL-terminated UTF-16 buffers that live for the call.
-    let moved = unsafe {
-        MoveFileExW(
-            from.as_ptr(),
-            to.as_ptr(),
-            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
-        )
-    };
-    if moved == 0 {
-        Err(io::Error::last_os_error())
-    } else {
-        Ok(())
-    }
-}
-
-#[cfg(not(windows))]
-fn replace(from: &Path, to: &Path) -> io::Result<()> {
-    fs::rename(from, to)
+    write().map_err(|error| error.to_string())
 }
 
 /// Reads and validates the state file. `Ok(None)` when it does not exist.

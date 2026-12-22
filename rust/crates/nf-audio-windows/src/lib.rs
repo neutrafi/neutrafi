@@ -10,6 +10,7 @@
 //! them in memory and every test uses it. The real Windows implementation is in
 //! `native` and only compiles on Windows.
 
+pub mod atomic;
 pub mod backup;
 pub mod effect;
 pub mod error;

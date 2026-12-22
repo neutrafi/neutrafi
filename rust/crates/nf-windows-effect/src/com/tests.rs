@@ -174,7 +174,7 @@ fn factory_object(clsid: &GUID) -> IUnknown {
 
 fn write_settings(path: &Path, process: bool, preamp_db: f32) {
     let bytes = serde_json::to_vec(&params(process, preamp_db)).expect("json");
-    crate::fsx::write_atomic(path, &bytes).expect("write settings");
+    nf_audio_windows::atomic::write_atomic(path, &bytes).expect("write settings");
 }
 
 fn wait_state(path: &Path, mut wanted: impl FnMut(&nf_audio_windows::state::EffectState) -> bool) {
