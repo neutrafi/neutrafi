@@ -412,9 +412,11 @@ export function DesignStep({ state, engine }: StepProps) {
           <span className="font-mono text-[24px] font-medium tabular-nums">
             {design?.latencyMs != null ? design.latencyMs.toFixed(1) : '—'}
           </span>
-          <span className="font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
-            ms latency
-          </span>
+          {design?.latencyMs != null && (
+            <span className="font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
+              ms latency
+            </span>
+          )}
           <span className="ml-auto rounded-full bg-[var(--nf-color-surface-sunken)] px-2 py-0.5 font-mono text-[11px]">
             Minimum phase
           </span>
