@@ -88,3 +88,22 @@ async fn joining_and_leaving_a_survey_reports_status_for_the_survey_ui() {
     server.shutdown();
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[tokio::test]
+async fn a_pairing_window_ends_without_anyone_reading_it() {
+    let backend = TestBackend::new();
+    let (server, dir) = start_with("status-unread", backend.clone(), |config| {
+        config.pairing_window = Duration::from_secs(1);
+    })
+    .await;
+    server.start_pairing().expect("pairing armed");
+    assert_eq!(backend.status_changes(), 1);
+    tokio::time::sleep(Duration::from_millis(2_500)).await;
+    assert_eq!(
+        backend.status_changes(),
+        2,
+        "the desktop hears that the code expired"
+    );
+    server.shutdown();
+    let _ = std::fs::remove_dir_all(dir);
+}

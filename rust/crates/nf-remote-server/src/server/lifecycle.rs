@@ -153,14 +153,9 @@ impl RemoteServer {
     /// Current pairing ticket while the window is open.
     pub fn pairing_status(&self) -> Option<PairingTicket> {
         if self.inner.pairing.expire_if_due() {
-            self.update_advertisement(false, self.survey_active());
-            self.inner.backend.status_changed();
+            self.pairing_closed();
         }
-        let ticket = self.inner.pairing.current();
-        if ticket.is_none() {
-            self.update_advertisement(false, self.survey_active());
-        }
-        ticket
+        self.inner.pairing.current()
     }
 
     /// Whether a pairing window is currently armed.

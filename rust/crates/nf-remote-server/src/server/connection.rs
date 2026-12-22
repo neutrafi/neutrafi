@@ -16,9 +16,15 @@ use tokio_tungstenite::{accept_hdr_async_with_config, WebSocketStream};
 
 impl RemoteServer {
     pub(crate) async fn accept_loop(self: Arc<Self>, listener: TcpListener) {
+        // Nobody may be looking at the pairing window when it runs out.
+        let mut pairing_check = tokio::time::interval(Duration::from_secs(1));
+        pairing_check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tokio::select! {
                 _ = self.inner.shutdown_notify.notified() => break,
+                _ = pairing_check.tick() => {
+                    self.pairing_status();
+                }
                 accepted = listener.accept() => {
                     let Ok((stream, peer)) = accepted else {
                         // Out of file handles, for example: the error repeats

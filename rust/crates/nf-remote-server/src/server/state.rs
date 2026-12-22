@@ -60,6 +60,12 @@ impl RemoteServer {
         self.inner.survey_connections.load(Ordering::SeqCst) > 0
     }
 
+    /// The pairing window closed without a new phone.
+    pub(crate) fn pairing_closed(&self) {
+        self.update_advertisement(false, self.survey_active());
+        self.inner.backend.status_changed();
+    }
+
     pub(crate) fn update_advertisement(&self, pairing_armed: bool, survey_active: bool) {
         if let Ok(mut advertisement) = self.inner.advertisement.lock() {
             if let Some(advertisement) = advertisement.as_mut() {

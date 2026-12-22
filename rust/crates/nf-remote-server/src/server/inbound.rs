@@ -315,7 +315,7 @@ impl RemoteServer {
                         }
                     }
                     VerifyResult::Expired => {
-                        self.inner.backend.status_changed();
+                        self.pairing_closed();
                         Err(ServerError::Auth(
                             ErrorCode::PairingExpired,
                             "The pairing code expired. Regenerate it on the desktop.",
@@ -326,7 +326,7 @@ impl RemoteServer {
                         "The pairing code expired. Regenerate it on the desktop.",
                     )),
                     VerifyResult::Burned => {
-                        self.inner.backend.status_changed();
+                        self.pairing_closed();
                         Err(ServerError::Auth(
                             ErrorCode::PairingInvalid,
                             "That pairing code is not valid. Regenerate it on the desktop.",
@@ -367,14 +367,14 @@ impl RemoteServer {
                                 "That pairing token is not valid. Pair this phone again on the desktop.",
                             )),
                             VerifyResult::Expired => {
-                                self.inner.backend.status_changed();
+                                self.pairing_closed();
                                 Err(ServerError::Auth(
                                     ErrorCode::PairingExpired,
                                     "The QR code expired. Generate a new one on the desktop.",
                                 ))
                             }
                             VerifyResult::Burned => {
-                                self.inner.backend.status_changed();
+                                self.pairing_closed();
                                 Err(ServerError::Auth(
                                     ErrorCode::PairingInvalid,
                                     "That QR token is not valid. Generate a new one on the desktop.",
