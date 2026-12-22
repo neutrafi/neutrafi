@@ -1,14 +1,10 @@
 /**
- * Typed NFRP v1 client over WebSocket, plus the transport seam used by tests
- * and by a future native pinned-TLS module.
+ * Typed NFRP v1 client over a `ClientTransport`: `PinnedWebSocketTransport` for
+ * a real desktop, fakes in the tests.
  *
- * NOTE ON CERTIFICATE PINNING
- * React Native's built-in WebSocket does not expose the peer certificate, so
- * this browser-style transport cannot verify the QR fingerprint by itself.
- * The app ships with `MockServer` only. A production pairing must provide a
- * native transport that performs the SHA-256 pin check before handing the
- * socket to `ProtocolClient`; `pinnedFingerprint` below is a required reminder,
- * not a substitute. See docs/protocol/LOCAL_PROTOCOL.md §12.2.
+ * React Native's own WebSocket does not show the peer certificate, so a
+ * transport for a real desktop must check the SHA-256 pin itself before it hands
+ * over the socket. See docs/protocol/LOCAL_PROTOCOL.md §12.2.
  */
 import { encodeMessage, isServerEvent, makeMessage, parseMessage } from './messages'
 import type {
