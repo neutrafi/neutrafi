@@ -154,6 +154,7 @@ export function resetMockBackend(): void {
   mockState.mockPhoneCaptureRun = 0
   mockState.mockProfileFiles = new Map()
   mockState.mockProfileVersions = new Map()
+  mockState.mockRoomSources = new Map()
   mockState.mockEqLibrary = []
   mockState.mockEqId = 0
   mockState.mockConfig = null

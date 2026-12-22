@@ -84,27 +84,40 @@ function browserProfile(name: string, input: RoomSaveInput, id = `room-${slug(na
   }
 }
 
+/** Like the desktop: another measurement of the same name gets the next free number. */
+async function saveSlot(input: RoomSaveInput, source: string): Promise<string> {
+  const base = `room-${slug(input.name)}`
+  for (let number = 1; ; number += 1) {
+    const id = number === 1 ? base : `${base}-${number}`
+    const taken = await api.profileGet(id).catch(() => null)
+    if (!taken || mockState.mockRoomSources.get(id) === source) return id
+  }
+}
+
 export async function mockSaveProfile(input: RoomSaveInput): Promise<RoomSaveResult> {
-  let profile = browserProfile(input.name, input)
-  if (input.profileId) {
-    const replaced = await api.profileGet(input.profileId).catch(() => null)
-    if (replaced?.correction.mode !== 'room') {
-      throw new ApiError({
-        code: 'room.save.unknown_profile',
-        message: `no room profile with id ${input.profileId}`,
-      })
-    }
-    const next = browserProfile(replaced.name, input, replaced.id)
+  const source = input.analysis.surveyId || input.analysis.analysisId
+  const id = input.profileId ?? (await saveSlot(input, source))
+  const replaced = await api.profileGet(id).catch(() => null)
+  if (input.profileId && replaced?.correction.mode !== 'room') {
+    throw new ApiError({
+      code: 'room.save.unknown_profile',
+      message: `no room profile with id ${id}`,
+    })
+  }
+  let profile = browserProfile(replaced?.name ?? input.name, input, id)
+  if (replaced?.correction.mode === 'room') {
     profile = {
-      ...next,
+      ...profile,
       output: replaced.output,
-      correction: { ...next.correction, savedTargets: replaced.correction.savedTargets },
+      eq: { ...profile.eq, userEq: replaced.eq.userEq },
+      correction: { ...profile.correction, savedTargets: replaced.correction.savedTargets },
     } as Profile
-    const versions = mockState.mockProfileVersions.get(replaced.id) ?? {}
+    const versions = mockState.mockProfileVersions.get(id) ?? {}
     versions.previous = replaced
     delete versions.refined
-    mockState.mockProfileVersions.set(replaced.id, versions)
+    mockState.mockProfileVersions.set(id, versions)
   }
+  mockState.mockRoomSources.set(id, source)
   const saved = await api.profileSave(profile)
   const activate = input.activate !== false
   if (activate) await api.profileActivate(saved.id)

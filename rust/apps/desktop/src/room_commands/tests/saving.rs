@@ -309,3 +309,55 @@ fn microphone_line_errors_keep_the_line() {
     assert_eq!(error.code, "room.mic.line");
     assert_eq!(error.line, Some(2));
 }
+
+#[test]
+fn a_new_measurement_never_replaces_another_profile_of_the_same_name() {
+    let temp = TempDir::new();
+    let store = ProfileStore::new(temp.path.join("profiles"));
+    let save = |name: &str, preset: &str| {
+        let analysis = simulate_analysis(preset).expect("simulate");
+        let design = design_for(&analysis);
+        let request = SaveRequest {
+            analysis,
+            design,
+            ..save_request(name, None)
+        };
+        save_room_profile_blocking(temp.path.clone(), store.clone(), request).expect("save")
+    };
+    let first = save("客厅", "medium-room");
+    let mut edited = first.profile.clone();
+    edited.eq.user_eq.preamp_db = -3.0;
+    store.save(&edited).expect("edit");
+    let room_file = temp.path.join(&first.room_profile_path);
+    let room_bytes = fs::read(&room_file).expect("room");
+
+    let second = save("書斎", "small-treated");
+    let third = save("書斎", "bright-office");
+
+    assert_eq!(store.list().expect("list").profiles.len(), 3);
+    assert_ne!(second.profile.id, third.profile.id);
+    assert_eq!(store.get(&edited.id).expect("first kept"), edited);
+    assert_eq!(fs::read(&room_file).expect("room kept"), room_bytes);
+}
+
+#[test]
+fn saving_a_measurement_again_keeps_the_version_it_replaces() {
+    let temp = TempDir::new();
+    let store = ProfileStore::new(temp.path.join("profiles"));
+    let first =
+        save_room_profile_blocking(temp.path.clone(), store.clone(), save_request("Den", None))
+            .expect("first save");
+    let mut edited = first.profile.clone();
+    edited.eq.user_eq.preamp_db = -3.0;
+    store.save(&edited).expect("edit");
+
+    let again =
+        save_room_profile_blocking(temp.path.clone(), store.clone(), save_request("Den", None))
+            .expect("second save");
+
+    assert_eq!(again.profile.id, first.profile.id);
+    assert_eq!(again.profile.eq.user_eq, edited.eq.user_eq);
+    let previous = restore_profile_blocking(&temp.path, &store, &first.profile.id, "previous")
+        .expect("the version before can be kept");
+    assert_eq!(previous, edited);
+}

@@ -159,14 +159,12 @@ pub use redesign::__tauri_command_name_room_has_design_input;
 pub use redesign::__tauri_command_name_room_redesign;
 #[cfg(test)]
 use redesign::apply_target_blocking;
-#[cfg(test)]
 use redesign::load_design_input;
 #[cfg(test)]
 use redesign::redesign_blocking;
 pub use redesign::room_apply_target;
 pub use redesign::room_has_design_input;
 pub use redesign::room_redesign;
-#[cfg(test)]
 use redesign::room_ref_of;
 use redesign::write_design_input;
 #[cfg(test)]

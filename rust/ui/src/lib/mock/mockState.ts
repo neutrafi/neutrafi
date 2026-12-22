@@ -50,6 +50,8 @@ export interface MockState {
   mockPhoneCaptureRun: number
   mockProfileFiles: Map<string, string>
   mockProfileVersions: Map<string, { previous?: Profile; refined?: Profile }>
+  /** The survey or analysis each saved room came from. */
+  mockRoomSources: Map<string, string>
   mockEqLibrary: EqLibraryEntry[]
   mockEqId: number
   mockConfig: UserConfig | null
@@ -80,6 +82,7 @@ export const mockState: MockState = {
   mockPhoneCaptureRun: 0,
   mockProfileFiles: new Map<string, string>(),
   mockProfileVersions: new Map(),
+  mockRoomSources: new Map(),
   mockEqLibrary: [],
   mockEqId: 0,
   mockConfig: null,

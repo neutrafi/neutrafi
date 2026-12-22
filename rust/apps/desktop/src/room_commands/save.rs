@@ -39,6 +39,57 @@ fn replaced_room_profile(store: &ProfileStore, id: &str) -> Result<Profile, Room
     }
 }
 
+/// Whether two analyses came from the same recordings or the same file.
+fn same_measurement(left: &RoomAnalysis, right: &RoomAnalysis) -> bool {
+    if !left.survey_id.is_empty() || !right.survey_id.is_empty() {
+        return left.survey_id == right.survey_id;
+    }
+    left.magnitude.len() == right.magnitude.len()
+        && left.magnitude.iter().zip(&right.magnitude).all(|(a, b)| {
+            // The stored copy went through JSON.
+            (a.hz - b.hz).abs() < 1e-6 && (a.db - b.db).abs() < 1e-6
+        })
+}
+
+/// Where a new save goes: the id made from `name`, and the profile it replaces
+/// when that id already holds this same measurement. Another measurement keeps
+/// its profile and its room folder, so the new one gets the next free number.
+fn new_profile_slot(
+    app_data: &Path,
+    store: &ProfileStore,
+    name: &str,
+    analysis: &RoomAnalysis,
+) -> (String, Option<Profile>) {
+    let base = format!("room-{}", slug(name));
+    let mut number = 1;
+    loop {
+        let id = match number {
+            1 => base.clone(),
+            _ => format!("{base}-{number}"),
+        };
+        match store.get(&id) {
+            Ok(profile) => {
+                let same = room_ref_of(&profile).is_ok_and(|room| {
+                    room.profile_id == id
+                        && load_design_input(app_data, room)
+                            .is_ok_and(|stored| same_measurement(&stored.analysis, analysis))
+                });
+                if same {
+                    return (id, Some(profile));
+                }
+            }
+            // A deleted profile leaves its room folder, which a duplicate may still use.
+            Err(crate::profile_store::StoreError::NotFound(_))
+                if !app_data.join("room").join(&id).exists() =>
+            {
+                return (id, None);
+            }
+            Err(_) => {}
+        }
+        number += 1;
+    }
+}
+
 pub(super) fn save_room_profile_blocking(
     app_data: PathBuf,
     store: ProfileStore,
@@ -75,10 +126,12 @@ pub(super) fn save_room_profile_blocking(
             "this analysis has no impulse response in the session cache; import a WAV or simulate again",
         ));
     }
-    let id = match &replaced {
-        Some(profile) => profile.id.clone(),
-        None => format!("room-{}", slug(&name)),
+    let (id, replaced) = match replaced {
+        Some(profile) => (profile.id.clone(), Some(profile)),
+        None => new_profile_slot(&app_data, &store, &name, &request.analysis),
     };
+    // Saving the same measurement again keeps the name the person gave its profile.
+    let name = replaced.as_ref().map_or(name, |found| found.name.clone());
     let created_at = utc_timestamp(unix_seconds());
     let room_dir = app_data.join("room").join(&id);
     if let Some(previous) = &replaced {
