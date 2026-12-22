@@ -148,6 +148,16 @@ describe('Apps tab', () => {
     )
   })
 
+  it('removes a failure once the next change works', async () => {
+    vi.mocked(appsApi.setAppMuted).mockRejectedValueOnce(new Error('The app is gone.'))
+    vi.mocked(appsApi.setAppMuted).mockResolvedValue(appsState())
+    renderTab(appsState())
+    fireEvent.click(screen.getByRole('button', { name: 'Mute Spotify' }))
+    expect(await screen.findByText('The app is gone.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Mute Spotify' }))
+    await waitFor(() => expect(screen.queryByText('The app is gone.')).not.toBeInTheDocument())
+  })
+
   it('mutes an app from its icon and unmutes it again', async () => {
     vi.mocked(appsApi.setAppMuted).mockResolvedValue(
       appsState({ apps: [{ ...spotify, muted: true }] }),

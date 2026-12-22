@@ -39,8 +39,12 @@ export function AppsTab({
   const systemMixer = state?.capabilities?.systemMixer === true
 
   const run = (action: () => Promise<AppsState>) =>
-    action().then(onState, (caught: unknown) =>
-      setNotice(caught instanceof Error ? caught.message : String(caught)),
+    action().then(
+      (next) => {
+        setNotice(null)
+        onState(next)
+      },
+      (caught: unknown) => setNotice(caught instanceof Error ? caught.message : String(caught)),
     )
 
   if (!state) {
