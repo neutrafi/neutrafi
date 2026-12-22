@@ -141,8 +141,9 @@ pub(super) fn read_reply(
     reader: &mut BufReader<local_ipc::Connection>,
     deadline: Instant,
 ) -> Result<ServerMessage, ClientError> {
+    let mut partial = Vec::new();
     loop {
-        match local_ipc::read_message_line(reader, MAX_REPLY_BYTES) {
+        match local_ipc::read_message_line(reader, &mut partial, MAX_REPLY_BYTES) {
             Ok(ReadLine::Line(line)) => {
                 return serde_json::from_str(&line)
                     .map_err(|error| ClientError::Protocol(error.to_string()));

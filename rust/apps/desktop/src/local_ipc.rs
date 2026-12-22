@@ -130,19 +130,28 @@ pub enum ReadLine {
     TooLarge(usize),
 }
 
-/// Read one newline-terminated line with a hard allocation limit.
-pub fn read_message_line(reader: &mut impl BufRead, max: usize) -> io::Result<ReadLine> {
-    let mut line = String::new();
-    let read = reader
+/// Read one newline-terminated line with a hard allocation limit. `partial`
+/// keeps the start of a line when the read timeout ends inside it: pass the
+/// same buffer to the next call.
+pub fn read_message_line(
+    reader: &mut impl BufRead,
+    partial: &mut Vec<u8>,
+    max: usize,
+) -> io::Result<ReadLine> {
+    let left = (max + 1).saturating_sub(partial.len());
+    reader
         .by_ref()
-        .take((max + 1) as u64)
-        .read_line(&mut line)?;
-    if read == 0 {
+        .take(left as u64)
+        .read_until(b'\n', partial)?;
+    let line = std::mem::take(partial);
+    if line.is_empty() {
         return Ok(ReadLine::Eof);
     }
-    if read > max {
-        return Ok(ReadLine::TooLarge(read));
+    if line.len() > max {
+        return Ok(ReadLine::TooLarge(line.len()));
     }
+    let line = String::from_utf8(line)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
     Ok(ReadLine::Line(
         line.trim_end_matches(['\r', '\n']).to_string(),
     ))
@@ -444,7 +453,7 @@ mod tests {
     fn capped_line_reader_rejects_oversized_lines() {
         let line = format!("{}\n", "x".repeat(MAX_MESSAGE_BYTES));
         let mut reader = std::io::BufReader::new(line.as_bytes());
-        match read_message_line(&mut reader, MAX_MESSAGE_BYTES).expect("read") {
+        match read_message_line(&mut reader, &mut Vec::new(), MAX_MESSAGE_BYTES).expect("read") {
             ReadLine::TooLarge(read) => assert_eq!(read, MAX_MESSAGE_BYTES + 1),
             _ => panic!("expected too large"),
         }

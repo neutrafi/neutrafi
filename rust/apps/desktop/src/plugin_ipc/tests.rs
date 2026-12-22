@@ -173,6 +173,22 @@ fn subscribe_pushes_status_changes_from_another_thread() {
     drop(server);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_message_split_by_the_read_timeout_arrives_whole() {
+    let rig = TestRig::new("split");
+    let server = PluginIpcServer::start_at(rig.path.clone(), rig.core()).expect("server");
+    let stream = std::os::unix::net::UnixStream::connect(rig.path.clone()).expect("connect");
+    let mut writer = stream.try_clone().expect("writer");
+    let mut reader = BufReader::new(stream);
+    write!(writer, "{{\"type\":\"hello\",").expect("first half");
+    std::thread::sleep(POLL_INTERVAL * 2);
+    writeln!(writer, "\"version\":1}}").expect("second half");
+    let hello = read_json_line(&mut reader);
+    assert!(hello.contains("\"type\":\"hello\""), "{hello}");
+    drop(server);
+}
+
 /// Only the plug-in corrects when system audio does not run.
 #[cfg(unix)]
 #[test]

@@ -250,12 +250,13 @@ fn handle_protocol(
     shutdown: Arc<AtomicBool>,
 ) {
     let mut reader = BufReader::new(stream);
+    let mut partial = Vec::new();
     let mut hello_done = false;
     let mut subscribed = false;
     let mut last_status: Option<IpcStatus> = None;
 
     while !shutdown.load(Ordering::Acquire) {
-        match local_ipc::read_message_line(&mut reader, MAX_MESSAGE_BYTES) {
+        match local_ipc::read_message_line(&mut reader, &mut partial, MAX_MESSAGE_BYTES) {
             Ok(local_ipc::ReadLine::Eof) => return,
             Ok(local_ipc::ReadLine::TooLarge(read)) => {
                 let _ = send(

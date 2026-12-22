@@ -170,6 +170,21 @@ pub(super) fn socket_round_trip_with_fake_executor() {
     drop(server);
 }
 
+#[test]
+fn a_message_split_by_the_read_timeout_arrives_whole() {
+    let rig = TestRig::new("split");
+    let server = rig.server();
+    let (mut writer, mut reader) = raw_connect(&rig.path);
+    writer
+        .write_all(b"{\"type\":\"hello\",")
+        .expect("first half");
+    std::thread::sleep(POLL_INTERVAL * 2);
+    send_line(&mut writer, "\"version\":1}");
+    let hello = read_json_line(&mut reader);
+    assert!(hello.contains("\"type\":\"hello\""), "{hello}");
+    drop(server);
+}
+
 #[cfg(unix)]
 #[test]
 pub(super) fn socket_permissions_are_private() {
