@@ -45,14 +45,11 @@ export function stoppedReason(
 }
 
 /**
- * Title of the Silent card after a failed grille check. The desktop does not
- * say which side failed, so blame the side whose hold did not complete, or
- * say nothing was heard when neither is known.
+ * Title of a failed check. A dead left speaker looks the same as a dead right
+ * one or a mic that did not move, so it does not name a side.
  */
-export function silentTitle(held: readonly [boolean, boolean]): string {
-  if (held[0] && !held[1]) return 'No sound from the right speaker'
-  if (!held[0] && held[1]) return 'No sound from the left speaker'
-  return 'No clicks heard'
+export function notFoundTitle(held: readonly [boolean, boolean]): string {
+  return held[0] ? 'Only one speaker was found' : 'No speaker was found'
 }
 
 /** What one phase means for the survey draft, or null while the clicks start. */

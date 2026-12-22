@@ -26,6 +26,7 @@ function setup(
   const engine = {
     setSpeakerCheck: vi.fn(),
     swapOutputChannels: vi.fn(),
+    next: vi.fn(),
   } as unknown as SurveyEngine
   const state = {
     draft: { speakerCheck, setup: { micSource } },
@@ -83,26 +84,29 @@ describe('SpeakersStep with live locating', () => {
     expect(tracking.restart).toHaveBeenCalledTimes(1)
   })
 
-  it('retries from the grille when the holds hear no clicks', () => {
+  it('can be skipped while it waits for the mic', () => {
+    const { engine } = setup({}, 'pending')
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }))
+    expect(engine.setSpeakerCheck).toHaveBeenLastCalledWith('skipped')
+    expect(engine.next).toHaveBeenCalledTimes(1)
+  })
+
+  it('retries from the grille when no speaker is found', () => {
     const { tracking, engine } = setup({ grilleFailed: true }, 'pending')
-    expect(screen.getByText('No clicks heard')).toBeInTheDocument()
-    expect(
-      screen.getByText(/^Check that it is on and connected, then try again/),
-    ).toHaveTextContent('You can also continue without it.')
+    expect(screen.getByText('No speaker was found')).toBeInTheDocument()
+    expect(screen.getByText('Find your speakers')).toBeInTheDocument()
+    expect(screen.getByText(/^Check that both are on and connected/)).toHaveTextContent(
+      'You can also continue without it.',
+    )
     // A room whose speakers the check cannot hear must not hold the survey.
     expect(engine.setSpeakerCheck).toHaveBeenCalledWith('skipped')
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     expect(tracking.restart).toHaveBeenCalledTimes(1)
   })
 
-  it('blames the side whose hold did not complete', () => {
-    const { tracking, state, engine, rerender } = setup({ held: [true, false] })
-    rerender(
-      <LiveTrackingProvider value={{ ...tracking, held: [false, false], grilleFailed: true }}>
-        <SpeakersStep state={state} engine={engine} />
-      </LiveTrackingProvider>,
-    )
-    expect(screen.getByText('No sound from the right speaker')).toBeInTheDocument()
+  it('keeps the speaker it found when the other one is missing', () => {
+    setup({ held: [true, false], grilleFailed: true })
+    expect(screen.getByText('Only one speaker was found')).toBeInTheDocument()
     expect(screen.getByText('1 of 2 found')).toBeInTheDocument()
     expect(screen.getByText('Not found')).toBeInTheDocument()
     expect(screen.queryByText('Listening…')).toBeNull()

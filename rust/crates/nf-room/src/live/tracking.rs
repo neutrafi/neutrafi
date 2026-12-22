@@ -1,16 +1,16 @@
-use super::{
-    grille_result, grille_spacing_m, loudest_arrivals, ClickSchedule, GrilleResult, LiveLocator,
-    LiveUpdate,
-};
+use super::{fit_grille, ClickSchedule, GrilleResult, Hold, LiveLocator, LiveUpdate};
 use crate::locate::{click, Click, ClickBand, Fix, PairGeometry};
 
 /// Click periods each grille hold records.
 pub const HOLD_PERIODS: u32 = 10;
+/// Click periods a hold waits for the mic to reach its speaker: one minute,
+/// time to read the step and walk there.
+const WAIT_PERIODS: u32 = 200;
 
 /// What [`LiveTracking`] reports.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TrackingEvent {
-    /// The hold at one speaker's grille (0 left, 1 right) has its clicks.
+    /// The mic stood at one speaker's grille (0 left, 1 right) for a hold.
     Held {
         /// The speaker held at.
         speaker: usize,
@@ -22,7 +22,8 @@ pub enum TrackingEvent {
         /// Speaker spacing in metres.
         spacing_m: f64,
     },
-    /// The holds gave no steady clicks or no spacing; hold both grilles again.
+    /// The mic was not heard at the grille in time, or a pause cut the holds;
+    /// hold both grilles again.
     GrilleFailed,
     /// One click period of live locating.
     Update(LiveUpdate),
@@ -32,14 +33,6 @@ pub enum TrackingEvent {
         /// Distance between the two fixes in metres.
         moved_m: Option<f64>,
     },
-}
-
-/// Capture samples of one grille hold.
-#[derive(Clone, Debug)]
-struct Hold {
-    /// Capture index of `samples[0]`, set by the first chunk after the hold starts.
-    start: Option<u64>,
-    samples: Vec<f64>,
 }
 
 /// The whole locating session on one capture stream: a hold at each grille,
@@ -52,13 +45,18 @@ pub struct LiveTracking {
     grille_m: f64,
     speaker_height_m: f64,
     ear_height_m: f64,
+    /// The speaker held at, and the newest samples of the hold.
     holding: Option<(usize, Hold)>,
-    holds: [Option<Hold>; 2],
+    /// Periods the running hold has dropped while the mic was elsewhere.
+    waited: u32,
+    /// The finished hold at the left speaker, until the right one fits it.
+    left: Option<Hold>,
     locator: Option<LiveLocator>,
     /// The clicks are stopped: chunks are dropped.
     paused: bool,
-    /// Samples since the clicks resumed, until their new phase is found.
-    reacquiring: Option<Hold>,
+    /// Samples since the clicks resumed, from a capture index on, until their
+    /// new phase is found.
+    reacquiring: Option<(u64, Vec<f64>)>,
     /// The newest fix and its two ranges.
     last_fix: Option<(Fix, [f64; 2])>,
     /// Set by a resume until the first fix after it: the last fix before the pause.
@@ -77,7 +75,8 @@ impl LiveTracking {
             speaker_height_m,
             ear_height_m,
             holding: None,
-            holds: [None, None],
+            waited: 0,
+            left: None,
             locator: None,
             paused: false,
             reacquiring: None,
@@ -86,25 +85,19 @@ impl LiveTracking {
         }
     }
 
-    /// Record a hold at `speaker`'s grille (0 left, 1 right) from the next
-    /// chunk on. Live updates stop until both grilles are held again; holding
-    /// the left grille also forgets an earlier right hold.
+    /// Wait for the mic at `speaker`'s grille (0 left, then 1 right) from the
+    /// next chunk on. Live updates stop until both grilles are held again.
     pub fn start_hold(&mut self, speaker: usize) {
         let speaker = speaker.min(1);
         self.locator = None;
         self.reacquiring = None;
         self.last_fix = None;
         self.moved_from = None;
+        self.waited = 0;
         if speaker == 0 {
-            self.holds = [None, None];
+            self.left = None;
         }
-        self.holding = Some((
-            speaker,
-            Hold {
-                start: None,
-                samples: Vec::new(),
-            },
-        ));
+        self.holding = Some((speaker, Hold::default()));
     }
 
     /// Stop locating while the clicks are stopped, such as during a sweep:
@@ -129,23 +122,16 @@ impl LiveTracking {
             return None;
         }
         if self.locator.is_some() {
-            self.reacquiring = Some(Hold {
-                start: Some(from_sample),
-                samples: Vec::new(),
-            });
+            self.reacquiring = Some((from_sample, Vec::new()));
             self.moved_from = Some(self.last_fix.map(|(fix, _)| fix));
             return None;
         }
-        if self.holding.is_some() || self.holds.iter().any(Option::is_some) {
-            self.holding = None;
-            self.holds = [None, None];
-            return Some(TrackingEvent::GrilleFailed);
-        }
-        None
+        let cut = self.holding.take().is_some() | self.left.take().is_some();
+        cut.then_some(TrackingEvent::GrilleFailed)
     }
 
-    /// Add capture samples that start at capture index `start`. A gap inside
-    /// a hold is filled with silence.
+    /// Add capture samples that start at capture index `start`. A short gap
+    /// inside a hold is filled with silence.
     pub fn push(&mut self, start: u64, chunk: &[f64]) -> Vec<TrackingEvent> {
         if self.paused {
             return Vec::new();
@@ -158,44 +144,87 @@ impl LiveTracking {
             let updates = locator.push(start, chunk);
             return self.live_events(updates);
         }
-        let wanted = (f64::from(HOLD_PERIODS) * self.schedule.period_samples).ceil() as usize
-            + self.click.in_phase.len();
-        let Some((speaker, hold)) = &mut self.holding else {
+        self.push_hold(start, chunk)
+    }
+
+    /// Add samples to the running hold and end it once the mic stood at the
+    /// speaker for [`HOLD_PERIODS`]. Until then the oldest period is dropped,
+    /// so there is time to bring the mic there.
+    fn push_hold(&mut self, start: u64, chunk: &[f64]) -> Vec<TrackingEvent> {
+        let Some((speaker, mut hold)) = self.holding.take() else {
             return Vec::new();
         };
-        let hold_start = *hold.start.get_or_insert(start);
-        let end = hold_start + hold.samples.len() as u64;
-        if start + chunk.len() as u64 <= end {
-            return Vec::new();
+        let gap = start.saturating_sub(hold.first + hold.samples.len() as u64) as usize;
+        // After a gap longer than the samples so far, start over.
+        if hold.samples.is_empty() || gap > hold.samples.len() {
+            hold = Hold {
+                first: start,
+                ..Hold::default()
+            };
+        } else {
+            hold.samples.resize(hold.samples.len() + gap, 0.0);
         }
-        let gap = start.saturating_sub(end) as usize;
+        let skip = (hold.first + hold.samples.len() as u64).saturating_sub(start) as usize;
         hold.samples
-            .resize((hold.samples.len() + gap).min(wanted), 0.0);
-        let skip = end.saturating_sub(start) as usize;
-        let take = (wanted - hold.samples.len()).min(chunk.len() - skip.min(chunk.len()));
-        hold.samples.extend_from_slice(&chunk[skip..skip + take]);
-        if hold.samples.len() < wanted {
-            return Vec::new();
-        }
-        let speaker = *speaker;
-        let hold_end = hold_start + wanted as u64;
-        if let Some((_, hold)) = self.holding.take() {
-            self.holds[speaker] = Some(hold);
-        }
-        let mut events = vec![TrackingEvent::Held { speaker }];
-        if self.holds.iter().all(Option::is_some) {
-            if let [Some(left), Some(right)] = std::mem::take(&mut self.holds) {
-                events.push(self.grille(&left, &right, hold_end));
+            .extend_from_slice(chunk.get(skip..).unwrap_or_default());
+        while hold.next_period(&self.click, &self.schedule) {
+            if hold.periods < HOLD_PERIODS as usize {
+                continue;
             }
-            if let Some(locator) = &mut self.locator {
-                let rest = hold_end.saturating_sub(start) as usize;
-                if let Some(tail) = chunk.get(rest..) {
-                    let updates = locator.push(start.max(hold_end), tail);
-                    events.extend(self.live_events(updates));
-                }
+            if let Some(events) = self.finish_hold(speaker, &hold) {
+                return events;
             }
+            self.waited += 1;
+            if self.waited > WAIT_PERIODS {
+                self.left = None;
+                return vec![TrackingEvent::GrilleFailed];
+            }
+            hold.drop_period(&self.schedule);
         }
-        events
+        self.holding = Some((speaker, hold));
+        Vec::new()
+    }
+
+    /// Accept `hold` when the mic stood at one grille for all of it. The right
+    /// hold must also fit the left one, so a mic still at the left speaker
+    /// does not count; live locating then starts with the samples after it.
+    fn finish_hold(&mut self, speaker: usize, hold: &Hold) -> Option<Vec<TrackingEvent>> {
+        hold.still_clicks(&self.schedule)?;
+        let held = TrackingEvent::Held { speaker };
+        if speaker == 0 {
+            self.left = Some(hold.clone());
+            return Some(vec![held]);
+        }
+        let (grille, spacing_m) = fit_grille(
+            [self.left.as_ref()?, hold],
+            &self.click,
+            &self.schedule,
+            self.grille_m,
+            self.sample_rate,
+        )?;
+        self.left = None;
+        let geometry = PairGeometry {
+            left: [0.0, 0.0],
+            right: [spacing_m, 0.0],
+            speaker_height_m: self.speaker_height_m,
+            ear_height_m: self.ear_height_m,
+            listener_side: [spacing_m / 2.0, 1.0],
+        };
+        let used = hold.periods * self.schedule.period_samples as usize + self.click.in_phase.len();
+        let from_sample = hold.first + used as u64;
+        let mut locator = LiveLocator::new(
+            self.click.clone(),
+            self.schedule,
+            grille,
+            geometry,
+            self.sample_rate,
+            from_sample,
+        );
+        let updates = locator.push(from_sample, &hold.samples[used..]);
+        self.locator = Some(locator);
+        let mut events = vec![held, TrackingEvent::Grille { grille, spacing_m }];
+        events.extend(self.live_events(updates));
+        Some(events)
     }
 
     /// Events for live updates, keeping the newest fix and reporting the
@@ -221,22 +250,21 @@ impl LiveTracking {
     /// then locate with it from the start of the buffer. Each failed search
     /// drops one period, so clicks that start late are still found.
     fn reacquire(&mut self, start: u64, chunk: &[f64]) -> Vec<LiveUpdate> {
-        let (Some(mut buffer), Some(old)) = (self.reacquiring.take(), self.locator.as_ref()) else {
+        let (Some((mut first, mut samples)), Some(old)) =
+            (self.reacquiring.take(), self.locator.as_ref())
+        else {
             return Vec::new();
         };
-        let mut first = buffer.start.unwrap_or(start);
-        if start > first + buffer.samples.len() as u64 {
-            buffer.samples.clear();
+        if start > first + samples.len() as u64 {
+            samples.clear();
             first = start;
         }
-        let skip = (first + buffer.samples.len() as u64).saturating_sub(start) as usize;
-        buffer
-            .samples
-            .extend_from_slice(chunk.get(skip..).unwrap_or_default());
+        let skip = (first + samples.len() as u64).saturating_sub(start) as usize;
+        samples.extend_from_slice(chunk.get(skip..).unwrap_or_default());
         let period = (old.schedule.period_samples * old.grille.clock_ratio).floor() as usize;
         let ranges = self.last_fix.map(|(_, ranges)| ranges);
-        while buffer.samples.len() >= old.reanchor_len() {
-            if let Some(grille) = old.reanchor(&buffer.samples, first, ranges) {
+        while samples.len() >= old.reanchor_len() {
+            if let Some(grille) = old.reanchor(&samples, first, ranges) {
                 let mut locator = LiveLocator::new(
                     old.click.clone(),
                     old.schedule,
@@ -245,63 +273,14 @@ impl LiveTracking {
                     old.sample_rate,
                     first,
                 );
-                let updates = locator.push(first, &buffer.samples);
+                let updates = locator.push(first, &samples);
                 self.locator = Some(locator);
                 return updates;
             }
-            buffer.samples.drain(..period);
+            samples.drain(..period);
             first += period as u64;
         }
-        buffer.start = Some(first);
-        self.reacquiring = Some(buffer);
+        self.reacquiring = Some((first, samples));
         Vec::new()
-    }
-
-    /// Fit the grille step and start the live locator at `from_sample`.
-    fn grille(&mut self, left: &Hold, right: &Hold, from_sample: u64) -> TrackingEvent {
-        let arrivals = |hold: &Hold| -> Vec<f64> {
-            let start = hold.start.unwrap_or(0) as f64;
-            loudest_arrivals(&hold.samples, &self.click, &self.schedule)
-                .into_iter()
-                .map(|arrival| arrival + start)
-                .collect()
-        };
-        let fs = self.sample_rate;
-        let Some(grille) = grille_result(
-            &arrivals(left),
-            &arrivals(right),
-            &self.schedule,
-            self.grille_m,
-            fs,
-        ) else {
-            return TrackingEvent::GrilleFailed;
-        };
-        let Some(spacing_m) = grille_spacing_m(
-            &right.samples,
-            right.start.unwrap_or(0) as f64,
-            &self.click,
-            &self.schedule,
-            &grille,
-            self.grille_m,
-            fs,
-        ) else {
-            return TrackingEvent::GrilleFailed;
-        };
-        let geometry = PairGeometry {
-            left: [0.0, 0.0],
-            right: [spacing_m, 0.0],
-            speaker_height_m: self.speaker_height_m,
-            ear_height_m: self.ear_height_m,
-            listener_side: [spacing_m / 2.0, 1.0],
-        };
-        self.locator = Some(LiveLocator::new(
-            self.click.clone(),
-            self.schedule,
-            grille,
-            geometry,
-            fs,
-            from_sample,
-        ));
-        TrackingEvent::Grille { grille, spacing_m }
     }
 }

@@ -27,7 +27,7 @@ export interface LiveTracking {
   held: [boolean, boolean]
   /** Grille result once both holds are in. */
   grille: { spacingM: number; swapped: boolean } | null
-  /** The grille holds heard no usable clicks. */
+  /** The mic was not heard at a speaker in time; `held` says which ones were found. */
   grilleFailed: boolean
   /** Newest live position, after the grille. */
   position: TrackingPosition | null
@@ -72,7 +72,7 @@ export function applyTrackingNotice(state: TrackingState, notice: TrackingNotice
         grilleFailed: false,
       }
     case 'grilleFailed':
-      return { ...state, held: [false, false], grille: null, grilleFailed: true }
+      return { ...state, grille: null, grilleFailed: true }
     case 'position': {
       return {
         ...state,

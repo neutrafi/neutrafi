@@ -2,6 +2,7 @@ import type { LiveTracking } from '@/hooks/useLiveTracking'
 import { STRENGTH_PRESETS, correctionRange, micRangeFor, type StrengthPreset } from '@/lib/strength'
 import { rangeText } from '@/lib/filterSummary'
 import { formatTargetDb } from '@/lib/target'
+import { notFoundTitle } from '@/lib/speakerCheck'
 import {
   MAX_SPOTS,
   MIN_SPOTS,
@@ -203,10 +204,10 @@ export function surveyRemoteView(
     case STEP_INDEX.speakers: {
       const held = tracking?.held ?? [false, false]
       const side = (index: 0 | 1) =>
-        tracking?.grilleFailed
-          ? 'failed'
-          : held[index]
-            ? 'found'
+        held[index]
+          ? 'found'
+          : tracking?.grilleFailed
+            ? 'failed'
             : tracking?.running && (index === 0 || held[0])
               ? 'listening'
               : 'waiting'
@@ -217,7 +218,7 @@ export function surveyRemoteView(
         data: {
           title: 'Find your speakers',
           body: tracking?.grilleFailed
-            ? 'No clicks were heard. Turn the speakers up a little and try again, or go on in Neutrafi on your computer.'
+            ? `${notFoundTitle(held)}. Check that both are on, turn them up a little and try again, or go on in Neutrafi on your computer.`
             : next
               ? `${next === 'right' ? 'Now hold' : 'Hold'} the phone 2–3 cm from the ${next} speaker.`
               : 'Both speakers found.',

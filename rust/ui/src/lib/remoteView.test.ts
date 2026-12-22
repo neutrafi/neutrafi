@@ -110,6 +110,24 @@ describe('surveyRemoteView', () => {
     expect(enough?.actions).toContain('stop_here')
   })
 
+  it('says how the speakers step went', () => {
+    const body = (tracking: object) =>
+      surveyRemoteView(
+        stateAt(STEP_INDEX.speakers),
+        { running: true, held: [true, false], grille: null, ...tracking } as unknown as Parameters<
+          typeof surveyRemoteView
+        >[1],
+        null,
+      )?.data
+    expect(body({})?.body).toBe('Now hold the phone 2–3 cm from the right speaker.')
+    const failed = body({ grilleFailed: true })
+    expect(failed?.body).toMatch(/^Only one speaker was found\./)
+    expect(failed?.speakers).toEqual([
+      { side: 'left', state: 'found' },
+      { side: 'right', state: 'failed' },
+    ])
+  })
+
   it('rings follow the measured seat once locating has found the speakers', () => {
     const base = withCaptured(stateAt(STEP_INDEX.measure, { seatAnchor: { xM: 1, yM: 2 } }), 1)
     const tracking = {

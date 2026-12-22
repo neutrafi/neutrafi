@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { silentTitle, speakerCheck, speakerPhase, type SpeakerTracking } from './speakerCheck'
+import { notFoundTitle, speakerCheck, speakerPhase, type SpeakerTracking } from './speakerCheck'
 
 function tracking(overrides: Partial<SpeakerTracking> = {}): SpeakerTracking {
   return {
@@ -47,12 +47,10 @@ describe('speakerPhase', () => {
   })
 })
 
-describe('silentTitle', () => {
-  it('blames the side whose hold did not complete', () => {
-    expect(silentTitle([true, false])).toBe('No sound from the right speaker')
-    expect(silentTitle([false, true])).toBe('No sound from the left speaker')
-    expect(silentTitle([false, false])).toBe('No clicks heard')
-    expect(silentTitle([true, true])).toBe('No clicks heard')
+describe('notFoundTitle', () => {
+  it('says how many speakers were found', () => {
+    expect(notFoundTitle([false, false])).toBe('No speaker was found')
+    expect(notFoundTitle([true, false])).toBe('Only one speaker was found')
   })
 })
 

@@ -76,13 +76,17 @@ fn rise_crossing(envelope: &[f64], peak: usize, max_rise: usize) -> Option<f64> 
     Some(index as f64 - 1.0 + (level - below) / (above - below))
 }
 
-/// Arrivals that keep one steady phase: the largest group within 2 % of a
-/// period of each other, each indexed by whole periods from the first kept
-/// one. `None` with fewer than three.
-pub(crate) fn steady_clicks(arrivals: &[f64], period: f64) -> Option<Vec<(f64, f64)>> {
+/// Arrivals that keep one steady phase: the largest group within `tolerance`
+/// of a period of each other, each indexed by whole periods from the first
+/// kept one. `None` with fewer than three.
+pub(crate) fn steady_clicks(
+    arrivals: &[f64],
+    period: f64,
+    tolerance: f64,
+) -> Option<Vec<(f64, f64)>> {
     let close = |a: f64, b: f64| {
         let distance = (a - b).rem_euclid(period);
-        distance.min(period - distance) <= 0.02 * period
+        distance.min(period - distance) <= tolerance * period
     };
     let anchor = arrivals
         .iter()

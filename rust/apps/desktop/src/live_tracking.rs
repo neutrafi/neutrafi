@@ -35,7 +35,7 @@ pub enum TrackingNotice {
     /// Both holds fitted; positions follow.
     #[serde(rename_all = "camelCase")]
     Grille { spacing_m: f64, swapped: bool },
-    /// The holds gave no steady clicks; hold both grilles again.
+    /// The mic was not heard at a grille in time; hold both grilles again.
     GrilleFailed,
     /// One click period.
     Position(TrackingPosition),

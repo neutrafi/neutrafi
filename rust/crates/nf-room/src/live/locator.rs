@@ -1,6 +1,6 @@
 use super::{
     circular_phase, click_onset, envelope, live_snr_db, steady_clicks, ClickSchedule, GrilleResult,
-    ACQUIRE_PERIODS, MAX_RANGE_M, MAX_SHIFT_M, MIN_LIVE_SNR_DB,
+    ACQUIRE_PERIODS, MAX_RANGE_M, MAX_SHIFT_M, MIN_LIVE_SNR_DB, STEADY,
 };
 use crate::image_source::SPEED_OF_SOUND_M_S;
 use crate::locate::{
@@ -277,7 +277,7 @@ impl LiveLocator {
                     / 2.0;
             shifts.push(shift.rem_euclid(period));
         }
-        let steady = steady_clicks(&shifts, period)?;
+        let steady = steady_clicks(&shifts, period, STEADY)?;
         let shift = circular_phase(steady.iter().map(|(_, shift)| *shift), period)?;
         Some(GrilleResult {
             latency_samples: latency.map(|latency| latency + shift),

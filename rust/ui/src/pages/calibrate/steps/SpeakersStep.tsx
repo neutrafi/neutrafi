@@ -1,12 +1,12 @@
 import { KV, Panel, type StepProps } from './shared'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { AlertTriangle, Check, Loader2, RefreshCw, Speaker, Volume2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useLiveTracking } from '@/hooks/useLiveTracking'
 import {
+  notFoundTitle,
   notStartedReason,
   stoppedReason,
-  silentTitle,
   speakerCheck,
   speakerPhase,
   type SpeakerPhase,
@@ -153,19 +153,6 @@ export function SpeakersStep({ state, engine }: StepProps) {
   // already requested stay remembered for the attempt.
   const wasRunning = useRef(false)
   const holdRequested = useRef<[boolean, boolean]>([false, false])
-  // The failed check resets its own holds; this remembers what the attempt
-  // heard so the Silent card can name the side that never completed.
-  const [heldLog, setHeldLog] = useState<[boolean, boolean]>([false, false])
-  const heldSeen: [boolean, boolean] =
-    tracking?.running &&
-    !tracking.grille &&
-    !tracking.grilleFailed &&
-    (tracking.held[0] || tracking.held[1])
-      ? [tracking.held[0], tracking.held[1]]
-      : tracking?.running
-        ? heldLog
-        : [false, false]
-  if (heldSeen[0] !== heldLog[0] || heldSeen[1] !== heldLog[1]) setHeldLog(heldSeen)
   useEffect(() => {
     const live = tracking?.running ? tracking : null
     if (!live) {
@@ -194,34 +181,27 @@ export function SpeakersStep({ state, engine }: StepProps) {
     if (check && check !== saved) engine.setSpeakerCheck(check)
   }, [check, saved, engine])
 
-  // After a failed check only a hold that completed alone counts as heard.
-  const held: [boolean, boolean] =
-    phase === 'failed'
-      ? heldLog[0] === heldLog[1]
-        ? [false, false]
-        : heldLog
-      : [
-          Boolean(tracking?.held[0]) || Boolean(grille),
-          Boolean(tracking?.held[1]) || Boolean(grille),
-        ]
+  const held: [boolean, boolean] = [
+    Boolean(tracking?.held[0]) || Boolean(grille),
+    Boolean(tracking?.held[1]) || Boolean(grille),
+  ]
   const foundCount = (held[0] ? 1 : 0) + (held[1] ? 1 : 0)
   const listening = phase === 'left' ? 'left' : phase === 'leftFound' ? 'right' : null
-  const active = phase === 'bothFound' || phase === 'swapped' ? null : (listening ?? 'left')
+  const active = phase === 'starting' || phase === 'manual' ? 'left' : listening
   const done = phase === 'bothFound'
   const spacing = grille ? `${grille.spacingM.toFixed(2)} m` : '—'
   const stopped = stoppedReason(tracking)
+  const next = phase === 'starting' ? 'left' : listening
   const title = done
     ? 'Both speakers found'
-    : phase === 'manual'
+    : next === null
       ? 'Find your speakers'
-      : phase === 'leftFound'
-        ? 'Now hold the mic 2–3 cm from the right speaker'
-        : 'Hold the mic 2–3 cm from the left speaker'
+      : `${next === 'right' ? 'Now hold' : 'Hold'} the mic 2–3 cm from the ${next} speaker`
   const body = done
     ? 'Now sit at your main seat for the next step.'
-    : phase === 'manual'
+    : next === null
       ? 'Neutrafi finds them with quiet clicks and your microphone.'
-      : 'Point it at the larger driver. Quiet clicks play from each speaker in turn.'
+      : 'Point it at the larger driver and keep it still. Take your time: Neutrafi waits until it hears that speaker up close.'
 
   const restart = () => tracking?.restart()
   return (
@@ -267,9 +247,10 @@ export function SpeakersStep({ state, engine }: StepProps) {
           >
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <div className="min-w-0 flex-1">
-              <p className="text-[13px] font-semibold leading-5">{silentTitle(heldLog)}</p>
+              <p className="text-[13px] font-semibold leading-5">{notFoundTitle(held)}</p>
               <p className="mt-0.5 text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
-                Check that it is on and connected, then try again. {GO_ON}
+                Check that both are on and connected. Then try again and hold the mic 2–3 cm from
+                each one. {GO_ON}
               </p>
               <div className="mt-2.5 flex flex-wrap gap-2">
                 <Button size="sm" onClick={restart}>
@@ -312,7 +293,18 @@ export function SpeakersStep({ state, engine }: StepProps) {
                   <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
                   {phase === 'starting' ? 'Starting the clicks…' : 'Listening for clicks…'}
                 </span>
-                <Button variant="secondary" size="sm" className="ml-auto" onClick={restart}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="ml-auto"
+                  onClick={() => {
+                    engine.setSpeakerCheck('skipped')
+                    engine.next()
+                  }}
+                >
+                  Skip
+                </Button>
+                <Button variant="secondary" size="sm" onClick={restart}>
                   <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                   Retry
                 </Button>

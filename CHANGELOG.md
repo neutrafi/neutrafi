@@ -96,6 +96,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The phone can switch the desktop's output from the Output card on Home. The picker lists the same outputs as the desktop Outputs page in the same order and switches through the same path, including the sound of each output and output fallback. It needs protocol v1.5 on both sides; older desktops keep the card read-only.
 - The phone has an Appearance card in Settings with the seven accent colours as round swatches. The choice is stored on the phone, applies at once, survives a restart without a colour jump and is independent of the desktop's accent; Graphite stays the default.
 - On Windows 11, hovering the maximise button for a moment opens the snap layouts picker over it. Choose a layout to snap the window into that zone, or click the button to maximise and restore as before.
+- Find your speakers has a Skip button while it listens.
 
 ### Changed
 
@@ -415,3 +416,5 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Verify names its own two steps in the setup, not those of a new measurement, and no longer says "Nothing saved" after it saved the result.
 - On macOS, a group plays at every sample rate its devices share. It refused all but the rate of the system mixer, often 48 kHz.
 - A group shows the sample rate its devices have now, not the one it was made at, and no longer says "level matched", which Neutrafi does not check.
+- Find your speakers waits until the microphone is still and close to the speaker, for up to a minute. It said "Found" after three seconds, also in silence and while you were still walking to the speaker.
+- The spacing between the speakers no longer depends on how long you take to walk from one to the other.
