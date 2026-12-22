@@ -27,7 +27,7 @@ use windows::Win32::Devices::FunctionDiscovery::{
 use windows::Win32::Foundation::PROPERTYKEY;
 use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioEndpointVolumeCallback};
 use windows::Win32::Media::Audio::{
-    eConsole, eMultimedia, eRender, DigitalAudioDisplayDevice, IAudioClient, IMMDevice,
+    eConsole, eMultimedia, eRender, DigitalAudioDisplayDevice, ERole, IAudioClient, IMMDevice,
     IMMDeviceEnumerator, IMMEndpoint, IMMNotificationClient, MMDeviceEnumerator,
     PKEY_AudioEndpoint_FormFactor, DEVICE_STATE_ACTIVE, ENDPOINT_HARDWARE_SUPPORT_VOLUME,
 };
@@ -272,11 +272,14 @@ fn read_mute(endpoint: &IAudioEndpointVolume) -> windows::core::Result<DeviceMut
     })
 }
 
-fn default_render_id(enumerator: &IMMDeviceEnumerator) -> Result<Option<String>, DeviceError> {
+fn default_render_id(
+    enumerator: &IMMDeviceEnumerator,
+    role: ERole,
+) -> Result<Option<String>, DeviceError> {
     // SAFETY: `enumerator` is live on this thread. GetDefaultAudioEndpoint returns an owned
     // IMMDevice, which device_id consumes. E_NOTFOUND (no default endpoint) is handled as None;
     // other errors are propagated.
-    match unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eConsole) } {
+    match unsafe { enumerator.GetDefaultAudioEndpoint(eRender, role) } {
         Ok(device) => device_id(&device).map(Some).map_err(os),
         Err(error) if error.code() == E_NOTFOUND => Ok(None),
         Err(error) => Err(os(error)),
@@ -296,7 +299,7 @@ impl DeviceBackend for WindowsBackend {
 
     fn list_devices(&self) -> Result<Vec<AudioDevice>, DeviceError> {
         with_enumerator(|enumerator| {
-            let default = default_render_id(enumerator)?;
+            let default = default_render_id(enumerator, eConsole)?;
             // SAFETY: `enumerator` is live on this thread. EnumAudioEndpoints returns an owned
             // collection, released when this closure returns, before COM is uninitialised.
             let collection = unsafe { enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) }
@@ -338,7 +341,7 @@ impl DeviceBackend for WindowsBackend {
     }
 
     fn default_output_uid(&self) -> Result<Option<String>, DeviceError> {
-        with_enumerator(default_render_id)
+        with_enumerator(|enumerator| default_render_id(enumerator, eConsole))
     }
 
     fn set_default_output(&self, uid: &str) -> Result<(), DeviceError> {
@@ -355,6 +358,11 @@ impl DeviceBackend for WindowsBackend {
             // The same two roles Sound settings' "Set Default" changes; the
             // communications default stays where the user put it.
             for role in [eConsole, eMultimedia] {
+                // Windows counts each call as a choice of the user and later prefers
+                // this output, so a new route on the same output must not make one.
+                if default_render_id(enumerator, role)?.as_deref() == Some(uid) {
+                    continue;
+                }
                 // SAFETY: `policy` is a live IPolicyConfig. `id` is a NUL-terminated UTF-16 buffer
                 // that lives for the call, and the role is a valid ERole. `render_device` above has
                 // already confirmed this is a render endpoint, so the call cannot change a capture
