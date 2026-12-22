@@ -513,8 +513,8 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
       commit({ type: 'setLevel', level })
     },
     checkLevel: levelTask,
-    toggleAnchor(id) {
-      commit({ type: 'toggleAnchor', id })
+    setSpeakerCheck(check) {
+      commit({ type: 'setSpeakerCheck', check })
     },
     startCapturing() {
       commit({ type: 'beginCapture' })

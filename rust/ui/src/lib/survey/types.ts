@@ -64,12 +64,11 @@ export const MIC_FILES: ReadonlyArray<{
   },
 ]
 
-export const ANCHOR_SPEAKERS: ReadonlyArray<{ id: string; label: string }> = [
-  { id: 'left', label: 'Left' },
-  { id: 'right', label: 'Right' },
-  { id: 'centre', label: 'Centre' },
-  { id: 'sub', label: 'Sub' },
-]
+/**
+ * How the speaker check stands: still looking, both speakers found, or gone on
+ * without locating (nothing was heard, or no clicks play).
+ */
+export type SpeakerCheck = 'pending' | 'found' | 'skipped'
 
 export interface SurveySetup {
   input: string
@@ -212,7 +211,7 @@ export interface SurveyDraft {
   micId: string
   orientation: 0 | 30 | 90
   setup: SurveySetup
-  anchors: string[]
+  speakerCheck: SpeakerCheck
   points: SurveyPoint[]
   finishedEarly: boolean
   targetPreset: TargetPresetId
@@ -639,7 +638,7 @@ export interface SurveyEngine {
   setMic(micId: string, orientation: 0 | 30 | 90): void
   setLevelState(state: LevelState): void
   checkLevel(): Promise<void>
-  toggleAnchor(id: string): void
+  setSpeakerCheck(check: SpeakerCheck): void
   startCapturing(): void
   capturePoint(): Promise<void>
   pause(): void

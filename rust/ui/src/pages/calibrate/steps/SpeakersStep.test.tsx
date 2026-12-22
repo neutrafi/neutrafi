@@ -1,12 +1,12 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { LiveTrackingProvider, type LiveTracking } from '@/hooks/useLiveTracking'
-import type { SurveyEngine, SurveyState } from '@/lib/survey'
+import type { SpeakerCheck, SurveyEngine, SurveyState } from '@/lib/survey'
 import { SpeakersStep } from './SpeakersStep'
 
 function setup(
   overrides: Partial<LiveTracking> = {},
-  anchors: string[] = ['left', 'right'],
+  speakerCheck: SpeakerCheck = 'skipped',
   micSource: 'device' | 'phone' = 'device',
 ) {
   const tracking: LiveTracking = {
@@ -24,11 +24,11 @@ function setup(
     ...overrides,
   }
   const engine = {
-    toggleAnchor: vi.fn(),
+    setSpeakerCheck: vi.fn(),
     swapOutputChannels: vi.fn(),
   } as unknown as SurveyEngine
   const state = {
-    draft: { anchors, setup: { micSource } },
+    draft: { speakerCheck, setup: { micSource } },
     busy: null,
     error: null,
   } as unknown as SurveyState
@@ -66,11 +66,10 @@ describe('SpeakersStep with live locating', () => {
   })
 
   it('confirms both speakers into the draft only for a clean grille', () => {
-    const clean = setup({ held: [true, true], grille: { spacingM: 2, swapped: false } }, [])
-    expect(clean.engine.toggleAnchor).toHaveBeenCalledWith('left')
-    expect(clean.engine.toggleAnchor).toHaveBeenCalledWith('right')
-    const swapped = setup({ grille: { spacingM: 2, swapped: true } }, [])
-    expect(swapped.engine.toggleAnchor).not.toHaveBeenCalled()
+    const clean = setup({ held: [true, true], grille: { spacingM: 2, swapped: false } }, 'pending')
+    expect(clean.engine.setSpeakerCheck).toHaveBeenCalledWith('found')
+    const swapped = setup({ grille: { spacingM: 2, swapped: true } }, 'pending')
+    expect(swapped.engine.setSpeakerCheck).not.toHaveBeenCalled()
   })
 
   it('offers to swap the channels when the grille is swapped', () => {
@@ -85,11 +84,13 @@ describe('SpeakersStep with live locating', () => {
   })
 
   it('retries from the grille when the holds hear no clicks', () => {
-    const { tracking } = setup({ grilleFailed: true })
+    const { tracking, engine } = setup({ grilleFailed: true }, 'pending')
     expect(screen.getByText('No clicks heard')).toBeInTheDocument()
     expect(
-      screen.getByText('Check that it is on and connected, then try again.'),
-    ).toBeInTheDocument()
+      screen.getByText(/^Check that it is on and connected, then try again/),
+    ).toHaveTextContent('You can also continue without it.')
+    // A room whose speakers the check cannot hear must not hold the survey.
+    expect(engine.setSpeakerCheck).toHaveBeenCalledWith('skipped')
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     expect(tracking.restart).toHaveBeenCalledTimes(1)
   })
@@ -102,6 +103,9 @@ describe('SpeakersStep with live locating', () => {
       </LiveTrackingProvider>,
     )
     expect(screen.getByText('No sound from the right speaker')).toBeInTheDocument()
+    expect(screen.getByText('1 of 2 found')).toBeInTheDocument()
+    expect(screen.getByText('Not found')).toBeInTheDocument()
+    expect(screen.queryByText('Listening…')).toBeNull()
   })
 })
 
@@ -126,7 +130,7 @@ describe('SpeakersStep without live locating', () => {
   })
 
   it('asks for the phone when it is not connected, because a new try cannot help', () => {
-    setup({ running: false }, [], 'phone')
+    setup({ running: false }, 'skipped', 'phone')
     expect(screen.getByTestId('not-locating')).toHaveTextContent('Connect your phone.')
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
   })
@@ -135,51 +139,15 @@ describe('SpeakersStep without live locating', () => {
     const { engine } = setup({ running: false, starting: true })
     expect(screen.getByText('Starting the clicks…')).toBeInTheDocument()
     expect(screen.queryByTestId('not-locating')).toBeNull()
-    expect(engine.toggleAnchor).not.toHaveBeenCalled()
+    expect(engine.setSpeakerCheck).not.toHaveBeenCalled()
   })
 
-  it('shows the manual check and keeps the speaker inputs under a disclosure', () => {
-    setup({ running: false })
-    expect(screen.getByText('Enter speaker distances')).toBeInTheDocument()
-    expect(screen.getByRole('group', { name: 'Reference speakers' })).toBeInTheDocument()
-    expect(screen.getByLabelText('Distance L')).toBeInTheDocument()
-  })
-
-  it('starts the distance fields empty and requires valid distances before answering', () => {
-    setup({ running: false })
-    const left = screen.getByLabelText('Distance L')
-    const right = screen.getByLabelText('Distance R')
-    const height = screen.getByLabelText('Mic height')
-    expect(left).toHaveValue('')
-    expect(right).toHaveValue('')
-    expect(height).toHaveValue('')
-    expect(screen.getByRole('button', { name: 'Left found' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Right found' })).toBeDisabled()
-    expect(screen.getByTestId('speaker-distance-note')).toHaveTextContent(
-      'Enter the left, right and mic height distances',
+  it('lets the survey go on and says what is missing then', () => {
+    const { engine } = setup({ running: false, error: 'The microphone is in use.' }, 'pending')
+    expect(engine.setSpeakerCheck).toHaveBeenCalledWith('skipped')
+    expect(screen.getByTestId('not-locating')).toHaveTextContent(
+      'You can also continue without it.',
     )
-
-    fireEvent.change(left, { target: { value: '2.10' } })
-    fireEvent.change(right, { target: { value: '2.05' } })
-    fireEvent.change(height, { target: { value: '1.20' } })
-    expect(screen.getByRole('button', { name: 'Left found' })).toBeEnabled()
-    expect(screen.getByRole('button', { name: 'Right found' })).toBeEnabled()
-    expect(screen.queryByTestId('speaker-distance-note')).toBeNull()
-
-    fireEvent.change(height, { target: { value: '20' } })
-    expect(screen.getByRole('button', { name: 'Left found' })).toBeDisabled()
-    expect(screen.getByTestId('speaker-distance-note')).toHaveTextContent(
-      'Distances must be between 0.3 and 10 m.',
-    )
-  })
-
-  it('records the person’s answer in the speakers card', () => {
-    setup({ running: false })
-    fireEvent.change(screen.getByLabelText('Distance L'), { target: { value: '2.10' } })
-    fireEvent.change(screen.getByLabelText('Distance R'), { target: { value: '2.05' } })
-    fireEvent.change(screen.getByLabelText('Mic height'), { target: { value: '1.20' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Left found' }))
-    expect(screen.getByText('Found')).toBeInTheDocument()
-    expect(screen.getByText('1 of 2 found')).toBeInTheDocument()
+    expect(screen.getAllByText('Not found')).toHaveLength(2)
   })
 })

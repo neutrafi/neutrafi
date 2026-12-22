@@ -15,6 +15,7 @@ import type {
   PermissionState,
   SavedRoomProfile,
   SoundMove,
+  SpeakerCheck,
   SurveyArea,
   SurveyBusy,
   SurveyCapture,
@@ -70,7 +71,7 @@ export type SurveyAction =
   | { type: 'permissionLoaded'; status: PermissionState }
   | { type: 'micImported'; mic: ImportedMicInfo }
   | { type: 'uncapturePoint'; id: string; channel?: SurveyChannel }
-  | { type: 'toggleAnchor'; id: string }
+  | { type: 'setSpeakerCheck'; check: SpeakerCheck }
   | { type: 'beginCapture' }
   | { type: 'captureProgress'; progress: number }
   | { type: 'captureDone'; summary?: CaptureSummary; pointId?: string }

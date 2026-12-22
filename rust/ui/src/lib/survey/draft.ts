@@ -165,7 +165,7 @@ export function createDraft(overrides: Partial<SurveyDraft> = {}): SurveyDraft {
           channelMode: 'stereo',
           timing: 'acoustic',
         },
-    anchors: ['left', 'right'],
+    speakerCheck: 'skipped',
     points: makePoints('seat'),
     finishedEarly: false,
     targetPreset: 'preference',

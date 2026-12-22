@@ -61,11 +61,8 @@ function setSeatAnchor(state: SurveyState, action: ActionOf<'seatAnchor'>): Surv
   )
 }
 
-function toggleAnchor(state: SurveyState, action: ActionOf<'toggleAnchor'>): SurveyState {
-  const anchors = state.draft.anchors.includes(action.id)
-    ? state.draft.anchors.filter((id) => id !== action.id)
-    : [...state.draft.anchors, action.id]
-  return withDraft(state, { ...state.draft, anchors })
+function setSpeakerCheck(state: SurveyState, action: ActionOf<'setSpeakerCheck'>): SurveyState {
+  return withDraft(state, { ...state.draft, speakerCheck: action.check })
 }
 
 function setLevel(state: SurveyState, action: ActionOf<'setLevel'>): SurveyState {
@@ -110,7 +107,7 @@ export const setupActions: ActionGroup<
   | 'setMic'
   | 'micImported'
   | 'seatAnchor'
-  | 'toggleAnchor'
+  | 'setSpeakerCheck'
   | 'setLevel'
   | 'levelReading'
   | 'liveLevel'
@@ -123,7 +120,7 @@ export const setupActions: ActionGroup<
   setMic,
   micImported: importMic,
   seatAnchor: setSeatAnchor,
-  toggleAnchor,
+  setSpeakerCheck,
   setLevel,
   levelReading,
   liveLevel,

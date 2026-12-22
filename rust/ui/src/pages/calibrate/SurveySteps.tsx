@@ -205,13 +205,10 @@ export function stepContext(state: SurveyState): string {
   switch (state.stepIndex) {
     case STEP_INDEX.setup:
       return 'Found automatically'
-    case STEP_INDEX.speakers: {
-      // The left speaker is found first, so the meta names the one in hand. Both
-      // are chosen before the search starts, so it must not say they were found.
-      const anchors = state.draft.anchors
-      if (anchors.includes('left') && anchors.includes('right')) return 'Left and right'
-      return anchors.includes('left') ? 'Right speaker' : 'Left speaker'
-    }
+    case STEP_INDEX.speakers:
+      return { pending: 'Left, then right', found: 'Both found', skipped: 'Left and right' }[
+        state.draft.speakerCheck
+      ]
     case STEP_INDEX.levels:
       return state.busy === 'level'
         ? `Checking · ${Math.round(state.progress)}%`

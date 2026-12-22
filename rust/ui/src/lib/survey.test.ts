@@ -66,7 +66,7 @@ describe('survey state machine', () => {
     expect(canContinue(state)).toBe(true)
   })
 
-  it('gates Levels on a good reading and Speakers on two points', () => {
+  it('gates Levels on a good reading and Speakers on a finished check', () => {
     let state = apply(started(), { type: 'next' }, { type: 'next' })
     expect(state.stepIndex).toBe(STEP_INDEX.levels)
     state = surveyReducer(state, { type: 'setLevel', level: 'clipping' })
@@ -76,9 +76,9 @@ describe('survey state machine', () => {
 
     state = apply(started(), { type: 'next' })
     expect(state.stepIndex).toBe(STEP_INDEX.speakers)
-    state = surveyReducer(state, { type: 'toggleAnchor', id: 'right' })
+    state = surveyReducer(state, { type: 'setSpeakerCheck', check: 'pending' })
     expect(canContinue(state)).toBe(false)
-    state = surveyReducer(state, { type: 'toggleAnchor', id: 'right' })
+    state = surveyReducer(state, { type: 'setSpeakerCheck', check: 'found' })
     expect(canContinue(state)).toBe(true)
   })
 
@@ -328,7 +328,7 @@ describe('output channel swap', () => {
     state = apply(state, { type: 'next' })
     expect(state.stepIndex).toBe(STEP_INDEX.speakers)
     expect(canContinue(state)).toBe(true)
-    state = surveyReducer(state, { type: 'toggleAnchor', id: 'right' })
+    state = surveyReducer(state, { type: 'setSpeakerCheck', check: 'pending' })
     expect(canContinue(state)).toBe(false)
     expect(continueHint(state)).toBe('Waiting for both speakers.')
   })

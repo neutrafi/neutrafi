@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { confirmedAnchors, silentTitle, speakerPhase, type SpeakerTracking } from './speakerCheck'
+import { silentTitle, speakerCheck, speakerPhase, type SpeakerTracking } from './speakerCheck'
 
 function tracking(overrides: Partial<SpeakerTracking> = {}): SpeakerTracking {
   return {
@@ -56,13 +56,14 @@ describe('silentTitle', () => {
   })
 })
 
-describe('confirmedAnchors', () => {
-  it('confirms both speakers only for a clean grille', () => {
-    expect(confirmedAnchors('bothFound')).toEqual(['left', 'right'])
-    expect(confirmedAnchors('left')).toEqual([])
-    expect(confirmedAnchors('leftFound')).toEqual([])
-    expect(confirmedAnchors('swapped')).toEqual([])
-    expect(confirmedAnchors('failed')).toEqual([])
-    expect(confirmedAnchors('manual')).toEqual([])
+describe('speakerCheck', () => {
+  it('lets the survey go on after a clean grille or without locating', () => {
+    expect(speakerCheck('bothFound')).toBe('found')
+    expect(speakerCheck('failed')).toBe('skipped')
+    expect(speakerCheck('manual')).toBe('skipped')
+    expect(speakerCheck('left')).toBe('pending')
+    expect(speakerCheck('leftFound')).toBe('pending')
+    expect(speakerCheck('swapped')).toBe('pending')
+    expect(speakerCheck('starting')).toBeNull()
   })
 })

@@ -53,13 +53,16 @@ export function remoteFollows(state: SurveyState): boolean {
 /**
  * Live locating runs from finding the speakers until measuring ends, with a
  * joined phone streaming its mic or a wired mic on this computer (positions guide only).
+ * After a skipped speaker check there is nothing to locate, so a wired mic stops
+ * the clicks. A phone goes on, because its level check needs the stream.
  */
 export function liveLocating(state: SurveyState, tauri = isTauri): boolean {
   const setup = state.draft.setup
   const micReady =
     setup.micSource === 'phone'
       ? state.phone === 'paired'
-      : Boolean(setup.inputUid && setup.outputUid)
+      : Boolean(setup.inputUid && setup.outputUid) &&
+        (state.stepIndex === STEP_INDEX.speakers || state.draft.speakerCheck !== 'skipped')
   return (
     tauri &&
     micReady &&
@@ -210,7 +213,7 @@ export function surveyRemoteView(
         data: {
           title: 'Find your speakers',
           body: tracking?.grilleFailed
-            ? 'No clicks were heard. Turn the speakers up a little and try again.'
+            ? 'No clicks were heard. Turn the speakers up a little and try again, or go on in Neutrafi on your computer.'
             : next
               ? `${next === 'right' ? 'Now hold' : 'Hold'} the phone 2–3 cm from the ${next} speaker.`
               : 'Both speakers found.',

@@ -1,7 +1,7 @@
 import { LEVEL_READINGS, createMockSurveyEngine } from '@/lib/mock'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import { STEP_INDEX } from '@/lib/survey'
+import { STEP_INDEX, type SpeakerCheck } from '@/lib/survey'
 import { SurveyStepBody, filterApplied, footerNote, stepContext } from './SurveySteps'
 
 describe('survey output routing', () => {
@@ -36,14 +36,15 @@ describe('survey output routing', () => {
 })
 
 describe('survey step meta', () => {
-  it('names the speaker in hand and never says that both were found', () => {
+  it('says that both speakers were found only when they were', () => {
     const engine = createMockSurveyEngine({ persist: false })
     engine.startSurvey()
     const base = { ...engine.getState(), stepIndex: STEP_INDEX.speakers }
-    const withAnchors = (anchors: string[]) => ({ ...base, draft: { ...base.draft, anchors } })
-    expect(stepContext(withAnchors([]))).toBe('Left speaker')
-    expect(stepContext(withAnchors(['left']))).toBe('Right speaker')
-    expect(stepContext(withAnchors(['left', 'right']))).toBe('Left and right')
+    const after = (speakerCheck: SpeakerCheck) =>
+      stepContext({ ...base, draft: { ...base.draft, speakerCheck } })
+    expect(after('pending')).toBe('Left, then right')
+    expect(after('found')).toBe('Both found')
+    expect(after('skipped')).toBe('Left and right')
   })
 
   it('names the result of the level check in words', () => {

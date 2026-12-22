@@ -117,7 +117,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A new room with the name of another room gets a number.
 - Correction strength has one Boost limit up to 6 dB and one Cut limit up to 12 dB, the most the designer uses, and the amount starts at 10%.
 - The arrival difference of the speakers needs a loopback cable. Without one the results show a dash, and Setup shows the timing that is really used.
-- The speaker check says when locating is not running and why, and offers Try again.
+- The speaker check says when locating is not running and why, and offers Try again. You can continue without it, also after a check that heard no clicks. The form for speaker distances is gone, because nothing used the numbers.
 - The phone app is built with Expo 58.1 and React Native 0.88.2.
 - On Windows, Settings › Permissions points to the microphone privacy settings, and system audio, room measurement and Bit-perfect say why when they are not available.
 - Verify updates the saved room profile only after a finished check, and changes nothing when it is cancelled or fails.
@@ -269,7 +269,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A damaged device settings file is kept as `<name>.json.bad` before it is replaced.
 - A refine that checks worse restores the previous filter and keeps it active, also after a restart. The room files are copied and checked before the swap, so a failed copy leaves the active room intact.
 - A survey without recordings stops with a clear error instead of analysing a simulated room or an unrelated imported file.
-- Room results show a dash or nothing where RT60, latency, coverage or uncertainty was not measured, instead of invented numbers. Speaker distances start empty, the level meter says Not checked yet until a level check runs, and Verify reports how many captures clipped.
+- Room results show a dash or nothing where RT60, latency, coverage or uncertainty was not measured, instead of invented numbers. The level meter says Not checked yet until a level check runs, and Verify reports how many captures clipped.
 - A phone calibration file no longer becomes the default for wired microphones.
 - Exit measurement and Escape warn about unsaved phone calibration takes, as leaving Setup does.
 - An output without a hardware volume control on Linux or Windows shows System volume, and the signal path says that the system mixer changes the samples. It used to say Hardware volume.

@@ -3,7 +3,7 @@
  * only describe what the person sees; positions guide the user and never
  * weight or select captures.
  */
-import type { SurveyState } from './survey'
+import type { SpeakerCheck, SurveyState } from './survey'
 
 /** Where the grille check is, or `manual` without live locating. */
 export type SpeakerPhase =
@@ -55,11 +55,9 @@ export function silentTitle(held: readonly [boolean, boolean]): string {
   return 'No clicks heard'
 }
 
-/**
- * The reference speakers one live phase confirms for the survey draft: only
- * a clean grille (both holds in, not swapped) counts. The footer's Continue
- * rule reads these from the draft.
- */
-export function confirmedAnchors(phase: SpeakerPhase): string[] {
-  return phase === 'bothFound' ? ['left', 'right'] : []
+/** What one phase means for the survey draft, or null while the clicks start. */
+export function speakerCheck(phase: SpeakerPhase): SpeakerCheck | null {
+  if (phase === 'starting') return null
+  if (phase === 'bothFound') return 'found'
+  return phase === 'manual' || phase === 'failed' ? 'skipped' : 'pending'
 }

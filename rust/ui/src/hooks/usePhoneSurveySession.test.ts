@@ -8,7 +8,13 @@ import {
   createMockSurveyEngine,
 } from '@/lib/mock'
 import { liveLocating, wiredMic } from '@/lib/remoteView'
-import { continueHint, createDraft, replacedDeviceHold, STEP_INDEX } from '@/lib/survey'
+import {
+  continueHint,
+  createDraft,
+  replacedDeviceHold,
+  STEP_INDEX,
+  type SpeakerCheck,
+} from '@/lib/survey'
 import type { RemoteSurveyStatus } from '@/types'
 import { followPhone, usePhoneSurveySession } from './usePhoneSurveySession'
 
@@ -85,7 +91,7 @@ describe('followPhone', () => {
     const setup = { ...draft.setup, micSource: 'phone' as const }
     const engine = createMockSurveyEngine({
       persist: false,
-      initialDraft: { ...draft, setup, step: 'levels', anchors: ['left', 'right'] },
+      initialDraft: { ...draft, setup, step: 'levels', speakerCheck: 'found' },
     })
     engine.resumeSurvey()
     // The level was accepted before the phone gave its id.
@@ -167,6 +173,15 @@ describe('followPhone', () => {
     const noInput = { ...wired, draft: { ...wired.draft, setup: { ...setup, inputUid: '' } } }
     expect(liveLocating(noInput, true)).toBe(false)
     expect(wiredMic(noInput)).toBeNull()
+
+    // Gone on without a located speaker, the clicks would play for nothing.
+    const measuring = (speakerCheck: SpeakerCheck) => ({
+      ...wired,
+      stepIndex: STEP_INDEX.measure,
+      draft: { ...wired.draft, speakerCheck },
+    })
+    expect(liveLocating(measuring('found'), true)).toBe(true)
+    expect(liveLocating(measuring('skipped'), true)).toBe(false)
   })
 
   it('reports a phone that drops in the browser mock', async () => {

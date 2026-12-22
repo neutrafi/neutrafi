@@ -1,16 +1,13 @@
-import { Details, FieldLabel, KV, Panel, type StepProps } from './shared'
+import { KV, Panel, type StepProps } from './shared'
 import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Check, Loader2, RefreshCw, Speaker, Volume2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
-import { Input } from '@/components/ui/input'
 import { useLiveTracking } from '@/hooks/useLiveTracking'
-import { ANCHOR_SPEAKERS } from '@/lib/survey'
 import {
-  confirmedAnchors,
   notStartedReason,
   stoppedReason,
   silentTitle,
+  speakerCheck,
   speakerPhase,
   type SpeakerPhase,
 } from '@/lib/speakerCheck'
@@ -143,26 +140,14 @@ function SpeakerArt({
   )
 }
 
-const DISTANCE_KEYS = ['left', 'right', 'height'] as const
-
-function distanceValid(value: string): boolean {
-  const trimmed = value.trim()
-  if (trimmed === '') return false
-  const numeric = Number(trimmed)
-  return Number.isFinite(numeric) && numeric >= 0.3 && numeric <= 10
-}
+/** What going on without locating costs, said wherever that is possible. */
+const GO_ON =
+  'You can also continue without it. The Measure step then does not show where the microphone is.'
 
 export function SpeakersStep({ state, engine }: StepProps) {
   const tracking = useLiveTracking()
   const phase: SpeakerPhase = speakerPhase(tracking)
   const grille = tracking?.grille ?? null
-  const anchors = state.draft.anchors
-  const [manualFound, setManualFound] = useState<[boolean, boolean]>([false, false])
-  const [distances, setDistances] = useState({ left: '', right: '', height: '' })
-  const distancesValid = DISTANCE_KEYS.every((key) => distanceValid(distances[key]))
-  const distanceInvalid = DISTANCE_KEYS.some(
-    (key) => distances[key].trim() !== '' && !distanceValid(distances[key]),
-  )
 
   // A live attempt starts afresh every time locating (re)starts. The holds
   // already requested stay remembered for the attempt.
@@ -202,26 +187,25 @@ export function SpeakersStep({ state, engine }: StepProps) {
     }
   })
 
-  // The confirmed speakers live in the draft so the footer's Continue rule
-  // sees them: only a clean grille confirms both (positions guide only).
+  // The result lives in the draft, where the footer's Continue rule reads it.
+  const check = speakerCheck(phase)
+  const saved = state.draft.speakerCheck
   useEffect(() => {
-    if (phase === 'manual' || phase === 'starting') return
-    const target = confirmedAnchors(phase)
-    for (const id of ['left', 'right', 'centre', 'sub']) {
-      if (target.includes(id) !== anchors.includes(id)) engine.toggleAnchor(id)
-    }
-  }, [phase, anchors, engine])
+    if (check && check !== saved) engine.setSpeakerCheck(check)
+  }, [check, saved, engine])
 
+  // After a failed check only a hold that completed alone counts as heard.
   const held: [boolean, boolean] =
-    phase === 'manual'
-      ? manualFound
+    phase === 'failed'
+      ? heldLog[0] === heldLog[1]
+        ? [false, false]
+        : heldLog
       : [
           Boolean(tracking?.held[0]) || Boolean(grille),
           Boolean(tracking?.held[1]) || Boolean(grille),
         ]
   const foundCount = (held[0] ? 1 : 0) + (held[1] ? 1 : 0)
-  const listening =
-    phase === 'left' || phase === 'failed' ? 'left' : phase === 'leftFound' ? 'right' : null
+  const listening = phase === 'left' ? 'left' : phase === 'leftFound' ? 'right' : null
   const active = phase === 'bothFound' || phase === 'swapped' ? null : (listening ?? 'left')
   const done = phase === 'bothFound'
   const spacing = grille ? `${grille.spacingM.toFixed(2)} m` : '—'
@@ -285,7 +269,7 @@ export function SpeakersStep({ state, engine }: StepProps) {
             <div className="min-w-0 flex-1">
               <p className="text-[13px] font-semibold leading-5">{silentTitle(heldLog)}</p>
               <p className="mt-0.5 text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
-                Check that it is on and connected, then try again.
+                Check that it is on and connected, then try again. {GO_ON}
               </p>
               <div className="mt-2.5 flex flex-wrap gap-2">
                 <Button size="sm" onClick={restart}>
@@ -306,34 +290,13 @@ export function SpeakersStep({ state, engine }: StepProps) {
                 Locating is not running, so no clicks play
               </p>
               <p className="mt-0.5 text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
-                {stopped ?? notStartedReason(state)} To go on without it, enter the speaker
-                distances and mark each speaker yourself.
+                {stopped ?? notStartedReason(state)} {GO_ON}
               </p>
-              <div className="mt-2.5 flex flex-wrap gap-2">
-                {stopped && (
-                  <Button size="sm" onClick={restart}>
-                    Try again
-                  </Button>
-                )}
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={!distancesValid}
-                  title={distancesValid ? undefined : 'Enter the speaker distances first.'}
-                  onClick={() => setManualFound(([, right]) => [true, right])}
-                >
-                  Left found
+              {stopped && (
+                <Button size="sm" className="mt-2.5" onClick={restart}>
+                  Try again
                 </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={!distancesValid}
-                  title={distancesValid ? undefined : 'Enter the speaker distances first.'}
-                  onClick={() => setManualFound(([left]) => [left, true])}
-                >
-                  Right found
-                </Button>
-              </div>
+              )}
             </div>
           </div>
         ) : (
@@ -363,93 +326,6 @@ export function SpeakersStep({ state, engine }: StepProps) {
             <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
             {tracking.error}
           </p>
-        )}
-
-        {phase === 'manual' && (
-          <Details summary="Enter speaker distances" testId="speaker-distances">
-            <p className="text-[12px] font-medium">Which speakers can play a locating chirp?</p>
-            <div
-              className="mt-2 grid gap-2 sm:grid-cols-2"
-              role="group"
-              aria-label="Reference speakers"
-            >
-              {ANCHOR_SPEAKERS.map((speaker) => {
-                const enabled = anchors.includes(speaker.id)
-                const id = `anchor-${speaker.id}`
-                return (
-                  <label
-                    key={speaker.id}
-                    htmlFor={id}
-                    data-selected={enabled}
-                    className="nf-tile flex cursor-pointer items-center gap-2.5 !rounded-[14px] px-3.5 py-2.5 text-[12px]"
-                  >
-                    <Checkbox
-                      id={id}
-                      checked={enabled}
-                      onCheckedChange={() => engine.toggleAnchor(speaker.id)}
-                    />
-                    {speaker.label}
-                  </label>
-                )
-              })}
-            </div>
-            <p className="mt-3 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
-              {anchors.length < 2
-                ? 'At least two reference points are needed.'
-                : anchors.length === 2
-                  ? '2 points → left/right only. With two speakers, Neutrafi won’t claim height.'
-                  : '3+ points enable 3-D locating. A missing sub is allowed.'}
-            </p>
-            <div className="mt-3 grid grid-cols-3 gap-2">
-              {[
-                ['left', 'Distance L'],
-                ['right', 'Distance R'],
-                ['height', 'Mic height'],
-              ].map(([key, label]) => (
-                <div key={key}>
-                  <FieldLabel htmlFor={`geometry-${key}`}>{label}</FieldLabel>
-                  <div className="mt-1 flex items-center gap-1">
-                    <Input
-                      id={`geometry-${key}`}
-                      inputMode="decimal"
-                      value={distances[key as keyof typeof distances]}
-                      onChange={(event) =>
-                        setDistances((current) => ({ ...current, [key]: event.target.value }))
-                      }
-                      className="h-8 font-mono text-[11px]"
-                    />
-                    <span className="font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
-                      m
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-            <p className="mt-3 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
-              Entering distances switches to manual locating. Distances are validated 0.3–10 m;
-              inconsistent geometry warns but does not block.
-            </p>
-            {!distancesValid && (
-              <p
-                role="status"
-                data-testid="speaker-distance-note"
-                className="mt-1 text-[11px] leading-4 text-[var(--nf-color-feedback-warning)]"
-              >
-                {distanceInvalid
-                  ? 'Distances must be between 0.3 and 10 m.'
-                  : 'Enter the left, right and mic height distances to answer the speaker check.'}
-              </p>
-            )}
-            <p className="mt-2 nf-well px-2.5 py-2 font-mono text-[11px] text-[var(--nf-color-text-secondary)]">
-              Tracking · {anchors.length >= 3 ? '3-D' : '2-D'}
-            </p>
-            {state.error && (
-              <p className="mt-2 flex items-start gap-1.5 text-[11px] leading-4 text-[var(--nf-color-feedback-warning)]">
-                <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
-                {state.error}
-              </p>
-            )}
-          </Details>
         )}
       </Panel>
 
@@ -486,7 +362,13 @@ export function SpeakersStep({ state, engine }: StepProps) {
                 ) : isListening ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
                 ) : null}
-                {isFound ? 'Found' : isListening ? 'Listening…' : 'Waiting'}
+                {isFound
+                  ? 'Found'
+                  : isListening
+                    ? 'Listening…'
+                    : check === 'skipped'
+                      ? 'Not found'
+                      : 'Waiting'}
               </span>
             </div>
           )
