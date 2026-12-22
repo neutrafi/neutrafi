@@ -55,7 +55,7 @@ fn every_shortcut_command_maps_to_its_action() {
     let cases: [(&str, Action); 22] = [
         ("output next", OutputNext),
         ("output previous", OutputPrevious),
-        ("output switch-ab", OutputSwitchAb),
+        ("output switch-pair", OutputSwitchPair),
         (
             "output set 'Desk Speakers'",
             OutputSet {

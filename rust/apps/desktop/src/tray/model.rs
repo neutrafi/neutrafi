@@ -15,7 +15,7 @@ pub mod ids {
     pub const SWITCH: &str = "switch";
     pub const PROCESSING: &str = "processing";
     pub const BYPASS: &str = "bypass";
-    pub const AB: &str = "ab";
+    pub const COMPARE_PAIR: &str = "compare_pair";
     pub const SETTINGS: &str = "settings";
     pub const QUIT: &str = "quit";
     pub const VOLUME_KEYS: &str = "volume_keys";
@@ -68,8 +68,8 @@ pub struct TrayState {
     pub processing: bool,
     /// Live processing exists on this platform (macOS and Linux).
     pub processing_supported: bool,
-    /// Name of the route the A/B switch would move to, when a pair is set.
-    pub ab_target: Option<String>,
+    /// Name of the route the compare pair would switch to, when both are set.
+    pub compare_target: Option<String>,
     /// Whether the volume keys go through Neutrafi; `None` where key capture
     /// is unsupported (Linux).
     pub volume_keys: Option<bool>,
@@ -325,7 +325,7 @@ pub fn menu_entries(state: &TrayState) -> Vec<Entry> {
         &format!("Turn {SWITCH_NAME} {turn}"),
         true,
     ));
-    // A/B listening only means something while Neutrafi is on (HOM-11).
+    // Comparing only means something while Neutrafi is on (HOM-11).
     let bypass_label = if state.enabled {
         "Bypass (latched)".to_string()
     } else {
@@ -338,8 +338,12 @@ pub fn menu_entries(state: &TrayState) -> Vec<Entry> {
         state.enabled,
     ));
     // OUT-19: only shown once the user paired two routes in Outputs.
-    if let Some(target) = &state.ab_target {
-        entries.push(item(ids::AB, &format!("A/B: switch to {target}"), true));
+    if let Some(target) = &state.compare_target {
+        entries.push(item(
+            ids::COMPARE_PAIR,
+            &format!("Compare: switch to {target}"),
+            true,
+        ));
     }
     if let Some(enabled) = state.volume_keys {
         entries.push(check(ids::VOLUME_KEYS, "Volume keys", enabled, true));
@@ -366,7 +370,7 @@ pub enum Action<'a> {
     Switch,
     Processing,
     Bypass,
-    SwitchAb,
+    SwitchPair,
     VolumeKeys,
     AllowVolumeKeys,
     Settings,
@@ -390,7 +394,7 @@ pub fn parse_action(id: &str) -> Option<Action<'_>> {
         ids::SWITCH => Action::Switch,
         ids::PROCESSING => Action::Processing,
         ids::BYPASS => Action::Bypass,
-        ids::AB => Action::SwitchAb,
+        ids::COMPARE_PAIR => Action::SwitchPair,
         ids::VOLUME_KEYS => Action::VolumeKeys,
         ids::VOLUME_KEYS_ALLOW => Action::AllowVolumeKeys,
         ids::SETTINGS => Action::Settings,

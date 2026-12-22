@@ -114,13 +114,17 @@ pub(super) fn on_menu(app: &AppHandle, id: &str) {
                     .map_err(|error| error.message)
             });
         }
-        Action::SwitchAb => {
-            output_change(app.clone(), "Couldn't switch A/B.", |app| async move {
-                device_commands::outputs_switch_ab(app.clone())
-                    .await
-                    .map(|_| ())
-                    .map_err(|error| error.message)
-            });
+        Action::SwitchPair => {
+            output_change(
+                app.clone(),
+                "Couldn't switch the compare pair.",
+                |app| async move {
+                    device_commands::outputs_switch_pair(app.clone())
+                        .await
+                        .map(|_| ())
+                        .map_err(|error| error.message)
+                },
+            );
         }
         Action::Mute => toggle_mute(app),
         Action::VolumeKeys => {

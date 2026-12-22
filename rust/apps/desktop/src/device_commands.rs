@@ -132,18 +132,18 @@ use group_engine::stop_group_engine;
 pub(crate) use group_engine::stop_group_on_exit;
 pub use groups::__cmd__outputs_create_group;
 pub use groups::__cmd__outputs_delete_group;
-pub use groups::__cmd__outputs_set_ab_pair;
+pub use groups::__cmd__outputs_set_compare_pair;
 pub use groups::__cmd__outputs_set_group_destination_muted;
 pub use groups::__cmd__outputs_set_group_destination_trim;
 pub use groups::__cmd__outputs_set_group_playing;
-pub use groups::__cmd__outputs_switch_ab;
+pub use groups::__cmd__outputs_switch_pair;
 pub use groups::__tauri_command_name_outputs_create_group;
 pub use groups::__tauri_command_name_outputs_delete_group;
-pub use groups::__tauri_command_name_outputs_set_ab_pair;
+pub use groups::__tauri_command_name_outputs_set_compare_pair;
 pub use groups::__tauri_command_name_outputs_set_group_destination_muted;
 pub use groups::__tauri_command_name_outputs_set_group_destination_trim;
 pub use groups::__tauri_command_name_outputs_set_group_playing;
-pub use groups::__tauri_command_name_outputs_switch_ab;
+pub use groups::__tauri_command_name_outputs_switch_pair;
 #[cfg(test)]
 use groups::delete_group;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -154,14 +154,14 @@ use groups::group_targets;
 #[cfg(test)]
 use groups::group_trim;
 #[cfg(test)]
-use groups::normalize_ab_pair;
+use groups::normalize_compare_pair;
 pub use groups::outputs_create_group;
 pub use groups::outputs_delete_group;
-pub use groups::outputs_set_ab_pair;
+pub use groups::outputs_set_compare_pair;
 pub use groups::outputs_set_group_destination_muted;
 pub use groups::outputs_set_group_destination_trim;
 pub use groups::outputs_set_group_playing;
-pub use groups::outputs_switch_ab;
+pub use groups::outputs_switch_pair;
 #[cfg(test)]
 use groups::resolve_group;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]

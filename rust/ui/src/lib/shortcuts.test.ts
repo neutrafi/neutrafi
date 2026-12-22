@@ -21,12 +21,12 @@ describe('shortcut commands', () => {
     }
   })
 
-  it('writes the A/B switch as its command line command', () => {
+  it('writes the compare pair switch as its command line command', () => {
     expect(SHORTCUT_CHOICES).toContainEqual({
-      value: 'output.switch_ab',
-      label: 'Switch A/B output',
+      value: 'output.switch_pair',
+      label: 'Switch compare pair',
     })
-    expect(buildShortcutCommand('output.switch_ab')).toBe('output switch-ab')
+    expect(buildShortcutCommand('output.switch_pair')).toBe('output switch-pair')
   })
 })
 

@@ -97,7 +97,7 @@ pub struct OutputsState {
     pub(super) groups: Vec<UiGroup>,
     pub(super) active_output_id: Option<String>,
     pub(super) active_route_id: Option<String>,
-    pub(super) ab_pair: Vec<String>,
+    pub(super) compare_pair: Vec<String>,
     pub(super) follow_system_output: bool,
     pub(super) fallback: String,
     pub(super) priority: Vec<crate::config::PriorityOutput>,

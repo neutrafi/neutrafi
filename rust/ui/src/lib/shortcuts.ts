@@ -5,7 +5,7 @@ export type ShortcutChoice =
   | 'output.next'
   | 'output.previous'
   | 'output.set'
-  | 'output.switch_ab'
+  | 'output.switch_pair'
   | 'volume.up'
   | 'volume.down'
   | 'mute.toggle'
@@ -26,7 +26,7 @@ export const SHORTCUT_CHOICES: ReadonlyArray<ShortcutChoiceOption> = [
   { value: 'output.next', label: 'Next output' },
   { value: 'output.previous', label: 'Previous output' },
   { value: 'output.set', label: 'Switch to output…', target: 'outputs' },
-  { value: 'output.switch_ab', label: 'Switch A/B output' },
+  { value: 'output.switch_pair', label: 'Switch compare pair' },
   { value: 'volume.up', label: 'Volume up' },
   { value: 'volume.down', label: 'Volume down' },
   { value: 'mute.toggle', label: 'Mute on or off' },
@@ -72,8 +72,8 @@ export function buildShortcutCommand(choice: ShortcutChoice, target = ''): strin
       return 'output previous'
     case 'output.set':
       return `output set ${shellQuote(target)}`
-    case 'output.switch_ab':
-      return 'output switch-ab'
+    case 'output.switch_pair':
+      return 'output switch-pair'
     case 'volume.up':
       return 'volume up'
     case 'volume.down':
@@ -148,7 +148,7 @@ function parseShortcutCommand(command: string): ParsedShortcutCommand | null {
     const key = `${words[0]} ${words[1]}`
     if (key === 'output next') return { choice: 'output.next' }
     if (key === 'output previous') return { choice: 'output.previous' }
-    if (key === 'output switch-ab') return { choice: 'output.switch_ab' }
+    if (key === 'output switch-pair') return { choice: 'output.switch_pair' }
     if (key === 'volume up') return { choice: 'volume.up' }
     if (key === 'volume down') return { choice: 'volume.down' }
     if (key === 'mute toggle') return { choice: 'mute.toggle' }
@@ -181,8 +181,8 @@ export function describeShortcut(command: string, targets: ShortcutTargets): str
       return 'Previous output'
     case 'output.set':
       return `Switch to output ${resolveTarget(targets, 'outputs', parsed.target ?? '')}`
-    case 'output.switch_ab':
-      return 'Switch A/B output'
+    case 'output.switch_pair':
+      return 'Switch compare pair'
     case 'volume.up':
       return 'Volume up'
     case 'volume.down':

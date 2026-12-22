@@ -28,8 +28,8 @@ pub enum Action {
     OutputNext,
     #[serde(rename = "output.previous")]
     OutputPrevious,
-    #[serde(rename = "output.switch_ab")]
-    OutputSwitchAb,
+    #[serde(rename = "output.switch_pair")]
+    OutputSwitchPair,
     #[serde(rename = "volume.set")]
     VolumeSet { percent: u8 },
     #[serde(rename = "volume.up")]
@@ -72,7 +72,7 @@ impl Action {
             Self::OutputSet { .. } => "output.set",
             Self::OutputNext => "output.next",
             Self::OutputPrevious => "output.previous",
-            Self::OutputSwitchAb => "output.switch_ab",
+            Self::OutputSwitchPair => "output.switch_pair",
             Self::VolumeSet { .. } => "volume.set",
             Self::VolumeUp { .. } => "volume.up",
             Self::VolumeDown { .. } => "volume.down",
@@ -145,7 +145,7 @@ impl Action {
             }
             Self::OutputNext
             | Self::OutputPrevious
-            | Self::OutputSwitchAb
+            | Self::OutputSwitchPair
             | Self::MuteOn
             | Self::MuteOff
             | Self::MuteToggle
@@ -494,7 +494,7 @@ async fn output_action(app: &AppHandle, kind: OutputAction) -> Result<Value, Com
         }
         OutputAction::Next => device_commands::step_output(app.clone(), true).await?,
         OutputAction::Previous => device_commands::step_output(app.clone(), false).await?,
-        OutputAction::SwitchAb => device_commands::outputs_switch_ab(app.clone()).await?,
+        OutputAction::SwitchPair => device_commands::outputs_switch_pair(app.clone()).await?,
     };
     notify_output_changed(app);
     Ok(output_result(&state))
@@ -504,7 +504,7 @@ enum OutputAction {
     Set(String),
     Next,
     Previous,
-    SwitchAb,
+    SwitchPair,
 }
 
 async fn activate_profile_action(app: &AppHandle, target: String) -> Result<Value, CommandError> {
@@ -533,7 +533,7 @@ pub async fn execute_action(app: &AppHandle, action: Action) -> Result<Value, Co
         Action::OutputSet { target } => output_action(app, OutputAction::Set(target)).await,
         Action::OutputNext => output_action(app, OutputAction::Next).await,
         Action::OutputPrevious => output_action(app, OutputAction::Previous).await,
-        Action::OutputSwitchAb => output_action(app, OutputAction::SwitchAb).await,
+        Action::OutputSwitchPair => output_action(app, OutputAction::SwitchPair).await,
         Action::VolumeSet { percent } => {
             let change = volume_control::apply_set_level(app, f32::from(percent) / 100.0)?;
             crate::osd::poke();

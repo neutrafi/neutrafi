@@ -224,7 +224,7 @@ export async function deleteRoute(id: string): Promise<OutputsState> {
   }
   findRoute(state, id)
   state.routes = state.routes.filter((entry) => entry.id !== id)
-  state.abPair = state.abPair.filter((entry) => entry !== id)
+  state.comparePair = state.comparePair.filter((entry) => entry !== id)
   if (state.activeRouteId === id) {
     // The sound stays on its device: the next route of it, or none for channels 1-2.
     state.activeRouteId = routeOfOutput(state, state.activeOutputId ?? '')?.id ?? null

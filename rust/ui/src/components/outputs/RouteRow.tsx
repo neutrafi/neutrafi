@@ -2,7 +2,7 @@ import { AlertTriangle, Pencil } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/StatusBadge'
 import {
-  abTag,
+  pairTag,
   formatBalance,
   formatTrimDb,
   routeModeLabel,
@@ -14,7 +14,7 @@ export function RouteRow({
   route,
   deviceName,
   active,
-  abPair,
+  comparePair,
   onUse,
   onEdit,
   onRebind,
@@ -22,12 +22,12 @@ export function RouteRow({
   route: OutputRoute
   deviceName: string
   active: boolean
-  abPair: string[]
+  comparePair: string[]
   onUse: () => void
   onEdit: () => void
   onRebind: () => void
 }) {
-  const tag = abTag(route.id, abPair)
+  const tag = pairTag(route.id, comparePair)
   const unavailable = route.unavailable === true
   return (
     <li

@@ -13,7 +13,7 @@ pub(super) struct OutputsView {
     pub(super) routes: Vec<RouteView>,
     pub(super) active_output_id: Option<String>,
     pub(super) active_route_id: Option<String>,
-    pub(super) ab_pair: Vec<String>,
+    pub(super) compare_pair: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -140,15 +140,15 @@ pub(super) fn apply_outputs(state: &mut TrayState, view: OutputsView) {
         })
         .collect();
     state.active_output = view.active_output_id.clone();
-    // Same choice as `outputs_switch_ab`: from the first route go to the
+    // Same choice as `outputs_switch_pair`: from the first route go to the
     // second, from anything else go to the first.
-    if let [first, second] = view.ab_pair.as_slice() {
+    if let [first, second] = view.compare_pair.as_slice() {
         let target = if view.active_route_id.as_ref() == Some(first) {
             second
         } else {
             first
         };
-        state.ab_target = view
+        state.compare_target = view
             .routes
             .iter()
             .find(|route| &route.id == target)

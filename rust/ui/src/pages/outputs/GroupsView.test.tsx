@@ -68,7 +68,7 @@ function state(): OutputsState {
     ],
     activeOutputId: 'dev-a',
     activeRouteId: 'route-a',
-    abPair: [],
+    comparePair: [],
     followSystemOutput: true,
     fallback: 'system',
     priority: [],

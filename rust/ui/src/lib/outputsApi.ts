@@ -124,7 +124,7 @@ export interface OutputsState {
   groups: OutputGroup[]
   activeOutputId: string | null
   activeRouteId: string | null
-  abPair: string[]
+  comparePair: string[]
   followSystemOutput: boolean
   fallback: FallbackPolicy
   priority: PriorityOutput[]
@@ -221,12 +221,12 @@ export async function deleteRoute(id: string): Promise<OutputsState> {
   return call<OutputsState>('outputs_delete_route', { id })
 }
 
-export async function setAbPair(ids: string[]): Promise<OutputsState> {
-  return call<OutputsState>('outputs_set_ab_pair', { ids })
+export async function setComparePair(ids: string[]): Promise<OutputsState> {
+  return call<OutputsState>('outputs_set_compare_pair', { ids })
 }
 
-export async function switchAb(): Promise<OutputsState> {
-  return call<OutputsState>('outputs_switch_ab')
+export async function switchPair(): Promise<OutputsState> {
+  return call<OutputsState>('outputs_switch_pair')
 }
 
 export async function setGroupDestinationMuted(
@@ -343,7 +343,7 @@ export function routeInUse(state: OutputsState): OutputRoute | null {
   )
 }
 
-export function abTag(routeId: string, pair: string[]): 'A' | 'B' | null {
+export function pairTag(routeId: string, pair: string[]): 'A' | 'B' | null {
   if (pair[0] === routeId) return 'A'
   if (pair[1] === routeId) return 'B'
   return null

@@ -4,26 +4,26 @@ import { clone, ensureStore } from './outputsState'
 import { OutputsApiError, findRoute, newId, outputDevice, takeRoute } from './outputsRoutes'
 import { playOn } from './sounds'
 
-export async function setAbPair(ids: string[]): Promise<OutputsState> {
+export async function setComparePair(ids: string[]): Promise<OutputsState> {
   const state = ensureStore()
   const unique = [...new Set(ids)]
   if (unique.length > 2) {
-    throw new OutputsApiError('outputs.ab_pair_size', 'Select at most two routes.')
+    throw new OutputsApiError('outputs.compare_pair_size', 'Select at most two routes.')
   }
   for (const id of unique) findRoute(state, id)
-  state.abPair = unique
+  state.comparePair = unique
   return clone(state)
 }
 
-export async function switchAb(): Promise<OutputsState> {
+export async function switchPair(): Promise<OutputsState> {
   const state = ensureStore()
-  if (state.abPair.length !== 2) {
+  if (state.comparePair.length !== 2) {
     throw new OutputsApiError(
-      'outputs.ab_pair_size',
+      'outputs.compare_pair_size',
       'Select exactly two routes to enable Compare.',
     )
   }
-  const [a, b] = state.abPair
+  const [a, b] = state.comparePair
   const targetId = state.activeRouteId === a ? b : a
   takeRoute(state, findRoute(state, targetId))
   return clone(state)

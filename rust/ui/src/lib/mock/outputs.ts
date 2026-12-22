@@ -25,11 +25,11 @@ import {
 import {
   createGroup,
   deleteGroup,
-  setAbPair,
+  setComparePair,
   setGroupDestinationMuted,
   setGroupDestinationTrim,
   setGroupPlaying,
-  switchAb,
+  switchPair,
 } from './outputsGroups'
 import { getOutputsState, setDeviceMute, setDeviceVolume } from './outputsState'
 
@@ -181,7 +181,7 @@ export function seed(platform: Platform, scenario: OutputsScenario): OutputsStat
     groups: [],
     activeOutputId: null,
     activeRouteId: null,
-    abPair: ['route-main', 'route-near'],
+    comparePair: ['route-main', 'route-near'],
     followSystemOutput: true,
     fallback: 'system',
     priority: [],
@@ -212,7 +212,7 @@ export function seed(platform: Platform, scenario: OutputsScenario): OutputsStat
       groups: [],
       activeOutputId: 'out-builtin',
       activeRouteId: 'route-main',
-      abPair: ['route-main', 'route-near'],
+      comparePair: ['route-main', 'route-near'],
     }
   }
 
@@ -248,8 +248,8 @@ export const outputsCommands: Record<string, (args: Record<string, unknown>) => 
   outputs_set_active_route: (args) => setActiveRoute(String(args.id)),
   outputs_save_route: (args) => saveRoute(args.draft as RouteDraft),
   outputs_delete_route: (args) => deleteRoute(String(args.id)),
-  outputs_set_ab_pair: (args) => setAbPair(args.ids as string[]),
-  outputs_switch_ab: () => switchAb(),
+  outputs_set_compare_pair: (args) => setComparePair(args.ids as string[]),
+  outputs_switch_pair: () => switchPair(),
   outputs_set_group_destination_muted: (args) =>
     setGroupDestinationMuted(String(args.groupId), String(args.routeId), Boolean(args.muted)),
   outputs_set_group_destination_trim: (args) =>

@@ -135,7 +135,7 @@ pub(super) fn remove_route(settings: &mut DeviceSettings, id: &str) -> Result<()
         ));
     }
     settings.routes.retain(|route| route.id != id);
-    settings.ab_pair.retain(|route| route != id);
+    settings.compare_pair.retain(|route| route != id);
     for group in &mut settings.groups {
         group
             .destinations

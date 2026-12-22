@@ -160,7 +160,7 @@ pub(super) fn build_outputs_state(
         groups: ui_groups,
         active_output_id: default_output,
         active_route_id: settings.active_route_id.clone(),
-        ab_pair: settings.ab_pair.clone(),
+        compare_pair: settings.compare_pair.clone(),
         follow_system_output: outputs_config.follow_system_output,
         fallback: outputs_config.fallback.as_str().to_string(),
         priority: outputs_config.priority.clone(),

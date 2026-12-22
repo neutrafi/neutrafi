@@ -1,5 +1,5 @@
 use super::*;
-use crate::device_commands::groups::other_of_ab_pair;
+use crate::device_commands::groups::other_of_compare_pair;
 
 #[test]
 fn group_targets_map_routes_to_device_channel_pairs() {
@@ -263,19 +263,19 @@ fn compare_pair_stores_zero_one_or_two_routes() {
         route("c", "dev-a", 5, 6),
     ];
     assert_eq!(
-        normalize_ab_pair(Vec::new(), &routes).unwrap(),
+        normalize_compare_pair(Vec::new(), &routes).unwrap(),
         Vec::<String>::new()
     );
     assert_eq!(
-        normalize_ab_pair(vec!["a".to_string(), "a".to_string()], &routes).unwrap(),
+        normalize_compare_pair(vec!["a".to_string(), "a".to_string()], &routes).unwrap(),
         vec!["a".to_string()]
     );
     assert_eq!(
-        normalize_ab_pair(vec!["b".to_string(), "a".to_string()], &routes).unwrap(),
+        normalize_compare_pair(vec!["b".to_string(), "a".to_string()], &routes).unwrap(),
         vec!["b".to_string(), "a".to_string()]
     );
     assert_eq!(
-        normalize_ab_pair(
+        normalize_compare_pair(
             vec!["a".to_string(), "b".to_string(), "c".to_string()],
             &routes
         )
@@ -284,7 +284,7 @@ fn compare_pair_stores_zero_one_or_two_routes() {
         "Select at most two routes."
     );
     assert_eq!(
-        normalize_ab_pair(vec!["gone".to_string()], &routes)
+        normalize_compare_pair(vec!["gone".to_string()], &routes)
             .unwrap_err()
             .code,
         "outputs.route_not_found"
@@ -296,15 +296,15 @@ fn the_ab_switch_goes_to_the_other_route_and_needs_two() {
     let mut settings = DeviceSettings::default();
     let refusal = "Select exactly two routes to enable Compare.";
     for pair in [&[][..], &["a"][..]] {
-        settings.ab_pair = pair.iter().map(ToString::to_string).collect();
-        let error = other_of_ab_pair(&settings).unwrap_err();
+        settings.compare_pair = pair.iter().map(ToString::to_string).collect();
+        let error = other_of_compare_pair(&settings).unwrap_err();
         assert_eq!(
             (error.code.as_str(), error.message.as_str()),
-            ("outputs.ab_pair_size", refusal)
+            ("outputs.compare_pair_size", refusal)
         );
     }
 
-    settings.ab_pair = vec!["a".to_string(), "b".to_string()];
+    settings.compare_pair = vec!["a".to_string(), "b".to_string()];
     for (active, target) in [
         (Some("a"), "b"),
         (Some("b"), "a"),
@@ -312,6 +312,6 @@ fn the_ab_switch_goes_to_the_other_route_and_needs_two() {
         (None, "a"),
     ] {
         settings.active_route_id = active.map(str::to_string);
-        assert_eq!(other_of_ab_pair(&settings).unwrap(), target);
+        assert_eq!(other_of_compare_pair(&settings).unwrap(), target);
     }
 }

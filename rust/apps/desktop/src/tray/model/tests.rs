@@ -25,7 +25,7 @@ fn live_state() -> TrayState {
         switch_status: "On · Studio room".to_string(),
         processing: true,
         processing_supported: true,
-        ab_target: None,
+        compare_target: None,
         volume_keys: None,
         volume_keys_blocked: false,
         clipping: false,
@@ -228,12 +228,12 @@ fn processing_is_disabled_where_it_is_not_supported() {
 #[test]
 fn ab_item_appears_only_with_a_pair() {
     let mut state = live_state();
-    assert!(find(&menu_entries(&state), ids::AB).is_none());
-    state.ab_target = Some("Headphones".to_string());
+    assert!(find(&menu_entries(&state), ids::COMPARE_PAIR).is_none());
+    state.compare_target = Some("Headphones".to_string());
     let entries = menu_entries(&state);
     assert!(matches!(
-        find(&entries, ids::AB),
-        Some(Entry::Item { label, .. }) if label == "A/B: switch to Headphones"
+        find(&entries, ids::COMPARE_PAIR),
+        Some(Entry::Item { label, .. }) if label == "Compare: switch to Headphones"
     ));
 }
 
@@ -352,6 +352,6 @@ fn action_ids_round_trip() {
         Some(Action::Output("BuiltIn"))
     );
     assert_eq!(parse_action(ids::QUIT), Some(Action::Quit));
-    assert_eq!(parse_action(ids::AB), Some(Action::SwitchAb));
+    assert_eq!(parse_action(ids::COMPARE_PAIR), Some(Action::SwitchPair));
     assert_eq!(parse_action("nope"), None);
 }

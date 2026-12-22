@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Switch between the two Compare outputs with a shortcut (Settings › Shortcuts) or `neutrafi output switch-ab`.
+- Switch between the two routes of the Compare pair with a shortcut (Settings › Shortcuts), in the tray menu or with `neutrafi output switch-pair`.
 - The level check has Stop test. Leaving the survey stops its sound at once too, with a wired microphone and with the phone.
 - The first spot of each microphone plays every sweep twice, and the measurement is refused when the two differ, so noise suppression or automatic gain shows in a normal survey. The step says why this spot takes longer.
 - When another microphone takes over during a survey, Neutrafi asks for its own calibration file. Each spot is corrected with the file of the microphone that measured it.

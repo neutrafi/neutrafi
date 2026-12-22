@@ -1,10 +1,10 @@
-//! Output groups: A/B pairs, group destinations and the group commands.
+//! Output groups: the compare pair, group destinations and the group commands.
 
 #[allow(clippy::wildcard_imports)]
 use super::*;
 
 /// Store an empty, single or complete Compare pair. Switching still needs both.
-pub(super) fn normalize_ab_pair(
+pub(super) fn normalize_compare_pair(
     ids: Vec<String>,
     routes: &[StoredRoute],
 ) -> Result<Vec<String>, CommandError> {
@@ -16,7 +16,7 @@ pub(super) fn normalize_ab_pair(
     }
     if unique.len() > 2 {
         return Err(CommandError::new(
-            "outputs.ab_pair_size",
+            "outputs.compare_pair_size",
             "Select at most two routes.",
         ));
     }
@@ -32,12 +32,12 @@ pub(super) fn normalize_ab_pair(
 }
 
 #[tauri::command]
-pub async fn outputs_set_ab_pair(
+pub async fn outputs_set_compare_pair(
     app: AppHandle,
     ids: Vec<String>,
 ) -> Result<OutputsState, CommandError> {
     output_command(app, move |_, settings| {
-        settings.ab_pair = normalize_ab_pair(ids, &settings.routes)?;
+        settings.compare_pair = normalize_compare_pair(ids, &settings.routes)?;
         Ok(())
     })
     .await
@@ -45,10 +45,10 @@ pub async fn outputs_set_ab_pair(
 
 /// The route of the Compare pair that is not in use now, or the first one when
 /// neither is. The refusal has the words of the Switch button.
-pub(super) fn other_of_ab_pair(settings: &DeviceSettings) -> Result<String, CommandError> {
-    let [first, second] = settings.ab_pair.as_slice() else {
+pub(super) fn other_of_compare_pair(settings: &DeviceSettings) -> Result<String, CommandError> {
+    let [first, second] = settings.compare_pair.as_slice() else {
         return Err(CommandError::new(
-            "outputs.ab_pair_size",
+            "outputs.compare_pair_size",
             "Select exactly two routes to enable Compare.",
         ));
     };
@@ -57,10 +57,10 @@ pub(super) fn other_of_ab_pair(settings: &DeviceSettings) -> Result<String, Comm
 }
 
 #[tauri::command]
-pub async fn outputs_switch_ab(app: AppHandle) -> Result<OutputsState, CommandError> {
+pub async fn outputs_switch_pair(app: AppHandle) -> Result<OutputsState, CommandError> {
     let first = routes_first(&app);
     let state = output_command(app.clone(), move |service, settings| {
-        let target = other_of_ab_pair(settings)?;
+        let target = other_of_compare_pair(settings)?;
         apply_route_id(service, settings, &target, &first)
     })
     .await?;

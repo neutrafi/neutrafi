@@ -26,8 +26,8 @@ describe('RoutesView compare pair', () => {
 
   it('ignores the answer to the first of two quick clicks', async () => {
     const answers: Array<() => void> = []
-    const realSet = outputsApi.setAbPair
-    const setPair = vi.spyOn(outputsApi, 'setAbPair').mockImplementation(async (ids) => {
+    const realSet = outputsApi.setComparePair
+    const setPair = vi.spyOn(outputsApi, 'setComparePair').mockImplementation(async (ids) => {
       const saved = await realSet(ids)
       return new Promise<OutputsState>((resolve) => answers.push(() => resolve(saved)))
     })

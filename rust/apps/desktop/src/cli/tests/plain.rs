@@ -8,7 +8,7 @@ fn plain_action_change_picks_the_formatter_for_each_action_family() {
     for action in [
         Action::OutputNext,
         Action::OutputPrevious,
-        Action::OutputSwitchAb,
+        Action::OutputSwitchPair,
     ] {
         assert_eq!(
             plain_action_change(&action, &output).unwrap(),

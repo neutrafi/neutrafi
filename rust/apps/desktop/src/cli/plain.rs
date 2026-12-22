@@ -6,7 +6,7 @@ pub(super) fn plain_action_change(action: &Action, value: &Value) -> Result<Vec<
         Action::OutputSet { .. }
         | Action::OutputNext
         | Action::OutputPrevious
-        | Action::OutputSwitchAb => plain_output_change(value),
+        | Action::OutputSwitchPair => plain_output_change(value),
         Action::VolumeSet { .. } | Action::VolumeUp { .. } | Action::VolumeDown { .. } => {
             plain_volume_change(value)
         }

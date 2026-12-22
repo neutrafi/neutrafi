@@ -4,7 +4,7 @@ use super::*;
 fn settings_without_software_volume_load_at_unity() {
     // A state.json written before the field existed must keep its routes.
     let settings: DeviceSettings =
-        serde_json::from_str(r#"{"routes":[],"groups":[],"deviceProfiles":{},"activeRouteId":null,"abPair":[],"followSystemOutput":true,"fallback":"system","returnWhenReappears":false}"#)
+        serde_json::from_str(r#"{"routes":[],"groups":[],"deviceProfiles":{},"activeRouteId":null,"comparePair":[],"followSystemOutput":true,"fallback":"system","returnWhenReappears":false}"#)
             .expect("legacy settings");
     assert_eq!(settings.software_volume, 1.0);
 }

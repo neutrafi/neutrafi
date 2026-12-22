@@ -10,9 +10,9 @@ import { Checkbox } from '@/components/ui/checkbox'
 import {
   deleteRoute,
   saveRoute,
-  setAbPair,
+  setComparePair,
   setActiveRoute,
-  switchAb,
+  switchPair,
   type OutputRoute,
   type OutputsState,
   type RouteDraft,
@@ -34,7 +34,7 @@ export function RoutesView({
   const [editor, setEditor] = useState<{ route: OutputRoute | null } | null>(null)
   const [deleting, setDeleting] = useState<OutputRoute | null>(null)
   const [rebinding, setRebinding] = useState<OutputRoute | null>(null)
-  const [abNote, setAbNote] = useState<string | null>(null)
+  const [pairNote, setPairNote] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const latestPairWrite = useRef(0)
 
@@ -43,40 +43,40 @@ export function RoutesView({
       onState(await action())
       if (notice) onNotice(notice)
     } catch (error) {
-      setAbNote(messageOf(error))
+      setPairNote(messageOf(error))
     }
   }
 
   const togglePair = (routeId: string, checked: boolean) => {
     let next = checked
-      ? [...state.abPair.filter((entry) => entry !== routeId), routeId]
-      : state.abPair.filter((entry) => entry !== routeId)
+      ? [...state.comparePair.filter((entry) => entry !== routeId), routeId]
+      : state.comparePair.filter((entry) => entry !== routeId)
     let replaced: string | null = null
     if (next.length > 2) {
       replaced = next[0]
       next = next.slice(1)
     }
     if (next.length === 2) {
-      setAbNote(
+      setPairNote(
         replaced
           ? `${state.routes.find((entry) => entry.id === replaced)?.name ?? 'The oldest route'} was replaced in the pair.`
           : null,
       )
     } else {
-      setAbNote('Select exactly two routes to enable Compare.')
+      setPairNote('Select exactly two routes to enable Compare.')
     }
     const previous = state
-    onState({ ...state, abPair: next })
+    onState({ ...state, comparePair: next })
     // A quick second click must not be undone by the first one's answer.
     const write = ++latestPairWrite.current
-    void setAbPair(next).then(
+    void setComparePair(next).then(
       (saved) => {
         if (write === latestPairWrite.current) onState(saved)
       },
       (error: unknown) => {
         if (write !== latestPairWrite.current) return
         onState(previous)
-        setAbNote(messageOf(error))
+        setPairNote(messageOf(error))
       },
     )
   }
@@ -101,10 +101,10 @@ export function RoutesView({
         }
       : null
   const pairMissing = state.routes.some(
-    (route) => route.unavailable && state.abPair.includes(route.id),
+    (route) => route.unavailable && state.comparePair.includes(route.id),
   )
   const pairReason =
-    state.abPair.length !== 2
+    state.comparePair.length !== 2
       ? 'Select exactly two routes to enable Compare.'
       : pairMissing
         ? 'A route of the pair is unavailable.'
@@ -156,7 +156,7 @@ export function RoutesView({
               state.devices.find((device) => device.id === route.deviceId)?.name ?? 'Missing device'
             }
             active={route.id === state.activeRouteId}
-            abPair={state.abPair}
+            comparePair={state.comparePair}
             onUse={() =>
               void run(() => setActiveRoute(route.id), `${route.name} is now the active route.`)
             }
@@ -166,10 +166,10 @@ export function RoutesView({
         ))}
       </ul>
 
-      <section className="nf-card mt-4 p-5" aria-labelledby="ab-pair-title">
+      <section className="nf-card mt-4 p-5" aria-labelledby="compare-pair-title">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
-            <h2 id="ab-pair-title" className="text-[15px] font-semibold">
+            <h2 id="compare-pair-title" className="text-[15px] font-semibold">
               Compare pair
             </h2>
             <p className="nf-meta mt-0.5">
@@ -182,23 +182,23 @@ export function RoutesView({
             size="sm"
             disabled={pairReason !== undefined}
             title={pairReason}
-            onClick={() => void run(() => switchAb())}
+            onClick={() => void run(() => switchPair())}
           >
             Switch
           </Button>
         </div>
         <ul className="mt-3 grid gap-2 sm:grid-cols-2" aria-label="Compare pair candidates">
           {state.routes.map((route) => {
-            const id = `ab-${route.id}`
+            const id = `compare-${route.id}`
             return (
               <li
                 key={route.id}
                 className="nf-well flex min-h-10 items-center gap-2.5 px-3 py-2"
-                data-selected={state.abPair.includes(route.id)}
+                data-selected={state.comparePair.includes(route.id)}
               >
                 <Checkbox
                   id={id}
-                  checked={state.abPair.includes(route.id)}
+                  checked={state.comparePair.includes(route.id)}
                   onCheckedChange={(checked) => togglePair(route.id, checked === true)}
                 />
                 <label htmlFor={id} className="flex-1 text-[13px] font-medium">
@@ -213,10 +213,10 @@ export function RoutesView({
             )
           })}
         </ul>
-        {abNote && (
+        {pairNote && (
           <p role="status" className="nf-note mt-3" data-tone="warning">
             <AlertTriangle aria-hidden="true" />
-            {abNote}
+            {pairNote}
           </p>
         )}
       </section>

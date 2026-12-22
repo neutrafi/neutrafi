@@ -9,12 +9,12 @@ import {
   getOutputsState,
   saveRoute,
   selectOutput,
-  setAbPair,
+  setComparePair,
   setActiveRoute,
   setGroupDestinationMuted,
   setGroupDestinationTrim,
   setGroupPlaying,
-  switchAb,
+  switchPair,
 } from './outputsApi'
 
 beforeEach(() => {
@@ -76,7 +76,7 @@ describe('volume commands mock', () => {
 })
 
 describe('outputs mock', () => {
-  it('seeds devices, routes, A/B pair and the experimental group', async () => {
+  it('seeds devices, routes, compare pair and the experimental group', async () => {
     const state = await getOutputsState()
     expect(state.platform).toBe('mac')
     expect(state.devices.map((device) => device.name)).toEqual([
@@ -90,7 +90,7 @@ describe('outputs mock', () => {
       'Nearfields',
       'Cue Mix',
     ])
-    expect(state.abPair).toEqual(['route-main', 'route-near'])
+    expect(state.comparePair).toEqual(['route-main', 'route-near'])
     expect(state.groups[0]).toMatchObject({ name: 'Studio pair', playing: false })
   })
 
@@ -110,7 +110,7 @@ describe('outputs mock', () => {
     expect(await comeBack()).toBe('route-main')
     await setActiveRoute('route-cue')
     expect(await comeBack()).toBe('route-cue')
-    await switchAb()
+    await switchPair()
     expect(await comeBack()).toBe('route-main')
     await setActiveRoute('route-cue')
     expect((await deleteRoute('route-cue')).activeRouteId).toBe('route-main')
@@ -190,22 +190,22 @@ describe('outputs mock', () => {
     await expect(deleteRoute(state.routes[0].id)).rejects.toThrow('last route')
   })
 
-  it('switches the A/B pair and reports a disconnected member', async () => {
-    const switched = await switchAb()
+  it('switches the compare pair and reports a disconnected member', async () => {
+    const switched = await switchPair()
     expect(switched.activeRouteId).toBe('route-near')
 
-    const single = await setAbPair(['route-main'])
-    expect(single.abPair).toEqual(['route-main'])
-    await expect(switchAb()).rejects.toThrow('Select exactly two routes to enable Compare.')
-    const none = await setAbPair([])
-    expect(none.abPair).toEqual([])
-    await expect(setAbPair(['route-main', 'route-near', 'route-cue'])).rejects.toThrow(
+    const single = await setComparePair(['route-main'])
+    expect(single.comparePair).toEqual(['route-main'])
+    await expect(switchPair()).rejects.toThrow('Select exactly two routes to enable Compare.')
+    const none = await setComparePair([])
+    expect(none.comparePair).toEqual([])
+    await expect(setComparePair(['route-main', 'route-near', 'route-cue'])).rejects.toThrow(
       'Select at most two routes.',
     )
     await expect(setActiveRoute('route-cue')).resolves.toBeTruthy()
 
     resetOutputsMock('mac', 'missing')
-    await expect(switchAb()).rejects.toThrow('its device is not connected')
+    await expect(switchPair()).rejects.toThrow('its device is not connected')
   })
 
   it('mutates group destination mute and trim', async () => {
