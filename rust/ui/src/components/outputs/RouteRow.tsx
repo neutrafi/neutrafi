@@ -51,7 +51,7 @@ export function RouteRow({
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="truncate text-[14px] font-semibold leading-5">{route.name}</span>
             {tag && <span className="nf-tag">{tag}</span>}
-            {active && <StatusBadge label="In use" tone="live" />}
+            {active && !unavailable && <StatusBadge label="In use" tone="live" />}
             {unavailable && <StatusBadge label="Unavailable" tone="danger" />}
           </div>
           <p className="mt-0.5 text-[11.5px] leading-4 text-[var(--nf-color-text-tertiary)]">

@@ -90,4 +90,15 @@ describe('RoutesView compare pair', () => {
     expect(smaller).toContain('until the device has outputs 3–4 again.')
     expect(smaller).not.toContain('isn’t connected')
   })
+
+  it('does not call an unavailable route in use or the pair ready', async () => {
+    resetOutputsMock('mac', 'missing')
+    render(<OutputsPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Routes & Compare' }))
+    const row = await screen.findByTestId('route-row-route-main')
+    expect(row).toHaveTextContent('Unavailable')
+    expect(row).not.toHaveTextContent('In use')
+    expect(screen.getByText(/Main Monitors unavailable · Compare not ready/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Switch' })).toBeDisabled()
+  })
 })

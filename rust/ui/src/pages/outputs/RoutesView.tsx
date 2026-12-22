@@ -83,6 +83,15 @@ export function RoutesView({
 
   const nonStereo = state.routes.filter((route) => route.mode !== 'stereo')
   const active = state.routes.find((route) => route.id === state.activeRouteId) ?? null
+  const pairMissing = state.routes.some(
+    (route) => route.unavailable && state.abPair.includes(route.id),
+  )
+  const pairReason =
+    state.abPair.length !== 2
+      ? 'Select exactly two routes to enable Compare.'
+      : pairMissing
+        ? 'A route of the pair is unavailable.'
+        : undefined
 
   return (
     <div className="mt-5">
@@ -90,8 +99,9 @@ export function RoutesView({
         <div>
           <h2 className="text-[15px] font-semibold">Routes</h2>
           <p className="nf-meta mt-0.5">
-            {state.routes.length} routes · {active ? `${active.name} active` : 'none active'} ·
-            Compare {state.abPair.length === 2 ? 'ready' : 'incomplete'}
+            {state.routes.length} routes · {' '}
+            {active ? `${active.name} ${active.unavailable ? 'unavailable' : 'active'}` : 'none active'}{' '}
+            · Compare {pairReason ? 'not ready' : 'ready'}
           </p>
         </div>
         <Button
@@ -149,10 +159,8 @@ export function RoutesView({
           <Button
             type="button"
             size="sm"
-            disabled={state.abPair.length !== 2}
-            title={
-              state.abPair.length === 2 ? undefined : 'Select exactly two routes to enable Compare.'
-            }
+            disabled={pairReason !== undefined}
+            title={pairReason}
             onClick={() => void run(() => switchAb())}
           >
             Switch
