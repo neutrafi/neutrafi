@@ -377,3 +377,22 @@ fn reads_tell_the_chain_which_controls_the_device_owns() {
     // The saved software level itself is never touched.
     assert!(close(lock(&sw).software_volume(), 0.55));
 }
+
+#[test]
+fn quick_steps_from_several_threads_all_count() {
+    let backend = output(hardware(0.0), None);
+    let sw = software(1.0);
+    let together = std::sync::Barrier::new(4);
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                together.wait();
+                for _ in 0..20 {
+                    in_turn(|| step(&backend, &sw, FINE_STEP, false)).unwrap();
+                }
+            });
+        }
+    });
+    let level = backend.get_volume("out").unwrap().unwrap().level;
+    assert!((level - 0.80).abs() < 1e-3, "80 steps of 1% gave {level}");
+}

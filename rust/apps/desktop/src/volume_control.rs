@@ -413,16 +413,27 @@ fn finish_change(app: &AppHandle, change: VolumeChange) -> Result<VolumeChange, 
     Ok(change)
 }
 
+/// One change at a time. A step reads the level before it writes, so two quick
+/// key presses would both start from the same level and count as one; and the
+/// last change must also be the last one saved and broadcast.
+fn in_turn<T>(change: impl FnOnce() -> T) -> T {
+    static TURN: Mutex<()> = Mutex::new(());
+    let _turn = TURN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    change()
+}
+
 /// Step, persist a software level, broadcast. Blocking.
 pub fn apply_step(app: &AppHandle, delta: f32) -> Result<VolumeChange, CommandError> {
     let state = app.state::<AppState>();
-    let change = step(
-        crate::device_commands::service().backend(),
-        &state.correction,
-        delta,
-        volume_active_in(&state),
-    )?;
-    finish_change(app, change)
+    in_turn(|| {
+        let change = step(
+            crate::device_commands::service().backend(),
+            &state.correction,
+            delta,
+            volume_active_in(&state),
+        )?;
+        finish_change(app, change)
+    })
 }
 
 /// Set the active output's level (`0.0..=1.0`), persist a software level,
@@ -435,36 +446,42 @@ pub fn apply_set_level(app: &AppHandle, level: f32) -> Result<VolumeChange, Comm
         ));
     }
     let state = app.state::<AppState>();
-    let change = set_level(
-        crate::device_commands::service().backend(),
-        &state.correction,
-        level,
-        volume_active_in(&state),
-    )?;
-    finish_change(app, change)
+    in_turn(|| {
+        let change = set_level(
+            crate::device_commands::service().backend(),
+            &state.correction,
+            level,
+            volume_active_in(&state),
+        )?;
+        finish_change(app, change)
+    })
 }
 
 /// Toggle mute, broadcast. Blocking.
 pub fn apply_toggle_mute(app: &AppHandle) -> Result<VolumeChange, CommandError> {
     let state = app.state::<AppState>();
-    let change = toggle_mute(
-        crate::device_commands::service().backend(),
-        &state.correction,
-        volume_active_in(&state),
-    )?;
-    finish_change(app, change)
+    in_turn(|| {
+        let change = toggle_mute(
+            crate::device_commands::service().backend(),
+            &state.correction,
+            volume_active_in(&state),
+        )?;
+        finish_change(app, change)
+    })
 }
 
 /// Set mute on or off, broadcast. Blocking.
 pub fn apply_set_muted(app: &AppHandle, muted: bool) -> Result<VolumeChange, CommandError> {
     let state = app.state::<AppState>();
-    let change = set_muted(
-        crate::device_commands::service().backend(),
-        &state.correction,
-        muted,
-        volume_active_in(&state),
-    )?;
-    finish_change(app, change)
+    in_turn(|| {
+        let change = set_muted(
+            crate::device_commands::service().backend(),
+            &state.correction,
+            muted,
+            volume_active_in(&state),
+        )?;
+        finish_change(app, change)
+    })
 }
 
 async fn blocking<T: Send + 'static>(
