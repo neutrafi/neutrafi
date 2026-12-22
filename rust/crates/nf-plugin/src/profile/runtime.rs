@@ -11,7 +11,11 @@ pub(crate) const NO_PROFILE_HINT: &str = "Open Neutrafi to use its profiles.";
 pub struct ProfileRuntime {
     pub(super) selection: ProfileSelection,
     pub(super) status: ProfileStatus,
+    /// The profile that plays now, and the host rate its bank was built for.
     pub(super) last_good: Option<LoadedProfile>,
+    pub(super) last_good_rate: u32,
+    /// Whether the stored correction plays now instead of a profile.
+    pub(super) stored_plays: bool,
     pub(super) preview: CurvePreview,
     pub(super) revision: u64,
     pub(super) file_load_error: Option<String>,
@@ -27,6 +31,8 @@ impl ProfileRuntime {
             status: ProfileStatus::initial(selection.clone()),
             selection,
             last_good: None,
+            last_good_rate: 0,
+            stored_plays: false,
             preview: CurvePreview::flat(),
             revision: 0,
             file_load_error: None,
@@ -176,6 +182,8 @@ impl ProfileRuntime {
                     selected_target.as_ref(),
                     banks.applied_headroom().active_db,
                 );
+                self.last_good = None;
+                self.stored_plays = true;
                 Some(banks)
             }
             ProfileMode::FollowActiveDesktop | ProfileMode::Fixed => {
@@ -204,6 +212,39 @@ impl ProfileRuntime {
                                 loaded.systemwide_device_uid =
                                     pointer.systemwide_device_uid.clone();
                             }
+                        }
+                        self.status = self.base_status(ProfileRuntimeState::Loaded);
+                        self.status.profile_name = Some(loaded.name.clone());
+                        self.status.profile_id = Some(loaded.id.clone());
+                        self.status.designed_sample_rate = Some(loaded.designed_sample_rate);
+                        self.status.sample_rate_mismatch =
+                            loaded.designed_sample_rate != sample_rate;
+                        self.status.systemwide_correction = loaded.systemwide_correction;
+                        self.status.systemwide_device_uid = loaded.systemwide_device_uid.clone();
+                        self.status.detail = if loaded.notes.is_empty() {
+                            "Profile loaded".to_string()
+                        } else {
+                            loaded.notes.join("; ")
+                        };
+                        // Polling re-reads the same files every 300 ms. Build and
+                        // publish banks only when the correction that plays
+                        // changes, so a poll costs little and never fades.
+                        let unchanged = self.last_good_rate == sample_rate
+                            && self.last_good.as_ref().is_some_and(|previous| {
+                                previous.id == loaded.id
+                                    && previous.designed_sample_rate == loaded.designed_sample_rate
+                                    && previous.correction == loaded.correction
+                                    && previous.correction_graphic_db
+                                        == loaded.correction_graphic_db
+                                    && previous.channel_delay_ms == loaded.channel_delay_ms
+                                    && previous.auto_headroom == loaded.auto_headroom
+                                    && previous.eq == loaded.eq
+                                    && previous.eq_without_target == loaded.eq_without_target
+                                    && previous.target == loaded.target
+                            });
+                        if unchanged {
+                            self.last_good = Some(loaded);
+                            return None;
                         }
                         let correction_bank =
                             match CorrectionCoreBank::from_settings_with_merged_graphic(
@@ -248,19 +289,6 @@ impl ProfileRuntime {
                             }
                         };
 
-                        self.status = self.base_status(ProfileRuntimeState::Loaded);
-                        self.status.profile_name = Some(loaded.name.clone());
-                        self.status.profile_id = Some(loaded.id.clone());
-                        self.status.designed_sample_rate = Some(loaded.designed_sample_rate);
-                        self.status.sample_rate_mismatch =
-                            loaded.designed_sample_rate != sample_rate;
-                        self.status.systemwide_correction = loaded.systemwide_correction;
-                        self.status.systemwide_device_uid = loaded.systemwide_device_uid.clone();
-                        self.status.detail = if loaded.notes.is_empty() {
-                            "Profile loaded".to_string()
-                        } else {
-                            loaded.notes.join("; ")
-                        };
                         let banks = BankSet::new(correction_bank, eq_bank)
                             .with_auto_headroom(loaded.auto_headroom);
                         self.latency_samples = banks.correction.latency_samples() as u32;
@@ -271,28 +299,10 @@ impl ProfileRuntime {
                             loaded.target.as_ref(),
                             banks.applied_headroom().active_db,
                         );
-
-                        // Polling re-reads the same files every 300 ms. Only
-                        // publish when the resulting correction actually
-                        // changed, otherwise the audio thread would reset its
-                        // filter state (and click) on every poll.
-                        let unchanged = self.last_good.as_ref().is_some_and(|previous| {
-                            previous.id == loaded.id
-                                && previous.designed_sample_rate == loaded.designed_sample_rate
-                                && previous.correction == loaded.correction
-                                && previous.correction_graphic_db == loaded.correction_graphic_db
-                                && previous.channel_delay_ms == loaded.channel_delay_ms
-                                && previous.auto_headroom == loaded.auto_headroom
-                                && previous.eq == loaded.eq
-                                && previous.eq_without_target == loaded.eq_without_target
-                                && previous.target == loaded.target
-                        });
                         self.last_good = Some(loaded);
-                        if unchanged {
-                            None
-                        } else {
-                            Some(banks)
-                        }
+                        self.last_good_rate = sample_rate;
+                        self.stored_plays = false;
+                        Some(banks)
                     }
                     Err(error) => self.fail(error),
                 }
@@ -326,6 +336,7 @@ impl ProfileRuntime {
                 "{error}; keeping the last good profile \"{}\"",
                 last_good.name
             ),
+            None if self.stored_plays => format!("{error}; keeping the stored correction"),
             None => format!("{error}; no previous profile, staying flat"),
         };
         None

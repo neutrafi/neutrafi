@@ -4,6 +4,7 @@ mod graphic;
 mod load;
 mod load_limits;
 mod misc;
+mod republish;
 mod runtime;
 mod runtime_errors;
 mod selection;

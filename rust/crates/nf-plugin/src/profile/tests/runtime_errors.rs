@@ -81,3 +81,32 @@ fn a_failed_switch_keeps_the_last_good_profile_in_the_status() {
         status.detail
     );
 }
+
+#[test]
+fn a_failed_switch_from_a_stored_correction_does_not_name_an_earlier_profile() {
+    let temp = TempDir::new();
+    write_profile(temp.path(), &profile("good-room", "Good room"));
+    let fixed = |id: &str| ProfileSelection {
+        mode: ProfileMode::Fixed,
+        profile_id: Some(id.to_string()),
+    };
+    let stored = crate::correction::default_correction_json();
+    let mut runtime = ProfileRuntime::new(fixed("good-room"));
+    assert!(runtime
+        .refresh(48_000, &stored, Some(temp.path()))
+        .is_some());
+    runtime.set_selection(ProfileSelection::default());
+    assert!(runtime.refresh(48_000, &stored, None).is_some());
+
+    runtime.set_selection(fixed("missing-room"));
+    assert!(runtime
+        .refresh(48_000, &stored, Some(temp.path()))
+        .is_none());
+    let status = runtime.status();
+    assert_eq!(status.profile_name, None);
+    assert!(
+        status.detail.ends_with("keeping the stored correction"),
+        "{}",
+        status.detail
+    );
+}
