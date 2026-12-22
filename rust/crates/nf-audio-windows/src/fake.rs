@@ -298,6 +298,7 @@ impl Files for FakeHost {
     }
 
     fn append_line(&mut self, path: &Path, line: &str) -> Result<()> {
+        self.check("append_line")?;
         self.require_parent(path, "append")?;
         let text = self.files.entry(path.to_path_buf()).or_default();
         text.push_str(line);

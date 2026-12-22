@@ -156,6 +156,32 @@ fn remove_restores_the_other_outputs_when_one_fails() {
 }
 
 #[test]
+fn files_that_cannot_be_deleted_do_not_fail_a_removal_that_restored_everything() {
+    // The app holds its lock file in `live` while it runs, the audio engine can still hold
+    // the DLL copy, and a full disk takes no more log lines.
+    for (operation, from) in [
+        ("remove_dir_all", 1),
+        ("remove_file", 3),
+        ("append_line", 1),
+    ] {
+        let mut host = machine();
+        let initial = host.snapshot();
+        setup(&mut host, &paths(), None).expect("setup");
+        host.reset_call_counts();
+        host.fail_from(operation, from);
+        let report = remove(&mut host, &paths()).expect(operation);
+        assert_eq!(host.snapshot(), initial, "{operation}");
+        assert_eq!(report.restored.len(), 2, "{operation}");
+        assert_eq!(
+            report.warnings.is_empty(),
+            operation == "append_line",
+            "{operation}: {:?}",
+            report.warnings
+        );
+    }
+}
+
+#[test]
 fn remove_starts_audio_again_when_a_service_does_not_stop() {
     let mut host = machine();
     setup(&mut host, &paths(), None).expect("setup");

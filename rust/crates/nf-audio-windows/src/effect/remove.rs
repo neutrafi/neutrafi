@@ -16,6 +16,8 @@ pub struct RemoveReport {
     pub restored: Vec<String>,
     /// Backed-up outputs whose FxProperties key is gone; nothing to restore there.
     pub skipped: Vec<String>,
+    /// Problems that did not stop the removal, such as a folder that could not be deleted.
+    pub warnings: Vec<String>,
 }
 
 /// Restores every output with a backup and removes the effect from the machine.
@@ -46,7 +48,7 @@ fn restore_and_delete<H: Host>(
     let mut failure = None;
     for path in backup_files(host, paths)? {
         if let Err(error) = restore_from(host, &path, log, &mut report) {
-            log.line(host, &format!("not restored: {error}"))?;
+            note(host, log, &format!("not restored: {error}"));
             failure.get_or_insert(error);
         }
     }
@@ -57,15 +59,24 @@ fn restore_and_delete<H: Host>(
     for root in registration_roots() {
         host.delete_key_tree(&root)?;
     }
-    log.line(host, "registrations deleted")?;
+    note(host, log, "registrations deleted");
 
-    for name in host.list_files(&paths.effect_dir())? {
+    // Every output is restored and nothing names the effect any more. A file still in use,
+    // such as the lock of a running app, must not make the uninstaller stop here.
+    for name in host.list_files(&paths.effect_dir()).unwrap_or_default() {
         if ids::is_versioned_copy(&name) {
-            host.remove_file(&paths.effect_dir().join(name))?;
+            let deleted = host.remove_file(&paths.effect_dir().join(name));
+            report.warnings.extend(deleted.err().map(|e| e.to_string()));
         }
     }
-    host.remove_dir_all(&paths.data_dir)?;
+    let deleted = host.remove_dir_all(&paths.data_dir);
+    report.warnings.extend(deleted.err().map(|e| e.to_string()));
     Ok(report)
+}
+
+/// Logs a line. A full disk must not keep an output from being restored.
+fn note<H: Host>(host: &mut H, log: &Log, message: &str) {
+    let _ = log.line(host, message);
 }
 
 /// Restores the output of one backup file, then deletes the file: a later run must not
@@ -84,10 +95,11 @@ fn restore_from<H: Host>(
         })?;
     let key = ids::fx_key(guid);
     if host.read_values(&key)?.is_none() {
-        log.line(
+        note(
             host,
+            log,
             &format!("skipped {}: no FxProperties key", backup.endpoint_id),
-        )?;
+        );
         report.skipped.push(backup.endpoint_id);
         return Ok(());
     }
@@ -96,7 +108,7 @@ fn restore_from<H: Host>(
         host.delete_key_tree(&key)?;
     }
     host.remove_file(path)?;
-    log.line(host, &format!("restored {}", backup.endpoint_id))?;
+    note(host, log, &format!("restored {}", backup.endpoint_id));
     report.restored.push(backup.endpoint_id);
     Ok(())
 }

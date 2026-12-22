@@ -96,6 +96,9 @@ fn run_platform(command: EffectCommand) -> i32 {
                     report.restored.len(),
                     report.skipped.len()
                 );
+                for warning in &report.warnings {
+                    eprintln!("Warning: {warning}");
+                }
                 0
             }
             Err(error) => {
