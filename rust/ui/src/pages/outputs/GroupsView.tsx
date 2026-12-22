@@ -135,11 +135,10 @@ function CreateGroupDialog({
           )
         })}
       </ul>
-      {selected.length === 1 && (
-        <p className="mt-2 text-[12px] font-medium text-[var(--nf-color-feedback-warning)]">
-          Pick one more route.
-        </p>
-      )}
+      {/* The line stays when it is empty: a centred dialog that changes its height moves its buttons. */}
+      <p className="mt-2 min-h-[18px] text-[12px] leading-[18px] font-medium text-[var(--nf-color-feedback-warning)]">
+        {selected.length === 1 && 'Pick one more route.'}
+      </p>
       {error && (
         <p role="alert" className="nf-note mt-3" data-tone="danger">
           <CircleAlert aria-hidden="true" />

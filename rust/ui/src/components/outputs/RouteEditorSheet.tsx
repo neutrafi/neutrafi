@@ -337,17 +337,13 @@ export function RouteEditorSheet({
             device.
           </p>
         )}
-        {nameError && (
-          <p className="text-[12px] text-[var(--nf-color-feedback-danger)]">{nameError}</p>
-        )}
-        {channelError && (
-          <p className="text-[12px] text-[var(--nf-color-feedback-danger)]">{channelError}</p>
-        )}
-        {error && (
-          <p role="alert" className="text-[12px] text-[var(--nf-color-feedback-danger)]">
-            {error}
-          </p>
-        )}
+        {/* The line stays when it is empty: a centred dialog that changes its height moves its buttons. */}
+        <p
+          role={error ? 'alert' : undefined}
+          className="min-h-[18px] text-[12px] leading-[18px] text-[var(--nf-color-feedback-danger)]"
+        >
+          {error ?? nameError ?? channelError}
+        </p>
       </div>
     </AccessibleDialog>
   )
