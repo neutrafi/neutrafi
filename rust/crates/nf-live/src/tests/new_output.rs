@@ -2,7 +2,7 @@
 //! sound of the output before it is heard.
 
 use super::process_fade::{params, prepared, run, RATE};
-use crate::LiveParams;
+use crate::{LiveParams, Route, RouteMode};
 use nf_eq::{FilterKind, GlobalEq, ParametricBand};
 use std::sync::atomic::Ordering;
 
@@ -29,6 +29,12 @@ fn two_outputs() -> (LiveParams, LiveParams) {
         ..ParametricBand::default()
     }];
     headphones.eq = GlobalEq::default();
+    headphones.route = Route {
+        channels: [2, 3],
+        mode: RouteMode::Left,
+        trim_db: -6.0,
+        balance: 10,
+    };
     (speakers, headphones)
 }
 
@@ -44,6 +50,7 @@ fn a_new_output_starts_with_its_own_sound_and_no_fade() {
     publisher.publish(&headphones).expect("publish");
     chain.new_output.store(true, Ordering::Release);
     let output = run(&mut chain, &input);
+    assert_eq!(chain.channels(), [2, 3]);
     for (frame, (heard, wanted)) in output.iter().zip(&expected).enumerate() {
         assert!(
             (heard - wanted).abs() < 1.0e-6,

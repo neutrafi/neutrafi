@@ -2,7 +2,9 @@
 //! chain, and a memory reset before the chain resumes.
 
 use crate::test_alloc::assert_no_alloc;
-use crate::{build_live_chain, LiveChain, LiveChainPublisher, LiveParams, LIVE_PARAMS_VERSION};
+use crate::{
+    build_live_chain, LiveChain, LiveChainPublisher, LiveParams, Route, LIVE_PARAMS_VERSION,
+};
 use nf_correction::CorrectionSettings;
 use nf_eq::{Channel, FilterKind, GlobalEq, ParametricBand};
 use std::sync::atomic::Ordering;
@@ -35,6 +37,7 @@ pub(super) fn params(process: bool) -> LiveParams {
         compare_offset_db: 0.0,
         check: None,
         limiter_ceiling_dbfs: -0.3,
+        route: Route::default(),
     }
 }
 

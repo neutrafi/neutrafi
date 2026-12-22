@@ -3,12 +3,13 @@
 //! chain (the Windows audio service) gets this value and rebuilds the same
 //! chain at its own rate with [`crate::build_live_chain`].
 
+use crate::Route;
 use nf_correction::{CorrectionSettings, NIGHT_STAGES};
 use nf_eq::{GlobalEq, ParametricBand};
 use serde::{Deserialize, Serialize};
 
 /// Format version of [`LiveParams`]. A reader refuses any other value.
-pub const LIVE_PARAMS_VERSION: u32 = 3;
+pub const LIVE_PARAMS_VERSION: u32 = 4;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LiveParams {
@@ -39,6 +40,8 @@ pub struct LiveParams {
     pub check: Option<CheckParams>,
     /// `safety.limiterCeilingDbfs`.
     pub limiter_ceiling_dbfs: f32,
+    /// How the output is used: channels, mode, trim and balance.
+    pub route: Route,
 }
 
 /// An active Check override as the user set it. The emulation is rate-free:

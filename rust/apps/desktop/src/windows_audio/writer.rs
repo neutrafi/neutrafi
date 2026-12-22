@@ -295,6 +295,7 @@ mod tests {
             compare_offset_db: 0.0,
             check: None,
             limiter_ceiling_dbfs: nf_live::DEFAULT_LIMITER_CEILING_DBFS,
+            route: nf_live::Route::default(),
         }
     }
 

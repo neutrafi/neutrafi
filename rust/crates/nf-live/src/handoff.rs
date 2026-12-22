@@ -2,6 +2,7 @@
 //! audio-thread handles of a session, and the packets that carry EQ and
 //! Check changes across the lock-free triple buffers.
 
+use crate::SharedRoute;
 use nf_correction::{ChainHeadroom, Consumer, CorrectionBank, CorrectionStage};
 use nf_eq::EqEngine;
 use std::sync::atomic::{AtomicBool, AtomicU32};
@@ -39,6 +40,8 @@ pub struct CorrectionRuntime {
     pub new_output: Arc<AtomicBool>,
     /// Check-stage packets (mix, gain, emulation), adopted after the EQ.
     pub check: Consumer<CheckPacket>,
+    /// How the output is used, shared with the control side.
+    pub route: Arc<SharedRoute>,
 }
 
 /// An EQ engine and the whole-chain headroom of both branches computed for it,

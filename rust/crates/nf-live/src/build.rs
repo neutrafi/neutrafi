@@ -4,7 +4,7 @@
 
 use crate::{
     check_packet, db_to_gain, fit_emulation, sanitize_limiter_ceiling_dbfs, CheckPacket,
-    CorrectionRuntime, EqPacket, LiveChain, LiveParams,
+    CorrectionRuntime, EqPacket, LiveChain, LiveParams, SharedRoute,
 };
 use nf_correction::{
     chain_headroom, triple_buffer, with_compare_offset, ChainHeadroom, CorrectionBank,
@@ -116,6 +116,7 @@ pub struct LiveChainPublisher {
     compare: Arc<AtomicBool>,
     limiter_ceiling_dbfs: Arc<AtomicU32>,
     process: Arc<AtomicBool>,
+    route: Arc<SharedRoute>,
     eq_seq: u64,
     check_seq: u64,
     check_curve: Option<GlobalEq>,
@@ -158,6 +159,7 @@ impl LiveChainPublisher {
             sanitize_limiter_ceiling_dbfs(params.limiter_ceiling_dbfs).to_bits(),
             Ordering::Relaxed,
         );
+        self.route.set(params.route);
         self.process.store(params.process, Ordering::Relaxed);
         drop(self.eq.write(eq));
         drop(self.check.write(check));
@@ -195,6 +197,7 @@ pub fn build_live_chain(
     let limiter_ceiling_dbfs = Arc::new(AtomicU32::new(
         sanitize_limiter_ceiling_dbfs(params.limiter_ceiling_dbfs).to_bits(),
     ));
+    let route = Arc::new(SharedRoute::new(params.route));
     let runtime = CorrectionRuntime {
         stage: CorrectionStage::with_bank(bank),
         consumer: bank_consumer,
@@ -212,6 +215,7 @@ pub fn build_live_chain(
         clip_blocks: Arc::new(AtomicU32::new(0)),
         new_output: Arc::new(AtomicBool::new(false)),
         check: check_consumer,
+        route: Arc::clone(&route),
     };
     let chain = LiveChain::new(runtime);
     let process = chain.process_flag();
@@ -225,6 +229,7 @@ pub fn build_live_chain(
         compare,
         limiter_ceiling_dbfs,
         process,
+        route,
         eq_seq: 0,
         check_seq: 0,
         check_curve: check_source(params).cloned(),

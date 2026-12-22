@@ -1,5 +1,7 @@
 //! Platform-neutral live audio chain:
-//! Correction -> headroom -> EQ -> Check -> limiter -> software volume.
+//! route mode -> Correction -> headroom -> EQ -> Check -> route trim and
+//! balance -> limiter -> software volume. The engine writes the result to the
+//! route's channels ([`LiveChain::channels`]).
 //!
 //! The macOS `StereoProcessor` is a thin wrapper around [`LiveChain`], which
 //! keeps the real-time logic testable without Core Audio.
@@ -64,6 +66,10 @@ pub use handoff::{CheckPacket, CorrectionRuntime, EqPacket};
 mod limiter;
 pub use limiter::*;
 
+mod route;
+use route::RouteStage;
+pub use route::{Route, RouteMode, SharedRoute, FRONT_PAIR, MAX_BALANCE, MAX_TRIM_DB, MIN_TRIM_DB};
+
 /// EQ change crossfade length, matching the correction bypass ramp.
 const EQ_CROSSFADE_MS: f32 = 10.0;
 /// Length of the dry/wet crossfade when the process switch turns the chain on
@@ -103,6 +109,7 @@ pub struct LiveChain {
     scratch: Vec<f32>,
     dry: Dry,
     check: CheckStage,
+    route: RouteStage,
     limiter: TruePeakLimiter,
     /// Active profile limiter ceiling as f32 bits, read once per block.
     limiter_ceiling_dbfs: Arc<AtomicU32>,
@@ -142,6 +149,7 @@ impl LiveChain {
             scratch: Vec::new(),
             dry: Dry::default(),
             check: CheckStage::new(runtime.check),
+            route: RouteStage::new(runtime.route),
             limiter,
             limiter_ceiling_dbfs: runtime.limiter_ceiling_dbfs,
             volume: SoftwareVolume::new(
@@ -192,6 +200,7 @@ impl LiveChain {
         self.volume.prepare(sample_rate);
         self.scratch = vec![0.0; max_frames.max(4096) * 2];
         self.eq_fade_buffer = vec![0.0; self.scratch.len()];
+        self.route.prepare(sample_rate, self.scratch.len(), on);
         self.dry.prepare(sample_rate, self.scratch.len());
         self.dry.snap(self.listening());
     }
@@ -267,7 +276,8 @@ impl LiveChain {
     /// Take the published sound at once, without a fade from the one before:
     /// that one belongs to an output this chain no longer plays on. Real-time
     /// safe.
-    fn start_on_new_output(&mut self) {
+    fn start_on_new_output(&mut self, on: bool) {
+        self.route.snap(on);
         self.reset_memory();
         // The adoption above starts the fades of an ordinary change.
         self.eq_mix = 1.0;
@@ -279,15 +289,33 @@ impl LiveChain {
     /// dry input. Each change crossfades linearly over `PROCESS_FADE_MS`. The
     /// chain is idle while fully dry, and turning it on clears its memory
     /// before the fade-in, so no stale state is heard. Real-time safe.
+    ///
+    /// The output is for [`LiveChain::channels`], read after this call. A dry
+    /// input belongs to the front pair, so a switch that also changes the
+    /// channels goes through silence.
     pub fn process(&mut self, input: &[f32], output: &mut [f32], frames: usize) {
         let count = frames * 2;
+        let mut on = self.process_enabled.load(Ordering::Relaxed);
         if self.new_output.swap(false, Ordering::Acquire) {
-            self.start_on_new_output();
+            self.start_on_new_output(on);
         }
-        let on = self.process_enabled.load(Ordering::Relaxed);
+        if self.route.begin(on) {
+            if on && self.process_mix == 0.0 {
+                self.reset_memory();
+            }
+            self.process_mix = if on { 1.0 } else { 0.0 };
+        } else if self.route.leaving() {
+            on = self.process_mix > 0.0;
+        }
+        self.process_switched(on, &input[..count], &mut output[..count], frames);
+        self.route.fade(&mut output[..count]);
+    }
+
+    /// The chain, the dry input, or the crossfade between them.
+    fn process_switched(&mut self, on: bool, input: &[f32], output: &mut [f32], frames: usize) {
         if self.process_mix == 0.0 {
             if !on {
-                output[..count].copy_from_slice(&input[..count]);
+                output.copy_from_slice(input);
                 return;
             }
             self.reset_memory();
@@ -295,8 +323,8 @@ impl LiveChain {
         self.process_wet(input, output, frames);
         let target = if on { 1.0 } else { 0.0 };
         let mut mix = self.process_mix;
-        let (wet, _) = output[..count].as_chunks_mut::<2>();
-        let (dry, _) = input[..count].as_chunks::<2>();
+        let (wet, _) = output.as_chunks_mut::<2>();
+        let (dry, _) = input.as_chunks::<2>();
         for (wet, dry) in wet.iter_mut().zip(dry) {
             mix = gain::approach(mix, target, self.process_step);
             if mix <= 0.0 {
@@ -310,10 +338,24 @@ impl LiveChain {
         self.process_mix = mix;
     }
 
-    /// Apps -> Correction (with per-branch headroom) -> EQ, or the dry sound
-    /// -> Check -> limiter -> software volume -> output. An oversized scratch fails open,
-    /// passing through the limiter and software volume. Either way the output
-    /// is metered for clipping.
+    /// The device channels, counted from 0, that take left and right of the
+    /// block `process` just made. Every other channel must stay silent.
+    pub fn channels(&self) -> [u16; 2] {
+        self.route.channels()
+    }
+
+    /// Level at the start and the end of the block for what an engine receives on
+    /// the channels after the front pair. They pass on beside a front pair, as
+    /// surround sound does, and are silent beside any other pair.
+    pub fn others(&self) -> [f32; 2] {
+        self.route.others()
+    }
+
+    /// Apps -> route mode -> Correction (with per-branch headroom) -> EQ, or the
+    /// dry sound -> Check -> trim and balance -> limiter -> software volume ->
+    /// output. An oversized scratch fails open, passing through the route, the
+    /// limiter and software volume. Either way the output is metered for
+    /// clipping.
     fn process_wet(&mut self, input: &[f32], output: &mut [f32], frames: usize) {
         let ceiling_dbfs = f32::from_bits(self.limiter_ceiling_dbfs.load(Ordering::Relaxed));
         self.limiter.set_ceiling_dbfs(ceiling_dbfs);
@@ -326,6 +368,8 @@ impl LiveChain {
                     input_over = true;
                 }
             }
+            self.route.mix(&mut output[..count]);
+            self.route.level(&mut output[..count]);
             let pre_limiter_full = reaches_full_scale(&output[..count]);
             self.limiter.process(&mut output[..count]);
             self.volume.apply(&mut output[..count]);
@@ -339,6 +383,7 @@ impl LiveChain {
                 input_over = true;
             }
         }
+        let mixed = self.route.mix_and_keep(&mut self.scratch[..count]);
         self.adopt_published();
         let listening = self.listening();
         let _ = self.correction.process_interleaved_with_dry(
@@ -349,9 +394,14 @@ impl LiveChain {
             self.headroom.bypass_db,
         );
         self.process_eq(count);
-        self.dry
-            .mix(&input[..count], &mut self.scratch[..count], listening);
+        let dry = if mixed {
+            self.route.kept(count)
+        } else {
+            &input[..count]
+        };
+        self.dry.mix(dry, &mut self.scratch[..count], listening);
         self.check.process(&mut self.scratch[..count]);
+        self.route.level(&mut self.scratch[..count]);
         let pre_limiter_full = reaches_full_scale(&self.scratch[..count]);
         self.limiter.process(&mut self.scratch[..count]);
         self.volume.apply(&mut self.scratch[..count]);
@@ -430,10 +480,13 @@ impl LiveChain {
         self.seen_seq
     }
 
-    /// True when the chain only copies its input: the process switch is off and
-    /// its fade has ended, so a silent block needs no processing. Real-time safe.
+    /// True when the chain only copies its input to the front pair: the process
+    /// switch is off and its fade has ended, so a silent block needs no
+    /// processing. Real-time safe.
     pub fn is_dry(&self) -> bool {
-        self.process_mix == 0.0 && !self.process_enabled.load(Ordering::Relaxed)
+        self.process_mix == 0.0
+            && self.route.at_front()
+            && !self.process_enabled.load(Ordering::Relaxed)
     }
 
     pub fn scratch_len(&self) -> usize {

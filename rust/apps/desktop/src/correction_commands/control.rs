@@ -83,6 +83,8 @@ pub struct CorrectionControl {
     pub(super) night_amount: f32,
     /// Last known listening volume 0..=1, which scales the Night add-on.
     pub(super) night_volume: f32,
+    /// How the output in use is used, read by the live chain once per block.
+    pub(super) route: Arc<nf_live::SharedRoute>,
 }
 
 /// The correction the stage plays, with what belongs to it.
@@ -130,6 +132,7 @@ impl Default for CorrectionControl {
             check: CheckControl::default(),
             night_amount: 0.0,
             night_volume: 1.0,
+            route: Arc::default(),
         }
     }
 }
@@ -230,6 +233,7 @@ impl CorrectionControl {
             compare_offset_db: self.compare_offset_db,
             check: self.check.live_params(),
             limiter_ceiling_dbfs: f32::from_bits(self.limiter_ceiling_dbfs.load(Ordering::Relaxed)),
+            route: self.route.get(),
         }
     }
 
@@ -583,6 +587,7 @@ impl CorrectionControl {
             clip_blocks: self.clip_counter(),
             new_output: Arc::clone(&self.new_output),
             check: self.check.attach(sample_rate, Arc::clone(&self.live_rate)),
+            route: Arc::clone(&self.route),
         })
     }
 
