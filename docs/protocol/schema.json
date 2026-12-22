@@ -763,6 +763,9 @@
         "bypassed": {
           "type": "boolean"
         },
+        "processing": {
+          "type": "boolean"
+        },
         "activeProfileId": {
           "anyOf": [
             {

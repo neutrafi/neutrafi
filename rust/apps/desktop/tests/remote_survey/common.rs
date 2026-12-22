@@ -30,6 +30,7 @@ impl TestBackend {
                 mute: false,
                 correction_enabled: true,
                 bypassed: false,
+                processing: None,
                 active_profile_id: None,
                 profiles: vec![],
                 output: None,

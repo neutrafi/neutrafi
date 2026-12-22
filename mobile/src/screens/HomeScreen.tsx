@@ -29,7 +29,7 @@ import {
   initialBypassGesture,
   type BypassGesture,
 } from '../state/bypassLatch'
-import { rateText } from '../state/soundText'
+import { correctionText, rateText } from '../state/soundText'
 import { useTheme } from '../theme/ThemeProvider'
 
 // Filled icon paths from the Neutrafi icon set (settings, volume-2, mute, chevron-down).
@@ -207,6 +207,7 @@ export function HomeScreen() {
 
   const volume = snapshot.volume
   const correctionOn = snapshot.correctionEnabled
+  const soundNow = correctionText(snapshot, activeProfile)
   const profileName = activeProfile?.name ?? 'No profile'
   const outputs = snapshot.outputs ?? []
   const output = snapshot.output
@@ -369,11 +370,9 @@ export function HomeScreen() {
               Correction
             </Text>
             <Text style={{ color: theme.color.inkSecondary, fontSize: 13, marginTop: 2 }}>
-              {correctionOn
-                ? `Correction on · ${activeProfile?.kind === 'headphone' ? 'headphone' : 'speaker & room'}`
-                : 'Correction off · normal playback'}
+              {soundNow}
             </Text>
-            {snapshot.effectMessage ? (
+            {snapshot.effectMessage && snapshot.effectMessage !== soundNow ? (
               <Text
                 testID="effect-message"
                 style={{ color: theme.color.inkSecondary, fontSize: 12, marginTop: 2 }}
@@ -415,14 +414,18 @@ export function HomeScreen() {
             },
           ]}
         >
-          {bypassed ? <Dot color={theme.signal.warning} /> : null}
-          <Text style={{ color: theme.color.ink, fontSize: 15, fontWeight: '600' }}>
-            {bypassed ? 'Bypassed · release to restore' : 'Hold to bypass'}
-          </Text>
+          {({ pressed }) => (
+            <>
+              {bypassed ? <Dot color={theme.signal.warning} /> : null}
+              <Text style={{ color: theme.color.ink, fontSize: 15, fontWeight: '600' }}>
+                {!bypassed ? 'Hold to bypass' : pressed ? 'Bypassed' : 'Bypassed · tap to restore'}
+              </Text>
+            </>
+          )}
         </Pressable>
         <Meta>
           {correctionOn
-            ? 'Momentary A/B. Correction stays on; release restores it.'
+            ? 'Hold to hear the original sound, without correction and EQ. Hold longer to keep it until you tap.'
             : 'Turn Correction on to A/B.'}
         </Meta>
       </Card>
@@ -472,7 +475,7 @@ export function HomeScreen() {
       <ProfilePicker
         visible={picker === 'profile'}
         title="Profile"
-        subtitle="Switches the active profile and its correction."
+        subtitle="Switches the active profile. Correction stays on or off as it is."
         rows={profileRows}
         onSelect={switchProfile}
         onClose={() => setPicker(null)}

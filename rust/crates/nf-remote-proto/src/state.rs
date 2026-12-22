@@ -18,6 +18,10 @@ pub struct State {
     pub correction_enabled: bool,
     /// True only while a hold-to-bypass is active.
     pub bypassed: bool,
+    /// Whether audio runs through the desktop now (v1.7). Without it the main
+    /// switch changes nothing yet. Absent on older desktops.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub processing: Option<bool>,
     /// Active profile id, when one is active.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub active_profile_id: Option<String>,

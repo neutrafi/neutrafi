@@ -676,6 +676,7 @@ one snapshot. `seq` increases by one per emitted snapshot.
 | `mute` | boolean | yes | |
 | `correctionEnabled` | boolean | yes | The main switch: correction and EQ are out of the sound while it is false. No profile changes it. |
 | `bypassed` | boolean | yes | True only while a hold is active. |
+| `processing` | boolean | no | Whether audio runs through the desktop now. While it is false the main switch and a bypass change nothing yet, and the phone shows `effectMessage`, or "Not running" when there is none. Absent on older desktops. |
 | `activeProfileId` | string \| absent | no | `null`/absent means no profile. |
 | `profiles` | array | yes | At least 0; entries `{id, name, kind, correctionEnabled}`. `kind` is `"speaker"`, `"headphone"` or `"none"`. |
 | `output` | object \| absent | no | `{deviceId, name, sampleRateHz, channels}`. Absent means no output/permission. |
@@ -683,7 +684,7 @@ one snapshot. `seq` increases by one per emitted snapshot.
 | `headroomDb` | number | yes | Current safety headroom, −24…24 dB. Negative means the limiter is engaged. |
 | `survey` | object \| absent | no | `{surveyId, pointIndex, pointCount, role}`: the survey this phone joined, or the live one it may join. |
 | `updatedAt` | RFC 3339 string | no | Desktop clock; display only. |
-| `effectState` | string \| absent | no | Live-correction state code when the desktop reports one: `not_installed`, `not_set_up`, `ready`, `live`, `refused`, `fault`, `not_loaded`, `unsupported_format`, `no_output` or `stopped`. |
+| `effectState` | string \| absent | no | Live-correction state code, 1–32 characters of `a`–`z` and `_`, when the desktop reports one: `not_installed`, `not_set_up`, `ready`, `live`, `refused`, `fault`, `not_loaded`, `unsupported_format`, `no_output` or `stopped`. |
 | `effectMessage` | string \| absent | no | Short plain-text state for the phone, such as `Correction is not set up on Speakers.` (1–300 characters). |
 
 A phone MUST render `bypassed` and `correctionEnabled` independently. It MUST
@@ -1231,4 +1232,4 @@ remote support.
 | 1.4 | 2026-12-17 | Keepalive and reconnect: desktop pings every 10 s and closes after 30 s without inbound frames; phone shows Offline/Connecting and reconnects at 1, 2, 5, 10, then 20 s, clearing only on explicit token refusal (§6, §8.2, §11.3). |
 | 1.5 | 2026-12-17 | Additive: optional `state.outputs` list (at most 32 entries), capability `switch_output`, and client message `switch_output` to switch the desktop default output on the same path as its Outputs page. No wire-major change; older peers ignore it (§7.1, §7.2). |
 | 1.6 | 2026-12-19 | Additive: capability `phone_log` and client message `phone_log`, carrying the phone's redacted event log (at most 131072 bytes). The desktop redacts it again and saves it as `phone.log.<day>` in its log folder (§7.1, §7.2). No wire-major change; older peers answer `unknown_message` and the phone never sends it. |
-| 1.7 | 2026-12-22 | Additive: optional `state.effectState` and `state.effectMessage` carry the desktop live-correction state and its text, including the Windows setup message. No wire-major change; readers ignore unknown fields (§7.1). |
+| 1.7 | 2026-12-22 | Additive: optional `state.processing`, whether audio runs through the desktop, and optional `state.effectState` and `state.effectMessage`, the state of the Windows live correction and its text (§7.1). `state.survey` also names the live survey a phone may join before it joins, and a `state` follows every desktop-side change of the main switch, a bypass, the profile and the audio (§7.2). No wire-major change; older peers ignore the fields. |

@@ -14,7 +14,7 @@ const mockApp = {
   capabilities: ['switch_output'],
   connection: 'offline',
   desktopName: 'Studio desktop',
-  activeProfile: null as { id: string; name: string } | null,
+  activeProfile: null as { id: string; name: string; kind?: string } | null,
   profiles: [] as Array<{ id: string; name: string; kind: string; correctionEnabled: boolean }>,
   notice: null,
   clearNotice: jest.fn(),
@@ -241,6 +241,63 @@ describe('HomeScreen', () => {
     fire(root, 'Output USB DAC. Change output.')
     expect(text(root)).toContain('Speakers')
     expect(text(root)).toContain('44.1 kHz')
+  })
+
+  it('says what Correction does to the sound now', () => {
+    mockApp.phase = 'ready'
+    mockApp.connection = 'connected'
+    const shown = (state: Partial<State>, kind?: string) => {
+      mockApp.snapshot = { ...CONNECTED, ...state }
+      mockApp.activeProfile = kind ? { id: 'room', name: 'Room', kind } : null
+      const root = mount()
+      const all = text(root)
+      act(() => root.unmount())
+      return all
+    }
+    expect(shown({ processing: false }, 'speaker')).toContain('Not running')
+    expect(shown({ processing: false }, 'speaker')).not.toContain('Correction on ')
+    expect(shown({ processing: true }, 'speaker')).toContain('Correction on · speaker & room')
+    expect(shown({}, 'headphone')).toContain('Correction on · headphone')
+    expect(shown({ processing: true })).not.toContain('Correction on · speaker & room')
+    expect(shown({ bypassed: true }, 'speaker')).toContain('Bypassed · original sound')
+    expect(shown({ correctionEnabled: false }, 'speaker')).toContain(
+      'Correction off · original sound',
+    )
+  })
+
+  it('gives the reason the desktop names when Correction cannot run', () => {
+    mockApp.phase = 'ready'
+    mockApp.connection = 'connected'
+    mockApp.activeProfile = { id: 'room', name: 'Room', kind: 'speaker' }
+    const shown = (state: Partial<State>) => {
+      mockApp.snapshot = { ...CONNECTED, ...state }
+      const root = mount()
+      const all = text(root)
+      act(() => root.unmount())
+      return all
+    }
+    const setUp = 'Correction is not set up on Speakers.'
+    const blocked = shown({
+      processing: false,
+      effectState: 'not_set_up',
+      effectMessage: setUp,
+    })
+    expect(blocked.split(setUp)).toHaveLength(2)
+    expect(blocked).not.toContain('press Start')
+
+    const missing = 'Windows has not loaded the effect on this output.'
+    const faulted = shown({
+      processing: true,
+      effectState: 'not_loaded',
+      effectMessage: missing,
+    })
+    expect(faulted.split(missing)).toHaveLength(2)
+    expect(faulted).not.toContain('Correction on ')
+
+    const ready = 'Ready. Correction starts with the next sound.'
+    const waiting = shown({ processing: true, effectState: 'ready', effectMessage: ready })
+    expect(waiting).toContain('Correction on · speaker & room')
+    expect(waiting).toContain(ready)
   })
 
   it('starts a new bypass after the desktop ended a latched one', () => {

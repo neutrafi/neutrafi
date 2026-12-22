@@ -274,6 +274,7 @@ impl RemoteBackend for DesktopRemoteBackend {
             mute,
             correction_enabled,
             bypassed,
+            processing: Some(self.processing()),
             active_profile_id: list.active_id,
             profiles: profiles
                 .into_iter()

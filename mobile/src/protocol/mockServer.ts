@@ -58,6 +58,7 @@ export class MockServer {
     mute: false,
     correctionEnabled: true,
     bypassed: false,
+    processing: true,
     activeProfileId: 'prf_studio',
     profiles: [
       { id: 'prf_studio', name: 'Studio room', kind: 'speaker', correctionEnabled: true },

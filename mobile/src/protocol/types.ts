@@ -132,6 +132,8 @@ export interface State {
   mute: boolean
   correctionEnabled: boolean
   bypassed: boolean
+  /** Whether audio runs through the desktop now (v1.7); absent on older desktops. */
+  processing?: boolean
   activeProfileId?: string
   profiles: ProfileSummary[]
   output?: OutputInfo

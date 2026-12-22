@@ -71,6 +71,7 @@ impl TestBackend {
                 mute: false,
                 correction_enabled: true,
                 bypassed: false,
+                processing: Some(true),
                 active_profile_id: Some("prf_studio".to_string()),
                 profiles: vec![
                     ProfileSummary {

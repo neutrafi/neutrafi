@@ -9,6 +9,7 @@
     "mute": false,
     "correctionEnabled": true,
     "bypassed": false,
+    "processing": true,
     "activeProfileId": "prf_studio",
     "profiles": [
       {
