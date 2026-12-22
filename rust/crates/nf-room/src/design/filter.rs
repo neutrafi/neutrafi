@@ -1,8 +1,36 @@
 use super::{
-    build_candidates, deviation_metrics, dot, enforce_caps, narrow_null_mask,
+    build_candidates, deviation_metrics, dot, enforce_caps, fit_together, narrow_null_mask,
     predicted_correction_db, refine_gains, residual, Candidate, DesignError, DesignRequest,
-    FilterDesign, PlacedBand, RoomBand, DEFAULT_MAX_BANDS, SKIRT_BOOST_DB,
+    FilterCaps, FilterDesign, PlacedBand, RoomBand, SKIRT_BOOST_DB,
 };
+
+/// What the bands have to do, and the bands there are to choose from.
+pub(crate) struct Task {
+    /// The wanted correction at the design points, in dB.
+    pub(crate) goal: Vec<f64>,
+    /// The design points, followed by the other frequencies where limits hold.
+    pub(crate) watched: Vec<f64>,
+    /// The most boost allowed at each watched frequency.
+    pub(crate) max_boost_db: Vec<f64>,
+    pub(crate) candidates: Vec<Candidate>,
+    pub(crate) caps: FilterCaps,
+    pub(crate) sample_rate: u32,
+}
+
+impl Task {
+    pub(crate) fn place<'a>(&self, candidate: &'a Candidate, gain_db: f64) -> PlacedBand<'a> {
+        PlacedBand::new(candidate, gain_db, self.sample_rate, &self.watched)
+    }
+
+    /// The summed response of the bands at the watched frequencies.
+    pub(crate) fn sum(&self, bands: &[PlacedBand]) -> Vec<f64> {
+        let mut sum = vec![0.0; self.watched.len()];
+        for band in bands {
+            band.add_to(&mut sum, 1.0);
+        }
+        sum
+    }
+}
 
 /// Fit peaking IIR bands to `target - measured` under the request's caps.
 pub fn design_filter(request: &DesignRequest<'_>) -> Result<FilterDesign, DesignError> {
@@ -97,70 +125,49 @@ pub fn design_filter(request: &DesignRequest<'_>) -> Result<FilterDesign, Design
         .collect();
     let watched: Vec<f64> = frequencies.iter().copied().chain(checks).collect();
 
-    let candidates =
+    let mut candidates =
         build_candidates(&watched, frequencies.len(), request.sample_rate, caps.max_q)?;
     if candidates.is_empty() {
         return Err(DesignError::TooFewPoints(frequencies.len()));
     }
-
-    let mut selected: Vec<PlacedBand> = Vec::new();
-    let mut predicted = vec![0.0; watched.len()];
-    let max_iterations = caps.max_bands.min(DEFAULT_MAX_BANDS);
-    for _ in 0..max_iterations {
-        let residual = residual(&goal, &predicted);
-        let mut best: Option<(&Candidate, f64)> = None;
-        let mut most = 1e-6; // the improvement of the best one
-        for candidate in &candidates {
-            if null_mask[candidate.frequency_index] {
-                continue;
-            }
-            let fit = dot(&residual, &candidate.response);
-            let gain = fit / candidate.energy;
-            // The limits can only make a band less useful than it is here.
-            if gain.abs() < 0.05 || gain * fit <= most {
-                continue;
-            }
-            let gain = enforce_caps(&predicted, &candidate.response, gain, caps, &max_boost_db);
-            let improvement = gain * (2.0 * fit - gain * candidate.energy);
-            if gain.abs() >= 0.05 && improvement > most {
-                best = Some((candidate, gain));
-                most = improvement;
-            }
-        }
-        let Some((candidate, gain)) = best else {
-            break;
-        };
-        let place = |gain| PlacedBand::new(candidate, gain, request.sample_rate, &watched);
-        let gain = enforce_caps(&predicted, &place(gain).unit(), gain, caps, &max_boost_db);
-        if gain == 0.0 {
-            break;
-        }
-        let band = place(gain);
-        band.add_to(&mut predicted, 1.0);
-        selected.push(band);
-    }
-
-    refine_gains(
-        &mut selected,
-        &goal,
-        &mut predicted,
+    // A band in a null would fill it.
+    candidates.retain(|candidate| !null_mask[candidate.frequency_index]);
+    let task = Task {
+        goal,
+        watched,
+        max_boost_db,
+        candidates,
         caps,
-        &max_boost_db,
-        request.sample_rate,
-        &watched,
-    );
+        sample_rate: request.sample_rate,
+    };
 
-    let bands: Vec<RoomBand> = selected
-        .iter()
-        .filter(|band| band.gain_db.abs() >= 0.05)
-        .map(|band| RoomBand {
-            frequency_hz: band.candidate.frequency_hz,
-            gain_db: band.gain_db,
-            q: band.candidate.q,
-        })
-        .collect();
+    // The bands of a fit, their correction and how far that ends up from the
+    // target.
+    let result = |placed: Vec<PlacedBand>| {
+        let bands: Vec<RoomBand> = placed
+            .iter()
+            .filter(|band| band.gain_db.abs() >= 0.05)
+            .map(|band| RoomBand {
+                frequency_hz: band.candidate.frequency_hz,
+                gain_db: band.gain_db,
+                q: band.candidate.q,
+            })
+            .collect();
+        let correction_db = predicted_correction_db(&bands, task.sample_rate, &frequencies)?;
+        let off: f64 = (measured.iter().zip(&target).zip(&correction_db))
+            .map(|((measured, target), correction)| (measured + correction - target).powi(2))
+            .sum();
+        Ok::<_, DesignError>((off, bands, correction_db))
+    };
+    let mut best = result(fit_one_by_one(&task))?;
+    if let Some(placed) = fit_together(&task) {
+        let together = result(placed)?;
+        if together.0 < best.0 {
+            best = together;
+        }
+    }
+    let (_, bands, correction_db) = best;
 
-    let correction_db = predicted_correction_db(&bands, request.sample_rate, &frequencies)?;
     let predicted_db: Vec<f64> = measured
         .iter()
         .zip(correction_db.iter())
@@ -180,6 +187,55 @@ pub fn design_filter(request: &DesignRequest<'_>) -> Result<FilterDesign, Design
         correction_db,
         deviation,
     })
+}
+
+/// Choose the most useful band, give it the best gain the limits still allow, and
+/// repeat; then fit each gain again with the others in place.
+fn fit_one_by_one(task: &Task) -> Vec<PlacedBand<'_>> {
+    let mut selected: Vec<PlacedBand> = Vec::new();
+    let mut predicted = vec![0.0; task.watched.len()];
+    for _ in 0..task.caps.max_bands {
+        let residual = residual(&task.goal, &predicted);
+        let allowed = |unit: &[f64], gain| {
+            enforce_caps(&predicted, unit, gain, task.caps, &task.max_boost_db)
+        };
+        let mut best: Option<(&Candidate, f64)> = None;
+        let mut most = 1e-6; // the improvement of the best one
+        for candidate in &task.candidates {
+            let fit = dot(&residual, &candidate.response);
+            let gain = fit / candidate.energy;
+            // The limits can only make a band less useful than it is here.
+            if gain.abs() < 0.05 || gain * fit <= most {
+                continue;
+            }
+            let gain = allowed(&candidate.response, gain);
+            let improvement = gain * (2.0 * fit - gain * candidate.energy);
+            if gain.abs() >= 0.05 && improvement > most {
+                best = Some((candidate, gain));
+                most = improvement;
+            }
+        }
+        let Some((candidate, gain)) = best else {
+            break;
+        };
+        let gain = allowed(&task.place(candidate, gain).unit(), gain);
+        if gain == 0.0 {
+            break;
+        }
+        let band = task.place(candidate, gain);
+        band.add_to(&mut predicted, 1.0);
+        selected.push(band);
+    }
+    refine_gains(
+        &mut selected,
+        &task.goal,
+        &mut predicted,
+        task.caps,
+        &task.max_boost_db,
+        task.sample_rate,
+        &task.watched,
+    );
+    selected
 }
 
 /// Frequencies where the limits are checked besides the design points: 96 per

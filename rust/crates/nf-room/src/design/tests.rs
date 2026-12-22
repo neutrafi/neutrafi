@@ -7,6 +7,7 @@ use nf_target::{response_db, TargetParams};
 use proptest::prelude::*;
 
 mod rooms;
+mod together;
 use rooms::{living_room, seeded_room};
 
 /// How far the summed bands may go past a limit before it is a broken promise.

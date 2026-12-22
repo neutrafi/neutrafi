@@ -1,9 +1,10 @@
 //! R1-preview minimum-phase peaking-IIR designer.
 //!
 //! The designer fits up to 16 peaking biquads from [`nf_eq`] to the difference
-//! between an already-smoothed measured response and a target curve. It is a
-//! greedy matching pursuit followed by a few coordinate-descent passes; there is
-//! no proprietary solver and no FIR/all-pass stage.
+//! between an already-smoothed measured response and a target curve. It adds the
+//! most useful band and fits the gains of all bands together, again and again. A
+//! second design with gains fitted one at a time takes over where that ends up
+//! nearer to the target. There is no FIR/all-pass stage.
 //!
 //! Hard constraints:
 //!
@@ -212,10 +213,12 @@ mod filter;
 mod metrics;
 #[cfg(test)]
 mod tests;
+mod together;
 use candidates::{
     build_candidates, dot, enforce_caps, narrow_null_mask, refine_gains, residual, Candidate,
     PlacedBand,
 };
+use together::fit_together;
 
 pub use filter::design_filter;
 pub use metrics::{band_poles_inside_unit_circle, deviation_metrics, predicted_correction_db};
