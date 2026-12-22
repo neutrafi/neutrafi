@@ -1,4 +1,5 @@
 import type { FilterKind, ParametricBand, Profile } from '../types'
+import { biquadCoeffs } from './biquad'
 
 const CAMILLA_TYPES: Record<FilterKind, string> = {
   peaking: 'Peaking',
@@ -68,67 +69,6 @@ export function camillaDspYaml(profile: Profile): string {
     for (const name of channelNames) lines.push(`      - ${name}`)
   })
   return `${lines.join('\n')}\n`
-}
-
-interface Coeffs {
-  b0: number
-  b1: number
-  b2: number
-  a1: number
-  a2: number
-}
-
-function shelves(kind: FilterKind, a: number, cos: number, beta: number) {
-  if (kind === 'lowShelf') {
-    return {
-      b0: a * (a + 1 - (a - 1) * cos + beta),
-      b1: 2 * a * (a - 1 - (a + 1) * cos),
-      b2: a * (a + 1 - (a - 1) * cos - beta),
-      a0: a + 1 + (a - 1) * cos + beta,
-      a1: -2 * (a - 1 + (a + 1) * cos),
-      a2: a + 1 + (a - 1) * cos - beta,
-    }
-  }
-  return {
-    b0: a * (a + 1 + (a - 1) * cos + beta),
-    b1: -2 * a * (a - 1 + (a + 1) * cos),
-    b2: a * (a + 1 + (a - 1) * cos - beta),
-    a0: a + 1 - (a - 1) * cos + beta,
-    a1: 2 * (a - 1 - (a + 1) * cos),
-    a2: a + 1 - (a - 1) * cos - beta,
-  }
-}
-
-function biquadCoeffs(band: ParametricBand, sampleRate: number): Coeffs {
-  const frequency = Math.min(Math.max(band.frequencyHz, 1), Math.max(1, sampleRate * 0.5 - 1))
-  const w0 = (2 * Math.PI * frequency) / sampleRate
-  const sin = Math.sin(w0)
-  const cos = Math.cos(w0)
-  const q = Math.min(18, Math.max(0.1, band.q))
-  const alpha = sin / (2 * q)
-  const a = 10 ** (band.gainDb / 40)
-  let b0 = 1
-  let b1 = 0
-  let b2 = 0
-  let a0 = 1
-  let a1 = 0
-  let a2 = 0
-  if (band.kind === 'peaking') {
-    b0 = 1 + alpha * a
-    b1 = -2 * cos
-    b2 = 1 - alpha * a
-    a0 = 1 + alpha / a
-    a1 = -2 * cos
-    a2 = 1 - alpha / a
-  } else if (band.kind === 'lowShelf' || band.kind === 'highShelf') {
-    const beta = 2 * Math.sqrt(a) * alpha
-    const shelf = shelves(band.kind, a, cos, beta)
-    ;({ b0, b1, b2, a0, a1, a2 } = shelf)
-  }
-  if (!Number.isFinite(a0) || Math.abs(a0) < 1e-12) {
-    return { b0: 1, b1: 0, b2: 0, a1: 0, a2: 0 }
-  }
-  return { b0: b0 / a0, b1: b1 / a0, b2: b2 / a0, a1: a1 / a0, a2: a2 / a0 }
 }
 
 /** 32-bit float WAV impulse response of the saved filters at `sampleRate`. */

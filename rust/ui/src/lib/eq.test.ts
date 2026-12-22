@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   approximateResponse,
+  defaultBand,
   defaultSettings,
   formatHz,
   responseFrequencies,
@@ -42,6 +43,32 @@ describe('EQ helpers', () => {
     const settings = defaultSettings()
     expect(approximateResponse(settings, 1000)).toBe(0)
     expect(suggestedPreamp(settings)).toBe(0)
+  })
+
+  it('draws a shelf as a shelf, not as a bump at its frequency', () => {
+    const settings = defaultSettings()
+    settings.parametric.bands.push({
+      ...defaultBand(),
+      kind: 'lowShelf',
+      frequencyHz: 105,
+      gainDb: 6,
+      q: 0.7,
+    })
+    expect(approximateResponse(settings, 20)).toBeCloseTo(6, 0)
+    expect(approximateResponse(settings, 105)).toBeCloseTo(3, 1)
+    expect(approximateResponse(settings, 2000)).toBeCloseTo(0, 1)
+  })
+
+  it('draws the low cut of a high-pass filter', () => {
+    const settings = defaultSettings()
+    settings.parametric.bands.push({
+      ...defaultBand(),
+      kind: 'highPass',
+      frequencyHz: 80,
+      q: 0.707,
+    })
+    expect(approximateResponse(settings, 80)).toBeCloseTo(-3, 1)
+    expect(approximateResponse(settings, 20)).toBeLessThan(-20)
   })
 
   it('suggests preamp from the largest boost', () => {

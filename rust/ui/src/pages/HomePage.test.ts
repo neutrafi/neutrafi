@@ -26,6 +26,18 @@ describe('Home correction curve', () => {
     expect(largestCorrection(appliedResponse(flatEq, null))).toBeNull()
   })
 
+  it('counts a filter of one side for that side only', () => {
+    const cut = profile.bands[0]
+    const bands = [
+      { ...cut, channel: 'left' as const },
+      { ...cut, channel: 'right' as const },
+    ]
+    // Both speakers play the same 6 dB cut, not a 12 dB one. The chart's points
+    // can miss the exact centre of a narrow filter, so this allows 0.5 dB.
+    const largest = largestCorrection(appliedResponse(flatEq, { ...profile, bands }))
+    expect(largest?.db).toBeCloseTo(-6, 0)
+  })
+
   it('marks nothing under 1 dB', () => {
     expect(
       largestCorrection([

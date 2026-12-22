@@ -17,7 +17,7 @@ import { ROOM_MEASUREMENT_UNAVAILABLE } from '@/lib/measureApi'
 import { formatAge, loadRoomProfile } from '@/lib/survey'
 import { HomeSetupChecklist } from '@/onboarding/HomeSetupChecklist'
 import { calibrateActionPath, navigateTo } from '@/onboarding/navigation'
-import { approximateResponse, responsePoints } from '@/lib/eq'
+import { approximateResponse, responseFrequencies } from '@/lib/eq'
 import { GRAPH } from '@/lib/eqGraph'
 import {
   isReminderDue,
@@ -32,9 +32,11 @@ import { volumePathLabel } from '@/lib/volumeApi'
 import { cn } from '@/lib/utils'
 import type { AppTabId } from '@/components/TabBar'
 import type {
+  Channel,
   CorrectionSettings,
   CorrectionSnapshot,
   GlobalEq,
+  ParametricBand,
   Profile,
   ResponsePoint,
 } from '@/types'
@@ -67,22 +69,32 @@ function formatFrequency(hz: number): string {
 /**
  * What the chain plays while Correction is on, drawn against the target: the
  * correction profile's filters plus the EQ tab's. A filter response, not a room
- * measurement; Home has none to show.
+ * measurement; Home has none to show. A filter for one side counts for that
+ * side only, and the curve is the average of left and right.
  */
 export function appliedResponse(
   settings: GlobalEq,
   correction: CorrectionSettings | null,
 ): ResponsePoint[] {
-  const profile: GlobalEq = {
-    enabled: true,
-    preampDb: 0,
-    graphic: { ...settings.graphic, enabled: false },
-    parametric: { enabled: true, bands: correction?.bands ?? [] },
+  const side = (channel: Channel) => {
+    const plays = (band: ParametricBand) => band.channel === 'both' || band.channel === channel
+    const eq = {
+      ...settings,
+      parametric: {
+        ...settings.parametric,
+        bands: settings.parametric.bands.filter(plays),
+      },
+    }
+    const profile: GlobalEq = {
+      enabled: true,
+      preampDb: 0,
+      graphic: { ...settings.graphic, enabled: false },
+      parametric: { enabled: true, bands: (correction?.bands ?? []).filter(plays) },
+    }
+    return (hz: number) => approximateResponse(eq, hz) + approximateResponse(profile, hz)
   }
-  return responsePoints(settings).map((point) => ({
-    hz: point.hz,
-    db: point.db + approximateResponse(profile, point.hz),
-  }))
+  const [left, right] = [side('left'), side('right')]
+  return responseFrequencies().map((hz) => ({ hz, db: (left(hz) + right(hz)) / 2 }))
 }
 
 /** The largest cut or boost the applied filters make, or null when it is under 1 dB. */

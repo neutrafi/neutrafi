@@ -1,3 +1,4 @@
+import { bandResponseDb } from './biquad'
 import {
   GRAPHIC_FREQUENCIES,
   type GlobalEq,
@@ -53,25 +54,25 @@ export function usesGain(kind: ParametricBand['kind']): boolean {
 }
 
 /**
- * Local preview only. The Rust backend returns the authoritative curve; this
- * keeps the canvas responsive between debounced IPC calls.
+ * Response of an EQ at 48 kHz, preamp included: a stand-in between debounced
+ * IPC calls, and for curves the Rust backend is not asked about.
  */
 export function approximateResponse(settings: GlobalEq, hz: number): number {
   if (!settings.enabled) return 0
   let db = Number.isFinite(settings.preampDb) ? settings.preampDb : 0
-  if (settings.graphic.enabled) {
-    settings.graphic.bandsDb.forEach((gain, index) => {
-      if (!Number.isFinite(gain) || !gain) return
-      const octaves = Math.log2(hz / GRAPHIC_FREQUENCIES[index])
-      db += gain * Math.exp(-(octaves * octaves) / 0.42)
+  const { graphic, parametric } = settings
+  if (graphic.enabled) {
+    graphic.bandsDb.forEach((gainDb, index) => {
+      if (!Number.isFinite(gainDb) || !gainDb) return
+      const frequencyHz = GRAPHIC_FREQUENCIES[index]
+      // `defaultBand` is a graphic band: peaking, Q 1.
+      db += bandResponseDb({ ...defaultBand(), frequencyHz, gainDb }, hz)
     })
   }
-  if (settings.parametric.enabled) {
-    for (const band of settings.parametric.bands) {
-      if (!band.enabled || !usesGain(band.kind) || !band.gainDb) continue
-      const octaves = Math.log2(hz / band.frequencyHz)
-      const width = 0.18 + 0.22 / Math.max(band.q, 0.1)
-      db += band.gainDb * Math.exp(-(octaves * octaves) / width)
+  if (parametric.enabled) {
+    for (const band of parametric.bands) {
+      if (!band.enabled || (usesGain(band.kind) && !band.gainDb)) continue
+      db += bandResponseDb(band, hz)
     }
   }
   return db

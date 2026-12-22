@@ -21,8 +21,7 @@ function interpolate(dbPoints: ResponsePoint[], hz: number): number {
 /**
  * Preview curve for an imported headphone correction.
  *
- * Parametric imports use the same lightweight biquad approximation as the EQ
- * canvas; table imports are interpolated only inside their imported range, so
+ * Parametric imports show what their filters play; table imports are interpolated only inside their imported range, so
  * the preview never invents data outside the file.
  */
 export function correctionPreviewPoints(
