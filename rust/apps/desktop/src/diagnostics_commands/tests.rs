@@ -201,10 +201,10 @@ fn iso_utc_matches_known_timestamps() {
 
 #[test]
 fn probe_level_moves_toward_the_middle_of_the_range() {
-    assert!((probe_level(0.5) - 0.51).abs() < 1e-6);
-    assert!((probe_level(0.8) - 0.79).abs() < 1e-6);
-    assert!((probe_level(0.0) - 0.01).abs() < 1e-6);
-    assert!((probe_level(1.0) - 0.99).abs() < 1e-6);
+    assert!((probe_level(0.5, 0.01) - 0.51).abs() < 1e-6);
+    assert!((probe_level(0.8, 0.01) - 0.79).abs() < 1e-6);
+    assert!((probe_level(0.0, 0.01) - 0.01).abs() < 1e-6);
+    assert!((probe_level(1.0, 0.01) - 0.99).abs() < 1e-6);
 }
 
 #[test]

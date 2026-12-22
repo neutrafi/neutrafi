@@ -166,7 +166,9 @@ pub const ARRIVAL_LIMIT_MS: f64 = 20.0;
 pub const SNR_MIN_DB: f64 = 20.0;
 const CHECK_SAMPLE_RATE: u32 = 48_000;
 const CHECK_DURATION_S: f64 = 2.0;
-const VOLUME_STEP: f32 = 0.01;
+/// How far the volume write test moves the level: one point, and more only on
+/// an output whose own steps are larger.
+const VOLUME_STEPS: [f32; 3] = [0.01, 0.05, 0.10];
 const VOLUME_TOLERANCE: f32 = 0.005;
 
 /// Details with identifiers and serials mixed in, for the sanitiser tests.

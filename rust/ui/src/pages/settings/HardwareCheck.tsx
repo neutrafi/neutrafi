@@ -272,7 +272,7 @@ export function HardwareCheck() {
             onChange={(event) => setWriteTest(event.target.checked)}
             className="h-3.5 w-3.5 accent-[var(--accent)]"
           />
-          Include a one-point volume write (restored)
+          Include a small volume change (restored)
         </label>
         <LevelSlider value={level} onChange={setLevel} disabled={audioBusy} />
         {audioBusy && (

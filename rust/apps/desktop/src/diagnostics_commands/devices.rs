@@ -106,18 +106,19 @@ fn round_percent(level: f32) -> f32 {
     (level * 100.0 * 10.0).round() / 10.0
 }
 
-/// The level the write test moves to: one percentage point, toward the middle
-/// of the range so it never clips at either end.
-pub(crate) fn probe_level(level: f32) -> f32 {
-    let next = if level > 0.5 {
-        level - VOLUME_STEP
+/// The level the write test moves to: `step` toward the middle of the range,
+/// so it never clips at either end.
+pub(crate) fn probe_level(level: f32, step: f32) -> f32 {
+    if level > 0.5 {
+        level - step
     } else {
-        level + VOLUME_STEP
-    };
-    next.clamp(0.0, 1.0)
+        level + step
+    }
 }
 
-/// Move the output volume one step, read it back, then restore the original.
+/// Move the output volume a little, read it back, then restore the original.
+/// An output with coarse steps rounds one point back to where it was, so ask
+/// for more until the level moves.
 /// The restore runs even when the write or read-back fails.
 pub(crate) fn volume_round_trip(backend: &dyn DeviceBackend, uid: &str) -> VolumeProbe {
     let skipped = |detail: &str| VolumeProbe {
@@ -133,19 +134,32 @@ pub(crate) fn volume_round_trip(backend: &dyn DeviceBackend, uid: &str) -> Volum
         Ok(None) => return skipped("This output exposes no volume control."),
         Err(error) => return skipped(&format!("Volume could not be read: {error}")),
     };
-    let target = probe_level(original.level);
-    let written = backend.set_volume(uid, target).is_ok();
-    let read_back = backend.get_volume(uid).ok().flatten().map(|v| v.level);
+    let mut read_back = None;
+    let mut moved = 0.0;
+    for step in VOLUME_STEPS {
+        let target = probe_level(original.level, step);
+        let written = backend.set_volume(uid, target).is_ok();
+        read_back = backend.get_volume(uid).ok().flatten().map(|v| v.level);
+        // Points moved the way the test asked for.
+        moved = read_back.filter(|_| written).map_or(0.0, |level| {
+            (level - original.level) / (target - original.level) * step
+        });
+        if !written || moved.abs() > VOLUME_TOLERANCE {
+            break;
+        }
+    }
     let restore_ok = backend.set_volume(uid, original.level).is_ok();
     let restored = backend.get_volume(uid).ok().flatten().map(|v| v.level);
 
-    let wrote =
-        written && read_back.is_some_and(|level| (level - target).abs() <= VOLUME_TOLERANCE);
+    let wrote = moved > VOLUME_TOLERANCE && moved <= VOLUME_STEPS[2] + VOLUME_TOLERANCE;
     let restored_ok = restore_ok
         && restored.is_some_and(|level| (level - original.level).abs() <= VOLUME_TOLERANCE);
     let detail = match (wrote, restored_ok) {
-        (true, true) => "Stepped the volume by one point and restored it.".to_string(),
-        (false, true) => "The device did not accept the one-point write. Volume was restored.".to_string(),
+        (true, true) => match (moved * 100.0).round() {
+            points if points <= 1.0 => "Stepped the volume by one point and restored it.".to_string(),
+            points => format!("Stepped the volume by {points:.0} points and restored it."),
+        },
+        (false, true) => "The output did not follow a small volume change. Volume was restored.".to_string(),
         (_, false) => format!(
             "Volume could not be restored automatically. Set the output volume back to {:.0}% in System Settings.",
             round_percent(original.level)

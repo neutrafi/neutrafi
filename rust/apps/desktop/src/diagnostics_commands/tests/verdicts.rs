@@ -5,14 +5,15 @@ use nf_devices::{
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// A fake backend that refuses only the first volume write, as a device that
-/// ignores a one-point step would. Every other call goes to the fake.
-struct RefusesFirstWrite {
+/// A fake output whose hardware refuses the first volume write, or rounds each
+/// one to `1 / steps`. Every other call goes to the fake.
+struct AwkwardVolume {
     inner: FakeBackend,
     refused: AtomicBool,
+    steps: Option<f32>,
 }
 
-impl DeviceBackend for RefusesFirstWrite {
+impl DeviceBackend for AwkwardVolume {
     fn platform(&self) -> Platform {
         self.inner.platform()
     }
@@ -32,6 +33,9 @@ impl DeviceBackend for RefusesFirstWrite {
         if !self.refused.swap(true, Ordering::SeqCst) {
             return Err(DeviceError::Unsupported("refused the step".to_string()));
         }
+        let level = self
+            .steps
+            .map_or(level, |steps| (level * steps).round() / steps);
         self.inner.set_volume(uid, level)
     }
     fn get_mute(&self, uid: &str) -> Result<Option<DeviceMute>, DeviceError> {
@@ -80,19 +84,50 @@ fn a_volume_that_cannot_be_read_is_skipped_with_the_reason() {
 
 #[test]
 fn a_refused_step_fails_the_probe_but_the_volume_is_still_restored() {
-    let backend = RefusesFirstWrite {
+    let backend = AwkwardVolume {
         inner: FakeBackend::with_devices(vec![writable_output("out-1", 0.40)]),
         refused: AtomicBool::new(false),
+        steps: None,
     };
     let probe = volume_round_trip(&backend, "out-1");
     assert_eq!(probe.status, "fail");
     assert_eq!(
         probe.detail,
-        "The device did not accept the one-point write. Volume was restored."
+        "The output did not follow a small volume change. Volume was restored."
     );
     assert_eq!(probe.original_percent, Some(40.0));
     assert_eq!(probe.probe_percent, Some(40.0));
     assert_eq!(probe.restored_percent, Some(40.0));
+}
+
+#[test]
+fn an_output_with_coarse_steps_passes_the_probe() {
+    // 16 steps, as many USB DACs and televisions have: one point rounds back.
+    for (level, points) in [(0.375, 6.0), (0.75, 6.0), (0.0, 6.0)] {
+        let backend = AwkwardVolume {
+            inner: FakeBackend::with_devices(vec![writable_output("out-1", level)]),
+            refused: AtomicBool::new(true),
+            steps: Some(16.0),
+        };
+        let probe = volume_round_trip(&backend, "out-1");
+        assert_eq!(probe.status, "pass", "{}", probe.detail);
+        assert_eq!(
+            probe.detail,
+            format!("Stepped the volume by {points} points and restored it.")
+        );
+        let restored = backend.get_volume("out-1").unwrap().unwrap().level;
+        assert_eq!(restored, level);
+    }
+}
+
+#[test]
+fn an_output_that_ignores_every_volume_write_fails_the_probe() {
+    let backend = AwkwardVolume {
+        inner: FakeBackend::with_devices(vec![writable_output("out-1", 1.0)]),
+        refused: AtomicBool::new(true),
+        steps: Some(1.0),
+    };
+    assert_eq!(volume_round_trip(&backend, "out-1").status, "fail");
 }
 
 #[test]
