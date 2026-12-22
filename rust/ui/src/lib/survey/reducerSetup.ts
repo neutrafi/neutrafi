@@ -2,6 +2,7 @@ import { makePoints } from './draft'
 import type { SurveyState } from './types'
 import { capturedPoints } from './selectors'
 import { type ActionGroup, type ActionOf, withDraft } from './reducerShared'
+import { withSetup } from './surveyMic'
 
 /** Area, speakers, mic and test level: everything before the first spot. */
 function setArea(state: SurveyState, action: ActionOf<'setArea'>): SurveyState {
@@ -21,9 +22,8 @@ function setSetup(state: SurveyState, action: ActionOf<'setSetup'>): SurveyState
     ...state.draft,
     name: name ?? state.draft.name,
     seat: seat ?? state.draft.seat,
-    setup: { ...state.draft.setup, ...setup },
   }
-  return withDraft(state, draft)
+  return withDraft(state, withSetup(draft, { ...state.draft.setup, ...setup }))
 }
 
 function swapOutputChannels(state: SurveyState): SurveyState {

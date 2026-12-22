@@ -1,6 +1,7 @@
 import type { SurveyDraft, SurveyState } from './types'
 import { STEP_INDEX } from './flow'
 import { type ActionGroup, type ActionOf, REFINE_OUTPUT_CHANGED, jumpTo } from './reducerShared'
+import { withSetup } from './surveyMic'
 
 /** Microphone inputs, the output device and the OS permission. */
 
@@ -112,10 +113,7 @@ function devicesLoaded(state: SurveyState, action: ActionOf<'devicesLoaded'>): S
         : state.pendingOutput,
     permission:
       action.permission ?? (state.permission === 'unknown' ? 'authorized' : state.permission),
-    draft: {
-      ...state.draft,
-      setup: outputSetup,
-    },
+    draft: withSetup(state.draft, outputSetup),
   }
   // Refine keeps setup and speakers only while the output stays the same.
   const outputChanged =

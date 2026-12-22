@@ -24,8 +24,8 @@ fn a_single_position_is_called_out_in_the_notes() {
         left_or_right_capture(&store, "p0", CaptureChannel::Left, 0.0),
         left_or_right_capture(&store, "p0", CaptureChannel::Right, 0.05),
     ];
-    let analysis =
-        analyze_captures_blocking(&store, "survey-one", &handles, None).expect("analysis");
+    let analysis = analyze_captures_blocking(&store, "survey-one", &handles, None, &HashMap::new())
+        .expect("analysis");
     let channels = analysis.channels.expect("channels");
     assert_eq!(channels.positions, 1);
     assert!(analysis
@@ -48,8 +48,8 @@ fn a_left_only_survey_reports_the_left_curve_as_the_whole_magnitude() {
             left_or_right_capture(&store, point, CaptureChannel::Left, index as f64 * 0.1)
         })
         .collect();
-    let analysis =
-        analyze_captures_blocking(&store, "survey-one", &handles, None).expect("analysis");
+    let analysis = analyze_captures_blocking(&store, "survey-one", &handles, None, &HashMap::new())
+        .expect("analysis");
     let channels = analysis.channels.expect("channels");
     assert!(channels.right.is_none());
     assert_eq!(channels.level_match_db, None);
@@ -71,8 +71,8 @@ fn a_right_only_survey_reports_the_right_curve_as_the_whole_magnitude() {
             left_or_right_capture(&store, point, CaptureChannel::Right, index as f64 * 0.1)
         })
         .collect();
-    let analysis =
-        analyze_captures_blocking(&store, "survey-one", &handles, None).expect("analysis");
+    let analysis = analyze_captures_blocking(&store, "survey-one", &handles, None, &HashMap::new())
+        .expect("analysis");
     let channels = analysis.channels.expect("channels");
     assert!(channels.left.is_none());
     let right = channels.right.expect("right");

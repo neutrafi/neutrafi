@@ -137,12 +137,14 @@ fn capture_ref(capture: &ResolvedCapture) -> RoomCaptureRef {
 /// capture is the timing reference for direct delay, RT60 and SNR.
 ///
 /// `mic_text` is the calibration file of the mic that recorded the captures;
-/// its response is taken out of every curve.
+/// its response is taken out of every curve. `earlier_mic_texts` holds, by
+/// handle, the files of captures made before that mic replaced another.
 pub(super) fn analyze_captures_blocking(
     store: &CaptureStore,
     survey_id: &str,
     handles: &[String],
     mic_text: Option<&str>,
+    earlier_mic_texts: &HashMap<String, Option<String>>,
 ) -> Result<RoomAnalysis, RoomCommandError> {
     if handles.is_empty() {
         return Err(RoomCommandError::new(
@@ -150,15 +152,21 @@ pub(super) fn analyze_captures_blocking(
             "no measurement captures were provided",
         ));
     }
-    let mic = mic_text
-        .map(MicCalibration::parse)
-        .transpose()
-        .map_err(mic_error)?;
+    let parse_mic = |text: Option<&str>| {
+        text.map(MicCalibration::parse)
+            .transpose()
+            .map_err(mic_error)
+    };
+    let mic = parse_mic(mic_text)?;
+    let earlier_mics = earlier_mic_texts
+        .iter()
+        .map(|(handle, text)| Ok((handle, parse_mic(text.as_deref())?)))
+        .collect::<Result<HashMap<_, _>, RoomCommandError>>()?;
     let resolved = store.resolve(survey_id, handles).map_err(capture_error)?;
     let sample_rate = resolved[0].summary.sample_rate;
     let mut analyses = Vec::with_capacity(resolved.len());
     let mut curves = Vec::with_capacity(resolved.len());
-    for capture in &resolved {
+    for (handle, capture) in handles.iter().zip(&resolved) {
         if capture.summary.sample_rate != sample_rate {
             return Err(RoomCommandError::new(
                 "room.analyze.sample_rate",
@@ -181,7 +189,7 @@ pub(super) fn analyze_captures_blocking(
         let analysis = analyze(&capture.samples, sample_rate)
             .map_err(|error| RoomCommandError::new("room.analyze.capture", error.to_string()))?;
         let mut curve = smoothed_spectrum(&analysis.magnitude)?;
-        if let Some(mic) = &mic {
+        if let Some(mic) = earlier_mics.get(handle).unwrap_or(&mic) {
             for point in &mut curve {
                 // Outside the file's range the mic counts as flat.
                 point.db += mic.correction_db(point.hz).unwrap_or(0.0);
@@ -393,10 +401,17 @@ pub async fn room_analyze_captures(
     survey_id: String,
     handles: Vec<String>,
     mic_text: Option<String>,
+    earlier_mic_texts: HashMap<String, Option<String>>,
 ) -> Result<RoomAnalysis, RoomCommandError> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        analyze_captures_blocking(&state.captures, &survey_id, &handles, mic_text.as_deref())
+        analyze_captures_blocking(
+            &state.captures,
+            &survey_id,
+            &handles,
+            mic_text.as_deref(),
+            &earlier_mic_texts,
+        )
     })
     .await
     .map_err(|error| RoomCommandError::internal(format!("worker failed: {error}")))?

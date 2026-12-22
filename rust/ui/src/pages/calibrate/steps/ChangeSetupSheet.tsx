@@ -16,6 +16,7 @@ import {
   type SurveyState,
   type TimingReference,
 } from '@/lib/survey'
+import { currentMicFile } from '@/lib/survey/surveyMic'
 
 interface ChangeSetupSheetProps {
   state: SurveyState
@@ -97,17 +98,18 @@ export function ChangeSetupSheet({
       name,
       seat,
     })
-    // A calibration file belongs to one mic, so switching to or from the phone drops it.
-    if (micSource !== (draft.setup.micSource ?? 'device') && micChoice === null) {
-      if (draft.micId !== 'native') engine.setMic('native', draft.orientation)
-    } else if (micChoice === 'native') {
-      if (draft.micId !== 'native') engine.setMic('native', draft.orientation)
-      engine.setSetup({ flatMicFor: inputUid })
-      rememberMicForDevice(inputUid, null)
+    // A calibration file belongs to one mic, so another one starts without it.
+    const inUse = currentMicFile(engine.getState().draft)
+    if (micChoice === 'native') {
+      if (inUse) engine.setMic('native', draft.orientation)
+      if (micSource === 'device') {
+        engine.setSetup({ flatMicFor: inputUid })
+        rememberMicForDevice(inputUid, null)
+      }
     } else if (micChoice) {
       const { saved } = micChoice
       const ok =
-        saved.id === activeSaved?.id ||
+        (inUse && savedMicFor(micImport.library, inUse)?.id === saved.id) ||
         (await micImport.importText(saved.calibrationText, saved.fileName))
       if (!ok) {
         setError('That file could not be used as a microphone calibration.')

@@ -113,7 +113,8 @@ fn assert_correction_is_what_the_bands_play(design: &RoomDesignResult, side: &Ro
 #[test]
 fn the_predicted_curve_follows_the_filter_past_the_end_of_the_design_range() {
     let (store, handles) = survey_store();
-    let analysis = analyze_captures_blocking(&store, "survey-a", &handles, None).expect("analysis");
+    let analysis = analyze_captures_blocking(&store, "survey-a", &handles, None, &HashMap::new())
+        .expect("analysis");
     for max_hz in [300.0, 10_000.0] {
         let mut request = options(None);
         request.caps = Some(RoomCapsInput {
@@ -131,7 +132,8 @@ fn the_predicted_curve_follows_the_filter_past_the_end_of_the_design_range() {
 #[test]
 fn matching_the_level_turns_the_louder_speaker_down_over_the_whole_range() {
     let (store, handles) = survey_store();
-    let analysis = analyze_captures_blocking(&store, "survey-a", &handles, None).expect("analysis");
+    let analysis = analyze_captures_blocking(&store, "survey-a", &handles, None, &HashMap::new())
+        .expect("analysis");
     let mut request = options(None);
     request.correct_level = true;
     let design =
@@ -164,11 +166,13 @@ fn matching_the_level_turns_the_louder_speaker_down_over_the_whole_range() {
 #[test]
 fn a_design_carries_the_curves_of_the_main_seat_not_of_the_average() {
     let (store, handles) = survey_store();
-    let analysis = analyze_captures_blocking(&store, "survey-a", &handles, None).expect("analysis");
+    let analysis = analyze_captures_blocking(&store, "survey-a", &handles, None, &HashMap::new())
+        .expect("analysis");
     let design = design_for(&analysis);
     let seat = design.seat.expect("seat");
     assert_eq!(seat.point_id, "p0");
-    let alone = analyze_captures_blocking(&store, "survey-a", &handles[..2], None).expect("p0");
+    let alone = analyze_captures_blocking(&store, "survey-a", &handles[..2], None, &HashMap::new())
+        .expect("p0");
     let alone = alone.channels.expect("channels");
     assert_eq!(seat.left, alone.left.map(|left| left.magnitude));
     assert_eq!(seat.right, alone.right.map(|right| right.magnitude));

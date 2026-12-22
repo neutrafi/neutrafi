@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
-import type { SurveyEngine, SurveyState } from '@/lib/survey'
+import type { ImportedMicInfo, SurveyEngine, SurveyState } from '@/lib/survey'
 import type { StepProps } from './shared'
 import { calibrationFileFor, rememberMicForDevice } from '@/lib/deviceHints'
+import { micFileErrorCopy } from '@/lib/measureApi'
 import { readTextFile } from '@/lib/micFile'
 import {
   addMic,
@@ -10,6 +11,8 @@ import {
   type MicLibrary,
   type SavedMic,
 } from '@/lib/micLibrary'
+import { roomMicImport } from '@/lib/roomApi'
+import { importedMicFrom } from '@/lib/roomApiSurvey'
 
 /* ------------------------------------------------------------------ */
 /* Microphone calibration files                                        */
@@ -29,20 +32,21 @@ export interface MicImport {
   /** Import raw calibration text (a picked file or a saved library mic). */
   importText: (text: string, fileName: string) => Promise<boolean>
   /**
-   * Open the OS file picker; the import runs when a file is chosen, and
-   * `onImported` gets its library entry.
+   * Open the OS file picker. A chosen file goes into the library and becomes
+   * the survey's, or goes to `choose` for a caller that applies it later.
    */
-  openPicker: (onImported?: (mic: SavedMic) => void) => void
+  openPicker: (choose?: (mic: SavedMic) => void) => void
   /** The hidden file input to render once per caller. */
   input: ReactNode
 }
 
-export function useMicImport(state: SurveyState, engine: SurveyEngine): MicImport {
+/** `auto` starts a survey without a file from the saved one that belongs to its mic. */
+export function useMicImport(state: SurveyState, engine: SurveyEngine, auto = true): MicImport {
   const [library, setLibrary] = useState(loadMicLibrary)
   const [importing, setImporting] = useState(false)
   const [importError, setImportError] = useState<string | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
-  const onImportedRef = useRef<((mic: SavedMic) => void) | undefined>(undefined)
+  const chooseRef = useRef<((mic: SavedMic) => void) | undefined>(undefined)
   const autoImported = useRef(false)
 
   useEffect(() => {
@@ -86,10 +90,25 @@ export function useMicImport(state: SurveyState, engine: SurveyEngine): MicImpor
       setImportError('That file could not be read as text.')
       return
     }
-    if (!(await importText(text, file.name))) return
-    // The engine commits before its promise resolves, so this reads the import.
-    const info = engine.getState().draft.importedMic
-    if (!info) return
+    const choose = chooseRef.current
+    let info: ImportedMicInfo
+    let keepFor: string | null = null
+    if (choose) {
+      try {
+        info = importedMicFrom(await roomMicImport(text), file.name, text)
+        setImportError(null)
+      } catch (error: unknown) {
+        setImportError(micFileErrorCopy(error))
+        return
+      }
+    } else {
+      if (!(await importText(text, file.name))) return
+      // The engine commits before its promise resolves, so this reads the import.
+      const { importedMic, setup } = engine.getState().draft
+      if (!importedMic) return
+      info = importedMic
+      keepFor = setup.micSource === 'phone' ? null : setup.inputUid
+    }
     const next = addMic({
       model: info.model,
       serial: info.serial,
@@ -102,13 +121,16 @@ export function useMicImport(state: SurveyState, engine: SurveyEngine): MicImpor
     })
     setLibrary(next)
     const saved = savedMicFor(next, { fileName: info.fileName, calibrationText: text })
-    if (saved) onImportedRef.current?.(saved)
+    if (!saved) return
+    if (choose) choose(saved)
+    else if (keepFor) rememberMicForDevice(keepFor, saved.id)
   }
 
   // Opening the step with no file selected starts from the saved file that
   // belongs to the mic. "No calibration file" is a choice too, and stays.
   useEffect(() => {
     if (
+      !auto ||
       autoImported.current ||
       state.draft.micId !== 'native' ||
       state.draft.setup.flatMicFor === state.draft.setup.inputUid ||
@@ -124,6 +146,7 @@ export function useMicImport(state: SurveyState, engine: SurveyEngine): MicImpor
     }, 0)
     return () => window.clearTimeout(timer)
   }, [
+    auto,
     importText,
     library,
     state.draft.micId,
@@ -138,8 +161,8 @@ export function useMicImport(state: SurveyState, engine: SurveyEngine): MicImpor
     importError,
     library,
     importText,
-    openPicker: (onImported) => {
-      onImportedRef.current = onImported
+    openPicker: (choose) => {
+      chooseRef.current = choose
       inputRef.current?.click()
     },
     input: (

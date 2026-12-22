@@ -55,7 +55,7 @@ fn a_calibration_file_takes_the_mic_out_of_the_measured_curve() {
     let truth = insert(&store, "room", room.clone());
     let recorded = insert(&store, "recorded", through_mic(&room, &mic));
     let curve = |handle: String, text: Option<&str>| {
-        analyze_captures_blocking(&store, "mic", &[handle], text)
+        analyze_captures_blocking(&store, "mic", &[handle], text, &HashMap::new())
             .expect("analysis")
             .magnitude
     };
@@ -76,7 +76,40 @@ fn a_calibration_file_takes_the_mic_out_of_the_measured_curve() {
 fn a_broken_calibration_file_stops_the_analysis() {
     let store = CaptureStore::new();
     let handle = insert(&store, "room", synthetic_ir(0.0, 1.0));
-    let error = analyze_captures_blocking(&store, "mic", &[handle], Some("20 1.0\n"))
-        .expect_err("one point is no calibration");
+    let error =
+        analyze_captures_blocking(&store, "mic", &[handle], Some("20 1.0\n"), &HashMap::new())
+            .expect_err("one point is no calibration");
     assert_eq!(error.code, "room.mic");
+}
+
+#[test]
+fn each_capture_uses_the_file_of_the_mic_that_made_it() {
+    let store = CaptureStore::new();
+    // Flat from 400 Hz up, so the file leaves the 0 dB of the curve alone.
+    let file = |db: f64| format!("20 {db}\n400 0\n1000 0\n20000 0\n");
+    let handles = [
+        insert(&store, "p0", synthetic_ir(0.0, 1.0)),
+        insert(&store, "p1", synthetic_ir(0.0, 1.0)),
+    ];
+    let curve = |handles: &[String], text: Option<&str>, earlier: &HashMap<_, _>| {
+        analyze_captures_blocking(&store, "mic", handles, text, earlier)
+            .expect("analysis")
+            .magnitude
+    };
+    let none = HashMap::new();
+    let raw = curve(&handles, None, &none);
+    let (old, new) = (file(6.0), file(-2.0));
+    let both = curve(
+        &handles,
+        Some(&new),
+        &HashMap::from([(handles[0].clone(), Some(old))]),
+    );
+    // -6 dB and +2 dB at 20 Hz average to -2 dB.
+    assert!((both[0].db - raw[0].db + 2.0).abs() < 1e-6);
+    let uncalibrated = curve(
+        &handles,
+        Some(&new),
+        &HashMap::from([(handles[0].clone(), None)]),
+    );
+    assert!((uncalibrated[0].db - raw[0].db - 1.0).abs() < 1e-6);
 }

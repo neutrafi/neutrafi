@@ -13,6 +13,7 @@ import {
 } from './roomApiAdapt'
 import {
   calibrationTextFor,
+  earlierMicTexts,
   cancelSurveyCapture,
   capturePosition,
   importedMicFrom,
@@ -92,6 +93,7 @@ export function createSurveyEngine(options: SurveyEngineOptions = {}): SurveyEng
         surveyId: draft.id,
         handles: captures.map((capture) => capture.handle),
         micText: calibrationTextFor(draft),
+        earlierMicTexts: earlierMicTexts(draft, captures),
       })
       return { analysis: adaptAnalysis(analysis, draft) }
     },

@@ -93,6 +93,8 @@ export interface SurveySetup {
   micSource?: MicSource
   /** The input the person measures without a calibration file, by choice. */
   flatMicFor?: string
+  /** Another microphone was replaced by this one, whose calibration file is not known yet. */
+  askMicFile?: boolean
   /**
    * Level of the test sound and of every sweep, in dBFS; -20 when absent.
    * It drops when a fixed-gain mic clips during the level check.
@@ -188,6 +190,8 @@ export interface SurveyPoint {
   active: boolean
   /** Per-channel acceptance; `captured` is true only when every one is done. */
   channels?: Partial<Record<SurveyChannel, boolean>>
+  /** The mic that measured the spot (an input's uid, or `phone`); absent in older drafts. */
+  mic?: string
   note?: string
   restored?: boolean
   restoreError?: string
@@ -225,6 +229,8 @@ export interface SurveyDraft {
   correction: CorrectionSettings
   /** Calibration file imported during the survey through `room_mic_import`. */
   importedMic?: ImportedMicInfo | null
+  /** Calibration files of the mics used before this one, by the `mic` of their spots. */
+  earlierMics?: Record<string, ImportedMicInfo | null>
 }
 
 export interface CorrectionSettings {

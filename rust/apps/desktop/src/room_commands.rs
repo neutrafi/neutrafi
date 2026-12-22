@@ -52,7 +52,7 @@ use nf_target::room::{fit_adaptive_slope, RoomTarget as RoomTargetSpec, RoomTarg
 use nf_target::{TargetParams, TargetPreset, TargetShape};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};

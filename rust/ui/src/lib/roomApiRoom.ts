@@ -51,6 +51,7 @@ export async function roomAnalyzeCaptures(input: RoomAnalyzeInput): Promise<Room
     surveyId: input.surveyId,
     handles: input.handles,
     micText: input.micText,
+    earlierMicTexts: input.earlierMicTexts ?? {},
     purpose: input.purpose,
   })
 }

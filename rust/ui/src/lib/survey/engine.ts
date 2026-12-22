@@ -1,7 +1,12 @@
 import { ApiError } from '@/lib/api'
 import { saveRoomTargetAs } from '@/lib/roomTargets'
 import { lowerTestLevel, micGainKind, readingClipped, testLevelDbfs } from '@/lib/levelPrompts'
-import { measureErrorCopy, measureErrorDetail, normalizeMeasureError } from '@/lib/measureApi'
+import {
+  measureErrorCopy,
+  measureErrorDetail,
+  micFileErrorCopy,
+  normalizeMeasureError,
+} from '@/lib/measureApi'
 import type {
   CaptureSummary,
   SurveyBusy,
@@ -28,9 +33,11 @@ import {
   createInitialState,
   pointChannelDone,
   pointChannelsComplete,
+  replacedDeviceHold,
   requiredChannels,
   suggestedPoint,
 } from './selectors'
+import { micKey } from './surveyMic'
 import { normalizePermission, surveyReducer } from './reducer'
 import {
   captureKey,
@@ -129,13 +136,19 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
           resolve()
         })
     })
+  /** The recordings of measured spots, without one that a replaced mic left unfinished. */
+  const usedCaptures = () =>
+    Array.from(captures.values()).filter(({ pointId, channel }) => {
+      const point = state.draft.points.find((candidate) => candidate.id === pointId)
+      return point !== undefined && pointChannelDone(point, channel)
+    })
   const analyzeWithProvider = () => {
     if (!providers?.analyze) {
       return run('analysis')
     }
     return runProvider(
       'analysis',
-      () => providers.analyze!(state.draft, Array.from(captures.values())),
+      () => providers.analyze!(state.draft, usedCaptures()),
       (result) => {
         commit({ type: 'analysisDone', analysis: result.analysis })
         if (result.design) commit({ type: 'designDone', design: result.design })
@@ -153,7 +166,7 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
     const run = ++convergenceRun
     if (!providers?.analyze || capturedPoints(state).length < 2) return
     try {
-      const result = await providers.analyze(state.draft, Array.from(captures.values()))
+      const result = await providers.analyze(state.draft, usedCaptures())
       if (run !== convergenceRun) return
       const room = result.analysis.room as { convergence?: SurveyState['convergence'] } | undefined
       commit({ type: 'convergence', convergence: room?.convergence ?? null })
@@ -227,8 +240,8 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
       ? (state.draft.points.find((candidate) => candidate.id === pointId) ?? null)
       : suggestedPoint(state)
     if (!point) return Promise.resolve()
-    // A vanished mic pauses measuring until the person picks its replacement.
-    if (state.pendingInput || state.pendingOutput) return Promise.resolve()
+    // A vanished mic pauses measuring until its replacement and the file of that are known.
+    if (replacedDeviceHold(state)) return Promise.resolve()
     if (!providers?.capture) {
       return run('capture')
     }
@@ -371,11 +384,7 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
         commit({ type: 'micImported', mic })
         return true
       } catch (error: unknown) {
-        const { line, message } = normalizeMeasureError(error)
-        commit({
-          type: 'error',
-          message: `That file could not be used as a microphone calibration: ${line ? `line ${line}: ` : ''}${message}`,
-        })
+        commit({ type: 'error', message: micFileErrorCopy(error) })
         return false
       }
     },
@@ -390,6 +399,9 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
     },
     async retryPoint(id, channel) {
       if (state.busy) return
+      // One spot has one mic, so after a replacement both speakers are measured again.
+      const mic = state.draft.points.find((point) => point.id === id)?.mic
+      if (mic && mic !== micKey(state.draft.setup)) channel = undefined
       const channels = channel ? [channel] : requiredChannels(state)
       for (const candidate of channels) captures.delete(captureKey(id, candidate))
       commit({ type: 'uncapturePoint', id, channel })

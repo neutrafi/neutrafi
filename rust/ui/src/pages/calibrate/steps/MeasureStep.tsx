@@ -29,6 +29,7 @@ import {
   MIN_SPOTS,
   capturedPoints,
   pointChannelState,
+  replacedDeviceHold,
   stopRule,
   suggestedPoint,
   type CaptureProblem,
@@ -173,11 +174,7 @@ export function MeasureStep({
   const failed = state.lastCapture?.accepted === false ? state.lastCapture : null
   const deviceGone = !sweeping && state.error !== null && DEVICE_GONE.has(failed?.code ?? '')
   // A vanished mic or output holds capture until the person confirms its replacement.
-  const pendingReason = state.pendingInput
-    ? 'Confirm the new microphone first.'
-    : state.pendingOutput
-      ? 'Confirm the new output first.'
-      : null
+  const pendingReason = replacedDeviceHold(state)
   const blocked =
     state.busy !== null ||
     asking ||

@@ -32,6 +32,7 @@ import { curveDeviation, measuredOutput } from './survey'
 import { FLAT_PROFILE_ID } from './profiles'
 import { outputSounds } from './soundsApi'
 import { releaseRecordings } from './survey/refineDiscard'
+import { currentMicFile, micFileOfSpot } from './survey/surveyMic'
 import type { RoomMicSummary, RoomSaveInput } from './roomApiTypes'
 import { mergeSpotChannels } from './roomApiAdapt'
 import { roomAnalyzeCaptures } from './roomApiRoom'
@@ -544,9 +545,26 @@ export function importedMicFrom(
   }
 }
 
-/** The calibration file of the mic that measures `draft`; null for an uncalibrated mic. */
+/** The calibration text of the mic that measures `draft`; null for an uncalibrated mic. */
 export function calibrationTextFor(draft: SurveyDraft): string | null {
-  const imported = draft.micId === 'imported' ? draft.importedMic : null
+  return micFileText(currentMicFile(draft))
+}
+
+/** The calibration texts of recordings that an earlier mic of the survey made, by handle. */
+export function earlierMicTexts(
+  draft: SurveyDraft,
+  captures: SurveyCapture[],
+): Record<string, string | null> {
+  const current = currentMicFile(draft)
+  return Object.fromEntries(
+    captures
+      .map(({ handle, pointId }) => ({ handle, file: micFileOfSpot(draft, pointId) }))
+      .filter(({ file }) => file !== current)
+      .map(({ handle, file }) => [handle, micFileText(file)]),
+  )
+}
+
+function micFileText(imported: ImportedMicInfo | null): string | null {
   if (!imported) return null
   const text = imported.calibrationText ?? savedMicFor(loadMicLibrary(), imported)?.calibrationText
   if (!text) {
@@ -559,14 +577,15 @@ export function calibrationTextFor(draft: SurveyDraft): string | null {
   return text
 }
 
-/** The mic metadata attached to a saved room profile. */
+/** The mic metadata attached to a saved room profile: the mic that measured the seat. */
 export function micFor(draft: SurveyDraft): RoomSaveInput['mic'] {
   const orientation = String(draft.orientation)
-  const calibrationText = calibrationTextFor(draft)
-  if (calibrationText === null || !draft.importedMic) return { orientation }
+  const file = micFileOfSpot(draft, draft.points[0].id)
+  const calibrationText = micFileText(file)
+  if (calibrationText === null || !file) return { orientation }
   return {
-    model: draft.importedMic.model,
-    serial: draft.importedMic.serial ?? undefined,
+    model: file.model,
+    serial: file.serial ?? undefined,
     orientation,
     calibrationText,
   }

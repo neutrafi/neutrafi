@@ -1,7 +1,63 @@
 import { CircleAlert, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { PhoneResumeNotice } from '@/lib/phoneResume'
-import type { SurveyEngine, SurveyState } from '@/lib/survey'
+import { calibrationFileFor, rememberMicForDevice } from '@/lib/deviceHints'
+import { capturedPoints, STEP_INDEX, type SurveyEngine, type SurveyState } from '@/lib/survey'
+import { micFileNeeded } from '@/lib/survey/surveyMic'
+import { useMicImport } from './steps/MicStep'
+
+/** Asks for the calibration file of a mic that replaced another during the survey. */
+function ReplacementMicNotice({ state, engine }: { state: SurveyState; engine: SurveyEngine }) {
+  const micImport = useMicImport(state, engine, false)
+  const { inputUid, input } = state.draft.setup
+  const device = state.inputs.find((candidate) => candidate.uid === inputUid)
+  const saved = device && calibrationFileFor(device, micImport.library)
+  const measured = capturedPoints(state).length > 0
+  return (
+    <div
+      role="alert"
+      data-tone="warning"
+      data-testid="replacement-mic-file"
+      className="nf-notice mb-4 flex flex-wrap items-center gap-2.5 px-3.5 py-2.5"
+    >
+      <div className="min-w-0 flex-1 text-[12px] leading-[18px]">
+        <p>
+          {input} needs its own calibration file. Measuring is paused until you choose.
+          {measured && ' Spots measured before keep the file of the earlier microphone.'}
+        </p>
+        {micImport.importError && <p className="mt-1">{micImport.importError}</p>}
+      </div>
+      {saved && (
+        <Button
+          size="sm"
+          disabled={micImport.importing}
+          onClick={() => void micImport.importText(saved.calibrationText, saved.fileName)}
+        >
+          Use {saved.fileName}
+        </Button>
+      )}
+      <Button
+        variant={saved ? 'secondary' : 'default'}
+        size="sm"
+        disabled={micImport.importing}
+        onClick={() => micImport.openPicker()}
+      >
+        Upload calibration file
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={() => {
+          rememberMicForDevice(inputUid, null)
+          engine.setSetup({ flatMicFor: inputUid })
+        }}
+      >
+        Continue uncalibrated
+      </Button>
+      {micImport.input}
+    </div>
+  )
+}
 
 /** Notices above the survey step: phone resume, swapped devices and errors. */
 export function SurveyNotices({
@@ -42,6 +98,9 @@ export function SurveyNotices({
             Keep {state.pendingInput.from}
           </Button>
         </div>
+      )}
+      {!state.pendingInput && state.stepIndex > STEP_INDEX.setup && micFileNeeded(state.draft) && (
+        <ReplacementMicNotice state={state} engine={engine} />
       )}
       {state.pendingOutput && (
         <div

@@ -16,6 +16,7 @@ import {
   summaryFor,
   withDraft,
 } from './reducerShared'
+import { micKey } from './surveyMic'
 
 /** Spots: measuring one, accepting or rejecting it, and the point list. */
 
@@ -75,6 +76,7 @@ function captureDone(state: SurveyState, action: ActionOf<'captureDone'>): Surve
           captured: true,
           skipped: false,
           channels,
+          mic: micKey(state.draft.setup),
           restored: false,
           restoreError: undefined,
         }
@@ -124,6 +126,7 @@ function captureChannelDone(
           captured: complete,
           skipped: false,
           channels,
+          mic: micKey(state.draft.setup),
           restored: false,
           restoreError: complete ? undefined : point.restoreError,
         }

@@ -312,6 +312,12 @@ export function normalizeMeasureError(error: unknown): ApiError {
   return new ApiError({ code: 'measure.error', message: String(error) })
 }
 
+/** Why a microphone calibration file was refused, with the line when one is to blame. */
+export function micFileErrorCopy(error: unknown): string {
+  const { line, message } = normalizeMeasureError(error)
+  return `That file could not be used as a microphone calibration: ${line ? `line ${line}: ` : ''}${message}`
+}
+
 /** Why room measurement is unavailable on this system. */
 export const ROOM_MEASUREMENT_UNAVAILABLE = 'Room measurement is not available on this system.'
 

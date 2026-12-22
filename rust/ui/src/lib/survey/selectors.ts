@@ -2,6 +2,7 @@ import { afterTest, micGainKind, micSensitivityDb, seatSplDb } from '@/lib/level
 import { loadMicLibrary } from '@/lib/micLibrary'
 import { ROOM_MEASUREMENT_UNAVAILABLE, isLiveMeasurementAvailable } from '@/lib/measureApi'
 import type { RoomAnalysis } from '@/lib/roomApi'
+import { micFileNeeded } from './surveyMic'
 import { SURVEY_STEPS } from './types'
 import type { SurveyChannel, SurveyDraft, SurveyPoint, SurveyState } from './types'
 import {
@@ -39,6 +40,15 @@ export function pointChannelDone(point: SurveyPoint, channel: SurveyChannel): bo
 /** Whether every required channel is accepted at one position. */
 export function pointChannelsComplete(state: SurveyState, point: SurveyPoint): boolean {
   return requiredChannels(state).every((channel) => pointChannelDone(point, channel))
+}
+
+/** Why measuring waits for the person after a device was replaced; null when it does not. */
+export function replacedDeviceHold(state: SurveyState): string | null {
+  if (state.pendingInput) return 'Confirm the new microphone first.'
+  if (state.pendingOutput) return 'Confirm the new output first.'
+  return micFileNeeded(state.draft)
+    ? 'Choose the calibration file of the new microphone first.'
+    : null
 }
 
 /** Channel checklist for one position, in capture order. */

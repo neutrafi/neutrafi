@@ -106,6 +106,8 @@ export interface RoomAnalyzeInput {
   handles: string[]
   /** Calibration file of the mic that recorded them; null for an uncalibrated mic. */
   micText: string | null
+  /** The same for recordings of a mic that was replaced during the survey, by handle. */
+  earlierMicTexts?: Record<string, string | null>
   /** Browser mock only: draw the corrected-path curve for verification. */
   purpose?: 'verify' | 'previous'
 }
