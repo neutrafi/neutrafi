@@ -5,10 +5,8 @@ use std::cell::Cell;
 
 use nice_plug::context::process::SendEventError;
 use nice_plug::context::PluginApi;
-use nice_plug::prelude::EnumParam;
 
 use super::*;
-use crate::target::TargetMode;
 
 /// Process context that records the latency the plug-in reports and returns
 /// no events. Nothing here reaches a host or an audio device.
@@ -161,21 +159,6 @@ fn a_buffer_with_one_channel_is_left_untouched_instead_of_panicking() {
     let status = plugin.process(&mut buffer, &mut aux, &mut context);
     assert_eq!(status, ProcessStatus::Normal);
     assert!(samples.iter().all(|sample| *sample == 0.25));
-}
-
-#[test]
-fn a_target_change_seen_by_process_requests_a_reload_and_no_change_does_not() {
-    let mut plugin = MonitorCorrection::default();
-    let mut left = vec![0.0_f32; 8];
-    let mut right = vec![0.0_f32; 8];
-    process_stereo(&mut plugin, &mut left, &mut right);
-    assert!(!plugin.reload.load(Ordering::Acquire));
-
-    Arc::get_mut(&mut plugin.params)
-        .expect("unique params")
-        .target_mode = EnumParam::new("Target", TargetMode::Flat);
-    process_stereo(&mut plugin, &mut left, &mut right);
-    assert!(plugin.reload.load(Ordering::Acquire));
 }
 
 #[test]

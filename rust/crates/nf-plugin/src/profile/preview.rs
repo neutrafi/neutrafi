@@ -4,7 +4,7 @@
 use super::*;
 
 /// A load request handed to the background worker.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct WorkerRequest {
     /// Host sample rate the bank is compiled for.
     pub sample_rate: u32,
@@ -18,6 +18,28 @@ pub struct WorkerRequest {
     pub profiles_dir: Option<PathBuf>,
     /// Target curve and Preference amounts selected in the editor.
     pub target: TargetSettings,
+}
+
+impl WorkerRequest {
+    /// The request for what the plugin parameters say now.
+    pub fn from_params(
+        params: &PluginParams,
+        sample_rate: u32,
+        profiles_dir: Option<PathBuf>,
+    ) -> Self {
+        Self {
+            sample_rate,
+            selection: params.profile_selection(),
+            fallback_correction_json: params.correction_json_string(),
+            profiles_dir,
+            target: params.target_settings(),
+        }
+    }
+
+    /// The same host rate and store with the parameters read again.
+    pub(super) fn with_params(&self, params: &PluginParams) -> Self {
+        Self::from_params(params, self.sample_rate, self.profiles_dir.clone())
+    }
 }
 
 /// Response curves computed by the worker for the editor graph.

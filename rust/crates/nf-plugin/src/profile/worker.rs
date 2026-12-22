@@ -79,7 +79,6 @@ impl ProfileWorker {
         commands: ProfileCommandReceiver,
         snapshot: Arc<Mutex<EditorSnapshot>>,
         params: Arc<PluginParams>,
-        reload: Arc<std::sync::atomic::AtomicBool>,
     ) -> Self {
         let status = Arc::new(Mutex::new(ProfileStatus::initial(
             request.selection.clone(),
@@ -97,7 +96,6 @@ impl ProfileWorker {
                     &thread_status,
                     &snapshot,
                     &params,
-                    &reload,
                 )
             })
             .ok();
@@ -152,76 +150,30 @@ pub(super) fn worker_loop(
     command_rx: &Receiver<WorkerCommand>,
     status: &Arc<Mutex<ProfileStatus>>,
     snapshot: &Arc<Mutex<EditorSnapshot>>,
-    params: &Arc<PluginParams>,
-    reload: &Arc<std::sync::atomic::AtomicBool>,
+    params: &PluginParams,
 ) {
-    use std::sync::atomic::Ordering;
-
     let mut runtime = ProfileRuntime::new(initial.selection.clone());
-    let initial_sample_rate = initial.sample_rate;
-    process_request(
-        &mut runtime,
-        initial.clone(),
-        &mut producer,
-        status,
-        snapshot,
-    );
-    let mut current_request = Some(initial);
-
-    let rebuild = |runtime: &mut ProfileRuntime,
-                   current_request: &mut Option<WorkerRequest>,
-                   producer: &mut Producer<BankSet>| {
-        let Some(current) = current_request.as_ref() else {
-            return;
-        };
-        let request = WorkerRequest {
-            sample_rate: current.sample_rate,
-            selection: params.profile_selection(),
-            fallback_correction_json: params.correction_json_string(),
-            profiles_dir: current.profiles_dir.clone(),
-            target: params.target_settings(),
-        };
-        runtime.set_selection(request.selection.clone());
-        process_request(runtime, request.clone(), producer, status, snapshot);
-        *current_request = Some(request);
-    };
+    let mut current = initial;
+    process_request(&mut runtime, &current, &mut producer, status, snapshot);
 
     loop {
         match command_rx.recv_timeout(PROFILE_POLL_INTERVAL) {
             Ok(WorkerCommand::Load(request)) => {
                 runtime.clear_file_error();
-                runtime.set_selection(request.selection.clone());
-                process_request(
-                    &mut runtime,
-                    request.clone(),
-                    &mut producer,
-                    status,
-                    snapshot,
-                );
-                current_request = Some(request);
-                reload.store(false, Ordering::Release);
+                current = request;
             }
             Ok(WorkerCommand::LoadFile(path)) => {
-                let sample_rate = current_request
-                    .as_ref()
-                    .map(|request| request.sample_rate)
-                    .unwrap_or(initial_sample_rate);
-                match read_correction_file(&path, sample_rate) {
+                let file_name = path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| path.display().to_string());
+                match read_correction_file(&path, current.sample_rate) {
                     Ok(json) => {
-                        let file_name = path
-                            .file_name()
-                            .map(|name| name.to_string_lossy().into_owned())
-                            .unwrap_or_else(|| path.display().to_string());
                         params.set_loaded_correction(&json, &file_name);
                         runtime.clear_file_error();
-                        rebuild(&mut runtime, &mut current_request, &mut producer);
-                        reload.store(false, Ordering::Release);
+                        current = current.with_params(params);
                     }
                     Err(error) => {
-                        let file_name = path
-                            .file_name()
-                            .map(|name| name.to_string_lossy().into_owned())
-                            .unwrap_or_else(|| path.display().to_string());
                         runtime.report_file_error(format!(
                             "Could not load correction file \"{file_name}\": {error}; keeping the last good correction"
                         ));
@@ -233,46 +185,46 @@ pub(super) fn worker_loop(
                             slot.revision = current_status.revision;
                             slot.status = current_status;
                         }
+                        continue;
                     }
                 }
             }
             Ok(WorkerCommand::Reload) => {
                 runtime.clear_file_error();
-                rebuild(&mut runtime, &mut current_request, &mut producer);
-                reload.store(false, Ordering::Release);
+                current = current.with_params(params);
             }
             Ok(WorkerCommand::Shutdown) | Err(RecvTimeoutError::Disconnected) => break,
             Err(RecvTimeoutError::Timeout) => {
-                if reload.swap(false, Ordering::AcqRel) {
-                    rebuild(&mut runtime, &mut current_request, &mut producer);
-                    continue;
-                }
-                // Only the desktop-backed modes need polling. Stored-correction
-                // mode is driven exclusively by state loads and never polls, so
-                // it cannot reset filter state while idle.
-                if let Some(request) = &current_request {
-                    if request.selection.mode != ProfileMode::StoredCorrection {
-                        process_request(
-                            &mut runtime,
-                            request.clone(),
-                            &mut producer,
-                            status,
-                            snapshot,
-                        );
+                // Presets, undo and automation change the parameters without a
+                // command, so compare them with what was built last.
+                let request = current.with_params(params);
+                if request == current {
+                    // Only the desktop-backed modes can change by themselves.
+                    if current.selection.mode == ProfileMode::StoredCorrection {
+                        continue;
                     }
+                } else {
+                    if request.selection != current.selection
+                        || request.fallback_correction_json != current.fallback_correction_json
+                    {
+                        runtime.clear_file_error();
+                    }
+                    current = request;
                 }
             }
         }
+        process_request(&mut runtime, &current, &mut producer, status, snapshot);
     }
 }
 
 pub(super) fn process_request(
     runtime: &mut ProfileRuntime,
-    request: WorkerRequest,
+    request: &WorkerRequest,
     producer: &mut Producer<BankSet>,
     status: &Arc<Mutex<ProfileStatus>>,
     snapshot: &Arc<Mutex<EditorSnapshot>>,
 ) {
+    runtime.set_selection(request.selection.clone());
     let profiles_dir = request.profiles_dir.clone().or_else(desktop_profiles_dir);
     let profiles = profiles_dir
         .as_deref()

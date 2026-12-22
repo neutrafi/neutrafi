@@ -19,23 +19,20 @@ fn background_worker_publishes_a_loaded_profile() {
     let (producer, mut consumer) = nf_correction::triple_buffer(BankSet::flat(48_000));
     let (control, commands) = profile_worker_channel();
     let snapshot = Arc::new(Mutex::new(EditorSnapshot::for_sample_rate(48_000)));
+    let params = Arc::new(PluginParams::default());
+    params
+        .set_profile_selection(&ProfileSelection {
+            mode: ProfileMode::FollowActiveDesktop,
+            profile_id: None,
+        })
+        .expect("store selection");
     let mut worker = ProfileWorker::start(
-        WorkerRequest {
-            sample_rate: 48_000,
-            selection: ProfileSelection {
-                mode: ProfileMode::FollowActiveDesktop,
-                profile_id: None,
-            },
-            fallback_correction_json: crate::correction::default_correction_json(),
-            profiles_dir: Some(temp.path().to_path_buf()),
-            target: TargetSettings::default(),
-        },
+        WorkerRequest::from_params(&params, 48_000, Some(temp.path().to_path_buf())),
         producer,
         control,
         commands,
         snapshot,
-        Arc::new(PluginParams::default()),
-        Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        params,
     );
     let status = worker.status();
 
@@ -92,19 +89,12 @@ fn background_worker_loads_a_correction_file_and_keeps_the_last_good_one() {
     let snapshot = Arc::new(Mutex::new(EditorSnapshot::for_sample_rate(48_000)));
     let params = Arc::new(PluginParams::default());
     let mut worker = ProfileWorker::start(
-        WorkerRequest {
-            sample_rate: 48_000,
-            selection: ProfileSelection::default(),
-            fallback_correction_json: crate::correction::default_correction_json(),
-            profiles_dir: Some(temp.path().to_path_buf()),
-            target: TargetSettings::default(),
-        },
+        WorkerRequest::from_params(&params, 48_000, Some(temp.path().to_path_buf())),
         producer,
         control,
         commands,
         Arc::clone(&snapshot),
         Arc::clone(&params),
-        Arc::new(std::sync::atomic::AtomicBool::new(false)),
     );
     let status = worker.status();
     let deadline = Instant::now() + Duration::from_secs(5);

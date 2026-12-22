@@ -54,8 +54,8 @@ Controls in the panel: target selector (Profile / Preference / Flat / Custom),
 Preference bass and tilt (plus treble for Custom), strength (dry/wet), latency
 mode, output trim (a small knob with an editable numeric readout), headroom and
 the headroom/clip meter. The target controls are normal host parameters
-(`target`, `tbass`, `ttilt`, `ttreb`); the audio thread notices host automation
-with an atomic comparison and asks the worker to rebuild the bank.
+(`target`, `tbass`, `ttilt`, `ttreb`); the profile worker notices host automation
+within 300 ms and rebuilds the bank.
 
 Appearance lives in plugin state, not in host automation:
 `#[persist = "editor-appearance"]` stores the accent preset (the seven Liquid
@@ -239,8 +239,9 @@ Set `NEUTRAFI_PROFILE_DIR` to override the directory for tests or local
 development. In follow/fixed mode the worker re-reads the pointer and profile
 every 300 ms (the editor spec's refresh budget) and publishes a new bank only
 when the composed correction actually changed, so polling never resets filter
-state or clicks. `storedCorrection` mode never polls; it refreshes on
-`initialize()` and state loads.
+state or clicks. In every mode the worker also compares the saved fields and the
+target parameters with the ones it built last, because nice-plug sends no
+notice when a host loads a preset, undoes a change or automates the target.
 
 **Conversion.** `src/profile.rs` splits the profile into the dedicated
 correction stage and the plugin's EQ stage:
@@ -312,11 +313,7 @@ parameter. The worker publishes them when they change.
   state.
 - Parameters are read once per block as atomics. Strength, headroom, trim, mono
   and solo ramp to a new value over 10 ms. Bypassed or switched off, the
-  chain still runs and its output is replaced by the untouched input. The target
-  controls are
-  compared against the last block's values and only set an atomic reload flag
-  when they change; the worker does the file I/O, parsing and coefficient
-  maths off the audio thread.
+  chain still runs and its output is replaced by the untouched input.
 - The meter is two `AtomicU32` stores and one `AtomicBool` per block; the
   editor decays and paints it. No `Arc` clone, allocation or lock runs in
   `process()`.

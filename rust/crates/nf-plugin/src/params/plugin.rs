@@ -262,25 +262,24 @@ impl PluginParams {
         }
     }
 
-    /// Parse the persisted profile selection.
+    /// The persisted profile selection. The profile worker compares it with the
+    /// last one several times a second, so an unusable value is not logged here.
     ///
     /// An invalid or oversized persisted value falls back to the compatible
     /// [`ProfileSelection::default`] rather than failing state load.
     pub fn profile_selection(&self) -> ProfileSelection {
+        self.parse_profile_selection().unwrap_or_default()
+    }
+
+    /// Parse the persisted profile selection.
+    pub fn parse_profile_selection(
+        &self,
+    ) -> Result<ProfileSelection, crate::profile::ProfileLoadError> {
         let text = match self.profile_settings.lock() {
             Ok(guard) => guard.clone(),
             Err(poisoned) => poisoned.into_inner().clone(),
         };
-        match ProfileSelection::from_json(&text) {
-            Ok(selection) => selection,
-            Err(error) => {
-                nice_plug::nice_error!(
-                    "Neutrafi Monitor Correction: persisted profile settings are invalid \
-                     ({error}); using the stored correction instead"
-                );
-                ProfileSelection::default()
-            }
-        }
+        ProfileSelection::from_json(&text)
     }
 
     /// Validate and replace the persisted profile selection.

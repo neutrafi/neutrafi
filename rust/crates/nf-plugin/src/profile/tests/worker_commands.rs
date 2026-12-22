@@ -15,19 +15,12 @@ fn start_worker(dir: &Path, selection: ProfileSelection) -> (ProfileWorker, Prof
         .expect("store selection");
     let snapshot = Arc::new(Mutex::new(EditorSnapshot::for_sample_rate(48_000)));
     let worker = ProfileWorker::start(
-        WorkerRequest {
-            sample_rate: 48_000,
-            selection,
-            fallback_correction_json: crate::correction::default_correction_json(),
-            profiles_dir: Some(dir.to_path_buf()),
-            target: TargetSettings::default(),
-        },
+        WorkerRequest::from_params(&params, 48_000, Some(dir.to_path_buf())),
         producer,
         control,
         commands,
         snapshot,
         params,
-        Arc::new(std::sync::atomic::AtomicBool::new(false)),
     );
     (worker, handle)
 }
@@ -114,5 +107,77 @@ fn a_bad_correction_file_is_reported_and_the_last_good_one_stays() {
         current.detail
     );
     assert_eq!(current.profile_name.as_deref(), Some("Steady"));
+    worker.stop();
+}
+
+#[test]
+fn a_host_preset_loaded_while_playing_is_picked_up() {
+    let temp = TempDir::new();
+    let (producer, mut consumer) = nf_correction::triple_buffer(BankSet::flat(48_000));
+    let (control, commands) = profile_worker_channel();
+    let params = Arc::new(PluginParams::default());
+    let mut worker = ProfileWorker::start(
+        WorkerRequest::from_params(&params, 48_000, Some(temp.path().to_path_buf())),
+        producer,
+        control,
+        commands,
+        Arc::new(Mutex::new(EditorSnapshot::for_sample_rate(48_000))),
+        Arc::clone(&params),
+    );
+    wait_for_status(&worker.status(), "the first load", |current| {
+        current.state == ProfileRuntimeState::StoredCorrection
+    });
+
+    // nice-plug writes the saved fields of a preset straight into the
+    // parameters and sends the plugin no command.
+    let preset = GlobalEq {
+        preamp_db: -6.0,
+        ..GlobalEq::default()
+    };
+    params.set_loaded_correction(
+        &serde_json::to_string(&preset).expect("preset"),
+        "preset.json",
+    );
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while (consumer.read().eq.preamp_linear() - 0.5012).abs() > 0.001 {
+        assert!(
+            Instant::now() < deadline,
+            "the preset's correction never reached the audio thread"
+        );
+        thread::sleep(Duration::from_millis(5));
+    }
+    worker.stop();
+}
+
+#[test]
+fn a_target_automated_by_the_host_is_picked_up() {
+    let temp = TempDir::new();
+    let (producer, _consumer) = nf_correction::triple_buffer(BankSet::flat(48_000));
+    let (control, commands) = profile_worker_channel();
+    let params = Arc::new(PluginParams::default());
+    let snapshot = Arc::new(Mutex::new(EditorSnapshot::for_sample_rate(48_000)));
+    // Built for Flat, while the parameter has moved on to Profile since.
+    let mut request = WorkerRequest::from_params(&params, 48_000, Some(temp.path().to_path_buf()));
+    request.target.mode = TargetMode::Flat;
+    assert_eq!(params.target_settings().mode, TargetMode::Profile);
+    let mut worker = ProfileWorker::start(
+        request,
+        producer,
+        control,
+        commands,
+        Arc::clone(&snapshot),
+        params,
+    );
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let current = snapshot.lock().expect("snapshot lock").clone();
+        if current.revision > 0 && current.target_mode == TargetMode::Profile {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the old target still plays");
+        thread::sleep(Duration::from_millis(5));
+    }
     worker.stop();
 }

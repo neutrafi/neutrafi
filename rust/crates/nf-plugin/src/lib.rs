@@ -36,7 +36,6 @@ mod test_alloc;
 mod test_support;
 mod theme;
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use nice_plug::editor::dpi::LogicalSize;
@@ -51,7 +50,6 @@ use profile::{
     WorkerRequest,
 };
 use snapshot::EditorSnapshot;
-use target::TargetSettings;
 
 pub use profile::{
     ProfileLoadError, ProfileMode, ProfileRuntimeState, ProfileSelection, ProfileStatus,
@@ -81,11 +79,6 @@ pub struct MonitorCorrection {
     profile_control: ProfileUpdateHandle,
     /// Receiver half of the command channel, moved into the worker on start.
     profile_commands: Option<ProfileCommandReceiver>,
-    /// Set by the audio thread when it observes a target-parameter change, or
-    /// by the editor through [`profile::ProfileUpdateHandle::reload`].
-    reload: Arc<AtomicBool>,
-    /// Last target seen by `process()`, to detect host automation cheaply.
-    last_target: TargetSettings,
     sample_rate: u32,
     /// Last latency reported to the host, so process() only calls
     /// set_latency_samples when the active bank changes it.
@@ -106,7 +99,6 @@ impl Default for MonitorCorrection {
         )));
         let (profile_control, profile_commands) = profile_worker_channel();
         let snapshot = Arc::new(Mutex::new(EditorSnapshot::for_sample_rate(sample_rate)));
-        let last_target = params.target_settings();
         let editor_size = params.editor_state.size();
         let egui_state = EguiEditorState::from_size(
             LogicalSize::new(editor_size.0 as f32, editor_size.1 as f32),
@@ -123,8 +115,6 @@ impl Default for MonitorCorrection {
             snapshot,
             profile_control,
             profile_commands: Some(profile_commands),
-            reload: Arc::new(AtomicBool::new(false)),
-            last_target,
             sample_rate,
             reported_latency_samples: 0,
             egui_state,
@@ -155,22 +145,22 @@ impl MonitorCorrection {
     }
 
     fn profile_request(&self) -> WorkerRequest {
-        WorkerRequest {
-            sample_rate: self.sample_rate,
-            selection: self.params.profile_selection(),
-            fallback_correction_json: self.params.correction_json_string(),
-            profiles_dir: None,
-            target: self.params.target_settings(),
-        }
+        WorkerRequest::from_params(&self.params, self.sample_rate, None)
     }
 
     /// Ask the background worker to reload, starting it on first use.
     ///
-    /// This runs on the control thread during `initialize()` (including the
-    /// re-initialize nice-plug performs after a state load). It never blocks on
-    /// file I/O: the worker does the loading and publishes the bank when it is
-    /// ready.
+    /// This runs on the control thread during `activate()`. The worker does the
+    /// file I/O and publishes the bank when it is ready. It also follows later
+    /// parameter changes by itself, because nice-plug activates nothing after a
+    /// state load or an automated target.
     fn refresh_profile(&mut self) {
+        if let Err(error) = self.params.parse_profile_selection() {
+            nice_plug::nice_error!(
+                "Neutrafi Monitor Correction: persisted profile settings are invalid \
+                 ({error}); using the stored correction instead"
+            );
+        }
         let request = self.profile_request();
 
         if let Some(worker) = &self.worker {
@@ -195,7 +185,6 @@ impl MonitorCorrection {
                 commands,
                 Arc::clone(&self.snapshot),
                 Arc::clone(&self.params),
-                Arc::clone(&self.reload),
             );
             self.status = worker.status();
             self.worker = Some(worker);
@@ -290,15 +279,6 @@ impl Plugin for MonitorCorrection {
         _aux: &mut AuxiliaryBuffers,
         context: &mut impl ProcessContext<Self>,
     ) -> ProcessStatus {
-        // Target controls can be automated by the host or changed by the
-        // editor. Detect a change here with plain atomic loads and let the
-        // background worker rebuild the bank; never send from the audio thread.
-        let target = self.params.target_settings();
-        if target != self.last_target {
-            self.last_target = target;
-            self.reload.store(true, Ordering::Release);
-        }
-
         let settings = self.params.monitor_settings();
 
         // Adopt a bank set published by the control thread, if any. This is
