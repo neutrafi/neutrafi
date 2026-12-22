@@ -8,6 +8,7 @@ import {
   STEP_INDEX,
   canContinue,
   capturedPoints,
+  replacedDeviceHold,
   spotProgress,
   stopRule,
   strengthCorrection,
@@ -158,12 +159,12 @@ export function surveyRemoteView(
 ): RemoteViewSpec | null {
   const draft = state.draft
   const step = state.stepIndex
-  if (state.error && step === STEP_INDEX.measure) {
-    return {
-      view: 'error',
-      actions: [],
-      data: { title: 'Measuring paused', body: `${state.error} Measured spots are saved.` },
-    }
+  const hold = replacedDeviceHold(state)
+  if ((state.error || hold) && step === STEP_INDEX.measure) {
+    const body = state.error
+      ? `${state.error} Measured spots are saved.`
+      : `${hold} Go on in Neutrafi on your computer.`
+    return { view: 'error', actions: [], data: { title: 'Measuring paused', body } }
   }
   switch (step) {
     case STEP_INDEX.setup:

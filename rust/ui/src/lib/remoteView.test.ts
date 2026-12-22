@@ -159,6 +159,18 @@ describe('surveyRemoteView', () => {
     expect(view?.data.title).toBe('Measuring paused')
   })
 
+  it('says why measuring waits after a device was replaced', () => {
+    const base = stateAt(STEP_INDEX.measure)
+    const state = { ...base, draft: { ...base.draft, levelMic: 'the-mic-before' } }
+    expect(surveyRemoteView(state, null, null)).toMatchObject({
+      view: 'error',
+      actions: [],
+      data: {
+        body: 'Check the level of the new microphone first. Go on in Neutrafi on your computer.',
+      },
+    })
+  })
+
   it('draws the target cards from the catalog without Pro or add-on cards', () => {
     const catalog = [
       card('livingRoomWarm', 'Living-room warm', 'research'),
