@@ -121,8 +121,8 @@ pub fn install(app: &App) -> tauri::Result<()> {
         shown: Mutex::new(Some((glyph, false))),
     });
 
-    // Only the macOS live chain meters clipping.
-    if cfg!(target_os = "macos") {
+    // Windows has no live chain to meter.
+    if crate::bit_perfect::LIVE_ENGINE {
         if let Ok(control) = handle.state::<AppState>().correction.lock() {
             clip::watch(handle.clone(), control.clip_counter());
         }
