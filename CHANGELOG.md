@@ -17,6 +17,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - On Windows, the tray and the app show Clipping.
 - On Windows, room measurement records the microphone without its noise suppression and gain control, and says when it cannot.
 - On Windows, outputs show whether they are built in or connected by USB or Bluetooth.
+- Each output has its own Correction, Target and EQ. Choose another output in the window, in the tray, on the phone or with a shortcut, or let a fallback do it: it plays with its own sound. A new output starts flat. Your EQ and active Profile go to the output that plays at the first start.
+- The menu in the top bar lists your outputs. Choose one to see and edit its sound while another one plays; a notice names both and leads back. Listen here moves the sound.
+- The Outputs page shows the Correction, Target and EQ of each output, with Edit sound and Copy from… to take the Target and EQ of another output.
+- `neutrafi status` names the output that plays.
 - Verify measures the saved Correction at your seat: a Setup step, then a Check step with the measured before and after numbers and curves. It refuses while another output plays and offers to switch to the measured one, and says when the measured output is not connected.
 - On Linux with PipeWire, Correction runs live. Neutrafi adds a Neutrafi output, makes it the default, moves playing apps into it and passes the sound on to the output you chose. Quitting or stopping puts the default output and the apps back; after a crash, the next start does.
 - On Linux, the system volume and mute, and the Neutrafi output's own slider, set the volume of the real output. The sound is never scaled twice.
@@ -54,8 +58,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Saved microphone calibration files show their curve and the first and last characters of the file's SHA-256 hash. Older saved entries without a hash still show.
 - Settings › HUD turns the volume display off or on. The preference is `osd` under `[hud]` in `config.toml`, on by default, and applies live.
 - First public alpha: system-wide EQ, headphone correction, room correction with the phone as the measurement microphone, profiles, the Monitor Correction plugin (CLAP, VST3, AUv2) and the phone companion. See the README for details.
-- The profile chip shows how long ago a room profile was measured. Settings › General sets a re-measure reminder (off, 1, 3 or 6 months; 3 by default), and Home shows it when it falls due.
-- A room target library for speaker correction: research and standards cards with their sources, Pro curves, two-curve compare, Bass and Treble fine-tune, Night and Dialogue add-ons and up to 16 saved targets. Choose it in the survey or switch it later on the Sound page without measuring again. Saved targets are also in the menu bar's Target submenu and on the phone's target step.
+- The menu in the top bar and the menu bar window show how long ago the room profile was measured. Settings › General sets a re-measure reminder (off, 1, 3 or 6 months; 3 by default), and Home shows it when it falls due.
+- A room target library for speaker correction: research and standards cards with their sources, Pro curves, two-curve compare, Bass and Treble fine-tune, Night and Dialogue add-ons and up to 16 saved targets. Choose it in the survey or switch it later on the EQ page without measuring again. Saved targets are also in the menu bar's Target submenu and on the phone's target step.
 - A custom room target: start from a card, drag or add points, import a REW or CSV house curve and export it as REW text.
 - Listen before applying: a level-matched Before/After compare on whatever is playing, a switch between your target and the one you compared it with, and an optional five-round blind test.
 - During a phone measurement the phone shows each survey step and can answer it: confirm the setup, choose the area, skip or stop, remove spots, pick the target and strength and continue past them, compare and run the blind test.
@@ -75,12 +79,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The Apps page lists every app playing sound, pinned apps and apps with a saved level or mute, updates live and has no limit of 8. Apps can be pinned or hidden, app levels can boost up to 200 percent on macOS (150 on Linux, 100 on Windows), and Linux and Windows use the system mixer.
 - Per-app volume and mute on Linux and Windows, using PipeWire's, PulseAudio's or Windows' own volume mixer. Every stream of an app follows one level, with up to 150 % on Linux and 100 % on Windows.
 - The Monitor Correction plugin profile picker has Load file… to load a hand-edited correction JSON file from the system file dialog. The background worker reads and validates it, the header shows the file's name, and an invalid file keeps the last good correction with the parser's line and column in the red notice.
-- The phone can switch the desktop's output from the Output card on Home. The picker lists the same outputs as the desktop Outputs page in the same order and switches through the same path, including profile bindings and output fallback. It needs protocol v1.5 on both sides; older desktops keep the card read-only.
+- The phone can switch the desktop's output from the Output card on Home. The picker lists the same outputs as the desktop Outputs page in the same order and switches through the same path, including the sound of each output and output fallback. It needs protocol v1.5 on both sides; older desktops keep the card read-only.
 - The phone has an Appearance card in Settings with the seven accent colours as round swatches. The choice is stored on the phone, applies at once, survives a restart without a colour jump and is independent of the desktop's accent; Graphite stays the default.
 - On Windows 11, hovering the maximise button for a moment opens the snap layouts picker over it. Choose a layout to snap the window into that zone, or click the button to maximise and restore as before.
 
 ### Changed
 
+- Correction is now the main switch: turning it off, or holding Bypass, also takes your EQ out of the sound. Profiles no longer change it.
+- The EQ page says why you hear no change, with one button to put it right.
+- You hear the Target of an output with every Profile, also with a headphone Profile or none. A room Correction already holds its own Target and does not get it twice.
+- Auto preamp uses the real peak of Correction, Target and EQ together, not the highest slider.
+- Equalizer APO exports hold one filter for each graphic band, so Equalizer APO plays the curve you see in Neutrafi. Neutrafi puts them back on the sliders when you import the file.
+- Deleting a Profile that outputs use sets them to no correction and names them. Flat cannot be deleted.
 - The phone app is built with Expo 58.1 and React Native 0.88.2.
 - On Windows, Settings › Permissions points to the microphone privacy settings, and live Correction, room measurement and Bit-perfect say why when they are not available.
 - Verify updates the saved room profile only after a finished check, and changes nothing when it is cancelled or fails.
@@ -141,6 +151,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The duck level slider follows the pointer, and an output without its own volume shows no invented level.
 - The command line help and a new `config.toml` say "menu bar" on macOS.
 - The noise floor of a room measurement no longer counts the silence before a recording starts.
+- Your EQ, unsaved edits included, and the Correction switch come back after a restart.
+- EQ changes no longer click or thump, and boosted apps are limited instead of clipped.
+- The EQ graph draws one line for each side when left and right differ. It drew one line as if every filter were on both sides.
+- Imported curves play at their own level, and lines for one side no longer change both.
+- Rooms corrected separately left and right are no longer turned down too much.
+- The Home chart draws shelves correctly and no longer adds left and right together.
+- The window and the menu bar popover show why turning Correction or Bypass on or off failed.
+- A crash while saving no longer damages a profile.
 - On macOS, Correction follows the output in use when it or its sample rate changes, plays on mono outputs such as a headset in a call, and keeps playing when the buffer size grows.
 - On Linux, volumes from 1 to 4 % are audible, and Correction recovers after PipeWire restarts or the only output returns.
 - On Linux, a failed start or a crash no longer replaces the output you chose.
@@ -166,7 +184,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - After a desktop restart, a resumed phone measurement finds the positions it had already measured and continues at the next one.
 - Settings › Remote devices and the pairing sheet stay current while they are open: connections, pairing, forgotten phones and a listener that starts late or fails.
 - When the desktop drops out, the phone's Home and Calibrate say so and offer Reconnect, and the controls stay off until it is back.
-- Choosing an output applies that output's default Profile everywhere: in Outputs, the tray, the phone, a shortcut or after a fallback.
 - Deleting the output route in use counts as choosing the next output, so the fallback no longer jumps back. Deleting a group moves the output only when that group was in use.
 - Removing an app's level on Windows and Linux returns that app to 100 % in the system mixer, and rows whose control is paused say why.
 - App levels, Direct to device and Correction faults update in every window, and the tray header shows Direct to device while Neutrafi is out of the path.
@@ -177,12 +194,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Messages about output changes show on every page, not only on Outputs.
 - The tray offers the Permissions page only when a permission is the cause of the start error.
 - Profile lists and the online headphone search switch refresh when they change elsewhere.
-- Unsaved Target edits stay when the profile list refreshes, for example after the phone or the menu bar changes a profile.
+- A Target edit is saved as you make it, so no other change can lose it.
 - The headroom meter and the Correction state follow a room target change, a saved room profile and Night at a new volume, instead of the old values.
-- An EQ that is only a preamp boost now has the same safety clip and clip count as any other EQ.
+- An EQ that is only a preamp boost is limited like any other EQ.
 - A flat EQ exported by Neutrafi can be imported again.
 - The re-measure reminder on Home belongs to the active profile after you switch profiles.
-- Headphones shows a saved profile as active at once, and Make active also switches Correction.
+- Headphones shows a saved profile as active at once, and Make active also switches the correction filters. It does not change the Correction switch.
 - On macOS, the volume keys and the knob no longer report an error when a device rounds the level to its own steps, as many USB outputs do.
 - On macOS, outputs that only have a volume per channel are controlled directly instead of counting as outputs without a volume.
 - The knob, the menu bar, the phone and Night follow volume and mute changes made outside Neutrafi, such as Control Centre, on macOS and Windows.
@@ -199,8 +216,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The plugin shows a neutral note instead of Profile load failed when Neutrafi is closed or has no active profile, and it shows a failed profile choice or file load.
 - The phone explains pairing errors in plain words and keeps the typed code unless the desktop refused it, shows notices and Leave survey during a desktop-led survey, offers Reconnect on Home and Open Settings when camera or microphone access is refused, and has screen reader labels, announcements and touch targets of at least 44 pt. Android no longer asks for overlay or storage permissions.
 - `neutrafi` error messages no longer include file paths.
-- Switching profile while the Target has unsaved changes asks whether to save them into the current profile, discard them or stay.
-- With no profiles, the profile chip in the main window offers Manage profiles instead of being disabled.
+- With no profiles, the menu in the top bar still offers Manage profiles.
 - The plugin footer fits at the minimum editor width: the latency moves into its hover text when both do not fit, and a sample-rate mismatch reads Rate mismatch · recomputed.
 - A phone that disconnects while holding bypass no longer leaves the desktop bypassed.
 - Discarding a refine deletes the recordings of the spots it added and keeps the saved measurement's own.
