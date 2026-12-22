@@ -204,6 +204,7 @@ pub async fn outputs_create_group(
             let device = output_device(&devices, &route.device_id).ok_or_else(|| {
                 CommandError::new("outputs.device_missing", "A destination is disconnected.")
             })?;
+            refuse_combined(device)?;
             rates.push(device.nominal_sample_rate);
         }
         if let Some(error) = clock_mismatch(&rates) {
@@ -283,6 +284,21 @@ fn clock_mismatch(rates: &[f64]) -> Option<CommandError> {
         })
 }
 
+/// macOS does not play a device of Audio MIDI Setup that combines others inside
+/// the private device of a group.
+fn refuse_combined(device: &AudioDevice) -> Result<(), CommandError> {
+    if device.transport != Transport::Aggregate {
+        return Ok(());
+    }
+    Err(CommandError::new(
+        "outputs.group_combined_device",
+        format!(
+            "{} already combines several outputs. Use routes on those outputs instead.",
+            device.name
+        ),
+    ))
+}
+
 /// One group destination resolved to its device and channel pair.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct GroupTarget {
@@ -329,6 +345,7 @@ pub(super) fn resolve_group(
             ));
             continue;
         };
+        refuse_combined(device)?;
         let pair = [route.left_channel, route.right_channel];
         if targets.iter().any(|target| {
             target.device_uid == device.uid

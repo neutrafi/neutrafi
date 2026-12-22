@@ -61,6 +61,13 @@ fn group_targets_refuse_what_the_engine_would() {
         "outputs.group_channels_overlap"
     );
 
+    // A combined device of Audio MIDI Setup is silent inside a group.
+    let mut combined = both.clone();
+    combined[1].transport = Transport::Aggregate;
+    let error = group_targets(&pair, &combined, "group-a").unwrap_err();
+    assert_eq!(error.code, "outputs.group_combined_device");
+    assert!(error.message.starts_with("B already combines"));
+
     let mut single = pair.clone();
     single.groups[0].destinations.truncate(1);
     assert_eq!(
