@@ -385,6 +385,7 @@ export function CustomTargetEditor({
           size="sm"
           onClick={() => void save()}
           disabled={saving || !points || name.trim().length === 0}
+          title={name.trim() ? undefined : 'Enter a name first.'}
         >
           {saving ? 'Saving…' : 'Save target'}
         </Button>

@@ -386,7 +386,12 @@ function SavedTargets({
             onChange={(event) => setName(event.target.value)}
             className="h-7 text-[12px]"
           />
-          <Button type="submit" size="sm" disabled={saving || name.trim().length === 0}>
+          <Button
+            type="submit"
+            size="sm"
+            disabled={saving || name.trim().length === 0}
+            title={name.trim() ? undefined : 'Enter a name first.'}
+          >
             {saving ? 'Saving…' : 'Save target'}
           </Button>
           <Button type="button" variant="ghost" size="sm" onClick={() => setNaming(false)}>

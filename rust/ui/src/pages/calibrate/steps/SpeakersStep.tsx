@@ -319,6 +319,7 @@ export function SpeakersStep({ state, engine }: StepProps) {
                   variant="secondary"
                   size="sm"
                   disabled={!distancesValid}
+                  title={distancesValid ? undefined : 'Enter the speaker distances first.'}
                   onClick={() => setManualFound(([, right]) => [true, right])}
                 >
                   Left found
@@ -327,6 +328,7 @@ export function SpeakersStep({ state, engine }: StepProps) {
                   variant="secondary"
                   size="sm"
                   disabled={!distancesValid}
+                  title={distancesValid ? undefined : 'Enter the speaker distances first.'}
                   onClick={() => setManualFound(([left]) => [left, true])}
                 >
                   Right found

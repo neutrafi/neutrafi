@@ -27,6 +27,7 @@ export function GeneralPanel() {
               size="sm"
               variant="secondary"
               disabled={!systemAudio.audio.running || systemAudio.busy}
+              title={systemAudio.audio.running ? undefined : 'System audio is not running.'}
               onClick={() => void systemAudio.stop()}
               data-testid="stop-system-audio"
             >

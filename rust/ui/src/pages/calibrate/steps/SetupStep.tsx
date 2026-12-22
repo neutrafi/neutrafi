@@ -513,6 +513,7 @@ export function SetupStep({
                         denied ? void engine.loadDevices() : void engine.requestPermission()
                       }
                       disabled={checking || authorized}
+                      title={authorized ? 'Neutrafi can already use the microphone.' : undefined}
                       data-testid="permission-request"
                     >
                       {denied ? 'Check again' : 'Allow microphone'}

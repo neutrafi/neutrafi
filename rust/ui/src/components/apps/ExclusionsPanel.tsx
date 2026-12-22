@@ -219,7 +219,7 @@ export function ExclusionsPanel({
             type="submit"
             variant="secondary"
             disabled={blocked || busy || !identifier.trim()}
-            title={disabledReason}
+            title={disabledReason ?? (identifier.trim() ? undefined : 'Enter an identifier first.')}
           >
             {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
             Exclude

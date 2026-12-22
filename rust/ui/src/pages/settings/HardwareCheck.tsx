@@ -336,6 +336,9 @@ export function HardwareCheck() {
                 variant="secondary"
                 size="sm"
                 disabled={!audioChecksAvailable || !sweepOutputUid || audioBusy}
+                title={
+                  audioChecksAvailable && !sweepOutputUid ? 'Choose an output first.' : undefined
+                }
                 onClick={() => void playSweep(choice.route)}
               >
                 Play {choice.label.toLowerCase()}
@@ -384,6 +387,11 @@ export function HardwareCheck() {
             onClick={() => void runLoopback()}
             disabled={
               !audioChecksAvailable || busy !== null || !loopbackInputUid || !loopbackOutputUid
+            }
+            title={
+              audioChecksAvailable && !(loopbackInputUid && loopbackOutputUid)
+                ? 'Choose an input and an output first.'
+                : undefined
             }
           >
             Run

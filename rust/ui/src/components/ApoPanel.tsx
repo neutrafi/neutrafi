@@ -52,7 +52,12 @@ export function ApoPanel({ onApply, onExport }: ApoPanelProps) {
       />
 
       <div className="mt-3 flex gap-2">
-        <Button size="sm" onClick={apply} disabled={working || !text.trim()}>
+        <Button
+          size="sm"
+          onClick={apply}
+          disabled={working || !text.trim()}
+          title={text.trim() ? undefined : 'Enter a configuration first.'}
+        >
           Apply APO
         </Button>
         <Button variant="secondary" size="sm" onClick={exportConfig} disabled={working}>

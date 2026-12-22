@@ -74,6 +74,13 @@ function CreateGroupDialog({
           <Button
             type="button"
             disabled={busy || selected.length < 2 || !name.trim()}
+            title={
+              !name.trim()
+                ? 'Enter a name first.'
+                : selected.length < 2
+                  ? 'Pick two or more routes first.'
+                  : undefined
+            }
             onClick={() => void submit()}
           >
             {busy ? 'Creating…' : 'Create group'}

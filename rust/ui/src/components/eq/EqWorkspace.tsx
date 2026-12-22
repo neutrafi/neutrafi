@@ -514,6 +514,7 @@ export function EqWorkspace({
                 className="nf-segment"
                 aria-pressed={compare === 'B'}
                 disabled={!live}
+                title={live ? undefined : (compareBlocked ?? undefined)}
                 onClick={() => void chooseCompare('B')}
               >
                 B · edits

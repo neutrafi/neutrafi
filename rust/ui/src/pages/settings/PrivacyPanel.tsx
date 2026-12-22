@@ -80,6 +80,7 @@ export function PrivacyPanel() {
               size="sm"
               onClick={() => setConfirming(true)}
               disabled={bytes === null || bytes === 0}
+              title={bytes === 0 ? 'No recordings are saved.' : undefined}
             >
               Clear measurement data
             </Button>

@@ -81,6 +81,7 @@ export function StepRail({ currentIndex, maxVisitedIndex, onSelect, busy = false
                 }`}
                 tabIndex={current ? 0 : -1}
                 disabled={!reachable && !current}
+                title={!reachable && !current ? 'Finish the steps before it first.' : undefined}
                 onClick={() => onSelect(index)}
                 onKeyDown={(event) => onKeyDown(event, index)}
                 className={cn(

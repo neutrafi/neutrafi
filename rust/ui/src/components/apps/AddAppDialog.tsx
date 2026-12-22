@@ -101,7 +101,12 @@ export function AddAppDialog({
           <Button type="button" variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" form="add-app-form" disabled={busy || !identifier.trim()}>
+          <Button
+            type="submit"
+            form="add-app-form"
+            disabled={busy || !identifier.trim()}
+            title={identifier.trim() ? undefined : 'Pick an app or enter an identifier first.'}
+          >
             {busy ? 'Adding…' : 'Add'}
           </Button>
         </>
