@@ -12,15 +12,15 @@ import { NAVIGATE_EVENT, type NavigateDetail } from '@/onboarding/navigation'
 import type { ProfileSummary } from '@/types'
 import { cn } from '@/lib/utils'
 
-const SECOND_LINE =
-  'block truncate text-[11px] leading-[14px] text-[var(--nf-color-text-secondary)]'
+// Cut like `truncate`, but the chip may become narrower than its text.
+const ONE_LINE = 'line-clamp-1 break-all'
+const SECOND_LINE = `${ONE_LINE} text-[11px] leading-[14px] text-[var(--nf-color-text-secondary)]`
 
 interface ProfileChipProps {
   activeId: string
   profiles?: ReadonlyArray<ProfileSummary>
   onSelect: (profile: ProfileSummary) => void
   className?: string
-  compact?: boolean
   /** The main window: with no profiles, the chip still opens Manage profiles to create or import one. */
   manageWhenEmpty?: boolean
   /** The main window: the outputs above the profiles. */
@@ -37,7 +37,6 @@ export function ProfileChip({
   profiles,
   onSelect,
   className,
-  compact = false,
   manageWhenEmpty = false,
   OutputRows,
 }: ProfileChipProps) {
@@ -130,10 +129,7 @@ export function ProfileChip({
         aria-controls={open ? menuId : undefined}
         disabled={chipDisabled}
         onClick={() => setOpen((value) => !value)}
-        className={cn(
-          'nf-control inline-flex items-center gap-2 rounded-full text-left',
-          compact ? 'h-7 max-w-[220px] px-2.5' : 'h-8 max-w-[280px] pl-3 pr-2.5',
-        )}
+        className="nf-control inline-flex h-8 max-w-full items-center gap-2 rounded-full pl-3 pr-2.5 text-left"
         data-testid="profile-chip"
       >
         {active ? (
@@ -149,7 +145,7 @@ export function ProfileChip({
         ) : null}
         <span className="min-w-0 text-[13px] font-medium text-foreground">
           {output && (
-            <span className="block truncate leading-4" data-testid="output-name">
+            <span className={cn(ONE_LINE, 'leading-4')} data-testid="output-name">
               {output.name}
               <span className="sr-only">{output.playing ? ', playing' : ', not playing'}</span>
             </span>
@@ -160,7 +156,7 @@ export function ProfileChip({
               {ageLabel && <span data-testid="profile-age"> · {ageLabel}</span>}
             </span>
           ) : (
-            <span className="block truncate leading-4">{active?.name ?? 'No profiles found'}</span>
+            <span className={cn(ONE_LINE, 'leading-4')}>{active?.name ?? 'No profiles found'}</span>
           )}
           {!output && ageLabel && (
             <span className={SECOND_LINE} data-testid="profile-age">

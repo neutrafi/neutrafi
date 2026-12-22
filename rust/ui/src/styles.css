@@ -834,13 +834,7 @@ html {
 }
 
 :root[data-frame] .nf-titlebar-row {
-  grid-template-columns: auto minmax(0, 1fr) auto;
   column-gap: 20px;
-}
-
-:root[data-frame] .nf-titlebar-row > .nf-tablist {
-  justify-self: center;
-  max-width: 100%;
 }
 
 :root[data-frame='win'] .nf-titlebar-row,
@@ -1002,9 +996,20 @@ html {
   outline-offset: 1px;
 }
 
+/* A long status text leaves room for the tabs and the output's name. */
+.nf-titlebar .nf-switch-badge {
+  max-width: 190px;
+}
+
+@media (max-width: 1279px) {
+  .nf-titlebar .nf-switch-badge {
+    max-width: 160px;
+  }
+}
+
 /* Narrow windows (min 960): tighter tabs and an icon-only brand keep every
    tab visible beside the traffic lights, and beside our own window buttons. */
-@media (max-width: 1079px) {
+@media (max-width: 1149px) {
   .nf-titlebar .nf-tab {
     padding: 0 10px;
   }
@@ -1028,10 +1033,6 @@ html {
   :root[data-frame] .nf-toolgroup {
     gap: 2px;
     padding: 2px;
-  }
-
-  :root[data-frame] .nf-toolgroup [data-testid='profile-chip'] {
-    max-width: 140px;
   }
 
   .nf-titlebar .nf-switch-badge {

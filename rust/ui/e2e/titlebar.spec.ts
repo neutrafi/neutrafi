@@ -112,6 +112,31 @@ for (const frame of ['win', 'linux'] as const) {
   })
 }
 
+for (const frame of ['mac', 'win', 'linux'] as const) {
+  test(`${frame} keeps every tab whole beside long names`, async ({ page }) => {
+    await page.goto(frame === 'mac' ? '/' : `/?frame=${frame}`)
+    await expect(page.getByTestId('app-shell')).toBeVisible()
+    await page.evaluate((mac) => {
+      if (mac) Object.assign(document.documentElement.dataset, { os: 'mac', glass: 'native' })
+      const name = document.querySelector('[data-testid="output-name"]')!
+      name.textContent = 'External headphone amplifier'
+      name.nextElementSibling!.textContent = 'Studio room with a long name · Measured today'
+      const status = document.querySelector('[data-testid="status-badge"]')!
+      status.lastElementChild!.textContent = 'On · Studio room with a long name'
+    }, frame === 'mac')
+    for (const width of [960, 1149, 1150, 1180, 1280, 1600]) {
+      await page.setViewportSize({ width, height: 760 })
+      const cut = await page
+        .locator('.nf-titlebar .nf-tablist')
+        .evaluate((list) => list.scrollWidth - list.clientWidth)
+      expect(cut, `tabs cut at ${width}px`).toBeLessThanOrEqual(0)
+      await expectNoOverlap(page, HEADER_SELECTORS)
+      const chip = await page.getByTestId('profile-chip').boundingBox()
+      expect(chip!.width, `chip at ${width}px`).toBeGreaterThanOrEqual(120)
+    }
+  })
+}
+
 test('Settings title bar rows update the preview frame immediately', async ({ page }) => {
   await page.setViewportSize({ width: 960, height: 760 })
   await page.goto('/?frame=win')

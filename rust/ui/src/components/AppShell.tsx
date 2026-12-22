@@ -140,13 +140,11 @@ export function AppShell({
           is the drag area and makes room for the real traffic lights. The
           system title bar sits above the header instead, with no inset. */}
       <header className="nf-titlebar shrink-0 px-5 pt-3" data-tauri-drag-region>
-        {/* Tabs centre on the row between the traffic lights and the right
-            edge (design 28: window centre + 40) and give way to the tools. */}
-        <div
-          className="nf-titlebar-row grid grid-cols-[1fr_auto_1fr] items-center gap-x-2.5"
-          data-tauri-drag-region
-        >
-          <div className="nf-control flex h-9 shrink-0 items-center gap-2 justify-self-start rounded-full pl-2.5 pr-3.5">
+        {/* The tabs centre between the brand and the tools. Where room is
+            short, the names in the output chip give way first, then the tabs
+            scroll. */}
+        <div className="nf-titlebar-row flex items-center gap-x-2.5" data-tauri-drag-region>
+          <div className="nf-control flex h-9 shrink-0 items-center gap-2 rounded-full pl-2.5 pr-3.5">
             <AppMark className="shrink-0" />
             <span className="nf-brand-name nf-wordmark text-[14px]">Neutrafi</span>
             {hideTabs && (
@@ -162,13 +160,14 @@ export function AppShell({
               active={activeTab}
               onChange={onTabChange}
               idPrefix="shell"
-              className="min-w-0"
+              className="mx-auto min-w-0"
             />
           )}
 
           <div
             className={cn(
-              'nf-control nf-toolgroup col-start-3 flex shrink-0 items-center gap-1 justify-self-end rounded-full p-[3px]',
+              'nf-control nf-toolgroup flex shrink-[1000] items-center gap-1 rounded-full p-[3px]',
+              hideTabs && 'ml-auto',
             )}
           >
             <ProfileChip
@@ -177,23 +176,24 @@ export function AppShell({
               onSelect={onProfileSelect}
               manageWhenEmpty
               OutputRows={OutputMenuRows}
+              className="min-w-[120px] max-w-[280px]"
             />
             {checkLabel && (
-              <span role="status" data-testid="check-badge">
+              <span role="status" className="shrink-0" data-testid="check-badge">
                 <StatusBadge label={checkLabel} tone="measuring" className="h-8" />
               </span>
             )}
             <StatusBadge
               label={clipped ? 'Clip' : statusLabel}
               tone={clipped ? 'danger' : statusTone}
-              className="nf-switch-badge h-8 max-w-[190px]"
+              className="nf-switch-badge h-8 shrink-0"
             />
             <button
               type="button"
               aria-label="Open settings"
               title="Settings"
               onClick={() => onTabChange('settings')}
-              className="nf-control inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--nf-color-text-secondary)] hover:text-foreground"
+              className="nf-control inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--nf-color-text-secondary)] hover:text-foreground"
               data-testid="settings-gear"
             >
               <Settings className="h-[18px] w-[18px]" aria-hidden="true" />
