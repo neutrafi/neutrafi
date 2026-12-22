@@ -171,13 +171,13 @@ test('Home fits 1280x800 without scrolling and shows the core controls', async (
     page.getByRole('switch', { name: 'Correction' }),
     page.getByTestId('bypass-button'),
     page.getByRole('button', { name: /Studio room/ }),
-    page.getByRole('button', { name: 'Verify now' }),
+    page.getByRole('button', { name: 'Measure', exact: true }),
   ]) {
     await expect(locator).toBeInViewport({ ratio: 1 })
   }
-  // One correction model: no A/B button, no duplicate key chip, one Verify now.
+  // One correction model: no A/B button, no duplicate key chip, one Measure.
   await expect(page.getByRole('button', { name: 'A/B' })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Verify now' })).toHaveCount(1)
+  await expect(page.getByRole('button', { name: 'Measure', exact: true })).toHaveCount(1)
 })
 
 test('the popover fits 360x520 with nothing clipped', async ({ page }) => {

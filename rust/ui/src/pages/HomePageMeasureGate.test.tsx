@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppearanceProvider } from '@/components/AppearanceProvider'
 import { CorrectionProvider } from '@/hooks/useCorrection'
@@ -14,6 +14,8 @@ vi.mock('@/lib/hostApi', async (importOriginal) => ({
   hostPermissions: vi.fn(),
 }))
 
+const ROOM_KEY = 'neutrafi.survey.room-profile.v1'
+
 describe('Home room measurement on a system without it', () => {
   beforeEach(() => {
     resetMockBackend()
@@ -27,8 +29,8 @@ describe('Home room measurement on a system without it', () => {
     } as unknown as hostApi.HostPermissions)
   })
 
-  it('disables Verify now and says why', async () => {
-    render(
+  it('offers Measure without a measured room and Verify with one, and says why neither works', async () => {
+    const home = (
       <AppearanceProvider>
         <CorrectionProvider enabled onEnabledChange={() => {}}>
           <HomePage
@@ -43,9 +45,20 @@ describe('Home room measurement on a system without it', () => {
             sampleRate={48000}
           />
         </CorrectionProvider>
-      </AppearanceProvider>,
+      </AppearanceProvider>
     )
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Verify now' })).toBeDisabled())
+    const strip = () => within(screen.getByTestId('home-room-strip')).getByRole('button')
+    window.localStorage.removeItem(ROOM_KEY)
+    const view = render(home)
+    await waitFor(() => expect(strip()).toBeDisabled())
+    expect(strip()).toHaveTextContent('Measure')
     expect(screen.getByText(ROOM_MEASUREMENT_UNAVAILABLE)).toBeInTheDocument()
+    view.unmount()
+
+    window.localStorage.setItem(ROOM_KEY, JSON.stringify({ version: 1, verifiedAt: Date.now() }))
+    render(home)
+    await waitFor(() => expect(strip()).toBeDisabled())
+    expect(strip()).toHaveTextContent('Verify')
+    window.localStorage.removeItem(ROOM_KEY)
   })
 })

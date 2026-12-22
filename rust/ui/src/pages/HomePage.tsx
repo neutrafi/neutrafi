@@ -289,7 +289,7 @@ export function HomePage({
                   navigateTo('calibrate', undefined, calibrateActionPath(room !== null))
                 }
               >
-                Verify now
+                {room ? 'Verify' : 'Measure'}
               </Button>
             </div>
             {!canMeasure && (
