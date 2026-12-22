@@ -451,8 +451,17 @@ interface VerificationRow {
   state: 'pass' | 'marginal' | 'fail'
 }
 
+/** What the main seat measures, both speakers together and each on its own. */
+export interface SeatResponse {
+  average: ResponsePoint[]
+  left: ResponsePoint[] | null
+  right: ResponsePoint[] | null
+}
+
 export interface VerificationResult {
   outcome: VerificationOutcome
+  /** What "before" is: the filter this one replaced, or the room without one. */
+  comparedWith: 'previous' | 'uncorrected'
   rmsBeforeDb: number
   rmsAfterDb: number
   spatialBeforeDb: number

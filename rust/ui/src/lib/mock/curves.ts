@@ -152,6 +152,7 @@ export function buildVerification(
       : 'Verification is worse than before above 2 kHz. Keep the previous filter.'
   return {
     outcome,
+    comparedWith: 'uncorrected',
     rmsBeforeDb: 2.8,
     rmsAfterDb: rmsAfter,
     spatialBeforeDb: 1.6,

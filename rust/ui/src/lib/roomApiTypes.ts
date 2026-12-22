@@ -107,7 +107,7 @@ export interface RoomAnalyzeInput {
   /** Calibration file of the mic that recorded them; null for an uncalibrated mic. */
   micText: string | null
   /** Browser mock only: draw the corrected-path curve for verification. */
-  purpose?: 'verify'
+  purpose?: 'verify' | 'previous'
 }
 
 /** A phone mic calibration computed against a calibrated reference mic. */

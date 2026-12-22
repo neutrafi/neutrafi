@@ -4,7 +4,11 @@ import { doneFor } from '@/test/measureDone'
 import type { ResponsePoint } from '@/types'
 import { measurementClient } from './measureApi'
 import { adaptDesign } from './roomApiAdapt'
+import * as api from './api'
+import { newSound } from './outputView'
+import * as soundsApi from './soundsApi'
 import { roomRedesign, verifyPosition } from './roomApi'
+import { measurePreviousFilter } from './roomApiSurvey'
 import * as roomApiRoom from './roomApiRoom'
 
 const target = {
@@ -22,7 +26,7 @@ const off = (curve: ResponsePoint[], db: number) =>
   curve.map((point) => ({ hz: point.hz, db: point.db + db }))
 
 /** The room is 5 dB off at the seat and 3 dB off averaged over every spot. */
-async function check(measuredAfterDb: number, seatId?: string) {
+async function check(measuredAfterDb: number, seatId?: string, previousDb?: number) {
   const draft = createDraft()
   const room = await roomRedesign('room-test', target)
   const design = adaptDesign(
@@ -41,7 +45,37 @@ async function check(measuredAfterDb: number, seatId?: string) {
     ...(await analyze(input)),
     magnitude: off(room.target, measuredAfterDb),
   }))
-  return (await verifyPosition(draft, design)).verification
+  const previous =
+    previousDb === undefined
+      ? null
+      : { average: off(room.target, previousDb), left: null, right: null }
+  return (await verifyPosition(draft, design, undefined, previous)).verification
+}
+
+/**
+ * What `measurePreviousFilter` turned on, in order, and the sweeps it played.
+ * `used` is the correction of `output`; the speakers play.
+ */
+async function previousFilter(used: string | null, refinedId?: string, output = 'speakers') {
+  const activated: string[] = []
+  const sweeps: string[] = []
+  vi.spyOn(soundsApi, 'outputSounds').mockResolvedValue({
+    playing: 'speakers',
+    sounds: { [output]: { ...newSound(), correction: used } },
+  })
+  vi.spyOn(api, 'profileActivate').mockImplementation(async (id, on) => {
+    activated.push(on ? `${id} on ${on}` : id)
+    return {} as never
+  })
+  vi.spyOn(measurementClient, 'capture').mockImplementation(async (request) => {
+    sweeps.push(`${request.capture?.pointId} ${request.capture?.channel}`)
+    expect(request.keepLiveProcessing).toBe(true)
+    return doneFor(request)
+  })
+  const draft = createDraft()
+  if (output !== 'speakers') draft.setup.outputUid = output
+  const seat = await measurePreviousFilter(draft, refinedId)
+  return { seat, activated, sweeps }
 }
 
 afterEach(() => vi.restoreAllMocks())
@@ -55,8 +89,46 @@ describe('the seat check', () => {
     expect(result.curves!.before[0].db - result.curves!.target[0].db).toBeCloseTo(5)
   })
 
+  it('compares with the previous filter at that seat when it was measured', async () => {
+    const result = await check(4, createDraft().points[0].id, 2)
+    expect(result.comparedWith).toBe('previous')
+    expect(result.rmsBeforeDb).toBeCloseTo(2)
+    expect(result.outcome).toBe('fail')
+    expect(result.curves!.before[0].db - result.curves!.target[0].db).toBeCloseTo(2)
+    expect((await check(4, createDraft().points[0].id)).comparedWith).toBe('uncorrected')
+  })
+
   it('uses the average when the room keeps no curve of the seat', async () => {
     expect((await check(4)).rmsBeforeDb).toBe(3)
     expect((await check(4, 'another-spot')).rmsBeforeDb).toBe(3)
+  })
+})
+
+describe('the previous filter', () => {
+  it('is measured at the seat through live audio, as it is', async () => {
+    const { seat, activated, sweeps } = await previousFilter('headphones')
+    expect(seat?.average.length).toBeGreaterThan(0)
+    expect(sweeps).toEqual(['p0-previous left', 'p0-previous right'])
+    expect(activated).toEqual([])
+  })
+
+  it('is the refined room, which plays for its sweep only', async () => {
+    const { activated, sweeps } = await previousFilter('headphones', 'room-den')
+    expect(sweeps).toHaveLength(2)
+    expect(activated).toEqual(['room-den', 'headphones'])
+  })
+
+  it('belongs to the measured output, not to the one that plays', async () => {
+    const { activated } = await previousFilter('headphones', 'room-den', 'monitors')
+    expect(activated).toEqual(['room-den on monitors', 'headphones on monitors'])
+  })
+
+  it('leaves the output without a correction when it had none', async () => {
+    const { activated } = await previousFilter(null, 'room-den')
+    expect(activated).toEqual(['room-den', 'flat'])
+  })
+
+  it('is not there when the output has no correction', async () => {
+    expect(await previousFilter(null)).toEqual({ seat: null, activated: [], sweeps: [] })
   })
 })

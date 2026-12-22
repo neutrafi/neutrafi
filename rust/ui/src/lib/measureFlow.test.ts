@@ -521,6 +521,7 @@ describe('live measurement wizard flow', () => {
       verify: async () => ({
         verification: {
           outcome: 'pass',
+          comparedWith: 'uncorrected',
           rmsBeforeDb: 2.6,
           rmsAfterDb: 1.2,
           spatialBeforeDb: 1.4,

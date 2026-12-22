@@ -153,12 +153,9 @@ export function ApplyStep({ state, engine, onRefine }: StepProps & { onRefine?: 
     )
   }
 
-  if (phase === 'ready' || phase === 'saving' || phase === 'checking') {
-    return <Applying state={state} phase={phase} />
-  }
+  if (isApplying(phase)) return <Applying state={state} phase={phase} />
 
-  const result = state.verification
-  if (!result) return <Applying state={state} phase={phase} />
+  const result = state.verification!
   const outcome = seatOutcome(phase, result)
   return (
     <SeatVerification
@@ -171,7 +168,11 @@ export function ApplyStep({ state, engine, onRefine }: StepProps & { onRefine?: 
         { label: 'After', value: `${result.rmsAfterDb.toFixed(1)} dB` },
         { label: 'Saved to', value: state.draft.name || 'Studio room' },
       ]}
-      note={result.curves ? 'Measured at the seat with the new filter on.' : undefined}
+      note={
+        result.comparedWith === 'previous'
+          ? 'Before is your previous filter. Both were measured at the seat just now.'
+          : 'Before is the room without correction, as the survey measured it.'
+      }
     >
       {phase === 'worse' && (
         <div className="mt-3 space-y-2" role="radiogroup" aria-label="Which filter to keep">
@@ -195,6 +196,11 @@ export function ApplyStep({ state, engine, onRefine }: StepProps & { onRefine?: 
       )}
     </SeatVerification>
   )
+}
+
+/** Apply is still at work, so there is no result to judge yet. */
+function isApplying(phase: ApplyPhase): phase is 'ready' | 'previous' | 'saving' | 'checking' {
+  return ['ready', 'previous', 'saving', 'checking'].includes(phase)
 }
 
 function messageOf(error: unknown): string {
@@ -223,19 +229,19 @@ export function applyRemoteView(
       },
     }
   }
-  if (phase === 'ready' || phase === 'saving' || phase === 'checking') {
+  if (isApplying(phase)) {
     return {
       view: 'apply',
       actions: [],
       data: {
         title: 'Apply',
-        body: 'Hold the phone at your main seat. One sweep plays through the new filter.',
+        body: 'Hold the phone at your main seat. The filter in use plays first, then the new one.',
         status:
           phase !== 'checking' ? 'saving' : state.busy === 'verify' ? 'verifying' : 'activating',
       },
     }
   }
-  const outcome = seatOutcome(phase, state.verification ?? { rmsBeforeDb: 0, rmsAfterDb: 0 })
+  const outcome = seatOutcome(phase, state.verification!)
   return {
     view: 'apply',
     actions: phase === 'worse' ? ['keep_previous', 'apply'] : [],
@@ -247,11 +253,17 @@ export function applyRemoteView(
   }
 }
 
-const STAGES = ['Saving', 'Activating', 'Verifying at the seat'] as const
+const STAGES = [
+  'Measuring the filter in use',
+  'Saving',
+  'Activating',
+  'Verifying at the seat',
+] as const
+/** Saving activates the profile, so Activating is done once the save is. */
+const STAGE_OF = { ready: -1, previous: 0, saving: 1, checking: 3 }
 
-function Applying({ state, phase }: { state: SurveyState; phase: ApplyPhase }) {
-  // Saving activates the profile, so Activating is done once the save is.
-  const current = phase === 'saving' ? 0 : phase === 'checking' ? 2 : -1
+function Applying({ state, phase }: { state: SurveyState; phase: keyof typeof STAGE_OF }) {
+  const current = STAGE_OF[phase]
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,0.9fr)]">
       <Panel title="Applying" right="About a minute">
@@ -285,11 +297,12 @@ function Applying({ state, phase }: { state: SurveyState; phase: ApplyPhase }) {
         </ol>
         {state.busy === 'verify' && (
           <div className="mt-3">
-            <ProgressBar value={state.progress} label="Verification progress" />
+            <ProgressBar value={state.progress} label="Sweep progress" />
           </div>
         )}
         <p className="mt-3 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
-          Hold the mic at your main seat. One sweep plays through the new filter.
+          Hold the mic at your main seat and keep it still. A sweep plays through the filter in use,
+          then one through the new filter.
         </p>
         <NotHeardNotice effect="the check would measure the room without the new filter" />
       </Panel>

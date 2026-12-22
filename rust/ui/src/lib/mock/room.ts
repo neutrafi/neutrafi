@@ -1,6 +1,7 @@
 import type { CustomCurve } from '../../types'
 import { ApiError } from '../api'
 import type { RoomDesignRequest, RoomSaveInput, RoomTargetSpec } from '../roomApi'
+import type { RoomAnalyzeInput } from '../roomApiTypes'
 import {
   base64ToBytes,
   browserParseCurve,
@@ -27,7 +28,7 @@ export const roomCommands: Record<string, (args: Record<string, unknown>) => unk
     mockAnalyzeCaptures({
       surveyId: String(args.surveyId),
       handles: args.handles as string[],
-      purpose: args.purpose as 'verify' | undefined,
+      purpose: args.purpose as RoomAnalyzeInput['purpose'],
     }),
   room_design: (args) => browserDesign(args.request as unknown as RoomDesignRequest),
   room_save_profile: (args) => mockSaveProfile(args.request as unknown as RoomSaveInput),

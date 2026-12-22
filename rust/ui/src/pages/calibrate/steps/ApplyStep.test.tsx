@@ -68,8 +68,13 @@ function correctionBefore(correction: string | null, output = 'out-main') {
   })
 }
 
-/** A seat check whose RMS is higher than before the correction. */
-const worseVerification = { ...buildVerification('fail'), rmsBeforeDb: 2.8, rmsAfterDb: 3.4 }
+/** A seat check whose RMS is higher than with the filter before it. */
+const worseVerification = {
+  ...buildVerification('fail'),
+  comparedWith: 'previous' as const,
+  rmsBeforeDb: 2.8,
+  rmsAfterDb: 3.4,
+}
 
 describe('ApplyStep', () => {
   beforeEach(() => {
@@ -95,8 +100,9 @@ describe('ApplyStep', () => {
     expect(stages).toHaveTextContent('Saving')
     expect(stages).toHaveTextContent('Activating')
     expect(stages).toHaveTextContent('Verifying at the seat')
+    expect(stages).toHaveTextContent('Measuring the filter in use')
     expect(
-      screen.getByText('Hold the mic at your main seat. One sweep plays through the new filter.'),
+      screen.getByText(/A sweep plays through the filter in use, then one through the new filter/),
     ).toBeInTheDocument()
   })
 
@@ -153,9 +159,12 @@ describe('ApplyStep', () => {
     expect(screen.getByText('The new filter measured worse')).toBeInTheDocument()
     expect(
       screen.getByText(
-        'At your seat it is 0.6 dB further from the target than without correction.',
+        'At your seat it is 0.6 dB further from the target than with your previous filter.',
       ),
     ).toBeInTheDocument()
+    expect(screen.getByTestId('verification-measured')).toHaveTextContent(
+      'Before is your previous filter. Both were measured at the seat just now.',
+    )
     await waitFor(() => expect(api.profileActivate).toHaveBeenCalledWith('room-previous', null))
     expect(screen.getByRole('radio', { name: /Keep previous filter/ })).toHaveAttribute(
       'aria-checked',

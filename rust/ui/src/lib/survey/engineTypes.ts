@@ -6,6 +6,7 @@ import type {
   ImportedMicInfo,
   LevelReading,
   SavedRoomProfile,
+  SeatResponse,
   SurveyCapture,
   SurveyChannel,
   SurveyDraft,
@@ -71,7 +72,13 @@ export interface SurveyProviders {
   cancelCapture?(draft: SurveyDraft): Promise<void>
   /** Free the desktop-side IRs when the survey is cancelled or completed. */
   release?(draft: SurveyDraft): Promise<void>
-  verify?(draft: SurveyDraft, design: CorrectionDesign | null): Promise<SurveyVerificationOutcome>
+  /** The seat through the filter that the save is about to replace; null when there is none. */
+  measurePrevious?(draft: SurveyDraft, refinedId?: string): Promise<SeatResponse | null>
+  verify?(
+    draft: SurveyDraft,
+    design: CorrectionDesign | null,
+    previous: SeatResponse | null,
+  ): Promise<SurveyVerificationOutcome>
   importMic?(text: string, fileName: string): Promise<ImportedMicInfo>
 }
 

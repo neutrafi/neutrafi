@@ -17,6 +17,7 @@ import {
   capturePosition,
   importedMicFrom,
   levelReadingFrom,
+  measurePreviousFilter,
   micFor,
   outputChannelFor,
   roomPhoneLevelCheck,
@@ -65,7 +66,8 @@ export function createSurveyEngine(options: SurveyEngineOptions = {}): SurveyEng
     cancelCapture: (draft) => cancelSurveyCapture(draft),
     restore: (draft) => restoreSurvey(draft.id),
     release: (draft) => deleteSurvey(draft.id),
-    async verify(draft, design) {
+    measurePrevious: (draft, refinedId) => measurePreviousFilter(draft, refinedId),
+    async verify(draft, design, previous) {
       // Saving a room does not turn the switch on, and the sweep plays through it.
       if (!(await getCorrection()).settings.enabled) {
         throw new ApiError({
@@ -74,7 +76,7 @@ export function createSurveyEngine(options: SurveyEngineOptions = {}): SurveyEng
             'Correction is off, so the sweep would measure the room without it. Turn Correction on, then verify again.',
         })
       }
-      return verifyPosition(draft, design)
+      return verifyPosition(draft, design, undefined, previous)
     },
     async importMic(text, fileName) {
       return importedMicFrom(await roomMicImport(text), fileName, text)
