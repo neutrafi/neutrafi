@@ -37,10 +37,18 @@ impl AnalysisCache {
     }
 }
 
-static ANALYSIS_CACHE: OnceLock<Mutex<AnalysisCache>> = OnceLock::new();
-
+#[cfg(not(test))]
 pub(super) fn cache() -> &'static Mutex<AnalysisCache> {
-    ANALYSIS_CACHE.get_or_init(|| Mutex::new(AnalysisCache::default()))
+    static ANALYSIS_CACHE: std::sync::OnceLock<Mutex<AnalysisCache>> = std::sync::OnceLock::new();
+    ANALYSIS_CACHE.get_or_init(Mutex::default)
+}
+
+/// Each test runs on its own thread. A cache per thread keeps tests that run
+/// side by side from pushing out each other's analyses.
+#[cfg(test)]
+pub(super) fn cache() -> &'static Mutex<AnalysisCache> {
+    thread_local!(static CACHE: &'static Mutex<AnalysisCache> = Box::leak(Box::default()));
+    CACHE.with(|cache| *cache)
 }
 
 pub(super) fn lock_cache() -> Result<std::sync::MutexGuard<'static, AnalysisCache>, RoomCommandError>
