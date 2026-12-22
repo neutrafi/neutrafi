@@ -72,6 +72,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The phone app is built with Expo 58.1 and React Native 0.88.2.
 - Verify updates the saved room profile only after a finished check, and changes nothing when it is cancelled or fails.
 - While the output is muted, Home and the menu bar window show Muted with an Unmute button.
 - On an output without its own volume, nothing changes the level while Neutrafi is not processing audio, also when it was never started. The knob is off and says why, and the volume keys and the phone refuse.
@@ -118,6 +119,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- On macOS, Correction follows the output in use when it or its sample rate changes, plays on mono outputs such as a headset in a call, and keeps playing when the buffer size grows.
+- On Linux, volumes from 1 to 4 % are audible, and Correction recovers after PipeWire restarts or the only output returns.
+- On Linux, a failed start or a crash no longer replaces the output you chose.
+- On macOS, a measurement ends with an error when its microphone or output is unplugged, instead of waiting forever.
+- On macOS, a bit-depth change keeps a normal PCM format and leaves an output alone while an app sends it encoded sound.
+- The volume display shows the whole reason when a volume key cannot work, and long device names on two lines.
+- The tray window keeps an app level where you release it and says why the knob is off. The tray menu turns Mute off with a reason where nothing can apply it, and shows clipping on Linux.
+- Outputs shows the signal path, format and route that are really in use.
+- On macOS, app levels say when they wait for audio to run.
+- A damaged device settings file is kept as `<name>.json.bad` before it is replaced.
 - A refine that checks worse restores the previous filter and keeps it active, also after a restart. The room files are copied and checked before the swap, so a failed copy leaves the active room intact.
 - Deleting a profile also removes its saved previous and refined room versions.
 - A survey without recordings stops with a clear error instead of analysing a simulated room or an unrelated imported file.
