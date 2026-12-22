@@ -113,6 +113,7 @@ pub fn user_chose(app: &AppHandle) {
         crate::volume_control::emit_current(app, None);
     }
     crate::tray::refresh(app);
+    crate::audio_commands::start_for_route(app);
     // A user output choice is mirrored to connected phones with the same
     // path as picking an output in the Outputs page.
     crate::remote_commands::publish_state();

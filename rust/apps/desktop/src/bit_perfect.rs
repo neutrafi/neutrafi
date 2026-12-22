@@ -1,8 +1,9 @@
 //! Bit-perfect when Correction is off (macOS and Linux). With the setting on and
 //! Correction off, Neutrafi stops its live engine, which releases the tap and
 //! the aggregate device, so apps reach the output without Neutrafi in the
-//! path. Turning Correction on, or the setting off, starts the engine again
-//! through the same `start_audio` command the UI uses.
+//! path. A route that moves or changes the sound needs Neutrafi there, so it
+//! stays then. Turning Correction on, or the setting off, starts the engine
+//! again through the same `start_audio` command the UI uses.
 
 use crate::{AppHandle, AppState, Manager};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,7 +14,8 @@ use tauri::Emitter;
 /// the status and Apps commands and by `start_audio`, which refuses to start.
 static STEPPED_ASIDE: AtomicBool = AtomicBool::new(false);
 /// True when live audio must run once Neutrafi is back in the audio path
-/// (Correction on or the setting off): stepping aside stopped it or refused it.
+/// (Correction on, the setting off or another route): stepping aside stopped it
+/// or refused it.
 static RESUME: AtomicBool = AtomicBool::new(false);
 /// One `apply` at a time: quick toggles must not interleave a stop and a start.
 static APPLY: Mutex<()> = Mutex::new(());
@@ -41,9 +43,28 @@ fn next_step(resume: &AtomicBool, aside: bool, running: bool) -> Step {
 /// Whether this platform runs a live engine that can step aside: macOS and Linux.
 pub(crate) const LIVE_ENGINE: bool = cfg!(any(target_os = "macos", target_os = "linux"));
 
-/// The step-aside rule. Pure so every platform runs the same check.
-pub(crate) fn steps_aside(setting: bool, correction_on: bool, live_engine: bool) -> bool {
-    setting && !correction_on && live_engine
+/// The step-aside rule. Pure so every platform runs the same check. The route
+/// is asked last: that takes a question to the system.
+fn steps_aside(
+    setting: bool,
+    correction_on: bool,
+    live_engine: bool,
+    route_is_plain: impl FnOnce() -> bool,
+) -> bool {
+    setting && !correction_on && live_engine && route_is_plain()
+}
+
+/// The rule for the settings and the output of this moment. Blocking.
+fn aside_now(app: &AppHandle) -> bool {
+    steps_aside(
+        crate::config::manager(app)
+            .config()
+            .outputs
+            .bit_perfect_when_off,
+        crate::audio_commands::switch_is_on(&app.state::<AppState>()),
+        LIVE_ENGINE,
+        || crate::correction_commands::route_in_use(app).is_plain(),
+    )
 }
 
 pub(crate) fn stepped_aside() -> bool {
@@ -52,20 +73,16 @@ pub(crate) fn stepped_aside() -> bool {
 
 /// Whether `start_audio` must refuse. Reads the setting and Correction now, not
 /// the flag `sync` sets later, so a Correction switch-on never races its own start.
-pub(crate) fn blocks_start(app: &AppHandle) -> bool {
-    let setting = crate::config::manager(app)
-        .config()
-        .outputs
-        .bit_perfect_when_off;
-    let correction_on = match app.state::<AppState>().correction.lock() {
-        Ok(control) => control.is_enabled(),
-        Err(_) => return false,
-    };
-    steps_aside(setting, correction_on, LIVE_ENGINE)
+pub(crate) async fn blocks_start(app: &AppHandle) -> bool {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || aside_now(&app))
+        .await
+        .unwrap_or(false)
 }
 
-/// Move the live path to match the setting and Correction. Runs on a blocking
-/// task, so callers may hold the correction lock when they call it.
+/// Move the live path to match the setting, Correction and the route in use.
+/// Runs on a blocking task, so callers may hold the correction lock when they
+/// call it.
 pub(crate) fn sync(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || apply(&app));
@@ -83,15 +100,7 @@ fn apply(app: &AppHandle) {
     let _serial = APPLY
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let setting = crate::config::manager(app)
-        .config()
-        .outputs
-        .bit_perfect_when_off;
-    let correction_on = match app.state::<AppState>().correction.lock() {
-        Ok(control) => control.is_enabled(),
-        Err(_) => return,
-    };
-    let aside = steps_aside(setting, correction_on, LIVE_ENGINE);
+    let aside = aside_now(app);
     let previous = STEPPED_ASIDE.swap(aside, Ordering::AcqRel);
     let running = {
         // A start under way has no session to stop yet, so wait for it.
@@ -133,6 +142,7 @@ pub async fn outputs_set_bit_perfect_when_off(
 #[cfg(test)]
 mod tests {
     use super::{next_step, steps_aside, Step, LIVE_ENGINE};
+    use nf_live::{Route, RouteMode};
     use std::sync::atomic::{AtomicBool, Ordering};
 
     #[test]
@@ -155,11 +165,42 @@ mod tests {
 
     #[test]
     fn steps_aside_only_with_a_live_engine_setting_on_and_correction_off() {
+        let steps_aside = |setting, on, engine| steps_aside(setting, on, engine, || true);
         assert!(steps_aside(true, false, true));
         assert!(!steps_aside(false, false, true));
         assert!(!steps_aside(true, true, true));
         assert!(!steps_aside(true, false, false));
         assert!(!steps_aside(false, true, false));
+    }
+
+    #[test]
+    fn a_route_that_changes_the_sound_keeps_neutrafi_in_the_path() {
+        let plain = Route::default();
+        let changed = [
+            Route {
+                channels: [2, 3],
+                ..plain
+            },
+            Route {
+                mode: RouteMode::Swap,
+                ..plain
+            },
+            Route {
+                trim_db: -0.1,
+                ..plain
+            },
+            Route {
+                balance: 1,
+                ..plain
+            },
+        ];
+        assert!(steps_aside(true, false, true, || plain.is_plain()));
+        for route in changed {
+            assert!(
+                !steps_aside(true, false, true, || route.is_plain()),
+                "{route:?}"
+            );
+        }
     }
 
     #[test]

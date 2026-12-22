@@ -73,4 +73,8 @@ impl StereoProcessor for LiveEqProcessor {
     fn process(&mut self, input: &[f32], output: &mut [f32], frames: usize) {
         self.0.process(input, output, frames);
     }
+
+    fn channels(&self) -> [u16; 2] {
+        self.0.channels()
+    }
 }

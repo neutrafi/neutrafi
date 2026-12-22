@@ -74,7 +74,7 @@ pub async fn outputs_save_route(
     profiles: State<'_, ProfileStore>,
     draft: RouteDraft,
 ) -> Result<OutputsState, CommandError> {
-    output_command(app, profiles, move |service, settings, _| {
+    let state = output_command(app.clone(), profiles, move |service, settings, _| {
         let devices = service.backend().list_devices()?;
         validate_route(&draft, &devices)?;
         let trim_db = (draft.trim_db.clamp(-24.0, 12.0) * 10.0).round() / 10.0;
@@ -122,7 +122,9 @@ pub async fn outputs_save_route(
         }
         Ok(())
     })
-    .await
+    .await?;
+    crate::audio_commands::start_for_route(&app);
+    Ok(state)
 }
 
 #[tauri::command]

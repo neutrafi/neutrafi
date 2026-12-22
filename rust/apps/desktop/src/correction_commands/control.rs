@@ -83,8 +83,12 @@ pub struct CorrectionControl {
     pub(super) night_amount: f32,
     /// Last known listening volume 0..=1, which scales the Night add-on.
     pub(super) night_volume: f32,
-    /// How the output in use is used, read by the live chain once per block.
+    /// The route in use of every output that has one, by device uid.
+    pub(super) routes: BTreeMap<String, nf_live::Route>,
+    /// The route that plays, read by the live chain once per block.
     pub(super) route: Arc<nf_live::SharedRoute>,
+    /// A sweep checks the Correction now, see `routes.rs`.
+    pub(super) checking: bool,
 }
 
 /// The correction the stage plays, with what belongs to it.
@@ -132,7 +136,9 @@ impl Default for CorrectionControl {
             check: CheckControl::default(),
             night_amount: 0.0,
             night_volume: 1.0,
+            routes: BTreeMap::new(),
             route: Arc::default(),
+            checking: false,
         }
     }
 }

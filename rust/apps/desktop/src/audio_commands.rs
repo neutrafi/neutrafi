@@ -61,7 +61,7 @@ pub(crate) fn follow_output(app: &AppHandle) {
     let Ok(stale) = state.live.lock().map(|live| live.as_ref().map(is_stale)) else {
         return;
     };
-    if stale.is_none() && !switch_is_on(&state) {
+    if stale.is_none() && !needs_audio(app) {
         return;
     }
     let waiting = retry_after().clone();
@@ -106,25 +106,48 @@ pub(crate) fn switch_is_on(state: &AppState) -> bool {
         .is_ok_and(|control| control.is_enabled())
 }
 
-fn starts_by_itself(explained: bool, switch_on: bool, running: bool) -> bool {
-    explained && switch_on && !running
+/// Whether the sound needs Neutrafi: the main switch is on, or the output is
+/// used with a route that only Neutrafi can play. Blocking.
+fn needs_audio(app: &AppHandle) -> bool {
+    switch_is_on(&app.state::<AppState>())
+        || !crate::correction_commands::route_in_use(app).is_plain()
 }
 
-/// Start live audio when the app starts and the main switch is on. Call it once
-/// in setup, after the switch has its saved position. Does nothing where live
-/// correction is not available, and nothing before first launch explained why
-/// macOS asks about system audio (`audio_explained`).
+fn starts_by_itself(explained: bool, needed: bool, running: bool) -> bool {
+    explained && needed && !running
+}
+
+/// Start live audio unless it runs, if the sound needs it. Does nothing where
+/// live correction is not available, and nothing before first launch explained
+/// why macOS asks about system audio (`audio_explained`). Blocking.
+fn start_if_needed(app: &AppHandle) {
+    let start = starts_by_itself(
+        crate::device_commands::system_audio_explained(app),
+        needs_audio(app),
+        live_tap_running(&app.state::<AppState>()),
+    );
+    if start && crate::host_commands::live_correction_supported() {
+        start_unasked(app);
+    }
+}
+
+/// Start live audio when the app starts. Call it once in setup, after the main
+/// switch has its saved position.
 pub(crate) fn start_at_launch(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<AppState>();
-        let start = starts_by_itself(
-            crate::device_commands::system_audio_explained(&app),
-            switch_is_on(&state),
-            live_tap_running(&state),
-        );
-        if start && crate::host_commands::live_correction_supported() {
-            start_unasked(&app);
+        crate::device_commands::load_routes(&app);
+        start_if_needed(&app);
+    });
+}
+
+/// The user chose how an output is used. Live audio may be stopped, and a route
+/// that only Neutrafi can play is not heard without it.
+pub(crate) fn start_for_route(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if !crate::correction_commands::route_in_use(&app).is_plain() {
+            start_if_needed(&app);
         }
     });
 }
@@ -312,7 +335,7 @@ async fn start_live(
     state: &State<'_, AppState>,
 ) -> Result<AudioStatus, CommandError> {
     let _one_at_a_time = crate::audio_start::one_at_a_time().lock().await;
-    if crate::bit_perfect::blocks_start(app) {
+    if crate::bit_perfect::blocks_start(app).await {
         return Err(CommandError::new(
             STEPPED_ASIDE,
             "Neutrafi is out of the audio path while Correction is off. Turn Correction on to start system audio.",
@@ -503,7 +526,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn audio_starts_by_itself_only_when_explained_and_switched_on() {
+    fn audio_starts_by_itself_only_when_explained_and_needed() {
         assert!(starts_by_itself(true, true, false));
         assert!(!starts_by_itself(false, true, false), "macOS would ask");
         assert!(!starts_by_itself(true, false, false));

@@ -246,6 +246,11 @@ where
     let state = build_outputs_state(service(), &mut settings, profiles, &outputs_config)?;
     settings.save(&path)?;
     drop(_guard);
+    crate::correction_commands::use_routes(
+        app,
+        routes_in_use::of(&state),
+        state.active_output_id.as_deref(),
+    );
     crate::correction_commands::load_output_in_use(app, state.active_output_id.clone());
     if let Ok(mut control) = app.state::<AppState>().correction.lock() {
         // A new group can get the id of a deleted one, and it starts flat.
@@ -279,6 +284,14 @@ where
     tauri::async_runtime::spawn_blocking(move || finish_output_change(&app, &profiles, change))
         .await
         .map_err(|error| CommandError::internal(format!("device worker failed: {error}")))?
+}
+
+/// Give the live chain the saved routes once the app starts. Blocking.
+pub(crate) fn load_routes(app: &AppHandle) {
+    let profiles = app.state::<ProfileStore>();
+    if let Err(error) = finish_output_change(app, &profiles, |_, _, _| Ok(())) {
+        tracing::warn!("Could not read the routes: {}", error.message);
+    }
 }
 
 pub(crate) async fn outputs_state_for(

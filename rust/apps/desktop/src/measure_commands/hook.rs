@@ -30,7 +30,8 @@ impl LiveTapHook for DesktopLiveTapHook {
     fn suspend(&self) -> Result<(), MeasureError> {
         if self.checks {
             // The target is for the Correction alone, so the EQ stays out, and
-            // so does Night, which adds nothing at full volume.
+            // so do Night, which adds nothing at full volume, and the mode and
+            // the level of the route.
             set_extras(
                 &self.app.state::<AppState>().correction,
                 Some(GlobalEq::default()),
@@ -69,10 +70,11 @@ impl LiveTapHook for DesktopLiveTapHook {
 }
 
 /// Set what live audio plays on top of the Correction: `eq` in place of the EQ
-/// of the user, or theirs again with `None`, and Night for this listening
-/// volume. The saved EQ stays as it is.
+/// of the user and only the channels of the route, or theirs again with `None`,
+/// and Night for this listening volume. The saved EQ stays as it is.
 pub(super) fn set_extras(correction: &Mutex<CorrectionControl>, eq: Option<GlobalEq>, volume: f32) {
     if let Ok(mut control) = correction.lock() {
+        control.set_checking(eq.is_some());
         control.set_audition(eq);
         control.set_night_volume(volume);
     }

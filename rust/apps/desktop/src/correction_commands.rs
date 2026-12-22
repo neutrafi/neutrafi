@@ -44,6 +44,8 @@ pub use control::*;
 
 mod selftest;
 
+mod routes;
+
 mod sounds;
 pub use sounds::OutputSound;
 

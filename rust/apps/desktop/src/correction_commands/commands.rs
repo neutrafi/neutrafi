@@ -158,6 +158,29 @@ pub(crate) fn load_output_in_use(app: &AppHandle, output: Option<String>) {
 pub(crate) fn output_starts(app: &AppHandle, output: &str) {
     if with_control(app, |control| control.play_on(output)).unwrap_or(false) {
         announce_later(app);
+        // Its route may need Neutrafi in the audio path, or no longer need it.
+        crate::bit_perfect::sync(app);
+    }
+}
+
+/// The route the sound has now, or would have if live audio ran. Asks the system
+/// for its output, so call it off the main thread.
+pub(crate) fn route_in_use(app: &AppHandle) -> nf_live::Route {
+    crate::device_commands::running_group_id()
+        .or_else(default_output)
+        .and_then(|output| with_control(app, |control| control.route_of(&output)).ok())
+        .unwrap_or_default()
+}
+
+/// Take over the route in use of every output, see
+/// [`CorrectionControl::set_routes`].
+pub(crate) fn use_routes(
+    app: &AppHandle,
+    routes: BTreeMap<String, nf_live::Route>,
+    in_use: Option<&str>,
+) {
+    if with_control(app, |control| control.set_routes(routes, in_use)).unwrap_or(false) {
+        crate::bit_perfect::sync(app);
     }
 }
 

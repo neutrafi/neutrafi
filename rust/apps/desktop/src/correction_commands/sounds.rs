@@ -163,6 +163,7 @@ impl CorrectionControl {
         if self.compare.load(Ordering::Relaxed) {
             self.set_bypass(false);
         }
+        self.play_route();
         self.load_correction();
         self.new_output.store(true, Ordering::Release);
         self.remember();
@@ -440,6 +441,7 @@ impl CorrectionControl {
             compare_offset_db: 0.0,
             check: None,
             limiter_ceiling_dbfs: design.limiter_ceiling_dbfs,
+            route: self.route_of(output),
         }
     }
 }

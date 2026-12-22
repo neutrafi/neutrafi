@@ -34,6 +34,7 @@ mod output_commands;
 mod outputs;
 mod route_commands;
 mod routes;
+mod routes_in_use;
 mod service;
 mod settings;
 mod types;
@@ -199,6 +200,7 @@ pub(crate) use output_commands::step_output;
 #[cfg(test)]
 use outputs::build_outputs_state;
 use outputs::finish_output_change;
+pub(crate) use outputs::load_routes;
 pub(crate) use outputs::neighbor_output;
 use outputs::output_command;
 use outputs::output_command_with_store;
