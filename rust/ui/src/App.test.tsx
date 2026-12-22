@@ -45,6 +45,18 @@ describe('App', () => {
     expect(screen.getByRole('tab', { name: 'Settings' })).toBeInTheDocument()
   })
 
+  it('starts each tab and each Settings section at its top', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    const area = await screen.findByRole('tabpanel')
+    area.scrollTop = 400
+    await user.click(screen.getByRole('tab', { name: 'Settings' }))
+    expect(area.scrollTop).toBe(0)
+    area.scrollTop = 400
+    await user.click(screen.getByRole('button', { name: 'Shortcuts' }))
+    expect(area.scrollTop).toBe(0)
+  })
+
   it('opens with the switch on, claims nothing and starts no audio by itself', async () => {
     const start = vi.spyOn(api, 'startAudio')
     render(<App />)

@@ -1,5 +1,5 @@
 import { Settings } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { ToastDock, type DockMessage } from '@/components/ToastDock'
 import { APP_TABS, TabBar, type AppTabId } from '@/components/TabBar'
 import { AppMark } from '@/components/AppMark'
@@ -118,6 +118,11 @@ export function AppShell({
 }: AppShellProps) {
   // A latched output clip outranks the correction state (design 28 status pills).
   const clipped = useClipped()
+  // Every tab shares this scroll area; a new one starts at its top.
+  const main = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    if (main.current) main.current.scrollTop = 0
+  }, [activeTab])
   const activeIndex = Math.max(
     0,
     APP_TABS.findIndex((tab) => tab.id === activeTab),
@@ -203,6 +208,7 @@ export function AppShell({
       </header>
 
       <main
+        ref={main}
         id="main-content"
         role="tabpanel"
         aria-labelledby={hideTabs ? undefined : `shell-tab-${activeTab}`}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Check } from 'lucide-react'
 import { useAppearance } from '@/components/AppearanceProvider'
 import { Button } from '@/components/ui/button'
@@ -52,6 +52,12 @@ export function SettingsPage({
   initialSection?: SettingsSection
 }) {
   const [section, setSection] = useState<SettingsSection>(initialSection)
+  const page = useRef<HTMLDivElement>(null)
+
+  useLayoutEffect(() => {
+    const scrolled = page.current?.closest('main')
+    if (scrolled) scrolled.scrollTop = 0
+  }, [section])
 
   useEffect(() => {
     // Deep links from the wizard, the Home checklist and General.
@@ -64,7 +70,7 @@ export function SettingsPage({
   }, [])
 
   return (
-    <div className="nf-page">
+    <div ref={page} className="nf-page">
       <h1 className="font-display text-[28px] font-semibold leading-9 tracking-[-0.03em]">
         Settings
       </h1>
