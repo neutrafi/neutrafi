@@ -265,6 +265,14 @@ fn a_check_hears_the_correction_without_eq_and_night() {
 }
 
 #[test]
+fn nothing_is_measured_while_a_group_plays() {
+    assert!(hook::group_obstacle(None).is_ok());
+    let error = hook::group_obstacle(Some("studio".into())).unwrap_err();
+    assert_eq!(error.code, "measure.group_plays");
+    assert!(error.message.contains("Stop it on the Outputs page"));
+}
+
+#[test]
 fn a_check_is_refused_when_the_sweep_would_not_play_through_the_correction() {
     let mut control = crate::correction_commands::CorrectionControl::default();
     control.set_enabled(true).expect("on");

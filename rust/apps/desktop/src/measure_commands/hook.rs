@@ -173,6 +173,17 @@ pub(super) fn check_obstacle(
     }
 }
 
+/// A group keeps every output busy with the sound of the apps, and it corrects
+/// for itself, so neither a measurement nor a check can run beside it.
+pub(super) fn group_obstacle(group: Option<String>) -> Result<(), CommandError> {
+    group.map_or(Ok(()), |_| {
+        Err(CommandError::new(
+            "measure.group_plays",
+            "An output group is playing. Stop it on the Outputs page, then try again.",
+        ))
+    })
+}
+
 /// The live chain stops for the sweep. With `check_rate`, the sample rate of
 /// the sweep, it stays: the sweep is a check of the saved Correction, so it is
 /// refused when it would not play through that Correction.
@@ -180,6 +191,7 @@ pub(crate) fn build_hook(
     app: &AppHandle,
     check_rate: Option<f64>,
 ) -> Result<Arc<dyn LiveTapHook>, CommandError> {
+    group_obstacle(crate::device_commands::running_group_id())?;
     if check_rate.is_some() {
         let state = app.state::<AppState>();
         let (running, faulted) = {
