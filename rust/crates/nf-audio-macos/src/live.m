@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include "aggregate.h"
 #include "app_taps.h"
 #include "live_private.h"
 #include "measurement_private.h"
@@ -34,8 +35,9 @@ typedef struct {
 } NFLiveProcess;
 
 static AudioObjectID g_output_device = kAudioObjectUnknown;
-// The channels of g_output_device the aggregate was made with.
+// The channels and the devices of g_output_device the aggregate was made with.
 static uint32_t g_output_channels = 0;
+static NSArray<NSString *> *g_output_parts = nil;
 static AudioObjectID g_tap = kAudioObjectUnknown;
 static AudioObjectID g_aggregate = kAudioObjectUnknown;
 static AudioDeviceIOProcID g_proc = NULL;
@@ -86,15 +88,15 @@ static OSStatus get_nominal_rate(AudioObjectID device, Float64 *rate) {
     return AudioObjectGetPropertyData(device, &address, 0, NULL, &size, rate);
 }
 
-// The channels to give the aggregate for `device`, at least two. False when the
-// device does not say, as in the middle of a format change.
+// The output channels of `device`. False when the device does not say, as in the
+// middle of a format change.
 static bool get_output_channels(AudioObjectID device, uint32_t *channels) {
     uint32_t count = 0;
     if (nf_measure_get_channel_count(device, kAudioObjectPropertyScopeOutput, &count) != noErr ||
         count == 0) {
         return false;
     }
-    *channels = count < 2 ? 2 : count;
+    *channels = count;
     return true;
 }
 
@@ -128,24 +130,16 @@ static OSStatus get_process_bundle(AudioObjectID process, CFStringRef *bundle) {
     return AudioObjectGetPropertyData(process, &address, 0, NULL, &size, bundle);
 }
 
-static OSStatus get_process_pid(AudioObjectID process, UInt32 *pid) {
-    AudioObjectPropertyAddress address = {
-        kAudioProcessPropertyPID,
-        kAudioObjectPropertyScopeGlobal,
-        kAudioObjectPropertyElementMain
-    };
-    UInt32 size = sizeof(UInt32);
-    return AudioObjectGetPropertyData(process, &address, 0, NULL, &size, pid);
-}
-
-static bool wait_for_rate(AudioObjectID device, Float64 expected, Float64 *actual, uint32_t *frames) {
+// Without output channels an aggregate runs and nobody hears it, so it is not ready.
+static bool wait_until_ready(AudioObjectID device, Float64 expected, Float64 *actual, uint32_t *frames) {
     for (int attempt = 0; attempt < 100; attempt++) {
         Float64 rate = 0;
         UInt32 buffer = 0;
+        uint32_t channels = 0;
         OSStatus rate_status = get_nominal_rate(device, &rate);
         OSStatus buffer_status = get_buffer_frames(device, &buffer);
         if (rate_status == noErr && buffer_status == noErr) {
-            if (rate > 0 && fabs(rate - expected) < 0.5) {
+            if (rate > 0 && fabs(rate - expected) < 0.5 && get_output_channels(device, &channels)) {
                 *actual = rate;
                 *frames = buffer;
                 return true;
@@ -262,38 +256,6 @@ static NSArray<NSNumber *> *excluded_process_array(const uint32_t *objects, uint
     return excluded;
 }
 
-// The live aggregate is itself an audio output owned by this process. Leave
-// this process out of the global tap so its processed output is not captured
-// again or muted by the tap.
-static NSArray<NSNumber *> *tap_exclusions(NSArray<NSNumber *> *excluded) {
-    NSMutableArray<NSNumber *> *all = [NSMutableArray arrayWithArray:excluded];
-    UInt32 size = 0;
-    if (AudioObjectGetPropertyDataSize(kAudioObjectSystemObject, &nf_live_process_list_address, 0, NULL,
-                                       &size) != noErr ||
-        size == 0 || size % sizeof(AudioObjectID) != 0) {
-        return all;
-    }
-    AudioObjectID *processes = (AudioObjectID *)malloc(size);
-    if (!processes) return all;
-    UInt32 count = size / (UInt32)sizeof(AudioObjectID);
-    if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &nf_live_process_list_address, 0, NULL, &size,
-                                   processes) == noErr) {
-        pid_t self = getpid();
-        for (UInt32 index = 0; index < count; index++) {
-            AudioObjectID process = processes[index];
-            UInt32 pid = 0;
-            if (get_process_pid(process, &pid) == noErr && (pid_t)pid == self) {
-                NSNumber *object = @(process);
-                if (![all containsObject:object]) {
-                    [all addObject:object];
-                }
-            }
-        }
-    }
-    free(processes);
-    return all;
-}
-
 // Build the tap description and start the IOProc. On failure the pipeline is
 // torn down; the caller decides whether to free the scratch buffers.
 static int start_pipeline(NSArray<NSNumber *> *excluded,
@@ -325,7 +287,7 @@ static int start_pipeline(NSArray<NSNumber *> *excluded,
     // initStereoGlobalTapButExcludeProcesses takes the HAL process object IDs
     // to leave out of the tap. An empty array taps every process, which is the
     // pre-exclusion behaviour.
-    NSArray<NSNumber *> *tap_excluded = tap_exclusions(excluded);
+    NSArray<NSNumber *> *tap_excluded = nf_tap_exclusions(excluded);
     CATapDescription *description =
         [[CATapDescription alloc] initStereoGlobalTapButExcludeProcesses:tap_excluded];
     description.name = @"Neutrafi Live Tap";
@@ -352,15 +314,8 @@ static int start_pipeline(NSArray<NSNumber *> *excluded,
     NSString *tap_uid = (__bridge NSString *)tap_uid_ref;
 
     NSString *aggregate_uid = [NSString stringWithFormat:@"com.neutrafi.live.%@", [[NSUUID UUID] UUIDString]];
-    // Every channel of the device: a route can play on any two of them.
-    uint32_t output_channels = 0;
-    if (!get_output_channels(output, &output_channels)) {
-        output_channels = 2;
-    }
-    NSDictionary *subdevice = @{
-        @kAudioSubDeviceUIDKey: output_uid,
-        @kAudioSubDeviceOutputChannelsKey: @(output_channels),
-    };
+    // Every part comes with all its channels: a route can play on any two of them.
+    NSDictionary *parts = nf_aggregate_around(output, output_uid);
     NSDictionary *tap_entry = @{
         @kAudioSubTapUIDKey: tap_uid,
         @kAudioSubTapDriftCompensationKey: @YES,
@@ -375,15 +330,13 @@ static int start_pipeline(NSArray<NSNumber *> *excluded,
     }
     // No kAudioAggregateDeviceTapAutoStartKey: with it AudioDeviceStart waits
     // until some app plays, and audio also starts by itself in a silent system.
-    NSDictionary *aggregate_description = @{
+    NSMutableDictionary *aggregate_description = [@{
         @kAudioAggregateDeviceNameKey: @"Neutrafi Live Aggregate",
         @kAudioAggregateDeviceUIDKey: aggregate_uid,
         @kAudioAggregateDeviceIsPrivateKey: @YES,
-        @kAudioAggregateDeviceMainSubDeviceKey: output_uid,
-        @kAudioAggregateDeviceSubDeviceListKey: @[subdevice],
         @kAudioAggregateDeviceTapListKey: tap_list,
-        @kAudioAggregateDeviceIsStackedKey: @NO,
-    };
+    } mutableCopy];
+    [aggregate_description addEntriesFromDictionary:parts];
 
     AudioObjectID aggregate = kAudioObjectUnknown;
     status = AudioHardwareCreateAggregateDevice((__bridge CFDictionaryRef)aggregate_description, &aggregate);
@@ -396,12 +349,13 @@ static int start_pipeline(NSArray<NSNumber *> *excluded,
     }
     g_aggregate = aggregate;
     g_output_device = output;
-    g_output_channels = output_channels;
+    g_output_parts = nf_aggregate_uids(parts);
+    get_output_channels(output, &g_output_channels);
     nf_dropout_watch_device(aggregate);
 
     Float64 actual_rate = 0;
     UInt32 actual_frames = 0;
-    if (!wait_for_rate(aggregate, rate, &actual_rate, &actual_frames)) {
+    if (!wait_until_ready(aggregate, rate, &actual_rate, &actual_frames)) {
         cleanup_pipeline();
         nf_live_set_error(err, err_len, "aggregate did not become ready");
         return -7;
@@ -560,9 +514,19 @@ bool nf_live_is_running(void) {
     return g_running;
 }
 
+static bool parts_changed(AudioObjectID output) {
+    @autoreleasepool {
+        CFStringRef uid = NULL;
+        if (get_device_uid(output, &uid) != noErr || !uid) return false;
+        NSDictionary *parts = nf_aggregate_around(output, (__bridge_transfer NSString *)uid);
+        return ![nf_aggregate_uids(parts) isEqual:g_output_parts];
+    }
+}
+
 // True when the pipeline no longer plays on the output in use: another device
-// is the default output, the device left `rate` or has other channels, or
-// coreaudiod restarted and took the aggregate with it. Call it with no start or rebuild in progress.
+// is the default output, the device left `rate`, has other channels or is
+// combined from other devices, or coreaudiod restarted and took the aggregate
+// with it. Call it with no start or rebuild in progress.
 bool nf_live_output_changed(double rate) {
     AudioObjectID output = kAudioObjectUnknown;
     if (!g_running || get_default_output(&output) != noErr || output == kAudioObjectUnknown) {
@@ -583,7 +547,8 @@ bool nf_live_output_changed(double rate) {
     uint32_t channels = 0;
     return output != g_output_device ||
            (get_nominal_rate(output, &now) == noErr && fabs(now - rate) >= 0.5) ||
-           (get_output_channels(output, &channels) && channels != g_output_channels);
+           (get_output_channels(output, &channels) && channels != g_output_channels) ||
+           parts_changed(output);
 }
 
 bool nf_live_exclusions_supported(void) {
@@ -669,7 +634,7 @@ int nf_live_list_processes(NFLiveProcess *out,
                 info.object_id = (uint32_t)process;
                 strlcpy(info.bundle_id, bundle_id, sizeof(info.bundle_id));
                 UInt32 pid = 0;
-                if (get_process_pid(process, &pid) == noErr) {
+                if (nf_process_pid(process, &pid) == noErr) {
                     info.pid = (int32_t)pid;
                 }
                 out[written++] = info;

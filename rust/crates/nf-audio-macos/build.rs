@@ -4,6 +4,7 @@ fn main() {
         return;
     }
     cc::Build::new()
+        .file("src/aggregate.m")
         .file("src/live.m")
         .file("src/live_listeners.m")
         .file("src/app_taps.m")
@@ -18,6 +19,8 @@ fn main() {
     println!("cargo:rustc-link-lib=framework=CoreAudio");
     println!("cargo:rustc-link-lib=framework=Foundation");
     println!("cargo:rustc-link-lib=framework=AVFoundation");
+    println!("cargo:rerun-if-changed=src/aggregate.m");
+    println!("cargo:rerun-if-changed=src/aggregate.h");
     println!("cargo:rerun-if-changed=src/live.m");
     println!("cargo:rerun-if-changed=src/live_listeners.m");
     println!("cargo:rerun-if-changed=src/live_private.h");
