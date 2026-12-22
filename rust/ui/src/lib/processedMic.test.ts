@@ -43,4 +43,30 @@ describe('a microphone that changes the sound itself', () => {
       expect(captureProblem({ pointId: 'p0', accepted: false, message, code }, null)).toBeNull()
     },
   )
+
+  it('is found by measuring its first spot twice, and only that one', async () => {
+    const wired = vi
+      .spyOn(measurementClient, 'capture')
+      .mockImplementation(async (request) => doneFor(request))
+    const base = createDraft()
+    const [seat, next] = base.points
+    const repeats = () => wired.mock.calls.at(-1)?.[0].repeats
+    await capturePosition(base, seat, 'left')
+    expect(repeats()).toBe(2)
+    const half = { ...seat, channels: { left: true } }
+    await capturePosition({ ...base, points: [half, next] }, half, 'right')
+    expect(repeats()).toBe(2)
+
+    const points = [{ ...seat, captured: true, mic: base.setup.inputUid }, next]
+    const measured = { ...base, points }
+    await capturePosition(measured, next, 'left')
+    expect(repeats()).toBe(1)
+    // Another microphone has not been checked yet.
+    const setup = { ...base.setup, inputUid: 'another' }
+    await capturePosition({ ...measured, setup }, next, 'left')
+    expect(repeats()).toBe(2)
+    // The seat check plays through live audio, where a repeat proves nothing new.
+    await capturePosition(base, seat, 'left', undefined, undefined, true)
+    expect(repeats()).toBe(1)
+  })
 })

@@ -212,6 +212,16 @@ describe('MeasureStep without live locating', () => {
     )
   })
 
+  it('says why the first spot takes longer, and only there', () => {
+    const first = render(<Harness engine={measuringEngine()} live={null} />)
+    expect(screen.getByTestId('measured-twice')).toHaveTextContent(
+      'This spot takes longer: every sweep plays twice, to check that the microphone does not change the sound.',
+    )
+    first.unmount()
+    render(<Harness engine={measuringEngine({ seatDone: true })} live={null} />)
+    expect(screen.queryByTestId('measured-twice')).not.toBeInTheDocument()
+  })
+
   it('numbers the spots and captures on tap', async () => {
     const engine = measuringEngine()
     const capture = vi.spyOn(engine, 'capturePoint').mockResolvedValue()

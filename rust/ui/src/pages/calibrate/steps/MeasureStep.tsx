@@ -1,4 +1,4 @@
-import { Panel, ProgressBar, type StepProps } from './shared'
+import { CaptureWarnings, Panel, ProgressBar, type StepProps } from './shared'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   AlertTriangle,
@@ -35,6 +35,7 @@ import {
   type CaptureProblem,
   type SurveyChannel,
 } from '@/lib/survey'
+import { isMeasuredTwice, MEASURED_TWICE } from '@/lib/takeCheck'
 
 /** Capture errors that mean the audio device went away mid-survey. */
 const DEVICE_GONE = new Set(['measure.core_audio', 'measure.backend'])
@@ -623,6 +624,11 @@ export function MeasureStep({
           )}
           <hr className="my-4 border-[var(--nf-color-border-subtle)]" />
           {panel}
+          {ring && isMeasuredTwice(state.draft, ring) && (
+            <p className="nf-meta mt-3" data-testid="measured-twice">
+              {MEASURED_TWICE}
+            </p>
+          )}
           {damaged.length > 0 && (
             <ul
               className="nf-notice mt-3 space-y-1 px-3 py-2 text-[11px] leading-4"
@@ -636,26 +642,7 @@ export function MeasureStep({
               ))}
             </ul>
           )}
-          {warnings.length > 0 && (
-            // The live region wraps the list so the items keep their list semantics.
-            <div role="status">
-              <ul
-                className="nf-notice mt-3 space-y-1 px-3 py-2"
-                data-tone="warning"
-                data-testid="capture-warnings"
-              >
-                {warnings.map((warning) => (
-                  <li key={warning.code} className="flex items-start gap-1.5 text-[11px] leading-4">
-                    <AlertTriangle
-                      className="mt-0.5 h-3 w-3 shrink-0 text-[var(--nf-color-feedback-warning)]"
-                      aria-hidden="true"
-                    />
-                    {warning.message}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
+          <CaptureWarnings warnings={warnings} />
           <div className="mt-4 flex flex-wrap items-center gap-2">
             {ring && ring.id !== seat?.id && !asking && (
               <Button

@@ -33,6 +33,7 @@ import { FLAT_PROFILE_ID } from './profiles'
 import { outputSounds } from './soundsApi'
 import { releaseRecordings } from './survey/refineDiscard'
 import { currentMicFile, micFileOfSpot } from './survey/surveyMic'
+import { isMeasuredTwice, phoneTakesDisagree } from './takeCheck'
 import type { RoomMicSummary, RoomSaveInput } from './roomApiTypes'
 import { mergeSpotChannels } from './roomApiAdapt'
 import { roomAnalyzeCaptures } from './roomApiRoom'
@@ -153,16 +154,36 @@ export function outputChannelFor(channel: SurveyChannel, first = 0, swapped = fa
   return first + ((channel === 'right') !== swapped ? 1 : 0)
 }
 
-/** The phone records; progress follows the desktop's sweep. */
-async function phoneCapture(
+/** The phone records one sweep; progress follows the desktop's. */
+async function phoneSweep(
   request: Parameters<typeof api.remoteSurveyCapture>[0],
   onProgress?: (progress: number) => void,
-): Promise<Awaited<ReturnType<typeof api.remoteSurveyCapture>>> {
+): Promise<MeasureDone> {
   const stop = onProgress ? await followPhoneSweep(request.pointId, onProgress) : null
   try {
     return await api.remoteSurveyCapture(request)
   } finally {
     stop?.()
+  }
+}
+
+/** The phone records a sweep, or two equal ones that must agree. The later one is kept. */
+async function phoneCapture(
+  request: Parameters<typeof api.remoteSurveyCapture>[0],
+  twice: boolean,
+  onProgress?: (progress: number) => void,
+): Promise<MeasureDone> {
+  if (!twice) return phoneSweep(request, onProgress)
+  const first = await phoneSweep(request, (progress) => onProgress?.(progress / 2))
+  if (!first.capture || captureFailure(first)) return first
+  try {
+    const second = await phoneSweep(request, (progress) => onProgress?.(0.5 + progress / 2))
+    const warning = second.capture && phoneTakesDisagree(first.capture, second.capture)
+    return warning ? { ...second, warnings: [...(second.warnings ?? []), warning] } : second
+  } catch (error: unknown) {
+    // Without its second sweep the spot is not measured, so the first is not kept.
+    releaseRecordings(request.draftId, [first.capture.handle])
+    throw error
   }
 }
 
@@ -177,6 +198,7 @@ export async function capturePosition(
 ): Promise<SurveyCaptureOutcome> {
   const label = point.note ?? `Point ${point.label}`
   const pair = draft.setup.outputPair ?? 0
+  const twice = !keepLiveProcessing && isMeasuredTwice(draft, point)
   const done = await (draft.setup.micSource === 'phone'
     ? // The phone records; the desktop plays the sweep on the same outputs a wired mic would.
       phoneCapture(
@@ -191,6 +213,7 @@ export async function capturePosition(
               : [outputChannelFor(channel, pair, draft.setup.outputSwapped)],
           keepLiveProcessing,
         },
+        twice,
         onProgress,
       )
     : measurementClient.capture(
@@ -211,7 +234,7 @@ export async function capturePosition(
           sampleRate: draft.setup.sampleRate || 48_000,
           durationS: 5,
           levelDbfs: testLevelDbfs(draft),
-          repeats: 1,
+          repeats: twice ? 2 : 1,
           keepLiveProcessing,
           capture: {
             surveyId: draft.id,

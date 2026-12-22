@@ -4,6 +4,7 @@ import { measurementClient } from './measureApi'
 import { resetMockBackend, simulateRemotePhoneJoin } from './mock'
 import { cancelSurveyCapture, capturePosition, verifyPosition } from './roomApi'
 import { createDraft, type CorrectionDesign, type SurveyDraft } from './survey'
+import * as refineDiscard from './survey/refineDiscard'
 
 function draftFor(micSource: 'phone' | 'device'): SurveyDraft {
   const draft = createDraft()
@@ -61,6 +62,50 @@ describe('capture routing', () => {
     await expect(capturePosition(draft, draft.points[0], 'left')).rejects.toMatchObject({
       code: 'measure.too_noisy',
     })
+  })
+
+  it('records the first spot twice and refuses a phone that changes the sound', async () => {
+    await joinedPhone()
+    const heard = api.remoteSurveyCapture
+    const phone = vi.spyOn(api, 'remoteSurveyCapture')
+    const release = vi.spyOn(refineDiscard, 'releaseRecordings')
+    const draft = draftFor('phone')
+    const [seat, next] = draft.points
+    const progress = vi.fn()
+    await capturePosition(draft, seat, 'left', undefined, progress)
+    expect(phone).toHaveBeenCalledTimes(2)
+
+    const points = [{ ...seat, captured: true, mic: 'phone' }, next]
+    phone.mockClear()
+    await capturePosition({ ...draft, points }, next, 'left')
+    expect(phone).toHaveBeenCalledTimes(1)
+    expect(release).not.toHaveBeenCalled()
+
+    // Automatic gain turned the second sweep up by 4 dB.
+    let sweeps = 0
+    phone.mockImplementation(async (request) => {
+      const done = await heard(request)
+      const louder = (sweeps++ % 2) * 4
+      return { ...done, capture: { ...done.capture!, levelDb: -20 + louder } }
+    })
+    await expect(capturePosition(draft, seat, 'left')).rejects.toMatchObject({
+      code: 'measure.takes_disagree',
+    })
+    expect(release).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps nothing of the first spot when its second sweep fails', async () => {
+    await joinedPhone()
+    const heard = api.remoteSurveyCapture
+    const release = vi.spyOn(refineDiscard, 'releaseRecordings')
+    let sweeps = 0
+    vi.spyOn(api, 'remoteSurveyCapture').mockImplementation((request) =>
+      sweeps++ === 0 ? heard(request) : Promise.reject(new Error('The phone left.')),
+    )
+    const draft = draftFor('phone')
+    const seat = draft.points[0]
+    await expect(capturePosition(draft, seat, 'left')).rejects.toThrow('The phone left.')
+    expect(release).toHaveBeenCalledWith(draft.id, [`${draft.id}/${seat.id}/left`])
   })
 
   it('sends a phone-mic verification to the phone with the correction kept on', async () => {
