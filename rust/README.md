@@ -71,7 +71,7 @@ Tauri.
 On this machine cargo cannot write `~/.cargo`; use a writable Cargo home:
 
 ```sh
-CARGO_HOME=/tmp/nf-cargo cargo test -p nf-eq
+cargo test -p nf-eq
 ```
 
 ### Monitor Correction plugin
@@ -84,7 +84,7 @@ rationale and realtime contract).
 
 ```sh
 cd rust
-CARGO_HOME=/tmp/nf-cargo cargo xtask bundle nf-plugin --release
+cargo xtask bundle nf-plugin --release
 # optional VST3 + AUv2 (macOS, Xcode, CMake >= 3.21, network)
 scripts/build-plugin.sh
 ```
@@ -184,8 +184,8 @@ numbers. The R0 bench is:
 
 ```sh
 cd rust
-CARGO_HOME=/tmp/nf-cargo cargo test -p nf-room
-CARGO_HOME=/tmp/nf-cargo cargo run -p nf-room --example bench
+cargo test -p nf-room
+cargo run -p nf-room --example bench
 ```
 
 It implements a Farina exponential sine sweep and matched inverse, regularised
@@ -212,8 +212,8 @@ system tap, a private aggregate and one IOProc, then calls a Rust
 `StereoProcessor`. The Tauri app uses it from the **Start system audio** button.
 
 ```sh
-CARGO_HOME=/tmp/nf-cargo cargo run -p nf-audio-macos --example probe
-CARGO_HOME=/tmp/nf-cargo cargo run -p nf-audio-macos --example live_eq
+cargo run -p nf-audio-macos --example probe
+cargo run -p nf-audio-macos --example live_eq
 ```
 
 **Gate:** macOS must grant **System Audio Recording**, and Core Audio can wait
@@ -227,9 +227,9 @@ next backend milestone, not part of this slice.
 ## Verification
 
 ```sh
-CARGO_HOME=/tmp/nf-cargo cargo test -p nf-eq -p nf-apo -p nf-target -p nf-profile -p nf-headphone -p nf-room -p nf-cli
-CARGO_HOME=/tmp/nf-cargo cargo test -p neutrafi-desktop
-CARGO_HOME=/tmp/nf-cargo cargo build -p neutrafi-desktop
+cargo test -p nf-eq -p nf-apo -p nf-target -p nf-profile -p nf-headphone -p nf-room -p nf-cli
+cargo test -p neutrafi-desktop
+cargo build -p neutrafi-desktop
 ```
 
 Current tests: 92 core tests (15 EQ, 13 APO, 8 CLI, 15 target, 23 profile,

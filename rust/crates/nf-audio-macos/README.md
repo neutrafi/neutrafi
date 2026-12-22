@@ -74,10 +74,10 @@ and can be revoked in System Settings → Privacy & Security → Microphone.
 
 ```sh
 cd rust
-CARGO_HOME=/tmp/nf-cargo cargo test -p nf-measure        # core, any OS
-CARGO_HOME=/tmp/nf-cargo cargo test -p nf-audio-macos    # macOS only
-CARGO_HOME=/tmp/nf-cargo cargo test -p neutrafi-desktop
-CARGO_HOME=/tmp/nf-cargo cargo clippy -p nf-audio-macos --all-targets --no-deps -- -D warnings
+cargo test -p nf-measure        # core, any OS
+cargo test -p nf-audio-macos    # macOS only
+cargo test -p neutrafi-desktop
+cargo clippy -p nf-audio-macos --all-targets --no-deps -- -D warnings
 
 # Hardware path (needs Microphone TCC and a microphone):
 NF_HW_TEST=1 cargo test -p nf-audio-macos hardware_default_devices_capture_an_ir_peak -- --ignored --nocapture

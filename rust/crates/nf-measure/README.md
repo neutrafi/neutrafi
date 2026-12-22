@@ -85,7 +85,7 @@ results as magnitude-only.
 
 ```sh
 cd rust
-CARGO_HOME=/tmp/nf-cargo cargo test -p nf-measure
+cargo test -p nf-measure
 ```
 
 No hardware is needed. The Core Audio backend tests, and the hardware checks

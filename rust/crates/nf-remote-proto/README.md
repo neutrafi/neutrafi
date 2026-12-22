@@ -16,7 +16,6 @@ Shared fixtures: [`docs/protocol/examples/`](../../../docs/protocol/examples/).
 ## Build and test
 
 ```sh
-export CARGO_HOME=/tmp/nf-cargo
 cd rust
 cargo fmt -p nf-remote-proto
 cargo clippy -p nf-remote-proto --all-targets --no-deps -- -D warnings
