@@ -13,7 +13,7 @@
 mod common;
 
 use common::*;
-use nf_remote_proto::{BypassHold, Capability, MessageBody, State};
+use nf_remote_proto::{BypassHold, Capability, MessageBody, SetMute, State};
 use nf_remote_server::{BackendError, RemoteBackend};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
@@ -122,6 +122,29 @@ async fn a_phone_that_leaves_does_not_end_a_bypass_it_did_not_start() {
         backend.state.lock().unwrap().bypassed,
         "the desktop's own bypass stays"
     );
+    server.shutdown();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn a_snapshot_the_protocol_cannot_carry_does_not_end_the_connection() {
+    let (server, backend, dir) = start_server("state-invalid").await;
+    let ticket = server.start_pairing().unwrap();
+    let (mut socket, _, _, _) =
+        pair_phone(&server, &ticket, "Phone", vec![Capability::Control]).await;
+
+    backend.state.lock().unwrap().headroom_db = -40.0;
+    server.publish_state();
+    // Two requests: the first is answered before its own snapshot is sent.
+    for id in ["m-1", "m-2"] {
+        send(
+            &mut socket,
+            id,
+            MessageBody::SetMute(SetMute { mute: true }),
+        )
+        .await;
+        receive_ack(&mut socket, "set_mute").await;
+    }
     server.shutdown();
     let _ = std::fs::remove_dir_all(dir);
 }

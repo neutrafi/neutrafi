@@ -116,6 +116,10 @@ pub trait RemoteBackend: Send + Sync + 'static {
     /// The desktop can refresh its settings and tray from this.
     fn status_changed(&self) {}
 
+    /// Something went wrong that the server worked around. The desktop writes
+    /// it to its log; `message` never holds a secret.
+    fn warn(&self, _message: &str) {}
+
     /// The phone chose `action` on the current remote view (protocol v1.3).
     /// The server has already checked the survey, the revision and that the
     /// view offers the action; `value` matches the action's shape.

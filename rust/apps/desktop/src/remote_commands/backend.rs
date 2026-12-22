@@ -207,6 +207,10 @@ impl RemoteBackend for DesktopRemoteBackend {
         }
     }
 
+    fn warn(&self, message: &str) {
+        tracing::warn!("Remote: {message}");
+    }
+
     fn state(&self) -> RemoteState {
         let list = self.store.list().unwrap_or(ProfileList {
             profiles: Vec::new(),

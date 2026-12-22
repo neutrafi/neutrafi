@@ -90,7 +90,18 @@ impl RemoteServer {
         body: MessageBody,
     ) -> Result<(), ()> {
         let message = Message::new(id, body);
-        let text = message.to_json().map_err(|_| ())?;
+        let text = match message.to_json() {
+            Ok(text) => text,
+            Err(error) => {
+                // Closing instead would close every reconnect as well: the
+                // desktop sends the same state again after each sign-in.
+                self.inner.backend.warn(&format!(
+                    "did not send {} to the phone: {error}",
+                    message.body.type_name()
+                ));
+                return Ok(());
+            }
+        };
         self.send_frame(websocket, WsMessage::Text(text.into()))
             .await
     }
