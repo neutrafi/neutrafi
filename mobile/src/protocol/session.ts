@@ -62,6 +62,8 @@ export interface RemoteSession {
   endSurvey(reason: SurveyEndReason): void
   /** The phone's mic stream stopped by itself with an error; the desktop is already told. */
   onMicStreamFailed(handler: () => void): () => void
+  /** End the open mic stream as failed; false when none is open. */
+  interruptMicStream(): boolean
 }
 
 export class MockSession implements RemoteSession {
@@ -119,6 +121,10 @@ export class MockSession implements RemoteSession {
 
   onMicStreamFailed(_handler: () => void): () => void {
     return () => undefined
+  }
+
+  interruptMicStream(): boolean {
+    return false
   }
 }
 
@@ -411,6 +417,13 @@ export class NetworkSession implements RemoteSession {
     return () => this.micFailedHandlers.delete(handler)
   }
 
+  interruptMicStream(): boolean {
+    if (!this.stream) return false
+    this.transport?.stopMicStream?.()
+    this.micStreamEnded(this.stream.streamNo, 'failed')
+    return true
+  }
+
   private nextStreamMessageId(): string {
     this.streamSeq += 1
     return `m-stream-${this.streamSeq}`
@@ -526,6 +539,10 @@ export class SwitchableSession implements RemoteSession {
 
   onMicStreamFailed(handler: () => void): () => void {
     return this.current.onMicStreamFailed(handler)
+  }
+
+  interruptMicStream(): boolean {
+    return this.current.interruptMicStream()
   }
 }
 

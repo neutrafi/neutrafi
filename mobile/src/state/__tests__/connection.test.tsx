@@ -506,6 +506,24 @@ describe('connection loss, offline state and reconnect', () => {
     act(() => harness.root.unmount())
   })
 
+  test('going to the background ends live locating and says why', async () => {
+    const { harness } = await mountConnected()
+    const interrupt = jest.spyOn(NetworkSession.prototype, 'interruptMicStream')
+    const background = () =>
+      act(() => {
+        ;(globalThis as { __backgroundHandler?: (() => void) | null }).__backgroundHandler?.()
+      })
+    background()
+    expect(interrupt).toHaveBeenCalledTimes(1)
+    expect(harness.app.notice).toBeNull()
+
+    interrupt.mockReturnValue(true)
+    background()
+    expect(harness.app.notice).toMatch(/live locating stopped because .* went to the background/i)
+    interrupt.mockRestore()
+    act(() => harness.root.unmount())
+  })
+
   test('a refused microphone stops the join, says why and offers Settings', async () => {
     const { harness, transports } = await mountConnected()
     const { app } = harness

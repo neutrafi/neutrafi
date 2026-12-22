@@ -57,6 +57,8 @@ const DESKTOP_WAIT_TIMEOUT =
 const CAPTURE_CANCELLED = 'You cancelled this measurement. Join the survey again to continue.'
 const CAPTURE_STOPPED_IN_BACKGROUND =
   'The capture stopped because Neutrafi Remote went to the background. Join the survey again to continue.'
+const LOCATING_STOPPED_IN_BACKGROUND =
+  'Live locating stopped because Neutrafi Remote went to the background. Press Reconnect on the desktop to restart it.'
 
 /** The survey capture flow: join, position guidance, recording and leaving. */
 export function useSurveyCapture({
@@ -331,6 +333,16 @@ export function useSurveyCapture({
     setKeepAwake(surveyView === 'capturing')
   }, [surveyView])
   useEffect(() => () => setKeepAwake(false), [])
+
+  // Android gives silence to an app in the background and iOS suspends it, so a
+  // live stream would tell the desktop that the clicks are not heard.
+  useEffect(
+    () =>
+      onAppBackground(() => {
+        if (session.interruptMicStream()) setNotice(LOCATING_STOPPED_IN_BACKGROUND)
+      }),
+    [session, setNotice],
+  )
 
   // A capture cannot finish in the background: stop it, leave the survey so the
   // desktop stops waiting for this point, and tell the person why.

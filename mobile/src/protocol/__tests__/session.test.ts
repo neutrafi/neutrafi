@@ -464,6 +464,23 @@ describe('NetworkSession mic stream', () => {
     session.disconnect()
   })
 
+  test('ends an open stream as failed when the app cannot record any more', async () => {
+    const transport = new StreamingTransport()
+    const session = new NetworkSession(() => transport)
+    await session.connect(pair)
+    expect(session.interruptMicStream()).toBe(false)
+    transport.deliver(streamRequest('s-16', 8))
+    await flush()
+    expect(session.interruptMicStream()).toBe(true)
+    expect(transport.stopped).toBe(1)
+    expect(transport.sent.at(-1)).toMatchObject({
+      type: 'mic_stream_stop',
+      payload: { surveyId: 'srv_1', streamNo: 8, reason: 'failed' },
+    })
+    expect(session.interruptMicStream()).toBe(false)
+    session.disconnect()
+  })
+
   test('a build without streaming neither offers it nor accepts a request', async () => {
     const transport = new FakeTransport()
     const session = new NetworkSession(() => transport)

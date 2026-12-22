@@ -73,6 +73,7 @@ function sessionReachableAt(reachable: { host: string; port: number } | null) {
     redoPoint: () => undefined,
     endSurvey: () => undefined,
     onMicStreamFailed: () => () => undefined,
+    interruptMicStream: () => false,
   } as unknown as RemoteSession
   return { session, connect }
 }

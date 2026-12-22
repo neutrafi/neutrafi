@@ -91,6 +91,7 @@ function sessionThatFails(): RemoteSession {
     redoPoint: () => undefined,
     endSurvey: () => undefined,
     onMicStreamFailed: () => () => undefined,
+    interruptMicStream: () => false,
   } as unknown as RemoteSession
 }
 
