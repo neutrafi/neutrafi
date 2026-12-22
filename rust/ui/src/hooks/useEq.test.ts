@@ -7,12 +7,6 @@ import { defaultUiState } from '@/lib/eq'
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
   getState: vi.fn(),
-  audioStatus: vi.fn(async () => ({
-    running: false,
-    sampleRate: 0,
-    bufferFrames: 0,
-    message: 'Preview only',
-  })),
 }))
 
 describe('useEq load', () => {

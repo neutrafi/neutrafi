@@ -47,7 +47,6 @@ const MODES: ReadonlyArray<{ id: EditorMode; label: string }> = [
 
 export interface EqWorkspaceProps {
   snapshot: UiState
-  busy: boolean
   onReset: () => void
   onPreamp: (value: number) => void
   onGraphicBand: (index: number, gainDb: number) => void
@@ -82,7 +81,6 @@ function isEditable(target: EventTarget | null): boolean {
 /** Library rail plus the EQ editor for the EQ tab's User EQ view. */
 export function EqWorkspace({
   snapshot,
-  busy,
   onReset,
   onPreamp,
   onGraphicBand,
@@ -520,7 +518,7 @@ export function EqWorkspace({
                 B · edits
               </button>
             </div>
-            <Button variant="secondary" disabled={busy} onClick={() => setConfirmReset(true)}>
+            <Button variant="secondary" onClick={() => setConfirmReset(true)}>
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
               Reset
             </Button>

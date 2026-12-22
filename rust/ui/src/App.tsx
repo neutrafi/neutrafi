@@ -414,7 +414,6 @@ function MainShell({
       {activeTab === 'sound' && (
         <SoundPage
           snapshot={snapshot}
-          busy={eq.busy}
           view={soundView}
           onViewChange={onSoundViewChange}
           onReset={() => void eq.resetAll()}

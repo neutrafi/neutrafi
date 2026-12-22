@@ -29,7 +29,6 @@ type SoundPageProps = Omit<EqWorkspaceProps, 'targetPreset' | 'onTarget'> & {
 
 export function SoundPage({
   snapshot,
-  busy,
   view,
   onViewChange,
   targetPreset,
@@ -104,7 +103,6 @@ export function SoundPage({
         <EqWorkspace
           key={snapshot.output}
           snapshot={snapshot}
-          busy={busy}
           targetPreset={targetPreset}
           onTarget={(id) => {
             onTargetPreset(id)

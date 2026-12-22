@@ -1,15 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { AudioStatus, GlobalEq, ParametricBand, ToastMessage, UiState } from '../types'
+import type { GlobalEq, ParametricBand, ToastMessage, UiState } from '../types'
 import { defaultBand, defaultUiState, responseCurves } from '../lib/eq'
 import { clampBand, EQ_LIMITS } from '../lib/eqGraph'
 import * as api from '../lib/api'
-
-const initialAudio: AudioStatus = {
-  running: false,
-  sampleRate: 0,
-  bufferFrames: 0,
-  message: 'Preview only',
-}
 
 const LOADING: ToastMessage = { text: 'Loading…', tone: 'muted' }
 const READY: ToastMessage = {
@@ -35,11 +28,8 @@ export function useEq(viewed: string | null = null) {
   const [snapshot, setSnapshot] = useState<UiState>(defaultUiState)
   /** Set when the saved EQ could not be read; the editor must not be used then. */
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [audio, setAudio] = useState<AudioStatus>(initialAudio)
   const [toast, setToast] = useState<ToastMessage>(LOADING)
-  const [busy, setBusy] = useState(false)
   const settingsRef = useRef<GlobalEq>(snapshot.settings)
-  const audioRef = useRef<AudioStatus>(initialAudio)
   const pending = useRef<PendingEdit | null>(null)
   const timer = useRef<number | null>(null)
   /** Counts local changes; an answer to an older one is dropped. */
@@ -52,10 +42,6 @@ export function useEq(viewed: string | null = null) {
   useEffect(() => {
     settingsRef.current = snapshot.settings
   }, [snapshot.settings])
-
-  useEffect(() => {
-    audioRef.current = audio
-  }, [audio])
 
   const adopt = useCallback((state: UiState) => {
     shown.current = state.output
@@ -110,12 +96,6 @@ export function useEq(viewed: string | null = null) {
     const handle = window.setTimeout(() => void read(), 0)
     return () => window.clearTimeout(handle)
   }, [read])
-
-  useEffect(() => {
-    api.audioStatus().then(setAudio, () => {
-      // Older backends may not expose audio_status; keep preview mode.
-    })
-  }, [])
 
   // The sound of an output, or the output that plays, changed.
   useEffect(() => {
@@ -329,39 +309,12 @@ export function useEq(viewed: string | null = null) {
     [output],
   )
 
-  const toggleAudio = useCallback(async () => {
-    if (busy) return
-    setBusy(true)
-    setToast({
-      text: audio.running
-        ? 'Stopping system audio…'
-        : 'Starting system audio… grant System Audio Recording if prompted, and start playback if idle.',
-      tone: 'muted',
-    })
-    try {
-      const status = audio.running ? await api.stopAudio() : await api.startAudio()
-      setAudio(status)
-      audioRef.current = status
-      setToast({
-        text: status.running ? 'System audio is on.' : status.message,
-        tone: status.running ? 'good' : 'muted',
-      })
-    } catch (error) {
-      setToast({ text: messageOf(error), tone: 'error' })
-    } finally {
-      setBusy(false)
-    }
-  }, [audio.running, busy])
-
   useEffect(() => clearTimer, [clearTimer])
 
   return {
     snapshot,
-    audio,
     toast,
-    busy,
     loadError,
-    isTauri: api.isTauri,
     setPreamp,
     setGraphicBand,
     setBand,
@@ -372,7 +325,6 @@ export function useEq(viewed: string | null = null) {
     applyApoText,
     exportApoText,
     resetAll,
-    toggleAudio,
     refresh: read,
     loadEntry,
     setEntry,
