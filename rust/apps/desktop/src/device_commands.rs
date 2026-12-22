@@ -128,10 +128,10 @@ pub(crate) use group_engine::running_group_id;
 use group_engine::start_group_engine;
 #[cfg(not(target_os = "macos"))]
 use group_engine::start_group_engine;
-use group_engine::stop_group_engine;
 pub(crate) use group_engine::stop_group_on_exit;
 #[cfg(target_os = "macos")]
-pub(crate) use group_engine::{group_sound, restart_group, stop_group};
+pub(crate) use group_engine::{group_sound, restart_group, running_group, stop_group};
+use group_engine::{leave_group, stop_group_engine};
 pub use groups::__cmd__outputs_create_group;
 pub use groups::__cmd__outputs_delete_group;
 pub use groups::__cmd__outputs_set_compare_pair;

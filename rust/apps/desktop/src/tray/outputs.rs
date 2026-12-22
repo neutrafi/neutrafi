@@ -11,6 +11,7 @@ use super::{
 pub(super) struct OutputsView {
     pub(super) devices: Vec<DeviceView>,
     pub(super) routes: Vec<RouteView>,
+    pub(super) groups: Vec<GroupView>,
     pub(super) active_output_id: Option<String>,
     pub(super) active_route_id: Option<String>,
     pub(super) compare_pair: Vec<String>,
@@ -29,6 +30,13 @@ pub(super) struct DeviceView {
 pub(super) struct RouteView {
     pub(super) id: String,
     pub(super) name: String,
+}
+
+#[derive(Deserialize)]
+pub(super) struct GroupView {
+    pub(super) id: String,
+    pub(super) name: String,
+    pub(super) playing: bool,
 }
 
 pub(super) async fn gather(app: &AppHandle) -> TrayState {
@@ -140,6 +148,17 @@ pub(super) fn apply_outputs(state: &mut TrayState, view: OutputsView) {
         })
         .collect();
     state.active_output = view.active_output_id.clone();
+    // While a group plays, no device is the output in use, so each can be picked.
+    if let Some(group) = view.groups.into_iter().find(|group| group.playing) {
+        state.active_output = Some(group.id.clone());
+        state.outputs.insert(
+            0,
+            Choice {
+                id: group.id,
+                name: group.name,
+            },
+        );
+    }
     // Same choice as `outputs_switch_pair`: from the first route go to the
     // second, from anything else go to the first.
     if let [first, second] = view.compare_pair.as_slice() {

@@ -126,12 +126,16 @@ impl OutputsState {
         }
     }
 
-    /// Connected output devices in backend listing order.
+    /// A playing group, then the connected output devices in backend listing order.
     pub(crate) fn connected_outputs(&self) -> Vec<(String, String)> {
-        self.devices
+        let groups = self.groups.iter().filter(|group| group.playing);
+        let devices = self
+            .devices
             .iter()
-            .filter(|device| device.kind == "output" && device.connected)
-            .map(|device| (device.id.clone(), device.name.clone()))
+            .filter(|device| device.kind == "output" && device.connected);
+        groups
+            .map(|group| (group.id.clone(), group.name.clone()))
+            .chain(devices.map(|device| (device.id.clone(), device.name.clone())))
             .collect()
     }
 }

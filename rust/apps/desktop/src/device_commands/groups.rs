@@ -59,9 +59,12 @@ pub(super) fn other_of_compare_pair(settings: &DeviceSettings) -> Result<String,
 #[tauri::command]
 pub async fn outputs_switch_pair(app: AppHandle) -> Result<OutputsState, CommandError> {
     let first = routes_first(&app);
+    let engine_app = app.clone();
     let state = output_command(app.clone(), move |service, settings| {
         let target = other_of_compare_pair(settings)?;
-        apply_route_id(service, settings, &target, &first)
+        apply_route_id(service, settings, &target, &first)?;
+        leave_group(&engine_app);
+        Ok(())
     })
     .await?;
     crate::output_fallback::user_chose(&app);

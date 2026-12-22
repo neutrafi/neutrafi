@@ -49,7 +49,9 @@ export function DeviceTab({ audio }: { audio: AudioStatus }) {
   // The bit depth follows the rate, so it is read again when the rate changes.
   // Keyed by output and rate: a result for an earlier key is never shown.
   const [read, setRead] = useState<{ key: string; bitDepth: number | null } | null>(null)
-  const activeId = state?.activeOutputId ?? null
+  const activeId = state?.groups.some((group) => group.playing)
+    ? null
+    : (state?.activeOutputId ?? null)
   const activeRate = state?.devices.find((device) => device.id === activeId)?.sampleRate ?? null
   const readKey = `${activeId}|${activeRate}`
   const bitDepth = read?.key === readKey ? read.bitDepth : null
@@ -116,8 +118,12 @@ export function DeviceTab({ audio }: { audio: AudioStatus }) {
   }
 
   const outputs = state.devices.filter((device) => device.kind === 'output')
-  const active = outputs.find((device) => device.id === state.activeOutputId) ?? null
-  const rate = active && active.sampleRate > 0 ? active.sampleRate : null
+  // While a group plays, no device is the output in use, so each can be picked.
+  const group = state.groups.find((entry) => entry.playing) ?? null
+  const active = group
+    ? null
+    : (outputs.find((device) => device.id === state.activeOutputId) ?? null)
+  const rate = group?.sampleRate ?? (active && active.sampleRate > 0 ? active.sampleRate : null)
   const liveRate = audio.running && audio.sampleRate > 0 ? audio.sampleRate : rate
   const frames = audio.running && audio.bufferFrames > 0 ? audio.bufferFrames : null
 
@@ -146,13 +152,14 @@ export function DeviceTab({ audio }: { audio: AudioStatus }) {
             <select
               id="popover-output-select"
               className="nf-select w-full"
-              value={active?.id ?? ''}
+              value={group?.id ?? active?.id ?? ''}
               onChange={(event) => {
                 const device = outputs.find((entry) => entry.id === event.target.value)
                 if (device?.connected) choose(device)
               }}
             >
-              {active === null && (
+              {group && <option value={group.id}>{group.name}</option>}
+              {active === null && group === null && (
                 <option value="" disabled>
                   Choose an output
                 </option>

@@ -345,7 +345,7 @@ fn to_value<T: Serialize>(value: &T) -> Result<Value, CommandError> {
 }
 
 fn output_result(state: &device_commands::OutputsState) -> Value {
-    match state.active_output() {
+    match state.playing_output() {
         Some((id, name)) => json!({"output": {"id": id, "name": name}}),
         None => json!({"output": null}),
     }
@@ -442,7 +442,7 @@ pub async fn execute_query(app: &AppHandle, query: Query) -> Result<Value, Comma
         Query::Status => to_value(&status_report(app).await?),
         Query::OutputList => {
             let state = read_outputs(app).await?;
-            let active_id = state.active_output().map(|(id, _)| id);
+            let active_id = state.playing_output().map(|(id, _)| id);
             let outputs = state
                 .connected_outputs()
                 .into_iter()

@@ -1,6 +1,7 @@
 import { resetOutputsMock } from '@/lib/mock'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import * as outputsApi from '@/lib/outputsApi'
 import { getOutputFormat, getOutputsState } from '@/lib/outputsApi'
 import { openMain } from '@/popover/trayApi'
 import type { AudioStatus } from '@/types'
@@ -33,6 +34,27 @@ describe('Device tab', () => {
     await waitFor(() => expect(select).toHaveValue(other.id))
     // Nothing more: no engine fades when the output changes.
     expect(screen.getByRole('status').textContent).toBe(`Default output is now ${other.name}.`)
+  })
+
+  it('shows a playing group, and any output can be picked instead', async () => {
+    const before = await getOutputsState()
+    const group = {
+      id: 'group-desk',
+      name: 'Desk pair',
+      sampleRate: 48_000,
+      destinations: [],
+      playing: true,
+    }
+    vi.spyOn(outputsApi, 'getOutputsState').mockResolvedValue({ ...before, groups: [group] })
+    const select = vi.spyOn(outputsApi, 'selectOutput').mockResolvedValue(before)
+    render(<DeviceTab audio={stopped} />)
+    const list = await screen.findByLabelText('Output')
+    expect(list).toHaveValue('group-desk')
+    expect(list).toHaveDisplayValue('Desk pair')
+    fireEvent.change(list, { target: { value: before.activeOutputId } })
+    await waitFor(() => expect(list).toHaveValue(before.activeOutputId))
+    expect(select).toHaveBeenCalledWith(before.activeOutputId)
+    vi.restoreAllMocks()
   })
 
   it('Format… opens the main window on the Outputs page', async () => {

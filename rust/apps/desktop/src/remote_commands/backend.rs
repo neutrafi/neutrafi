@@ -145,10 +145,24 @@ impl DesktopRemoteBackend {
         fits.then_some(output)
     }
 
-    /// The default output as the phone shows it. Absent when there is none or
+    /// The output in use as the phone shows it: a playing group, or the default
+    /// output. Absent when there is none or
     /// it falls outside the protocol's ranges, since an invalid `state` cannot
     /// be sent.
     pub(super) fn output(&self) -> Option<OutputInfo> {
+        #[cfg(target_os = "macos")]
+        if let Some((id, name, rate)) = self
+            .app
+            .as_ref()
+            .and_then(crate::device_commands::running_group)
+        {
+            return Some(OutputInfo {
+                sample_rate_hz: rate.round() as u32,
+                channels: 2,
+                device_id: id,
+                name: fit(name, 128),
+            });
+        }
         let uid = self.devices.default_output_uid().ok().flatten()?;
         let device = self
             .devices

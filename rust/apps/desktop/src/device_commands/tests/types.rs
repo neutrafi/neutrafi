@@ -102,6 +102,12 @@ fn a_running_group_is_the_output_that_plays() {
         state.playing_output(),
         Some(("g2".to_string(), "House".to_string()))
     );
+    let listed: Vec<_> = state
+        .connected_outputs()
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect();
+    assert_eq!(listed, ["g2", "dev-a"]);
 }
 
 #[test]

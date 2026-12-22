@@ -44,6 +44,16 @@ pub(crate) fn group_sound() -> Option<(nf_audio_macos::LiveInfo, bool)> {
         .map(|playback| (playback.session.info(), playback.session.panicked()))
 }
 
+/// The id, name and sample rate of the running group, for the phone. Blocking.
+#[cfg(target_os = "macos")]
+pub(crate) fn running_group(app: &AppHandle) -> Option<(String, String, f64)> {
+    let id = running_group_id()?;
+    let (info, _) = group_sound()?;
+    let settings = DeviceSettings::load(&device_settings_path(app).ok()?).ok()?;
+    let group = settings.groups.into_iter().find(|group| group.id == id)?;
+    Some((id, group.name, info.sample_rate))
+}
+
 /// The user stopped system audio, so a group stops and nothing takes its place.
 #[cfg(target_os = "macos")]
 pub(crate) fn stop_group(app: &AppHandle) {
@@ -235,6 +245,13 @@ pub(super) fn stop_group_engine(app: &AppHandle) {
     }
     #[cfg(not(target_os = "macos"))]
     let _ = app;
+}
+
+/// The user chose one output or route, so a playing group makes way for it.
+pub(super) fn leave_group(app: &AppHandle) {
+    if running_group_id().is_some() {
+        stop_group_engine(app);
+    }
 }
 
 /// Quit: stop a playing group so system audio returns before the process ends.

@@ -20,6 +20,7 @@ fn view(devices: Vec<DeviceView>, routes: Vec<RouteView>) -> OutputsView {
     OutputsView {
         devices,
         routes,
+        groups: Vec::new(),
         active_output_id: None,
         active_route_id: None,
         compare_pair: Vec::new(),
@@ -53,6 +54,26 @@ fn the_menu_lists_only_connected_outputs() {
             },
         ]
     );
+}
+
+#[test]
+fn a_playing_group_is_the_output_in_use() {
+    let group = |id: &str, playing| GroupView {
+        id: id.to_string(),
+        name: format!("Group {id}"),
+        playing,
+    };
+    let mut outputs = view(
+        vec![device("out-a", "Desk Speakers", "output", true)],
+        Vec::new(),
+    );
+    outputs.active_output_id = Some("out-a".to_string());
+    outputs.groups = vec![group("stopped", false), group("on", true)];
+    let mut state = TrayState::default();
+    apply_outputs(&mut state, outputs);
+    assert_eq!(state.active_output.as_deref(), Some("on"));
+    let names: Vec<_> = state.outputs.iter().map(|choice| &choice.name).collect();
+    assert_eq!(names, ["Group on", "Desk Speakers"]);
 }
 
 #[test]
@@ -124,6 +145,7 @@ fn outputs_view_reads_the_camel_case_page_json() {
     let json = r#"{
         "devices": [{"id":"out-a","name":"Desk","kind":"output","connected":true,"volume":0.5}],
         "routes": [{"id":"r-a","name":"Near","extra":true}],
+        "groups": [{"id":"g-a","name":"Pair","playing":false,"destinations":[]}],
         "activeOutputId": "out-a",
         "activeRouteId": null,
         "comparePair": ["r-a"]

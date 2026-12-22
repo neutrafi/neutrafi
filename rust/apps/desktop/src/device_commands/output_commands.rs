@@ -38,9 +38,14 @@ pub(crate) fn select_output_blocking(
     app: &AppHandle,
     id: String,
 ) -> Result<OutputsState, CommandError> {
+    if running_group_id().as_deref() == Some(id.as_str()) {
+        return finish_output_change(app, |_, _| Ok(()));
+    }
     let first = routes_first(app);
-    let state = finish_output_change(app, move |service, settings| {
-        select_output_in_change(service, settings, &id, &first)
+    let state = finish_output_change(app, |service, settings| {
+        select_output_in_change(service, settings, &id, &first)?;
+        leave_group(app);
+        Ok(())
     })?;
     crate::output_fallback::user_chose(app);
     Ok(state)
@@ -72,6 +77,7 @@ pub(crate) async fn step_output(
     forward: bool,
 ) -> Result<OutputsState, CommandError> {
     let first = routes_first(&app);
+    let engine_app = app.clone();
     let state = output_command(app.clone(), move |service, settings| {
         let devices = service.backend().list_devices()?;
         let connected: Vec<(String, String)> = devices
@@ -96,7 +102,9 @@ pub(crate) async fn step_output(
             .ok_or_else(|| {
                 CommandError::new("outputs.none_connected", "No output is connected.")
             })?;
-        select_output_in_change(service, settings, &target, &first)
+        select_output_in_change(service, settings, &target, &first)?;
+        leave_group(&engine_app);
+        Ok(())
     })
     .await?;
     crate::output_fallback::user_chose(&app);
@@ -229,8 +237,11 @@ pub async fn outputs_set_active_route(
     id: String,
 ) -> Result<OutputsState, CommandError> {
     let first = routes_first(&app);
+    let engine_app = app.clone();
     let state = output_command(app.clone(), move |service, settings| {
-        apply_route_id(service, settings, &id, &first)
+        apply_route_id(service, settings, &id, &first)?;
+        leave_group(&engine_app);
+        Ok(())
     })
     .await?;
     crate::output_fallback::user_chose(&app);
