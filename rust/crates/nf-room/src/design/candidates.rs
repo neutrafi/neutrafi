@@ -8,14 +8,16 @@ pub(crate) struct Candidate {
     pub(crate) response: Vec<f64>,
 }
 
+/// Bands centred on the first `designed` frequencies, evaluated at all of them.
 pub(crate) fn build_candidates(
     frequencies: &[f64],
+    designed: usize,
     sample_rate: u32,
     max_q: f64,
 ) -> Result<Vec<Candidate>, DesignError> {
     let ratio = 2.0_f64.powf(1.0 / 12.0);
     let low = frequencies[0].max(20.0);
-    let high = *frequencies.last().unwrap_or(&low);
+    let high = frequencies[designed - 1];
     let mut centers = Vec::new();
     let mut center = low;
     while center < high {
@@ -34,7 +36,7 @@ pub(crate) fn build_candidates(
         let frequency_index = frequencies
             .iter()
             .position(|hz| *hz >= center)
-            .unwrap_or(frequencies.len() - 1);
+            .unwrap_or(designed - 1);
         for q in &qs {
             let coefficients = BiquadCoeffs::new(
                 FilterKind::Peaking,
@@ -81,31 +83,24 @@ pub(crate) fn enforce_caps(
     unit: &[f64],
     proposed: f64,
     caps: FilterCaps,
-    null_mask: &[bool],
+    max_boost_db: &[f64],
 ) -> f64 {
-    // Solve -cut <= predicted + g*unit <= boost at every point, plus the
-    // narrower "never boost a protected null" constraint. Each point gives a
-    // lower and an upper bound on g; intersect them.
+    // Solve -cut <= predicted + g*unit <= boost at every point. Each point
+    // gives a lower and an upper bound on g; intersect them.
     let mut low = -caps.max_cut_db;
     let mut high = caps.max_boost_db;
     for (index, unit) in unit.iter().enumerate() {
         if unit.abs() <= 1e-12 {
             continue;
         }
-        let boost_bound = (caps.max_boost_db - predicted[index]) / unit;
+        let boost_bound = (max_boost_db[index] - predicted[index]) / unit;
         let cut_bound = (-caps.max_cut_db - predicted[index]) / unit;
         if *unit > 0.0 {
             low = low.max(cut_bound);
             high = high.min(boost_bound);
-            if null_mask[index] {
-                high = high.min(-predicted[index] / unit);
-            }
         } else {
             high = high.min(cut_bound);
             low = low.max(boost_bound);
-            if null_mask[index] {
-                low = low.max(-predicted[index] / unit);
-            }
         }
     }
     if low > high + 1e-9 {
@@ -126,7 +121,7 @@ pub(crate) fn refine_gains(
     goal: &[f64],
     predicted: &mut [f64],
     caps: FilterCaps,
-    null_mask: &[bool],
+    max_boost_db: &[f64],
 ) {
     for _ in 0..3 {
         for (candidate_index, gain) in selected.iter_mut() {
@@ -143,7 +138,8 @@ pub(crate) fn refine_gains(
                 .map(|(goal, predicted)| goal - predicted)
                 .collect();
             let proposed = optimal_gain(&residual, &candidate.response);
-            let new_gain = enforce_caps(predicted, &candidate.response, proposed, caps, null_mask);
+            let new_gain =
+                enforce_caps(predicted, &candidate.response, proposed, caps, max_boost_db);
             *gain = new_gain;
             for (slot, unit) in predicted.iter_mut().zip(candidate.response.iter()) {
                 *slot += new_gain * unit;

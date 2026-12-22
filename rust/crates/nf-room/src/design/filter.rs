@@ -1,7 +1,7 @@
 use super::{
     build_candidates, deviation_metrics, enforce_caps, narrow_null_mask, optimal_gain,
     refine_gains, squared_error, DesignError, DesignRequest, FilterDesign, RoomBand,
-    DEFAULT_MAX_BANDS,
+    ABOVE_RANGE_BOOST_DB, DEFAULT_MAX_BANDS,
 };
 
 /// Fit peaking IIR bands to `target - measured` under the request's caps.
@@ -77,13 +77,24 @@ pub fn design_filter(request: &DesignRequest<'_>) -> Result<FilterDesign, Design
         })
         .collect();
 
-    let candidates = build_candidates(&frequencies, request.sample_rate, caps.max_q)?;
+    // The most boost allowed at each frequency. Bands reach past the range
+    // they are fitted to, so the frequencies above it are watched as well.
+    let above = above_range(caps.max_frequency_hz, nyquist);
+    let max_boost_db: Vec<f64> = null_mask
+        .iter()
+        .map(|null| if *null { 0.0 } else { caps.max_boost_db })
+        .chain(above.iter().map(|_| ABOVE_RANGE_BOOST_DB))
+        .collect();
+    let watched: Vec<f64> = frequencies.iter().copied().chain(above).collect();
+
+    let candidates =
+        build_candidates(&watched, frequencies.len(), request.sample_rate, caps.max_q)?;
     if candidates.is_empty() {
         return Err(DesignError::TooFewPoints(frequencies.len()));
     }
 
     let mut selected: Vec<(usize, f64)> = Vec::new();
-    let mut predicted = vec![0.0; frequencies.len()];
+    let mut predicted = vec![0.0; watched.len()];
     let max_iterations = caps.max_bands.min(DEFAULT_MAX_BANDS);
     for _ in 0..max_iterations {
         let residual: Vec<f64> = goal
@@ -100,7 +111,7 @@ pub fn design_filter(request: &DesignRequest<'_>) -> Result<FilterDesign, Design
             if gain.abs() < 0.05 {
                 continue;
             }
-            let gain = enforce_caps(&predicted, &candidate.response, gain, caps, &null_mask);
+            let gain = enforce_caps(&predicted, &candidate.response, gain, caps, &max_boost_db);
             if gain.abs() < 0.05 {
                 continue;
             }
@@ -136,7 +147,7 @@ pub fn design_filter(request: &DesignRequest<'_>) -> Result<FilterDesign, Design
         &goal,
         &mut predicted,
         caps,
-        &null_mask,
+        &max_boost_db,
     );
     selected.retain(|(_, gain)| gain.abs() >= 0.05);
 
@@ -152,7 +163,8 @@ pub fn design_filter(request: &DesignRequest<'_>) -> Result<FilterDesign, Design
         })
         .collect();
 
-    let correction_db = predicted.clone();
+    predicted.truncate(frequencies.len());
+    let correction_db = predicted;
     let predicted_db: Vec<f64> = measured
         .iter()
         .zip(correction_db.iter())
@@ -172,4 +184,12 @@ pub fn design_filter(request: &DesignRequest<'_>) -> Result<FilterDesign, Design
         correction_db,
         deviation,
     })
+}
+
+/// Frequencies above a limited design range, 24 per octave up to 20 kHz.
+fn above_range(max_hz: f64, nyquist: f64) -> Vec<f64> {
+    (0..)
+        .map(|step| max_hz * 2.0_f64.powf(f64::from(step) / 24.0))
+        .take_while(|hz| *hz < 20_000.0_f64.min(nyquist))
+        .collect()
 }
