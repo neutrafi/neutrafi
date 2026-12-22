@@ -68,7 +68,7 @@ export function staleConvergence(
   }
 }
 
-/** Shown when a refine opens on another output than the one it measured. */
+/** Shown when a refine goes on with another output than the one it measured. */
 export const REFINE_OUTPUT_CHANGED =
   'The output changed since this measurement. Check the setup and find your speakers again. Your spots are kept.'
 

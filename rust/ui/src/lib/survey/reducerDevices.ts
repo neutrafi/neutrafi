@@ -57,7 +57,6 @@ function devicesLoaded(state: SurveyState, action: ActionOf<'devicesLoaded'>): S
   // Mid-survey, a chosen output that vanished (or was replaced) waits for the person too.
   const outputVanished =
     !verify &&
-    !state.refine &&
     state.stepIndex > STEP_INDEX.setup &&
     setup.outputUid !== '' &&
     (action.outputUid ?? '') !== setup.outputUid
@@ -88,7 +87,7 @@ function devicesLoaded(state: SurveyState, action: ActionOf<'devicesLoaded'>): S
           outputChannels: action.outputChannels ?? setup.outputChannels,
           outputPair: outputPairFor(setup, action.outputChannels ?? setup.outputChannels ?? 0),
         }
-  const loaded: SurveyState = {
+  return {
     ...state,
     inputs: devices,
     devicesBusy: false,
@@ -115,14 +114,6 @@ function devicesLoaded(state: SurveyState, action: ActionOf<'devicesLoaded'>): S
       action.permission ?? (state.permission === 'unknown' ? 'authorized' : state.permission),
     draft: withSetup(state.draft, outputSetup),
   }
-  // Refine keeps setup and speakers only while the output stays the same.
-  const outputChanged =
-    state.refine &&
-    state.stepIndex > STEP_INDEX.setup &&
-    action.outputUid &&
-    action.outputUid !== state.draft.setup.outputUid
-  if (!outputChanged) return loaded
-  return { ...jumpTo(loaded, STEP_INDEX.setup), error: REFINE_OUTPUT_CHANGED }
 }
 
 function devicesFailed(state: SurveyState, action: ActionOf<'devicesFailed'>): SurveyState {
@@ -138,7 +129,11 @@ function inputSwapResolved(state: SurveyState): SurveyState {
 }
 
 function outputSwapResolved(state: SurveyState): SurveyState {
-  return { ...state, pendingOutput: null }
+  const resolved = { ...state, pendingOutput: null }
+  // Refine keeps setup and speakers only while the output stays the same.
+  const swapped = state.pendingOutput?.to.uid === state.draft.setup.outputUid
+  if (!state.refine || !swapped) return resolved
+  return { ...jumpTo(resolved, STEP_INDEX.setup), error: REFINE_OUTPUT_CHANGED }
 }
 
 function permissionBusy(state: SurveyState): SurveyState {

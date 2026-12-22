@@ -94,6 +94,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Refine asks before it adds spots on another output than the room was measured on, and names both. Before, it took the new output at once.
 - Correction is now the main switch: turning it off, or holding Bypass, also takes your EQ out of the sound. Profiles no longer change it.
 - The EQ page says why you hear no change, with one button to put it right.
 - You hear the Target of an output with every Profile, also with a headphone Profile or none. A room Correction already holds its own Target and does not get it twice.

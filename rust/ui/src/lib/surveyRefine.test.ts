@@ -227,16 +227,22 @@ describe('refining a saved survey', () => {
     expect(window.localStorage.getItem(DRAFT_STORAGE_KEY)).toBeNull()
   })
 
-  it('starts at setup with a notice when the output changed', async () => {
+  it('asks before it adds spots on another output, then goes back to setup', async () => {
     const draft = finishedDraft()
     const { engine } = refineEngine(draft, {
       listInputs: async () => MOCK_INPUT_DEVICES.map((device) => ({ ...device })),
-      defaultOutput: async () => ({ uid: 'other-output', outputChannels: 2 }),
+      defaultOutput: async () => ({ uid: 'other-output', outputChannels: 2, name: 'TV' }),
     })
     await engine.loadDevices()
     await settle()
-    const state = engine.getState()
+    const asked = engine.getState()
+    expect(asked.stepIndex).toBe(STEP_INDEX.measure)
+    expect(asked.draft.setup.outputUid).toBe(draft.setup.outputUid)
+    expect(asked.pendingOutput?.to).toEqual({ uid: 'other-output', name: 'TV', outputChannels: 2 })
 
+    engine.confirmOutput()
+    const state = engine.getState()
+    expect(state.pendingOutput).toBeNull()
     expect(state.stepIndex).toBe(STEP_INDEX.setup)
     expect(state.error).toBe(REFINE_OUTPUT_CHANGED)
     expect(state.draft.setup.outputUid).toBe('other-output')
