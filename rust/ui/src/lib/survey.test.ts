@@ -304,6 +304,18 @@ describe('compare target', () => {
   })
 })
 
+describe('a room saved by Apply', () => {
+  it('is saved again once other settings made another filter', () => {
+    const draft = createDraft()
+    const design = buildDesign(draft, buildAnalysis(draft))
+    const saved = apply(started(), { type: 'designDone', design }, { type: 'saveProfile' })
+    expect(apply(saved, { type: 'back' }, { type: 'next' }).savedProfile).not.toBeNull()
+
+    const changed = apply(saved, { type: 'setCorrection', patch: { amount: 0.5 } })
+    expect(changed.savedProfile).toBeNull()
+  })
+})
+
 describe('output channel swap', () => {
   it('swaps the survey left/right output channels and swaps back', () => {
     let state = started()

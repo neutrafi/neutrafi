@@ -35,5 +35,7 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
     state: SurveyState,
     action: SurveyAction,
   ) => SurveyState
-  return handle(state, action)
+  const next = handle(state, action)
+  // Other settings make another filter, and Apply has not saved that one yet.
+  return next.design === state.design ? next : { ...next, savedProfile: null }
 }
