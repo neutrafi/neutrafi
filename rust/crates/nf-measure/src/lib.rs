@@ -85,8 +85,9 @@ pub const DEFAULT_TAIL_S: f64 = 1.0;
 pub const DEFAULT_GAP_S: f64 = 0.5;
 /// Length of the extracted impulse response handed to analysis and the UI.
 pub const IR_WINDOW_S: f64 = 2.0;
-/// Samples of pre-arrival data kept before the detected direct sound.
-pub const IR_PRE_ROLL_S: f64 = 0.01;
+/// Seconds kept before the detected direct sound. The band-limited sweep pulse
+/// rings around 20 Hz before it too; cutting that off bends the bass by 2 dB.
+pub const IR_PRE_ROLL_S: f64 = 0.2;
 /// Search window for a direct arrival after its expected sweep start.
 pub const DIRECT_SEARCH_S: f64 = 0.5;
 /// Drift magnitude above which a warning is emitted.

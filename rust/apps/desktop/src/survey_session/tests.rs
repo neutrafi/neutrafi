@@ -260,7 +260,7 @@ fn phone_capture_with_latency_drift_and_noise_recovers_the_ir() {
                 }
             },
         );
-        let expected_peak = expected_onset.min(480.0);
+        let expected_peak = expected_onset.min(9_600.0);
         assert!(
             (peak as f64 - expected_peak).abs() < 20.0,
             "case {case}: windowed IR peak {peak} expected {expected_peak}"

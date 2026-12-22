@@ -98,6 +98,32 @@ fn successful_session_returns_ir_and_zero_drift() {
 }
 
 #[test]
+fn a_flat_system_measures_flat_in_the_bass() {
+    let config = MeasureConfig {
+        output_uid: "output-uid".to_string(),
+        input_uid: "input-uid".to_string(),
+        ..MeasureConfig::default()
+    };
+    let sample_rate = config.sample_rate;
+    let backend = FakeBackend::new(FakeBehavior::Success {
+        delay: 700,
+        gain: 0.5,
+    });
+    let session =
+        MeasurementSession::start_with(config, options(backend, Arc::new(FakeHook::new())))
+            .unwrap();
+    let result = session.wait().unwrap();
+    let ir: Vec<f64> = result.takes[0].ir.iter().map(|s| f64::from(*s)).collect();
+    let curve = nf_room::magnitude_spectrum(&ir, sample_rate)
+        .unwrap()
+        .smoothed_log_curve(20.0, 20_000.0, 192, 6.0, 1_000.0)
+        .unwrap();
+    for (hz, db) in curve {
+        assert!(db.abs() < 0.5, "{hz:.1} Hz reads {db:.2} dB");
+    }
+}
+
+#[test]
 fn cancellation_restores_the_hook() {
     let hook = Arc::new(FakeHook::new());
     let session = MeasurementSession::start_with(

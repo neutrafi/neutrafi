@@ -17,10 +17,9 @@
 //! Everything here is deterministic, allocation-light and hardware-free so the
 //! ingest regression test can inject arbitrary latency, drift and noise.
 
+use nf_measure::IR_PRE_ROLL_S;
 use nf_room::sweep::Sweep;
 
-/// Samples of pre-arrival data kept before the detected direct sound.
-pub const IR_PRE_ROLL_S: f64 = 0.01;
 /// Length of the IR window handed to `nf-room` analysis.
 pub const IR_WINDOW_S: f64 = 2.0;
 /// Drift magnitude above which the capture result carries a warning.
@@ -280,7 +279,7 @@ mod tests {
     #[test]
     fn onset_is_located_by_peak_not_by_a_timestamp() {
         let sweep = Sweep::new(spec()).unwrap();
-        let latency = 9_137_usize;
+        let latency = 19_137_usize;
         let mut recording = vec![0.0; sweep.len() + latency + 4_800];
         recording[latency..latency + sweep.len()].copy_from_slice(sweep.samples());
         let deconvolved = sweep.deconvolve(&recording).unwrap();
@@ -291,8 +290,8 @@ mod tests {
             located.peak_index
         );
         assert!((located.peak_delay_samples - latency as f64).abs() < 1.0);
-        assert_eq!(located.ir_start, latency - 480);
-        assert_eq!(located.ir_peak_index, 480);
+        assert_eq!(located.ir_start, latency - 9_600);
+        assert_eq!(located.ir_peak_index, 9_600);
         assert!(!located.ir.is_empty());
     }
 
