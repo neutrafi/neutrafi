@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { SurveyEngine } from '@/lib/survey'
@@ -94,6 +94,8 @@ describe('RoomSurvey keyboard and focus', () => {
   it('moves focus to the step heading when the step changes', async () => {
     const user = userEvent.setup()
     const { engine } = renderSurvey()
+    // Setup opens once the devices are listed.
+    await waitFor(() => expect(screen.getByTestId('survey-primary')).toBeEnabled())
     await user.click(screen.getByTestId('survey-primary'))
     expect(engine.getState().stepIndex).toBe(1)
     expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
