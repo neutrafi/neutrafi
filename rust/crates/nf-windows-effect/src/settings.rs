@@ -72,6 +72,7 @@ pub fn idle_params() -> LiveParams {
         bypassed: false,
         compare: false,
         auto_headroom: false,
+        target: Vec::new(),
         eq: GlobalEq::default(),
         compare_offset_db: 0.0,
         check: None,

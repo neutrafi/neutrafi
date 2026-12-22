@@ -191,6 +191,7 @@ mod tests {
             bypassed: false,
             compare: false,
             auto_headroom: false,
+            target: Vec::new(),
             eq: nf_eq::GlobalEq::default(),
             compare_offset_db: 0.0,
             check: None,

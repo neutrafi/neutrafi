@@ -8,7 +8,7 @@ use nf_eq::{GlobalEq, ParametricBand};
 use serde::{Deserialize, Serialize};
 
 /// Format version of [`LiveParams`]. A reader refuses any other value.
-pub const LIVE_PARAMS_VERSION: u32 = 2;
+pub const LIVE_PARAMS_VERSION: u32 = 3;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LiveParams {
@@ -27,6 +27,9 @@ pub struct LiveParams {
     pub compare: bool,
     /// `safety.autoGain`: whether the branches carry automatic headroom.
     pub auto_headroom: bool,
+    /// The filters of the preference target, played ahead of the EQ and bypassed
+    /// with it. Empty with a room correction, which is designed to a target.
+    pub target: Vec<ParametricBand>,
     /// The user EQ.
     pub eq: GlobalEq,
     /// Listen-step loudness offset folded into the headroom, in dB.

@@ -42,6 +42,7 @@ pub fn params(process: bool, preamp_db: f32) -> LiveParams {
         bypassed: false,
         compare: false,
         auto_headroom: false,
+        target: Vec::new(),
         eq: GlobalEq {
             enabled: true,
             preamp_db,

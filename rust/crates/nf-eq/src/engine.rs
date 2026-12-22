@@ -2,7 +2,8 @@
 
 use crate::biquad::{finalize_sample, BiquadCoeffs, BiquadState};
 use crate::{
-    Channel, EqError, FilterKind, GlobalEq, GRAPHIC_FREQUENCIES_HZ, GRAPHIC_Q, MAX_CHANNELS,
+    Channel, EqError, FilterKind, GlobalEq, ParametricBand, GRAPHIC_FREQUENCIES_HZ, GRAPHIC_Q,
+    MAX_CHANNELS,
 };
 
 #[derive(Clone, Debug)]
@@ -28,6 +29,22 @@ impl Stage {
             states: vec![BiquadState::default(); channels],
         }
     }
+
+    /// The filter of a band, or `None` for a band that changes nothing.
+    fn of_band(band: &ParametricBand, sample_rate: f32, channels: usize) -> Option<Self> {
+        let changes = !band.kind.uses_gain() || band.gain_db.abs() >= 0.0001;
+        (band.enabled && changes).then(|| {
+            Self::new(
+                band.kind,
+                sample_rate,
+                band.frequency_hz,
+                band.gain_db,
+                band.q,
+                band.channel,
+                channels,
+            )
+        })
+    }
 }
 
 /// A constructed, sample-rate-specific EQ chain.
@@ -40,6 +57,9 @@ pub struct EqEngine {
     pub(crate) sample_rate: f32,
     channels: usize,
     settings: GlobalEq,
+    /// Filters ahead of the EQ that it does not own: the preference target.
+    /// They play whether the EQ itself is on or off.
+    target: Vec<ParametricBand>,
     preamp_linear: f64,
     stages: Vec<Stage>,
     clipped_samples: u64,
@@ -47,6 +67,17 @@ pub struct EqEngine {
 
 impl EqEngine {
     pub fn new(sample_rate: u32, channels: usize, settings: GlobalEq) -> Result<Self, EqError> {
+        Self::with_target(sample_rate, channels, settings, Vec::new())
+    }
+
+    /// The EQ after the filters of a preference target, in one engine, so a
+    /// change of either one crossfades and counts for the headroom together.
+    pub fn with_target(
+        sample_rate: u32,
+        channels: usize,
+        settings: GlobalEq,
+        target: Vec<ParametricBand>,
+    ) -> Result<Self, EqError> {
         if !(8_000..=384_000).contains(&sample_rate) {
             return Err(EqError::InvalidSampleRate(sample_rate));
         }
@@ -54,16 +85,30 @@ impl EqEngine {
             return Err(EqError::InvalidChannels(channels));
         }
         settings.validate()?;
+        for (index, band) in target.iter().enumerate() {
+            band.validate(index)?;
+        }
         let mut engine = Self {
             sample_rate: sample_rate as f32,
             channels,
-            settings: settings.clone(),
+            settings,
+            target,
             preamp_linear: 1.0,
             stages: Vec::new(),
             clipped_samples: 0,
         };
         engine.rebuild();
         Ok(engine)
+    }
+
+    /// The same EQ and target, built for another rate.
+    pub fn at_rate(&self, sample_rate: u32) -> Result<Self, EqError> {
+        Self::with_target(
+            sample_rate,
+            self.channels,
+            self.settings.clone(),
+            self.target.clone(),
+        )
     }
 
     pub fn sample_rate(&self) -> f32 {
@@ -136,7 +181,11 @@ impl EqEngine {
     }
 
     fn rebuild(&mut self) {
-        let mut stages = Vec::new();
+        let mut stages: Vec<Stage> = self
+            .target
+            .iter()
+            .filter_map(|band| Stage::of_band(band, self.sample_rate, self.channels))
+            .collect();
         if self.settings.enabled {
             self.preamp_linear = 10.0_f64.powf(f64::from(self.settings.preamp_db) / 20.0);
             if self.settings.graphic.enabled {
@@ -156,23 +205,13 @@ impl EqEngine {
                 }
             }
             if self.settings.parametric.enabled {
-                for band in &self.settings.parametric.bands {
-                    if !band.enabled {
-                        continue;
-                    }
-                    if band.kind.uses_gain() && band.gain_db.abs() < 0.0001 {
-                        continue;
-                    }
-                    stages.push(Stage::new(
-                        band.kind,
-                        self.sample_rate,
-                        band.frequency_hz,
-                        band.gain_db,
-                        band.q,
-                        band.channel,
-                        self.channels,
-                    ));
-                }
+                stages.extend(
+                    self.settings
+                        .parametric
+                        .bands
+                        .iter()
+                        .filter_map(|band| Stage::of_band(band, self.sample_rate, self.channels)),
+                );
             }
         } else {
             self.preamp_linear = 1.0;
@@ -181,8 +220,7 @@ impl EqEngine {
     }
 
     /// Process interleaved f32 samples in place. A hard safety clip at ±1.0
-    /// prevents invalid output if the user boosts without headroom; the UI
-    /// should use `suggested_preamp_db` to avoid relying on it.
+    /// prevents invalid output if the user boosts without headroom.
     pub fn process_interleaved(&mut self, samples: &mut [f32]) -> Result<(), EqError> {
         self.process(samples, true)
     }
@@ -235,9 +273,6 @@ impl EqEngine {
 
     /// Combined magnitude response in dB, including preamp.
     pub fn response_db(&self, frequency_hz: f32) -> f32 {
-        if !self.settings.enabled {
-            return 0.0;
-        }
         let mut total = if self.preamp_linear > 0.0 {
             (20.0 * self.preamp_linear.log10()) as f32
         } else {
@@ -254,9 +289,6 @@ impl EqEngine {
     /// automatic headroom search. Control-thread only; `process_interleaved`
     /// never calls it.
     pub fn channel_response_db(&self, channel: usize, frequency_hz: f32) -> f32 {
-        if !self.settings.enabled {
-            return 0.0;
-        }
         let mut total = if self.preamp_linear > 0.0 {
             (20.0 * self.preamp_linear.log10()) as f32
         } else {

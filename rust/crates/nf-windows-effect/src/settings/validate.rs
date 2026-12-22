@@ -3,6 +3,7 @@
 //! three the desktop alone enforces are repeated here with the desktop as source.
 
 use super::SettingsError;
+use nf_eq::ParametricEq;
 use nf_live::{build_live_chain, LiveParams, MAX_LIMITER_CEILING_DBFS, MIN_LIMITER_CEILING_DBFS};
 use std::ops::RangeInclusive;
 
@@ -51,6 +52,12 @@ pub fn validate(params: &LiveParams) -> Result<(), SettingsError> {
                 .map_err(|_| SettingsError::Invalid("night"))?;
         }
     }
+    ParametricEq {
+        enabled: true,
+        bands: params.target.clone(),
+    }
+    .validate()
+    .map_err(|_| SettingsError::Invalid("target"))?;
     params
         .eq
         .validate()

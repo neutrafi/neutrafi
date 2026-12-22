@@ -29,6 +29,7 @@ fn params(preamp_db: f32) -> LiveParams {
         bypassed: false,
         compare: false,
         auto_headroom: false,
+        target: Vec::new(),
         eq: nf_eq::GlobalEq {
             enabled: true,
             preamp_db,
@@ -565,6 +566,7 @@ fn settings_of_a_large_legal_profile_pass_the_real_dll_parser() {
         bypassed: false,
         compare: false,
         auto_headroom: true,
+        target: Vec::new(),
         eq: GlobalEq {
             enabled: true,
             preamp_db: -12.0,

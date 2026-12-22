@@ -85,6 +85,12 @@ fn params_bank(params: &LiveParams, sample_rate: u32) -> Result<CorrectionBank, 
         .map_err(str::to_string)
 }
 
+/// The target and the EQ the params play at `sample_rate`.
+fn params_engine(params: &LiveParams, sample_rate: u32) -> Result<EqEngine, String> {
+    EqEngine::with_target(sample_rate, 2, params.eq.clone(), params.target.clone())
+        .map_err(|error| error.to_string())
+}
+
 /// Control-side handles of a chain built by [`build_live_chain`]. Publishing
 /// allocates, so it runs on a control thread; the audio thread only adopts.
 pub struct LiveChainPublisher {
@@ -107,8 +113,7 @@ impl LiveChainPublisher {
     pub fn publish(&mut self, params: &LiveParams) -> Result<(), String> {
         let rate = self.sample_rate;
         let bank = params_bank(params, rate)?;
-        let engine =
-            EqEngine::new(rate, 2, params.eq.clone()).map_err(|error| error.to_string())?;
+        let engine = params_engine(params, rate)?;
         let headroom = applied_headroom(
             &bank,
             Some(&engine),
@@ -155,8 +160,7 @@ pub fn build_live_chain(
     sample_rate: u32,
 ) -> Result<(LiveChain, LiveChainPublisher), String> {
     let bank = params_bank(params, sample_rate)?;
-    let engine =
-        EqEngine::new(sample_rate, 2, params.eq.clone()).map_err(|error| error.to_string())?;
+    let engine = params_engine(params, sample_rate)?;
     let headroom = applied_headroom(
         &bank,
         Some(&engine),

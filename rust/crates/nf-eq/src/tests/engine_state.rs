@@ -187,3 +187,46 @@ fn non_finite_inputs_become_silence_and_overs_are_counted() {
     assert!(engine.clipped_samples() > 0);
     assert!(loud.iter().all(|s| s.abs() <= 1.0));
 }
+
+#[test]
+fn a_target_plays_ahead_of_the_eq_and_without_it() {
+    let shelf = ParametricBand {
+        kind: FilterKind::LowShelf,
+        frequency_hz: 105.0,
+        gain_db: 6.0,
+        q: 0.707,
+        ..ParametricBand::default()
+    };
+    let eq = param(FilterKind::Peaking, 1_000.0, -4.0, 1.0);
+    let both = EqEngine::with_target(48_000, 2, eq.clone(), vec![shelf.clone()]).unwrap();
+    assert_eq!(both.stage_count(), 2);
+    assert!((both.response_db(20.0) - 6.0).abs() < 0.3);
+    assert!((both.response_db(1_000.0) + 4.0).abs() < 0.3);
+
+    // The EQ's own switch does not reach the target.
+    let off = GlobalEq {
+        enabled: false,
+        ..eq
+    };
+    let mut alone = EqEngine::with_target(48_000, 2, off, vec![shelf]).unwrap();
+    assert_eq!(alone.stage_count(), 1);
+    assert!(!alone.is_transparent());
+    assert!((alone.channel_response_db(0, 20.0) - 6.0).abs() < 0.3);
+    assert!(alone.response_db(1_000.0).abs() < 0.3);
+
+    // Both survive a change of rate and of the EQ.
+    let resampled = both.at_rate(96_000).unwrap();
+    assert_eq!(resampled.sample_rate(), 96_000.0);
+    assert_eq!(resampled.stage_count(), 2);
+    alone.set_settings(GlobalEq::default()).unwrap();
+    assert_eq!(alone.stage_count(), 1);
+}
+
+#[test]
+fn a_target_outside_the_limits_is_refused() {
+    let bad = ParametricBand {
+        gain_db: 90.0,
+        ..ParametricBand::default()
+    };
+    assert!(EqEngine::with_target(48_000, 2, GlobalEq::default(), vec![bad]).is_err());
+}

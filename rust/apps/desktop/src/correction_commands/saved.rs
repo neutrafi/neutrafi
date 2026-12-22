@@ -272,8 +272,8 @@ impl CorrectionControl {
         self.play_eq();
     }
 
-    /// Hand the EQ and the headroom it needs to the live chain.
-    fn play_eq(&mut self) {
+    /// Hand the target, the EQ and the headroom they need to the live chain.
+    pub(super) fn play_eq(&mut self) {
         self.sync_live_rate();
         self.refresh_headroom();
     }

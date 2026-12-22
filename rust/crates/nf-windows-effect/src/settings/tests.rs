@@ -117,6 +117,21 @@ fn a_band_out_of_range_in_the_correction_is_refused() {
 }
 
 #[test]
+fn a_target_with_a_wrong_band_or_too_many_is_refused() {
+    let mut loud = params(true, -6.0);
+    loud.target = vec![nf_eq::ParametricBand::default(); nf_eq::MAX_PARAMETRIC_BANDS];
+    assert_eq!(validate(&loud), Ok(()));
+    loud.target.push(nf_eq::ParametricBand::default());
+    assert_eq!(validate(&loud), Err(SettingsError::Invalid("target")));
+
+    loud.target = vec![nf_eq::ParametricBand {
+        gain_db: 90.0,
+        ..nf_eq::ParametricBand::default()
+    }];
+    assert_eq!(validate(&loud), Err(SettingsError::Invalid("target")));
+}
+
+#[test]
 fn a_file_that_builds_at_the_rate_is_accepted() {
     assert_eq!(validate_for_rate(&params(true, -6.0), 48_000), Ok(()));
 }

@@ -1,8 +1,10 @@
+use super::sounds::target_layer;
 use super::{
     triple_buffer, Arc, AtomicBool, AtomicU32, BTreeMap, ChainHeadroom, CheckControl,
     CorrectionBank, CorrectionRuntime, CorrectionSettings, CorrectionSnapshot, CorrectionStage,
     EqEngine, EqPacket, GlobalEq, Ordering, OutputSound, Producer, ProfileStore, SoundStore,
 };
+use nf_eq::ParametricBand;
 
 #[cfg(test)]
 thread_local! {
@@ -223,6 +225,7 @@ impl CorrectionControl {
             bypassed: self.is_bypassed(),
             compare: self.compare.load(Ordering::Relaxed),
             auto_headroom: self.auto_headroom,
+            target: self.played_target(),
             eq: self.played_eq().clone(),
             compare_offset_db: self.compare_offset_db,
             check: self.check.live_params(),
@@ -238,6 +241,7 @@ impl CorrectionControl {
             bypassed: self.is_bypassed(),
             eq_heard: self.eq_heard(),
             eq_active: self.eq_active,
+            target_active: self.played_target().iter().any(|band| band.gain_db != 0.0),
             compare_offset_db: self.compare_offset_db,
             headroom_db: self.heard_headroom_db(),
             preamp_db: self.bank.preamp_db(),
@@ -249,6 +253,22 @@ impl CorrectionControl {
             output: self.output().map(str::to_string),
             correction_error: self.correction_error.clone(),
         }
+    }
+
+    /// The filters of the preference target that plays with this correction.
+    fn played_target(&self) -> Vec<ParametricBand> {
+        target_layer(self.played().settings.source, &self.sound.target)
+    }
+
+    /// The target and the EQ that play, built for `sample_rate`.
+    fn eq_engine(&self, sample_rate: u32) -> Result<EqEngine, String> {
+        EqEngine::with_target(
+            sample_rate,
+            2,
+            self.played_eq().clone(),
+            self.played_target(),
+        )
+        .map_err(|error| error.to_string())
     }
 
     /// What the stage plays: the Listen step's preview, else the active
@@ -324,7 +344,7 @@ impl CorrectionControl {
         self.change(|control| control.delay_ms = delay)
     }
 
-    /// Whether the user's EQ is in the sound: Correction is on, and either
+    /// Whether the target and the EQ are in the sound: Correction is on, and either
     /// nothing is bypassed or a comparison takes out the correction only.
     fn eq_heard(&self) -> bool {
         self.is_enabled() && (!self.is_bypassed() || self.compare.load(Ordering::Relaxed))
@@ -373,10 +393,9 @@ impl CorrectionControl {
     /// the audio thread as one [`EqPacket`]. The headroom is zero when
     /// `safety.autoGain` is off. Control thread only.
     pub(super) fn refresh_headroom(&mut self) {
-        let engine = EqEngine::new(self.sample_rate, 2, self.played_eq().clone()).ok();
-        self.eq_active = engine
-            .as_ref()
-            .is_some_and(|engine| !engine.is_transparent());
+        let engine = self.eq_engine(self.sample_rate).ok();
+        self.eq_active = EqEngine::new(self.sample_rate, 2, self.played_eq().clone())
+            .is_ok_and(|eq| !eq.is_transparent());
         let applied = nf_live::applied_headroom(
             &self.bank,
             engine.as_ref(),
@@ -536,8 +555,7 @@ impl CorrectionControl {
         let bank = self.compile(sample_rate)?;
         self.bank = bank;
         self.refresh_headroom();
-        let eq =
-            EqEngine::new(sample_rate, 2, self.played_eq().clone()).map_err(|e| e.to_string())?;
+        let eq = self.eq_engine(sample_rate)?;
         let (producer, consumer) = triple_buffer(bank);
         self.producer = Some(producer);
         let initial = EqPacket {

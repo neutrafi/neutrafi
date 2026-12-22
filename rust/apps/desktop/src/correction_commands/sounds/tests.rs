@@ -2,7 +2,8 @@ use super::*;
 use crate::correction_commands::tests::{night_room_profile, room_profile};
 use crate::correction_commands::{OldSound, SoundStore};
 use crate::profile_store::ProfileStore;
-use nf_eq::{EqEngine, ParametricBand};
+use nf_eq::EqEngine;
+use nf_profile::{HeadphoneCorrection, HeadphoneCorrectionKind};
 use std::path::PathBuf;
 
 const SPEAKERS: &str = "usb-speakers";
@@ -411,4 +412,72 @@ fn a_view_of_a_waiting_output_shows_what_it_would_play() {
     assert_eq!(viewed.eq_active, played.eq_active);
     assert_eq!(viewed.headroom_db, played.headroom_db);
     assert!(viewed.headroom_db < -8.0, "{}", viewed.headroom_db);
+}
+
+/// A headphone correction with one 4 dB cut at 50 Hz.
+fn headphones() -> Profile {
+    let mut profile = room("hd600");
+    profile.correction = Correction::Headphone(HeadphoneCorrection {
+        model_name: "HD 600".to_string(),
+        source: "hd600.txt".to_string(),
+        file_sha256: "a".repeat(64),
+        kind: HeadphoneCorrectionKind::Parametric,
+        bands: vec![ParametricBand {
+            frequency_hz: 50.0,
+            gain_db: -4.0,
+            ..ParametricBand::default()
+        }],
+        points: Vec::new(),
+        preamp_db: 0.0,
+    });
+    profile
+}
+
+#[test]
+fn the_target_is_heard_on_every_profile_and_never_twice() {
+    let mut rig = Rig::new("target");
+    let control = &mut rig.control;
+    let mut runtime = control.prepare_session(48_000).expect("session");
+    let mut bass = || {
+        let packet = runtime.eq_consumer.read();
+        let engine = packet.engine.as_ref().expect("a published engine");
+        engine.response_db(30.0) - engine.response_db(1_000.0)
+    };
+    assert!(!control.snapshot().target_active, "a new output is flat");
+
+    let target = TargetRef::from_preset(TargetPreset::Preference);
+    control.set_target_of(SPEAKERS, target.clone());
+    assert!(control.snapshot().target_active);
+    assert!((bass() - 6.0).abs() < 0.7, "without a correction");
+    assert!(!control.snapshot().eq_active, "the EQ itself is flat");
+
+    control
+        .set_correction(SPEAKERS, &headphones())
+        .expect("headphones");
+    assert!(control.snapshot().target_active);
+    assert!((bass() - 6.0).abs() < 0.7, "with a headphone correction");
+
+    // A room correction was designed to a target already.
+    control.set_correction(SPEAKERS, &room("den")).expect("den");
+    assert!(!control.snapshot().target_active);
+    assert!(bass().abs() < 0.01, "with a room correction");
+    assert_eq!(control.sound_of(SPEAKERS).target, target, "still stored");
+
+    // So is a room design the Listen step plays before it is saved.
+    let flat = Profile {
+        correction: Correction::None,
+        ..room("flat")
+    };
+    control.set_correction(SPEAKERS, &flat).expect("none");
+    let design = CorrectionSettings::from_profile(&room("den")).expect("design");
+    control.set_preview(Some(design)).expect("preview");
+    assert!(bass().abs() < 0.01, "during a room preview");
+    control.set_preview(None).expect("no preview");
+    assert!((bass() - 6.0).abs() < 0.7, "after the preview");
+
+    // A chain of its own gets the same rule.
+    control.play_on(HEADPHONES);
+    assert_eq!(control.live_params_of(SPEAKERS).target, target.filters());
+    control.set_correction(SPEAKERS, &room("den")).expect("den");
+    assert!(control.live_params_of(SPEAKERS).target.is_empty());
 }

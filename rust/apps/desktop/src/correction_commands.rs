@@ -21,7 +21,8 @@ use crate::check_commands::CheckControl;
 use crate::profile_store::ProfileStore;
 use crate::{AppState, CommandError};
 use nf_correction::{
-    triple_buffer, ChainHeadroom, CorrectionBank, CorrectionSettings, CorrectionStage, Producer,
+    triple_buffer, ChainHeadroom, CorrectionBank, CorrectionSettings, CorrectionSource,
+    CorrectionStage, Producer,
 };
 use nf_eq::{EqEngine, GlobalEq};
 use nf_profile::Profile;

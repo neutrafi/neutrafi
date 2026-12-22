@@ -30,6 +30,7 @@ pub(super) fn params(process: bool) -> LiveParams {
         bypassed: false,
         compare: false,
         auto_headroom: true,
+        target: Vec::new(),
         eq,
         compare_offset_db: 0.0,
         check: None,

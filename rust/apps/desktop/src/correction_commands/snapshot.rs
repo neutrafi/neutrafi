@@ -23,12 +23,16 @@ pub fn emit_correction(app: &AppHandle, snapshot: &CorrectionSnapshot) {
 pub struct CorrectionSnapshot {
     pub settings: CorrectionSettings,
     pub bypassed: bool,
-    /// Whether the user's EQ is in the sound: not while Correction is off, and
-    /// not during a bypass. Compare keeps it on both sides.
+    /// Whether the target and the user's EQ are in the sound: not while
+    /// Correction is off, and not during a bypass. Compare keeps both on both
+    /// sides.
     pub eq_heard: bool,
     /// Whether the EQ that plays has a filter or a preamp to apply. A flat EQ
     /// changes nothing, heard or not.
     pub eq_active: bool,
+    /// Whether the output's preference target has a filter to apply. Never with
+    /// a room correction, which is designed to a target of its own.
+    pub target_active: bool,
     /// Listen-step loudness offset in dB, folded into one branch gain so both
     /// Compare branches play at matched loudness. 0 when the step is closed.
     pub compare_offset_db: f32,

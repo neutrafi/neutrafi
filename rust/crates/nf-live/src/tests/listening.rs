@@ -17,13 +17,13 @@ fn band(frequency_hz: f32, gain_db: f32, channel: Channel) -> ParametricBand {
     }
 }
 
-/// A chain with everything that can change the sound: a room correction with
-/// boosts on one side, a design preamp, a channel delay, and a strong EQ.
+/// A chain with everything that can change the sound: a correction with boosts
+/// on one side, a design preamp, a channel delay, a target, and a strong EQ.
 fn loaded() -> LiveParams {
     let mut loaded = params(true);
     loaded.correction = CorrectionSettings {
         enabled: true,
-        source: CorrectionSource::Room,
+        source: CorrectionSource::Headphone,
         bands: vec![
             band(80.0, 5.0, Channel::Left),
             band(1_000.0, -4.0, Channel::Both),
@@ -31,6 +31,10 @@ fn loaded() -> LiveParams {
         ],
         preamp_db: -7.0,
     };
+    loaded.target = vec![ParametricBand {
+        kind: FilterKind::LowShelf,
+        ..band(105.0, 4.0, Channel::Both)
+    }];
     loaded.eq.preamp_db = -2.0;
     loaded.eq.parametric.bands = vec![
         band(60.0, 9.0, Channel::Both),
@@ -123,6 +127,7 @@ fn off_plays_the_input_sample_for_sample() {
         let mut edited = off(loaded());
         edited.eq.preamp_db = -12.0;
         edited.eq.parametric.bands.pop();
+        edited.target.pop();
         edited.correction.preamp_db = -14.0;
         edited.channel_delay_ms = [0.0, 3.0];
         publisher.publish(&edited).expect("publish");

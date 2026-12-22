@@ -3,7 +3,10 @@
 //! counts as an output). Everything here is keyed by the device uid, or by the
 //! group id.
 
-use super::{CorrectionControl, CorrectionSettings, CorrectionSnapshot, GlobalEq, Ordering};
+use super::{
+    CorrectionControl, CorrectionSettings, CorrectionSnapshot, CorrectionSource, GlobalEq, Ordering,
+};
+use nf_eq::ParametricBand;
 use nf_profile::{Correction, Profile, TargetRef};
 use nf_target::TargetPreset;
 use serde::{Deserialize, Serialize};
@@ -92,6 +95,17 @@ impl Design {
                 profile.safety.limiter_ceiling_dbfs,
             ),
         })
+    }
+}
+
+/// The filters of `target` that play with a correction of this source. A room
+/// correction is designed to a target of its own, and a second one would count
+/// twice.
+pub(super) fn target_layer(source: CorrectionSource, target: &TargetRef) -> Vec<ParametricBand> {
+    if source == CorrectionSource::Room {
+        Vec::new()
+    } else {
+        target.filters().to_vec()
     }
 }
 
@@ -285,9 +299,13 @@ impl CorrectionControl {
         self.remember();
     }
 
-    /// Change the target of any output. The caller has validated it.
+    /// Change the target of any output. The caller has validated it. On the
+    /// output that plays it is heard at once.
     pub fn set_target_of(&mut self, output: &str, target: TargetRef) {
         self.stored(output).target = target;
+        if output == self.output {
+            self.play_eq();
+        }
         self.remember();
     }
 
@@ -396,6 +414,7 @@ impl CorrectionControl {
             version: nf_live::LIVE_PARAMS_VERSION,
             process: true,
             night: nf_live::night_bands_for(&design.settings, design.night_amount, 1.0),
+            target: target_layer(design.settings.source, &sound.target),
             correction: CorrectionSettings {
                 enabled: self.is_enabled(),
                 ..design.settings

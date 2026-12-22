@@ -137,7 +137,7 @@ impl CheckStage {
         self.gain = packet.gain;
         if let Some(engine) = self.engine.as_mut() {
             if engine.sample_rate() != rate as f32 {
-                match EqEngine::new(rate, 2, engine.settings().clone()) {
+                match engine.at_rate(rate) {
                     Ok(rebuilt) => **engine = rebuilt,
                     Err(_) => self.engine = None,
                 }

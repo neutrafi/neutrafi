@@ -286,6 +286,7 @@ mod tests {
             bypassed: false,
             compare: false,
             auto_headroom: false,
+            target: Vec::new(),
             eq: nf_eq::GlobalEq {
                 enabled: true,
                 preamp_db: preamp,

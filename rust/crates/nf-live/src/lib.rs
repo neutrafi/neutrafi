@@ -173,7 +173,7 @@ impl LiveChain {
         // The control side builds at the probed session rate. If Core Audio
         // starts at another rate, rebuild locally so the EQ matches.
         if self.eq.sample_rate().round() as u32 != rate {
-            if let Ok(engine) = EqEngine::new(rate, 2, self.eq.settings().clone()) {
+            if let Ok(engine) = self.eq.at_rate(rate) {
                 *self.eq = engine;
             }
         }
