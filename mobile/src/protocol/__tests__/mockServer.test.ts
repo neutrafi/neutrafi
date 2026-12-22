@@ -80,6 +80,20 @@ describe('MockServer', () => {
     expect(last(ofType(events, 'state')).payload.output?.deviceId).toBe(other.deviceId)
   })
 
+  test('each output keeps its own profile, as on a real desktop', async () => {
+    await server.connect({ demo: true })
+    const play = (deviceId: string) => {
+      server.send(makeMessage(`c-${deviceId}`, 'switch_output', { deviceId }))
+      const { profiles, activeProfileId } = last(ofType(events, 'state')).payload
+      return profiles.find((profile) => profile.id === activeProfileId)?.name
+    }
+    expect(play('mock:headphones')).toBe('HD 600 (imported)')
+    expect(play('mock:desk-speakers')).toBe('Flat')
+    server.send(makeMessage('c-1', 'switch_profile', { profileId: 'prf_studio' }))
+    expect(play('mock:headphones')).toBe('HD 600 (imported)')
+    expect(play('mock:desk-speakers')).toBe('Studio room')
+  })
+
   test('switches profiles and rejects an unknown one', async () => {
     await server.connect({ demo: true })
     server.send(makeMessage('c-1', 'switch_profile', { profileId: 'prf_hd600' }))

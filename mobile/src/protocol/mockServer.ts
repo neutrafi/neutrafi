@@ -44,6 +44,9 @@ export const MOCK_DESKTOP_NAME = 'Demo desktop'
 export const MOCK_SESSION_TOKEN = 'st_mock_session_token_0000000000000000'
 export const MOCK_PAIRING_TOKEN = 'pt_mock_pairing_token_0000000000000000'
 
+/** The profile of an output that has no correction. */
+const FLAT_ID = 'flat'
+
 type Listener = (message: ServerEvent) => void
 
 export class MockServer {
@@ -52,6 +55,11 @@ export class MockServer {
   private pointIndex = START_POINT
   private joinedSurvey = false
   private lastReadyPointId: string | null = null
+  /** Each output has its own profile; a new output starts flat. */
+  private readonly profileOf = new Map([
+    ['mock:main-output', 'prf_studio'],
+    ['mock:headphones', 'prf_hd600'],
+  ])
   private state: State = {
     seq: 0,
     volume: 68,
@@ -63,6 +71,7 @@ export class MockServer {
     profiles: [
       { id: 'prf_studio', name: 'Studio room', kind: 'speaker', correctionEnabled: true },
       { id: 'prf_hd600', name: 'HD 600 (imported)', kind: 'headphone', correctionEnabled: false },
+      { id: FLAT_ID, name: 'Flat', kind: 'none', correctionEnabled: false },
     ],
     output: {
       deviceId: 'mock:main-output',
@@ -212,6 +221,7 @@ export class MockServer {
           return
         }
         this.state.activeProfileId = profile.id
+        if (this.state.output) this.profileOf.set(this.state.output.deviceId, profile.id)
         this.ack(message)
         this.publishState()
         return
@@ -225,6 +235,7 @@ export class MockServer {
           return
         }
         this.state.output = { ...output }
+        this.state.activeProfileId = this.profileOf.get(output.deviceId) ?? FLAT_ID
         this.ack(message)
         this.publishState()
         return
