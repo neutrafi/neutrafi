@@ -126,6 +126,9 @@ describe('surveyRemoteView', () => {
       { side: 'left', state: 'found' },
       { side: 'right', state: 'failed' },
     ])
+    expect(body({ held: [true, true], grille: { spacingM: 2, swapped: true } })?.body).toMatch(
+      /^Left and right are swapped\./,
+    )
   })
 
   it('rings follow the measured seat once locating has found the speakers', () => {

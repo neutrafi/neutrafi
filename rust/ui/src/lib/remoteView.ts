@@ -221,7 +221,9 @@ export function surveyRemoteView(
             ? `${notFoundTitle(held)}. Check that both are on, turn them up a little and try again, or go on in Neutrafi on your computer.`
             : next
               ? `${next === 'right' ? 'Now hold' : 'Hold'} the phone 2–3 cm from the ${next} speaker.`
-              : 'Both speakers found.',
+              : tracking?.grille?.swapped
+                ? 'Left and right are swapped. Choose Swap channels in Neutrafi on your computer.'
+                : 'Both speakers found.',
           speakers: [
             { side: 'left', state: side(0) },
             { side: 'right', state: side(1) },
