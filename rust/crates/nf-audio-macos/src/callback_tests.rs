@@ -109,7 +109,7 @@ fn published_layout() -> AppMixShared {
 #[test]
 fn process_callback_does_not_allocate_across_blocks() {
     let mut harness = Harness::new(0.5);
-    let input = vec![0.25_f32; FRAMES * 2];
+    let mut input = vec![0.25_f32; FRAMES * 2];
     let mut output = vec![0.0_f32; FRAMES * 2];
     let ptr = harness.ptr();
     for block in 0..8 {
@@ -121,7 +121,7 @@ fn process_callback_does_not_allocate_across_blocks() {
         // SAFETY: `ptr` is the harness's context pointer, alive for the whole test, and `input` and
         // `output` hold FRAMES * 2 samples as `callback` requires.
         assert_no_alloc(|| unsafe {
-            callback(ptr, input.as_ptr(), output.as_mut_ptr(), FRAMES as u32)
+            callback(ptr, input.as_mut_ptr(), output.as_mut_ptr(), FRAMES as u32)
         });
     }
     assert!(!harness.faulted());
@@ -156,14 +156,14 @@ fn mix_callback_does_not_allocate_across_blocks_or_layout_updates() {
 #[test]
 fn a_panicking_process_block_passes_audio_through_and_faults() {
     let mut harness = Harness::new(0.0);
-    let input: Vec<f32> = (0..FRAMES * 2).map(|i| i as f32 * 0.01).collect();
+    let mut input: Vec<f32> = (0..FRAMES * 2).map(|i| i as f32 * 0.01).collect();
     let mut output = vec![9.0_f32; FRAMES * 2];
     let ptr = harness.ptr();
 
     fail_point::arm();
     // SAFETY: `ptr` is the harness's live context, and `input` and `output` hold FRAMES * 2
     // samples as `callback` requires.
-    unsafe { callback(ptr, input.as_ptr(), output.as_mut_ptr(), FRAMES as u32) };
+    unsafe { callback(ptr, input.as_mut_ptr(), output.as_mut_ptr(), FRAMES as u32) };
     assert!(harness.faulted());
     assert_eq!(output, input, "the panicked block passes through");
 
@@ -172,7 +172,7 @@ fn a_panicking_process_block_passes_audio_through_and_faults() {
     output.fill(9.0);
     // SAFETY: as above: `ptr` is the harness's live context, and both buffers hold FRAMES * 2
     // samples.
-    unsafe { callback(ptr, input.as_ptr(), output.as_mut_ptr(), FRAMES as u32) };
+    unsafe { callback(ptr, input.as_mut_ptr(), output.as_mut_ptr(), FRAMES as u32) };
     assert_eq!(output, input, "faulted blocks pass through");
     assert_eq!(harness.calls.load(Ordering::Relaxed), 0);
 }
@@ -229,7 +229,7 @@ impl StereoProcessor for Moving {
 fn a_block_goes_to_the_channels_of_its_processor_also_after_a_fault() {
     let mut harness = Harness::new(1.0);
     harness.context.processor = Box::new(Moving(0));
-    let input = vec![0.5_f32; FRAMES * 2];
+    let mut input = vec![0.5_f32; FRAMES * 2];
     let mut output = vec![0.0_f32; FRAMES * 2];
     let ptr = harness.ptr();
     let mut seen = Vec::new();
@@ -238,7 +238,7 @@ fn a_block_goes_to_the_channels_of_its_processor_also_after_a_fault() {
             fail_point::arm();
         }
         // SAFETY: `ptr` is the harness's live context, and both buffers hold FRAMES * 2 samples.
-        unsafe { callback(ptr, input.as_ptr(), output.as_mut_ptr(), FRAMES as u32) };
+        unsafe { callback(ptr, input.as_mut_ptr(), output.as_mut_ptr(), FRAMES as u32) };
         // SAFETY: as above; the callback is over, so nothing else uses the context.
         seen.push(unsafe { (*ptr.cast::<CallbackContext>()).channels });
     }

@@ -21,7 +21,7 @@
 extern void nf_dropout_note_overload(void);
 extern void nf_dropout_note_underrun(void);
 
-typedef void (*NFLiveProcessFn)(void *ctx, const float *input, float *output, uint32_t frames);
+typedef void (*NFLiveProcessFn)(void *ctx, float *input, float *output, uint32_t frames);
 
 typedef struct {
     double sample_rate;

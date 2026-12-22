@@ -21,8 +21,8 @@ use tauri::Emitter;
 use crate::capture_store::CaptureChannel;
 use crate::CommandError;
 
-pub(crate) use hook::build_hook;
 use hook::pump_events;
+pub(crate) use hook::{build_hook, check_output};
 pub(crate) use job::LevelJob;
 use job::{busy, clear_active, measure_error, next_job_id, ActiveJob, ACTIVE_JOB};
 pub(crate) use rates::{restore_rates_on_exit, RatesInUse};
@@ -137,7 +137,7 @@ fn start_job(app: AppHandle, request: StartRequest) -> Result<StartResponse, Com
     }
     let capture_target = request.capture.clone();
     let mut route = request.output_route.clone();
-    let config = request.into_config()?;
+    let mut config = request.into_config()?;
     let capture_metadata = crate::capture_store::CaptureMetadata {
         sweep_params: Some(serde_json::json!({
             "startHz": config.sweep_spec.start_hz,
@@ -168,6 +168,9 @@ fn start_job(app: AppHandle, request: StartRequest) -> Result<StartResponse, Com
                 "A summed capture requires two distinct output channels",
             ));
         }
+    }
+    if keep_processing {
+        config.output_uid = check_output(config.output_uid);
     }
     // Wired live locating: the clicks stop for the sweep and restart after it.
     let pause = crate::wired_tracking::pause_for_sweep(&app);

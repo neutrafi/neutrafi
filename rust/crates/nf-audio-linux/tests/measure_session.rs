@@ -10,7 +10,9 @@ mod common;
 use common::client;
 use common::loopback::{self, Loopback};
 use common::pipe::{self, wait_for, Pipe};
+use common::session::start_session;
 use nf_audio_linux::measurement::{loop_periods, PLATFORM};
+use nf_audio_linux::SINK_NODE_NAME;
 use nf_measure::{
     install_platform, play_noise_burst, play_sweep, CancelToken, MeasureConfig, MeasureError,
     MeasureWarning, MeasurementSession, NoiseBurstConfig, PlaybackOptions, PlaybackPlan,
@@ -68,6 +70,29 @@ fn no_measurement_nodes_left() {
             left(&client::snapshot())
         );
     }
+}
+
+/// The check of a saved Correction plays its sweep on the sink of Neutrafi. A
+/// sweep on the device itself goes past live audio.
+#[test]
+fn a_sweep_on_our_sink_plays_through_live_audio() {
+    let Some((pipe, _mic)) = setup() else { return };
+    let live = start_session(&pipe, 0.25);
+    let peak_db = |output: &str| {
+        let mut config = config("fake-mic");
+        config.output_uid = output.to_string();
+        let result = MeasurementSession::start(config)
+            .expect("start the session")
+            .wait()
+            .expect("the measurement finishes");
+        result.takes[0].analysis.peak_db
+    };
+    let through = peak_db(SINK_NODE_NAME) - peak_db("fake-speakers");
+    assert!(
+        (through - -12.04).abs() < 0.5,
+        "live audio changed the sweep by {through:.2} dB, its gain is -12.04 dB"
+    );
+    drop(live);
 }
 
 #[test]

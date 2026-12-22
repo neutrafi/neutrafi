@@ -295,7 +295,9 @@ never ran.
 - **Default output.** The default sink's `node.name`. While the default is
   Neutrafi's own sink, the device the live engine plays to. The engine
   publishes that target in `publish`, and it is cleared when the engine stops.
-  With no live target, the call fails with a message.
+  With no live target, the call fails with a message. A check of the saved
+  Correction plays on Neutrafi's own sink instead, because a stream on the
+  device goes past live audio.
 - **Permission.** Always `Authorized`. A normal app needs no microphone prompt
   on Linux. Under Flatpak, access goes through the device portal. This crate
   does not run that flow and does not detect a refusal, so a refused source may

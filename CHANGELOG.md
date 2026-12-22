@@ -230,6 +230,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Room curves are true 1/6-octave averages and stay level at both ends of the sweep. The microphone's calibration file is taken out of the measured curves, and files with decimal commas are read.
 - Noise is judged for each speaker, and refused recordings are deleted.
 - The seat check compares the same seat, leaves the EQ and Night out, and is refused with a reason when the Correction cannot be heard.
+- On macOS and Linux, the seat check after Apply and Verify hears the Correction. The test sound went past it before, so the check could only say "No clear improvement".
 - Changing the target, the strength or a spot after Apply saves and checks the new filter. Before, Apply checked the old one again.
 - A new measurement never replaces another room of the same name, and Apply says when the previous filter could not be brought back.
 - Match levels turns the louder speaker down over the whole range.

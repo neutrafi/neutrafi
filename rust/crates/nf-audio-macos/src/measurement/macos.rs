@@ -8,6 +8,7 @@ use super::{
     TransportType,
 };
 use crate::audio_callback::AudioCallbackGuard;
+use crate::check_sweep::CHECK;
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -301,6 +302,8 @@ impl MeasurementBackend for MacMeasurementBackend {
         };
         let context = Arc::as_ptr(&sink) as *mut c_void;
         let mut err = [0_i8; 512];
+        // SAFETY: `self.playback` is replaced or dropped only after `stop`, which clears the check.
+        unsafe { CHECK.offer(&self.playback, plan.output_route.channels()) };
         // SAFETY: `request` is a local whose pointers stay valid for the call. The shim keeps
         // `playback` and the sink context after it returns; `self.playback` is replaced only after
         // stop, and `self.sink` holds the Arc until stop. `route_channels` is read only during the
@@ -371,6 +374,7 @@ impl MeasurementBackend for MacMeasurementBackend {
     }
 
     fn stop(&mut self) {
+        CHECK.clear();
         if self.running {
             // SAFETY: nf_measure_stop takes no pointers. It runs only while `running` is set, and
             // `self.sink` and `self.playback` are dropped only after it returns.

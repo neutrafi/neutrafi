@@ -31,6 +31,7 @@
 pub mod app_mix;
 mod app_taps;
 mod audio_callback;
+mod check_sweep;
 mod dropouts;
 mod exclusions;
 mod group;
@@ -45,6 +46,7 @@ mod tests;
 pub use app_mix::MAX_APP_TAPS;
 pub use app_taps::{AppControls, AppLevel};
 pub use audio_callback::in_audio_callback;
+pub use check_sweep::play_sweeps_through_live;
 pub use dropouts::{snapshot as dropout_snapshot, DropoutCounts};
 pub use group::{group_playing, GroupDestination, GroupError, GroupSession};
 pub use measurement::{
@@ -64,6 +66,7 @@ pub use tap::{TapDescriptionSpec, MAX_EXCLUDED_PROCESSES};
 use app_mix::{pass_main_only, AppMixShared, AppMixer, AudioBufferList, InputStream};
 use app_taps::TapPlan;
 use audio_callback::AudioCallbackGuard;
+use check_sweep::CHECK;
 use exclusions::{current_plan, note_applied, resolve_bundles, stage, APP_TAPS_DEGRADED};
 pub use exclusions::{
     excluded_bundles, exclusions_supported, probe_tap_description, set_excluded_bundles,
@@ -213,7 +216,7 @@ unsafe extern "C" {
     fn nf_live_start_excluding(
         objects: *const u32,
         count: u32,
-        process: Option<unsafe extern "C" fn(*mut c_void, *const f32, *mut f32, u32)>,
+        process: Option<unsafe extern "C" fn(*mut c_void, *mut f32, *mut f32, u32)>,
         ctx: *mut c_void,
         info: *mut LiveInfo,
         err: *mut c_char,
@@ -581,9 +584,10 @@ fn last_error(buffer: &[i8]) -> String {
     }
 }
 
-/// Realtime: correct `input` into `output`. A panic or an earlier fault passes
-/// `input` through unchanged. Panics never leave this function.
-unsafe extern "C" fn callback(ctx: *mut c_void, input: *const f32, output: *mut f32, frames: u32) {
+/// Realtime: correct `input`, or a check sweep in its place, into `output`. A
+/// panic or an earlier fault passes it through unchanged. Panics never leave
+/// this function.
+unsafe extern "C" fn callback(ctx: *mut c_void, input: *mut f32, output: *mut f32, frames: u32) {
     if ctx.is_null() || output.is_null() || frames == 0 {
         return;
     }
@@ -592,7 +596,11 @@ unsafe extern "C" fn callback(ctx: *mut c_void, input: *const f32, output: *mut 
     unsafe {
         let context = &mut *ctx.cast::<CallbackContext>();
         let count = frames as usize * 2;
-        let input = (!input.is_null()).then(|| std::slice::from_raw_parts(input, count));
+        let input = (!input.is_null()).then(|| {
+            let input = std::slice::from_raw_parts_mut(input, count);
+            CHECK.replace(input);
+            &*input
+        });
         let output = std::slice::from_raw_parts_mut(output, count);
         let finished = run_guarded(&context.faulted, || {
             #[cfg(test)]

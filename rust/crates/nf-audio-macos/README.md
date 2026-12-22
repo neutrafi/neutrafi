@@ -16,6 +16,10 @@ live tap by itself: the desktop passes a `LiveTapHook` that suspends live audio
 before the measurement device is created and restores it on success, cancel,
 error or drop.
 
+A check of the saved Correction is the exception. The tap leaves out Neutrafi's
+own sound, so live audio stays on and plays the sweep itself in place of its
+input (`src/check_sweep.rs`), and the measurement only records.
+
 ## Measurement backend
 
 `PLATFORM` is this crate's `nf_measure::Platform` value. The desktop installs

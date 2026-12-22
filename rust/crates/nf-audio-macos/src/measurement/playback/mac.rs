@@ -1,3 +1,4 @@
+use crate::check_sweep::CHECK;
 use nf_measure::{CancelToken, MeasureError, PlaybackBackend, PlaybackPlan};
 use std::time::{Duration, Instant};
 
@@ -76,6 +77,11 @@ impl PlaybackBackend for MacPlaybackBackend {
             looping: u32::from(plan.looping),
         };
         let mut err = [0_i8; 512];
+        if !plan.looping {
+            // SAFETY: `plan` is borrowed for all of `play`, and every return after this call
+            // reaches `stop`, which clears the check.
+            unsafe { CHECK.offer(&plan.playback, plan.output_route.channels()) };
+        }
         // SAFETY: `request` is a local whose pointers stay valid for the call. The shim keeps
         // `playback` and `second_playback` after it returns, so `plan` is borrowed for all of
         // `play`, and every return after this call reaches `stop`. `route_channels` is read only
@@ -173,6 +179,7 @@ impl PlaybackBackend for MacPlaybackBackend {
     }
 
     fn stop(&mut self) {
+        CHECK.clear();
         if self.running {
             // SAFETY: nf_playback_stop takes no pointers. It returns before `play` does, so the
             // plan buffers the shim read are still alive while it runs.

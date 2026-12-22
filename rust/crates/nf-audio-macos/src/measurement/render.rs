@@ -2,6 +2,7 @@
 //! calls these from its IOProc; the buffer logic lives in `nf-measure`.
 
 use crate::audio_callback::AudioCallbackGuard;
+use crate::check_sweep::CHECK;
 use nf_measure::{render_loop, render_output, LoopRoute, LoopSignal};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
@@ -39,6 +40,10 @@ pub unsafe extern "C" fn nf_measure_render_output(
         let _audio = AudioCallbackGuard::enter();
         #[cfg(test)]
         crate::fail_point::hit();
+        if CHECK.start() {
+            output.fill(0.0);
+            return;
+        }
         render_output(
             samples,
             position as usize,

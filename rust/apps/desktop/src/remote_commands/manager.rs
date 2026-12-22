@@ -276,7 +276,10 @@ pub(super) fn play_survey_sweep(
         DEFAULT_PLAYBACK_LEVEL_DBFS, DEFAULT_PLAYBACK_PRE_ROLL_S,
     };
 
-    let output_uid = nf_measure::default_output_uid().map_err(|error| error.to_string())?;
+    let mut output_uid = nf_measure::default_output_uid().map_err(|error| error.to_string())?;
+    if keep_live_processing {
+        output_uid = crate::measure_commands::check_output(output_uid);
+    }
     let check_rate = keep_live_processing.then_some(f64::from(settings.sample_rate_hz));
     let hook = crate::measure_commands::build_hook(app, check_rate)
         .map_err(|error| error.message.clone())?;

@@ -30,6 +30,8 @@ struct DesktopLiveTapHook {
 impl LiveTapHook for DesktopLiveTapHook {
     fn suspend(&self) -> Result<(), MeasureError> {
         if self.check_rate.is_some() {
+            #[cfg(target_os = "macos")]
+            nf_audio_macos::play_sweeps_through_live(true);
             // The target is for the Correction alone, so the EQ stays out, and
             // so do Night, which adds nothing at full volume, and the mode and
             // the level of the route.
@@ -57,6 +59,8 @@ impl LiveTapHook for DesktopLiveTapHook {
         self.use_rates(None);
         let state = self.app.state::<AppState>();
         if self.check_rate.is_some() {
+            #[cfg(target_os = "macos")]
+            nf_audio_macos::play_sweeps_through_live(false);
             let volume = crate::volume_control::current_in(&state).level;
             set_extras(&state.correction, None, volume);
             return;
@@ -151,6 +155,18 @@ impl DesktopLiveTapHook {
             session.wait_passing(Duration::from_secs(1));
         }
         live.is_some()
+    }
+}
+
+/// The output that takes a check sweep to the saved Correction. On Linux a stream
+/// on the device itself goes past it, so the sweep plays on the sink of Neutrafi.
+/// On macOS live audio takes the sweep over, and on Windows the effect of the
+/// output gets every stream.
+pub(crate) fn check_output(output_uid: String) -> String {
+    if cfg!(target_os = "linux") {
+        nf_devices::LINUX_SINK_NODE_NAME.to_string()
+    } else {
+        output_uid
     }
 }
 
