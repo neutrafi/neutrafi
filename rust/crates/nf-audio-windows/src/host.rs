@@ -100,6 +100,9 @@ pub trait Files {
     /// Deletes a folder with everything in it. Does nothing when it is absent.
     fn remove_dir_all(&mut self, path: &Path) -> Result<()>;
 
+    /// Deletes a folder that holds nothing. Does nothing when it holds something or is absent.
+    fn remove_empty_dir(&mut self, path: &Path) -> Result<()>;
+
     /// What is at a folder's path. A link there is never followed.
     fn folder_kind(&self, path: &Path) -> Result<FolderKind>;
 

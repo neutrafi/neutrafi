@@ -104,6 +104,10 @@ impl Files for WindowsHost {
         files::remove_dir_all(path)
     }
 
+    fn remove_empty_dir(&mut self, path: &Path) -> Result<()> {
+        files::remove_empty_dir(path)
+    }
+
     fn folder_kind(&self, path: &Path) -> Result<FolderKind> {
         folder::kind(path)
     }

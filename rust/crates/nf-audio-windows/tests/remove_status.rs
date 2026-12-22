@@ -56,6 +56,23 @@ fn remove_deletes_registrations_copies_and_data_folder_but_keeps_the_installed_d
 }
 
 #[test]
+fn remove_leaves_no_empty_folder_in_program_data() {
+    let root = paths().data_dir.parent().expect("root").to_path_buf();
+    let mut host = machine();
+    setup(&mut host, &paths(), None).expect("setup");
+    assert!(host.has_dir(&root));
+    remove(&mut host, &paths()).expect("remove");
+    assert!(!host.has_dir(&root));
+
+    // Something else in it, such as a folder that setup moved aside, stays.
+    setup(&mut host, &paths(), None).expect("setup");
+    host.create_dir_all(&root.join("other")).expect("other");
+    let report = remove(&mut host, &paths()).expect("remove");
+    assert!(host.has_dir(&root.join("other")));
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+}
+
+#[test]
 fn remove_deletes_a_key_that_setup_created() {
     let mut host = machine();
     let initial = host.snapshot();

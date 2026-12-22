@@ -348,6 +348,15 @@ impl Files for FakeHost {
         Ok(())
     }
 
+    fn remove_empty_dir(&mut self, path: &Path) -> Result<()> {
+        self.check("remove_empty_dir")?;
+        let inside = |item: &PathBuf| item != path && item.starts_with(path);
+        if !self.dirs.iter().any(inside) && !self.files.keys().any(inside) {
+            self.dirs.remove(path);
+        }
+        Ok(())
+    }
+
     fn folder_kind(&self, path: &Path) -> Result<FolderKind> {
         Ok(match self.planted.get(path) {
             Some(kind) => *kind,

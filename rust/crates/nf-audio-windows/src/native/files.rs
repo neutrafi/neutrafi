@@ -93,6 +93,22 @@ pub fn remove_dir_all(path: &Path) -> Result<()> {
     }
 }
 
+/// Deletes a folder that holds nothing. One that holds something stays.
+pub fn remove_empty_dir(path: &Path) -> Result<()> {
+    match fs::remove_dir(path) {
+        Ok(()) => Ok(()),
+        Err(error)
+            if matches!(
+                error.kind(),
+                ErrorKind::NotFound | ErrorKind::DirectoryNotEmpty
+            ) =>
+        {
+            Ok(())
+        }
+        Err(error) => Err(file_error("delete folder", path, error)),
+    }
+}
+
 pub fn rename(from: &Path, to: &Path) -> Result<()> {
     fs::rename(from, to).map_err(|error| file_error("rename", from, error))
 }
@@ -118,6 +134,11 @@ mod tests {
         write_text(&path, "new").expect("replace");
         assert_eq!(reader.join().expect("reader"), "the original");
         assert_eq!(read_text(&path).expect("read"), "new");
-        remove_dir_all(&dir).expect("remove");
+        remove_empty_dir(&dir).expect("not empty");
+        assert!(path.exists());
+        remove_file(&path).expect("file");
+        remove_empty_dir(&dir).expect("empty");
+        assert!(!dir.exists());
+        remove_empty_dir(&dir).expect("gone");
     }
 }

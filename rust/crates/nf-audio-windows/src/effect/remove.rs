@@ -85,6 +85,11 @@ fn restore_and_delete<H: Host>(
     }
     let deleted = host.remove_dir_all(&paths.data_dir);
     report.warnings.extend(deleted.err().map(|e| e.to_string()));
+    // `ProgramData\Neutrafi`, which setup made to hold the data folder.
+    if let Some(root) = paths.data_dir.parent() {
+        let deleted = host.remove_empty_dir(root);
+        report.warnings.extend(deleted.err().map(|e| e.to_string()));
+    }
     Ok(report)
 }
 
