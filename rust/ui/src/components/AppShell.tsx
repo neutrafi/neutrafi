@@ -217,7 +217,8 @@ export function AppShell({
         role="tabpanel"
         aria-labelledby={hideTabs ? undefined : `shell-tab-${activeTab}`}
         aria-label={hideTabs ? 'Speaker and room measurement' : undefined}
-        className="min-h-0 flex-1 overflow-y-auto"
+        // A focused control scrolls clear of a bar that stays at the bottom.
+        className="min-h-0 flex-1 overflow-y-auto has-[[data-bottom-bar]]:scroll-pb-28"
       >
         {children}
       </main>

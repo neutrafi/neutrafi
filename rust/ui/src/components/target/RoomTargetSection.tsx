@@ -144,6 +144,7 @@ export function RoomTargetSection({
       />
       <div
         data-testid="room-target-bar"
+        data-bottom-bar
         className="nf-card sticky bottom-3 z-10 flex flex-wrap items-center justify-between gap-3 !bg-[var(--nf-color-surface-overlay)] px-5 py-3 backdrop-blur-xl"
       >
         <div className="min-w-0">

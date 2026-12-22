@@ -534,7 +534,7 @@ export function RoomSurvey({
         </div>
       </div>
 
-      <div className="sticky bottom-0 z-10 px-5 pb-4 pt-2">
+      <div data-bottom-bar className="sticky bottom-0 z-10 px-5 pb-4 pt-2">
         <div className="nf-floating-bar mx-auto flex w-full max-w-[1120px] flex-wrap items-center gap-2 px-3 py-2.5">
           <Button
             variant="secondary"
