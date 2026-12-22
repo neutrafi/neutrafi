@@ -4,7 +4,7 @@ import type { CorrectionSnapshot } from '@/types'
 export function headroomDetail(snapshot: CorrectionSnapshot | null): string | undefined {
   if (!snapshot || snapshot.stageCount === 0) return undefined
   if (!snapshot.settings.enabled || snapshot.bypassed) return undefined
-  const sign = snapshot.peakGainDb >= 0 ? '+' : '−'
+  if (snapshot.peakGainDb < 0.05) return 'No boost'
   const hz = Math.round(snapshot.peakFrequencyHz)
-  return `Largest boost ${sign}${Math.abs(snapshot.peakGainDb).toFixed(1)} dB at ${hz} Hz`
+  return `Largest boost +${snapshot.peakGainDb.toFixed(1)} dB at ${hz} Hz`
 }
