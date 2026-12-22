@@ -73,7 +73,7 @@ export interface RoomDesignRequest {
   /** Apply a gain-only trim to the louder channel (default false). */
   correctLevel?: boolean
   alignArrival?: boolean | null
-  /** Room target library choice; absent designs toward the legacy `target` curve. */
+  /** Room target library choice; absent designs toward the `target` curve. */
   roomTarget?: RoomTargetSpec
   /** Fit the filters to the file's magnitude as a finished correction. */
   fitMagnitude?: boolean

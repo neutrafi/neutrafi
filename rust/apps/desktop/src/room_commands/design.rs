@@ -153,7 +153,7 @@ pub struct RoomDesignCommand {
 }
 
 /// Design a peaking-IIR correction from a cached analysis or explicit points.
-/// `room_target` picks a room target card; without it the legacy `target` curve is used.
+/// `room_target` picks a room target card; without it the `target` curve is used.
 #[tauri::command]
 pub async fn room_design(request: RoomDesignCommand) -> Result<RoomDesignResult, RoomCommandError> {
     tauri::async_runtime::spawn_blocking(move || {

@@ -52,13 +52,6 @@ describe('saved rooms of several outputs', () => {
     expect(findRoomProfile('room-tv')?.stale).toBe(false)
   })
 
-  it('reads the single room an older version kept, on any output', () => {
-    window.localStorage.setItem('neutrafi.survey.room-profile.v1', JSON.stringify(room('room-old')))
-    expect(roomOf('speakers', null)).toBe('room-old')
-    saveRoomProfile(room('room-tv', 'speakers'))
-    expect(findRoomProfile('room-old')).not.toBeNull()
-  })
-
   it('forgets the room of a deleted profile', async () => {
     saveRoomProfile(room('room-desk', 'monitors'))
     saveRefineRecord('room-desk', { draft: createDraft() })

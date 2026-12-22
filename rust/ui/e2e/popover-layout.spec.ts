@@ -40,7 +40,7 @@ async function open(page: Page, answers: Answers) {
   await page.addInitScript((given: Answers) => {
     if (given.roomMeasured) {
       const room = { version: 1, name: 'Room', points: 5, activePoints: 5, verifiedAt: Date.now() }
-      localStorage.setItem('neutrafi.survey.room-profile.v1', JSON.stringify(room))
+      localStorage.setItem('neutrafi.survey.rooms.v1', JSON.stringify([room]))
     }
     let muted: boolean | undefined
     let nextId = 1

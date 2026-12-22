@@ -3,7 +3,7 @@ import { Switch } from '@/components/ui/switch'
 import { useHostPermissions } from '@/hooks/useHostPermissions'
 import { getConfig, subscribeConfigChanges } from '@/lib/configApi'
 import type { ConfigSnapshot } from '@/lib/configTypes'
-import { BIT_PERFECT_UNAVAILABLE, SOUND_UNAVAILABLE } from '@/lib/hostApi'
+import { BIT_PERFECT_UNAVAILABLE } from '@/lib/hostApi'
 import { setBitPerfectWhenOff } from '@/lib/outputsApi'
 
 const HELP =
@@ -48,9 +48,7 @@ export function BitPerfectToggle() {
 
   // The live engine steps aside where the platform supports it; elsewhere the switch says why.
   const unavailable = perms !== null && perms.bitPerfect === false
-  const legacyUnavailable =
-    perms !== null && perms.bitPerfect === undefined && perms.liveCorrection === false
-  const disabled = perms === null || unavailable || legacyUnavailable || enabled === null || busy
+  const disabled = perms === null || unavailable || enabled === null || busy
 
   const toggle = async (next: boolean) => {
     setBusy(true)
@@ -72,13 +70,7 @@ export function BitPerfectToggle() {
           Bit-perfect when Neutrafi is off
         </p>
         <p id={helpId} className="text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
-          {unavailable
-            ? BIT_PERFECT_UNAVAILABLE
-            : legacyUnavailable
-              ? SOUND_UNAVAILABLE
-              : perms?.platform === 'linux'
-                ? HELP_LINUX
-                : HELP}
+          {unavailable ? BIT_PERFECT_UNAVAILABLE : perms?.platform === 'linux' ? HELP_LINUX : HELP}
         </p>
         {error && (
           <p role="alert" className="text-[11px] text-[var(--nf-color-feedback-danger)]">

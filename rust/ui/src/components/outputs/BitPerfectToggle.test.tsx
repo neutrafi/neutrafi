@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getConfig } from '@/lib/configApi'
 import { defaultUserConfig, type ConfigSnapshot } from '@/lib/configTypes'
-import { BIT_PERFECT_UNAVAILABLE, SOUND_UNAVAILABLE } from '@/lib/hostApi'
+import { BIT_PERFECT_UNAVAILABLE } from '@/lib/hostApi'
 import { setBitPerfectWhenOff } from '@/lib/outputsApi'
 import { useHostPermissions } from '@/hooks/useHostPermissions'
 import { BitPerfectToggle } from './BitPerfectToggle'
@@ -24,11 +24,8 @@ function snapshot(bitPerfectWhenOff: boolean): ConfigSnapshot {
   }
 }
 
-const mac = { liveCorrection: true } as ReturnType<typeof useHostPermissions>
-const linux = { liveCorrection: false } as ReturnType<typeof useHostPermissions>
-const windows = { liveCorrection: true, bitPerfect: false, platform: 'windows' } as ReturnType<
-  typeof useHostPermissions
->
+const mac = { bitPerfect: true } as ReturnType<typeof useHostPermissions>
+const windows = { bitPerfect: false, platform: 'windows' } as ReturnType<typeof useHostPermissions>
 
 describe('BitPerfectToggle', () => {
   beforeEach(() => {
@@ -60,19 +57,7 @@ describe('BitPerfectToggle', () => {
     await waitFor(() => expect(toggle).toBeChecked())
   })
 
-  it('is disabled with the reason on Linux and Windows', async () => {
-    vi.mocked(useHostPermissions).mockReturnValue(linux)
-    vi.mocked(getConfig).mockResolvedValue(snapshot(false))
-    render(<BitPerfectToggle />)
-    const toggle = await screen.findByRole('switch', {
-      name: 'Bit-perfect when Neutrafi is off',
-    })
-    expect(toggle).toBeDisabled()
-    expect(screen.getByText(SOUND_UNAVAILABLE)).toBeInTheDocument()
-    expect(toggle).toHaveAccessibleDescription(SOUND_UNAVAILABLE)
-  })
-
-  it('is disabled on Windows with its own capability reason', async () => {
+  it('is disabled on Windows with the reason', async () => {
     vi.mocked(useHostPermissions).mockReturnValue(windows)
     vi.mocked(getConfig).mockResolvedValue(snapshot(false))
     render(<BitPerfectToggle />)

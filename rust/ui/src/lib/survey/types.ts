@@ -410,7 +410,7 @@ export interface SurveyRoomDesign {
   targetParams: { bassDb: number; tiltDbAt20k: number; trebleDb: number }
   channels?: SurveyRoomChannelDesigns | null
   channelDelayMs: { left: number; right: number }
-  /** Room target the bands were designed toward; absent for the legacy curve. */
+  /** Room target the bands were designed toward; absent for an imported correction. */
   roomTarget?: RoomTarget | null
   /** Whether the left/right level trim was designed in. */
   correctLevel?: boolean

@@ -5,7 +5,7 @@ vi.mock('@/lib/measureApi', async (importOriginal) => ({
   isLiveMeasurementAvailable: () => true,
 }))
 
-import { createDraft, migrateDraft } from './draft'
+import { createDraft, readDraft } from './draft'
 
 describe('live survey drafts', () => {
   it('start empty without a mock microphone, output or timing test', () => {
@@ -34,12 +34,12 @@ describe('live survey drafts', () => {
         timingMessage: 'Reference heard on both channels, 3.1 ms',
       },
     }
-    const migrated = migrateDraft({ ...stored, version: 2 })
-    expect(migrated?.setup.input).toBe('')
-    expect(migrated?.setup.inputUid).toBe('')
-    expect(migrated?.setup.output).toBe('')
-    expect(migrated?.setup.outputUid).toBe('')
-    expect(migrated?.setup.timingTested).toBe(false)
-    expect(migrated?.setup.timingMessage).toBe('')
+    const read = readDraft(stored)
+    expect(read?.setup.input).toBe('')
+    expect(read?.setup.inputUid).toBe('')
+    expect(read?.setup.output).toBe('')
+    expect(read?.setup.outputUid).toBe('')
+    expect(read?.setup.timingTested).toBe(false)
+    expect(read?.setup.timingMessage).toBe('')
   })
 })

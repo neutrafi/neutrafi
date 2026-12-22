@@ -406,9 +406,8 @@ pub struct RoomDesignResult {
     pub channels: Option<RoomChannelDesigns>,
     #[serde(default)]
     pub channel_delay_ms: nf_profile::ChannelDelayMs,
-    /// Room target the bands were designed toward. `None` when the legacy
-    /// `target_params` curve was used. For Room Adaptive it carries the fitted
-    /// slope.
+    /// Room target the bands were designed toward. `None` for an imported
+    /// correction. For Room Adaptive it carries the fitted slope.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub room_target: Option<RoomTargetSpec>,
     /// Whether the left/right level trim was designed in.

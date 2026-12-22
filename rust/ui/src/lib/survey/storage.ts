@@ -1,11 +1,9 @@
 import type { RoomTarget } from '@/types'
-import { migrateDraft } from './draft'
+import { readDraft } from './draft'
 import type { SavedRoomProfile, SurveyDraft } from './types'
 
 export const DRAFT_STORAGE_KEY = 'neutrafi.survey.draft.v1'
 const ROOMS_STORAGE_KEY = 'neutrafi.survey.rooms.v1'
-/** Older versions kept only the room that was saved last, here. */
-const LAST_ROOM_STORAGE_KEY = 'neutrafi.survey.room-profile.v1'
 const DRAFT_CLEARED_KEY = 'neutrafi.survey.draft-cleared.v1'
 const REFINE_STORAGE_KEY = 'neutrafi.survey.refine.v1'
 function readJson<T>(key: string): T | null {
@@ -30,15 +28,15 @@ export function writeJson(key: string, value: unknown): boolean {
   }
 }
 
-/** The saved draft brought to the current version, or null when none can resume. */
+/** The saved draft, or null when none can resume. */
 export function loadSavedDraft(): SurveyDraft | null {
-  return migrateDraft(readJson<unknown>(DRAFT_STORAGE_KEY))
+  return readDraft(readJson<unknown>(DRAFT_STORAGE_KEY))
 }
 
-/** True when a draft is saved but it is too old to resume; the hub offers a restart. */
+/** True when a draft is saved but it cannot resume; the hub offers a restart. */
 export function hasUnresumableDraft(): boolean {
   const raw = readJson<unknown>(DRAFT_STORAGE_KEY)
-  return raw !== null && migrateDraft(raw) === null
+  return raw !== null && readDraft(raw) === null
 }
 
 /** The id of the saved draft, even one that cannot resume, so its recordings can be freed. */
@@ -77,7 +75,7 @@ function readRefineRecords(): Record<string, RefineRecord> {
 /** The refine record of a saved room profile, or null when it has none. */
 export function loadRefineRecord(profileId: string): RefineRecord | null {
   const record = readRefineRecords()[profileId]
-  const draft = migrateDraft(record?.draft)
+  const draft = readDraft(record?.draft)
   if (!draft) return null
   return { draft, seatAnchor: record.seatAnchor ?? null, roomTarget: record.roomTarget }
 }
@@ -102,9 +100,7 @@ export function removeRefineRecord(profileId: string): RefineRecord | null {
 
 /** Every saved room, the one saved or checked last first. */
 function loadRoomProfiles(): SavedRoomProfile[] {
-  const rooms = readJson<unknown>(ROOMS_STORAGE_KEY) ?? [
-    readJson<SavedRoomProfile>(LAST_ROOM_STORAGE_KEY),
-  ]
+  const rooms = readJson<unknown>(ROOMS_STORAGE_KEY)
   if (!Array.isArray(rooms)) return []
   return (rooms as (SavedRoomProfile | null)[]).filter(
     (room): room is SavedRoomProfile => room?.version === 1,

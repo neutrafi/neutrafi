@@ -9,7 +9,6 @@ import type {
   SurveyDraft,
   SurveyPoint,
   SurveySetup,
-  SurveyStepId,
 } from './types'
 
 /** Fewest active spots the analysis and spot exclusion accept. */
@@ -285,58 +284,17 @@ export function normalizeDraft(draft: SurveyDraft): SurveyDraft {
   }
 }
 
-/** Where each version-1 step continues in the version-2 survey. */
-const V1_STEPS: Record<string, SurveyStepId> = {
-  setup: 'setup',
-  mic: 'setup',
-  level: 'levels',
-  anchors: 'speakers',
-  points: 'area',
-  measure: 'measure',
-  analyze: 'results',
-  target: 'target',
-  design: 'strength',
-  apply: 'apply',
-  verify: 'apply',
-}
-
-/**
- * Bring a stored draft to version 2, or return null when it cannot resume.
- * Version-1 spots keep their ids, so their recordings restore as before; they
- * used the wide layout, which is the sofa area now.
- */
-export function migrateDraft(raw: unknown): SurveyDraft | null {
+/** A stored draft, or null when it cannot resume. */
+export function readDraft(raw: unknown): SurveyDraft | null {
   if (!raw || typeof raw !== 'object') return null
-  const stored = raw as Record<string, unknown>
-  if (typeof stored.id !== 'string' || !Array.isArray(stored.points)) return null
-  if (stored.version === 2)
-    return {
-      ...(stored as unknown as SurveyDraft),
-      setup: stripStoredMocks((stored as unknown as SurveyDraft).setup),
-      micId: normalizeMicId(stored.micId as string),
-    }
-  if (stored.version !== 1) return null
-  let step: SurveyStepId | undefined
-  if (stored.step !== undefined) {
-    step =
-      typeof stored.step === 'string' && Object.hasOwn(V1_STEPS, stored.step)
-        ? V1_STEPS[stored.step]
-        : undefined
-    if (!step) return null
+  const stored = raw as SurveyDraft
+  if (stored.version !== 2 || typeof stored.id !== 'string' || !Array.isArray(stored.points)) {
+    return null
   }
-  // Quick/Detailed and the point budget are gone; the area replaces them.
-  const rest = { ...stored }
-  delete rest.budget
-  delete rest.flow
-  const correction = (stored.correction ?? {}) as Partial<CorrectionSettings>
   return {
-    ...(rest as unknown as SurveyDraft),
-    version: 2,
-    area: 'sofa',
-    step,
-    micId: normalizeMicId(stored.micId as string),
-    setup: stripStoredMocks((rest as unknown as SurveyDraft).setup),
-    correction: { strength: DEFAULT_STRENGTH, ...correction } as CorrectionSettings,
+    ...stored,
+    setup: stripStoredMocks(stored.setup),
+    micId: normalizeMicId(stored.micId),
   }
 }
 

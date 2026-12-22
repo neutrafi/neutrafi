@@ -14,7 +14,7 @@ vi.mock('@/lib/hostApi', async (importOriginal) => ({
   hostPermissions: vi.fn(),
 }))
 
-const ROOM_KEY = 'neutrafi.survey.room-profile.v1'
+const ROOM_KEY = 'neutrafi.survey.rooms.v1'
 
 describe('Home room measurement on a system without it', () => {
   beforeEach(() => {
@@ -54,7 +54,7 @@ describe('Home room measurement on a system without it', () => {
     expect(screen.getByText(ROOM_MEASUREMENT_UNAVAILABLE)).toBeInTheDocument()
     view.unmount()
 
-    window.localStorage.setItem(ROOM_KEY, JSON.stringify({ version: 1, verifiedAt: Date.now() }))
+    window.localStorage.setItem(ROOM_KEY, JSON.stringify([{ version: 1, verifiedAt: Date.now() }]))
     render(home)
     await waitFor(() => expect(strip()).toBeDisabled())
     expect(strip()).toHaveTextContent('Verify')

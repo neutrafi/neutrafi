@@ -24,7 +24,7 @@ export interface HostPermissions {
   liveCorrection: boolean
   roomMeasurement: boolean
   /** Whether Neutrafi can leave the audio path while it is off. */
-  bitPerfect?: boolean
+  bitPerfect: boolean
 }
 
 /** Shown where Neutrafi cannot run here; the main switch says the same. */
