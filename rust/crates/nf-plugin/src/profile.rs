@@ -60,8 +60,8 @@
 //!   with a note in the status rather than failing the whole profile.
 //! * `safety.headroomDb` becomes attenuation in the EQ bank preamp.
 //! * Legacy stored-correction documents predate the split and still contain the
-//!   whole chain, so they are published as a single EQ bank with a bit-exact
-//!   pass-through Correction switch.
+//!   whole chain, so they are published as a single EQ bank and the correction
+//!   stage stays flat.
 #![allow(clippy::wildcard_imports)]
 
 use std::io;

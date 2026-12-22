@@ -21,7 +21,7 @@ pub(super) enum WorkerCommand {
 ///
 /// The handle is created with the plugin instance, before the worker starts,
 /// so an editor opened by the host can queue the first refresh even if the host
-/// queries the editor before `initialize()`.
+/// queries the editor before `activate()`.
 #[derive(Clone)]
 pub struct ProfileUpdateHandle {
     pub(super) command_tx: Sender<WorkerCommand>,

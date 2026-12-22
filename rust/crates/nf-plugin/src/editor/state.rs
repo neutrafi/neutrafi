@@ -244,11 +244,11 @@ impl EditorState {
 
     pub(super) fn reload_worker(&self) {
         if !self.control.reload() {
-            // The worker is not running yet (or has stopped). `initialize()`
+            // The worker is not running yet (or has stopped). `activate()`
             // builds the request from the current params, so this is not fatal.
             nice_plug::nice_warn!(
                 "Neutrafi Monitor Correction: profile worker is not running; \
-                 the change will apply on the next initialize"
+                 the change will apply when the host starts the plugin"
             );
         }
     }

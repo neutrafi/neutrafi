@@ -79,7 +79,7 @@ fn rejected_profile_id_leaves_the_stored_selection_unchanged() {
 fn profile_choice_is_stored_even_when_the_worker_is_not_running() {
     let (mut state, commands) = test_state();
     // Dropping the receiver makes the worker reload fail; the choice must
-    // still be stored for the next initialize.
+    // still be stored for the next activation.
     drop(commands);
     state.apply_profile_choice(ProfileChoice::Fixed("headphones".to_string()));
     let stored = state.params.profile_selection();

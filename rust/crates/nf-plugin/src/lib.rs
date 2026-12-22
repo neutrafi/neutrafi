@@ -69,17 +69,17 @@ const FIRST_LOAD_TIMEOUT: Duration = Duration::from_secs(1);
 pub struct MonitorCorrection {
     params: Arc<PluginParams>,
     processor: MonitorProcessor,
-    /// Kept until `initialize()` starts the profile worker, which owns it.
+    /// Kept until `activate()` starts the profile worker, which owns it.
     producer: Option<Producer<BankSet>>,
     consumer: Consumer<BankSet>,
     /// Background profile loader. Owns the triple buffer's producer after
-    /// `initialize()`; the control thread only sends it requests.
+    /// `activate()`; the control thread only sends it requests.
     worker: Option<ProfileWorker>,
     status: Arc<Mutex<ProfileStatus>>,
     /// Worker-to-editor snapshot. Never touched by the audio thread.
     snapshot: Arc<Mutex<EditorSnapshot>>,
     /// Cloneable command handle shared with the editor. The channel is created
-    /// here, before `initialize()`, so an editor opened early can queue work.
+    /// here, before `activate()`, so an editor opened early can queue work.
     profile_control: ProfileUpdateHandle,
     /// Receiver half of the command channel, moved into the worker on start.
     profile_commands: Option<ProfileCommandReceiver>,

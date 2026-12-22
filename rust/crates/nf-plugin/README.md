@@ -109,17 +109,7 @@ it fades back in.
 | `bypass` | Bypass | off | The host's bypass. Independent of `corr`, same untouched input |
 | `trim` | Output trim | −24…+12 dB, 0 | Applied after correction/monitoring |
 | `preamp` | Preamp / auto-headroom | −24…+12 dB, 0 | Manual preamp, applied in the EQ stage before its filters. Automatic headroom is separate (see below) |
-
-**Automatic headroom** cancels the composite peak of each played branch
-(correction cascade, correction graphic, target and user graphic, user
-parametric stages and preamps) on a dense log grid from 10 Hz to Nyquist, per
-channel, so a full-scale input stays at or below 0 dBFS. The dry and the wet
-branch each get their own gain, measured on the control thread. It belongs to
-its EQ bank and fades in with it. The untouched input gets none, so bypassing may change the level. The
-gain is clamped to −48 dB. It is controlled by the profile's `safety.autoGain` (default
-on); off restores the pre-headroom output level. Only the correction stage's
-own preamp remains when it is off.
-| `latmod` | Latency mode | ZeroLatency | `Balanced`/`LinearPhase` are reserved and currently use the same engine, which reports a fixed 24-sample delay |
+| `latmod` | Latency mode | ZeroLatency | `Balanced`/`LinearPhase` are reserved and currently use the same engine |
 | `drywet` | Dry/wet | 0…100 %, 100 | 100 % = fully corrected |
 | `mono` | Mono check | off | `0.5 × (L + R)`, same fold-down as `CRealtime` |
 | `solo` | Solo | off | Off / Solo left / Solo right |
@@ -128,11 +118,21 @@ own preamp remains when it is off.
 | `ttilt` | Target tilt | −6 dB | Tilt at 20 kHz, −12…+6 dB |
 | `ttreb` | Target treble | 0 dB | Custom 10 kHz shelf, −6…+6 dB |
 
+**Automatic headroom** cancels the composite peak of each played branch
+(correction cascade, correction graphic, target and user graphic, user
+parametric stages and preamps) on a dense log grid from 10 Hz to Nyquist, per
+channel, so a full-scale input stays at or below 0 dBFS. The dry and the wet
+branch each get their own gain, measured on the control thread. It belongs to
+its EQ bank and fades in with it. The untouched input gets none, so bypassing
+may change the level. The gain is clamped to −48 dB. It is controlled by the
+profile's `safety.autoGain` (default on); off restores the pre-headroom output
+level. Only the correction stage's own preamp remains when it is off.
+
 Every processing control is also a host parameter; the editor is an additional
-front end. The plugin reports **24 samples of latency** in every latency mode:
-the dedicated correction stage's Kaiser-windowed sinc delay line. Both channels
-carry the same fixed bulk latency, so their relative alignment stays exact, and
-the reported value is 0.54 ms at 44.1 kHz and 0.50 ms at 48 kHz.
+front end. The plugin reports **no latency**, except when the profile delays one
+speaker against the other. Then it reports **24 samples** (0.54 ms at 44.1 kHz,
+0.50 ms at 48 kHz) for the correction stage's Kaiser-windowed sinc delay line,
+which both channels pass, so their relative alignment stays exact.
 The other modes are accepted so sessions can store a future choice; selecting
 them logs one warning during initialization and uses the same engine.
 
@@ -318,8 +318,8 @@ parameter. The worker publishes them when they change.
 - The meter is two `AtomicU32` stores and one `AtomicBool` per block; the
   editor decays and paints it. No `Arc` clone, allocation or lock runs in
   `process()`.
-- `LatencyMode::latency_samples()` always returns 24; `initialize()` calls
-  `context.set_latency_samples(24)`.
+- `activate()` reports the latency of the correction it is about to play, and
+  `process()` reports it again only when a new correction changes it.
 
 The shared `nf-correction` triple buffer keeps the fresh flag in the same
 atomic word as the back index. A separate flag has a real
@@ -329,11 +329,8 @@ the fixed version.
 
 ## Building
 
-Cargo cannot write `~/.cargo` in this environment; use a writable home:
-
 ```sh
 cd rust
-export CARGO_HOME=/tmp/nf-cargo
 
 # CLAP only
 cargo xtask bundle nf-plugin --release
@@ -388,11 +385,11 @@ and notarisation; that is outside this crate.
 
 ## Validation
 
-Run from `rust/` with `CARGO_HOME=/tmp/nf-cargo`:
+Run from `rust/`:
 
 | Command | Result |
 |---|---|
-| `cargo test -p nf-plugin` | 137 passed, 2 ignored (headless PNG render, release-only stress sweep) (correction/EQ split and pre-split compatibility, processing core, JSON state + size guard, params and persisted appearance, profile loading/composition, room profiles, target override, response graph, theme contrast, headless editor layout) |
+| `cargo test -p nf-plugin` | passes, 2 ignored (headless PNG render, release-only stress sweep) (correction/EQ split and pre-split compatibility, processing core, JSON state + size guard, params and persisted appearance, profile loading/composition, room profiles, target override, response graph, theme contrast, headless editor layout) |
 | `cargo test -p nf-eq -p nf-apo` | existing suites pass |
 | `cargo clippy -p nf-plugin --all-targets -- -D warnings` | clean (also fixed the pre-existing `nf-eq` `clippy::manual_is_multiple_of` lint under Rust 1.98) |
 | `clap-validator validate "target/bundled/Neutrafi Monitor Correction.clap"` | After the nice-plug port, on Linux x86_64 with clap-validator 0.4.1-127-g152b982 (2026-12-18): **33 passed, 0 failed, 1 warning (`process-audio-denormals`), 10 skipped**. CI runs it on every plug-in change (`clap-validator.yml`). Before the port: 34 passed, 0 failed, 0 warnings, 10 skipped |
@@ -436,13 +433,13 @@ implement.
 - Room and headphone corrections both use the desktop's dedicated
   `nf-correction` stage, including per-channel bands.
 - Graphic/response headphone corrections and the preference target are fitted
-  to the ten-band graphic EQ, so the plugin's response is an approximation at
-  the band centres; parametric headphone corrections are exact `nf-eq` bands.
+  to the ten-band graphic EQ, so the plugin's response is an approximation
+  between the band centres; parametric headphone corrections are exact `nf-eq` bands.
   A graphic profile whose correction and target both act on the same graphic
   centre can differ from the pre-split merged form by up to ~0.2 dB away from
   the centre because the two stages cascade instead of summing gains.
 - `Balanced` and `LinearPhase` are reserved enum values and currently use the
-  same engine. Latency is always the correction stage's 24-sample delay.
+  same engine.
 - The correction is an IIR bank (`nf-eq` vocabulary), not a convolution engine.
 - No built-in correction/headphone profiles; v1 is import-only.
 - Wrappers are macOS-only in this build; no universal binary, notarisation or
