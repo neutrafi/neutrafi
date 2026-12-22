@@ -207,6 +207,38 @@ pub fn show_running_wait(timeout: Duration) -> bool {
     }
 }
 
+/// Claim the start of the app for this copy, for as long as the result lives.
+/// `None` when another copy came first: `running` found it, or it still starts
+/// after ten seconds.
+///
+/// The control endpoint opens late in the start. A second copy that finds it
+/// closed would take the first one's hold on the sound for one a crash left
+/// behind, and undo it.
+#[cfg(target_os = "linux")]
+pub fn claim_start(running: impl Fn() -> bool) -> io::Result<Option<std::fs::File>> {
+    let path = default_socket_path().ok_or(io::ErrorKind::NotFound)?;
+    claim_start_at(&path, running, Duration::from_secs(10))
+}
+
+#[cfg(any(target_os = "linux", all(test, unix)))]
+pub(super) fn claim_start_at(
+    path: &Path,
+    running: impl Fn() -> bool,
+    wait: Duration,
+) -> io::Result<Option<std::fs::File>> {
+    let deadline = Instant::now() + wait;
+    loop {
+        match local_ipc::lock_beside(path, "start") {
+            Err(error) if error.kind() == io::ErrorKind::AddrInUse => {}
+            claim => return claim.map(Some),
+        }
+        if running() || Instant::now() >= deadline {
+            return Ok(None);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 /// Whether another copy answers the control endpoint.
 pub fn probe_running() -> bool {
     let Some(path) = default_socket_path() else {

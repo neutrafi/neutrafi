@@ -170,6 +170,39 @@ pub struct LocalServer {
 
 type Handler = Arc<dyn Fn(Connection, Arc<AtomicBool>) + Send + Sync>;
 
+/// Lock the file beside `path` that ends in `extension`. `AddrInUse` when
+/// another process holds it; closing the file, or a crash, frees it.
+#[cfg(unix)]
+pub(crate) fn lock_beside(path: &std::path::Path, extension: &str) -> io::Result<std::fs::File> {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+        // Only the current user may traverse the runtime directory. Never
+        // tighten a shared system temp directory when an explicit test
+        // endpoint points straight at it.
+        if parent != std::env::temp_dir() {
+            fs::set_permissions(parent, fs::Permissions::from_mode(0o700))?;
+        }
+    }
+    let lock_path = path.with_extension(extension);
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(&lock_path)?;
+    let _ = fs::set_permissions(&lock_path, fs::Permissions::from_mode(0o600));
+    match lock.try_lock() {
+        Ok(()) => Ok(lock),
+        Err(fs::TryLockError::WouldBlock) => Err(io::Error::new(
+            io::ErrorKind::AddrInUse,
+            format!("another Neutrafi instance serves `{}`", path.display()),
+        )),
+        Err(fs::TryLockError::Error(error)) => Err(error),
+    }
+}
+
 /// Serve a local endpoint at `path`. `thread_prefix` names the server and
 /// client threads.
 pub fn serve_at(
@@ -183,33 +216,7 @@ pub fn serve_at(
         use std::os::unix::fs::{FileTypeExt, PermissionsExt};
         use std::os::unix::net::{UnixListener, UnixStream};
 
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-            // Only the current user may traverse the runtime directory. Never
-            // tighten a shared system temp directory when an explicit test
-            // endpoint points straight at it.
-            if parent != std::env::temp_dir() {
-                fs::set_permissions(parent, fs::Permissions::from_mode(0o700))?;
-            }
-        }
-        let lock_path = path.with_extension("lock");
-        let lock = fs::OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(false)
-            .open(&lock_path)?;
-        let _ = fs::set_permissions(&lock_path, fs::Permissions::from_mode(0o600));
-        match lock.try_lock() {
-            Ok(()) => {}
-            Err(fs::TryLockError::WouldBlock) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::AddrInUse,
-                    format!("another Neutrafi instance serves `{}`", path.display()),
-                ));
-            }
-            Err(fs::TryLockError::Error(error)) => return Err(error),
-        }
-
+        let lock = lock_beside(&path, "lock")?;
         match fs::symlink_metadata(&path) {
             Ok(metadata) if metadata.file_type().is_socket() => {
                 // A running instance still answers: keep its endpoint rather

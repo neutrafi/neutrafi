@@ -154,13 +154,25 @@ fn ask_before_quit(app: &AppHandle) {
 }
 
 fn run_gui(hidden: bool) {
-    if hidden {
-        if control_ipc::probe_running() {
-            return;
+    let running = || {
+        if hidden {
+            control_ipc::probe_running()
+        } else {
+            control_ipc::try_show_running()
         }
-    } else if control_ipc::try_show_running() {
+    };
+    if running() {
         return;
     }
+    #[cfg(target_os = "linux")]
+    let _claim = match control_ipc::claim_start(running) {
+        Ok(None) => return,
+        Ok(claim) => claim,
+        Err(error) => {
+            tracing::warn!("could not claim the start: {error}");
+            None
+        }
+    };
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(

@@ -184,3 +184,21 @@ fn a_missing_endpoint_is_unavailable() {
     let error = action_at(&rig.path, Action::AppQuit).expect_err("missing");
     assert!(matches!(error, ClientError::Unavailable(_)), "{error:?}");
 }
+
+#[test]
+fn only_one_copy_claims_the_start() {
+    let rig = TestRig::new("claim");
+    let claim = |running: bool, wait| claim_start_at(&rig.path, || running, wait).expect("claim");
+    let long = Duration::from_secs(60);
+    let first = claim(false, long).expect("the first copy starts");
+    // The first copy answers: the second leaves at once.
+    assert!(claim(true, long).is_none());
+    // It still starts and never answers: the second gives up, and does not start beside it.
+    assert!(claim(false, Duration::from_millis(60)).is_none());
+    // It ended while the second waited: the second starts.
+    std::thread::scope(|scope| {
+        let second = scope.spawn(|| claim(false, long).is_some());
+        drop(first);
+        assert!(second.join().expect("second copy"));
+    });
+}
