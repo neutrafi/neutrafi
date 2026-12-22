@@ -70,7 +70,7 @@ pub(crate) fn exclusion_verdict(
     if !supported {
         return base(
             "skipped",
-            "Excluding an app from the live tap needs macOS 14.4 or newer.".to_string(),
+            "Excluding an app needs macOS 14.4 or newer.".to_string(),
             false,
             0,
         );
@@ -89,7 +89,7 @@ pub(crate) fn exclusion_verdict(
     if !live_tap_running {
         return base(
             "skipped",
-            "Start system audio so the live tap runs, then check again.".to_string(),
+            "Start system audio, then check again.".to_string(),
             true,
             objects,
         );
@@ -105,14 +105,14 @@ pub(crate) fn exclusion_verdict(
     if objects == 0 {
         return base(
             "fail",
-            format!("{identifier} is excluded, but no process object matched it."),
+            format!("{identifier} is excluded, but Neutrafi did not find its sound."),
             true,
             0,
         );
     }
     base(
         "pass",
-        format!("{identifier} has {objects} process object(s) excluded from the live tap."),
+        format!("{identifier} is excluded: Neutrafi leaves {objects} of its audio streams alone."),
         true,
         objects,
     )

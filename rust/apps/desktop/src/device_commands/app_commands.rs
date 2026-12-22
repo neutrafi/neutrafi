@@ -263,13 +263,12 @@ pub async fn apps_add_exclusion(
             return Err(CommandError::new(
                 "apps.exclusions_unsupported",
                 capability.detail.clone().unwrap_or_else(|| {
-                    if cfg!(target_os = "windows") {
-                        "Arbitrary app exclusion is not possible on Windows A/B.".to_string()
-                    } else if cfg!(target_os = "macos") {
-                        "Excluding an app from the live tap needs macOS 14.4 or newer.".to_string()
+                    if cfg!(target_os = "macos") {
+                        "Excluding an app needs macOS 14.4 or newer."
                     } else {
-                        "Linux app exclusions need PipeWire link management.".to_string()
+                        "Neutrafi cannot exclude single apps on this system."
                     }
+                    .to_string()
                 }),
             ));
         }
