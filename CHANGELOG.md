@@ -87,6 +87,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - On an output without its own volume, nothing changes the level while Neutrafi is not processing audio, also when it was never started. The knob is off and says why, and the volume keys and the phone refuse.
 - On macOS, Home says when the volume keys no longer reach Neutrafi because macOS needs Accessibility allowed again, which happens after an update.
 - The plugin's Bypass is now the host's bypass parameter, so a DAW's own bypass button uses Neutrafi's bit-exact pass-through.
+- Bypassing the Monitor Correction plugin or switching it off plays the track untouched: no Correction, Target, EQ, trim or headroom. The change fades over 10 ms.
+- A Target in the plugin plays at its own level. It was up to about 2 dB too strong in the bass, so a saved session with a Target can sound slightly different.
 - Headphone correction files may boost and cut up to ±20 dB, was +6 / −12 dB. Room correction limits are unchanged.
 - The phone feature is called Remote everywhere.
 - Remote refuses to start when the computer has no local network address and says so, instead of listening where no phone can reach it. It stays on and starts by itself once a network appears.
@@ -200,8 +202,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - On Windows, the volume-key hook stops reliably: turning volume keys off right after on can no longer hang the app, and the stop signal can no longer reach another thread.
 - On Windows, the Monitor Correction plugin checks that the pipe it connects to belongs to your user by the pipe's owner, not by the server's process ID. A reused process ID can no longer pass that check.
 - macOS keeps audio playing uncorrected and shows an error instead of quitting if Correction hits an internal error. Restart Correction to try again.
-- Switching the Monitor Correction plugin's Correction off or on, or toggling Bypass, while audio plays now crossfades over 10 ms instead of clicking. Once off, a legacy stored correction still passes audio through bit-exact.
-- The Monitor Correction plugin meter now shows signal for legacy stored corrections while Correction is off or bypassed; the bypassed audio stays bit-exact.
+- The Monitor Correction plugin meter shows the signal while Correction is off or bypassed.
 - A microphone file saved straight after choosing it in the browser preview now keeps its SHA-256 fingerprint. Save could store it without one if pressed before the hash was ready.
 - An imported impulse response or REW export shows and saves its own file name as the source, instead of a temporary or `pasted-rew-export.txt` name.
 - Remote rejects a malformed phone microphone frame whose sample index would overflow.
@@ -251,6 +252,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - On macOS a connected Monitor Correction plugin no longer keeps the desktop app busy all the time.
 - Room correction no longer adds the headphone 3 kHz ear-gain bump to speaker targets.
 - The Monitor Correction plugin no longer applies a speaker profile's target twice.
+- The plugin follows host presets, undo and sample-rate changes, and a bounce is corrected from the first sample.
+- Moving trim, headroom, strength, mono or solo in the plugin no longer clicks, and an EQ change no longer dips the bass.
+- One drag in the plugin editor is one undo step in the host.
+- Bands switched off in a stored correction stay silent in the plugin.
+- The plugin warns about two corrections only while it changes the sound too, and says why when Neutrafi could not disable its own.
 - Android phones record measurements from the unprocessed microphone source when the phone offers it.
 - The phone's Calibrate screen shows the real microphone permission instead of "Demo capture".
 - On macOS the volume OSD and the menu bar popover show on whichever desktop or full-screen app is active, also after Neutrafi has run for a long time.

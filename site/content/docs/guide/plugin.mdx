@@ -109,13 +109,13 @@ Invalid, missing or oversized Profiles leave the last good correction in place. 
 
 <Step>
 
-**Check the warning banner.** Do not run system-wide Correction and the plugin on the same Output without checking. The running desktop app reports whether system-wide Correction is active through its local control endpoint, and the plugin then shows a warning banner with a <Ui>Disable systemwide</Ui> action. The desktop never writes a `systemwide` flag into `active.json`, which stores only the active profile id; the plugin still parses an optional `systemwide` field from older or hand-written pointers.
+**Check the warning banner.** Do not run system-wide Correction and the plugin on the same Output without checking. The running desktop app reports whether system-wide Correction is active through its local control endpoint. While the plugin changes the sound too, it then shows a warning banner with a <Ui>Disable systemwide</Ui> action. The desktop never writes a `systemwide` flag into `active.json`, which stores only the active profile id; the plugin still parses an optional `systemwide` field from older or hand-written pointers.
 
 </Step>
 
 <Step>
 
-**Press Disable systemwide.** While the desktop app is running and the endpoint is connected, the action turns the desktop Correction switch off. Without the app or endpoint, pressing it opens the <Ui>Disable systemwide correction</Ui> help window with instructions.
+**Press Disable systemwide.** While the desktop app is running and the endpoint is connected, the action turns the desktop Correction switch off. If that fails, the banner says why. Without the app or endpoint, pressing it opens the <Ui>Disable systemwide correction</Ui> help window with instructions.
 
 </Step>
 
@@ -145,11 +145,11 @@ Invalid, missing or oversized Profiles leave the last good correction in place. 
 
 The header has the profile picker (including <Ui>Load file…</Ui> to load a correction JSON file), the Correction switch with <Ui>Correction on</Ui> or <Ui>Correction off</Ui>, <Ui>Hold to bypass</Ui>, the peak meters, the latency badge and <Ui>Aa</Ui> for Appearance. The footer shows formats, sample rate, the latency reported to the host, and a status dot.
 
-- **Hold to bypass:** press and hold <Ui>Hold to bypass</Ui> to hear the sound without Correction. The footer shows <Ui>Bypassed</Ui> in amber while held or bypassed. Focus the control and hold Space or Enter to do the same from the keyboard. Releasing within 600 ms restores Correction. A hold longer than 600 ms latches the bypass until the next press.
+- **Hold to bypass:** press and hold <Ui>Hold to bypass</Ui> to hear the original sound: no Correction, Target, EQ, trim or headroom. The footer shows <Ui>Bypassed</Ui> in amber while held or bypassed. Focus the control and hold Space or Enter to do the same from the keyboard. Releasing within 600 ms brings everything back. A hold longer than 600 ms latches the bypass until the next press.
 - **Footer at narrow widths:** at the 600 px minimum width, the latency moves into the hover text of the status line when the status and latency do not fit side by side. Hover the status to read it.
 - **Target:** the <Ui>Target</Ui> picker offers <Ui>Profile</Ui>, <Ui>Preference</Ui>, <Ui>Flat</Ui> and <Ui>Custom</Ui>. <Ui>Profile</Ui> uses the target stored in the desktop Profile. <Ui>Bass</Ui> and <Ui>Tilt</Ui> appear for Preference and Custom; <Ui>Treble</Ui> appears for Custom.
 - **Monitor:** <Ui>Strength</Ui> sets dry/wet from 0 to 100 %. The latency picker offers <Ui>Zero latency</Ui>, <Ui>Balanced</Ui> and <Ui>Linear phase</Ui>. <Ui>Balanced · Not available yet</Ui> and <Ui>Linear phase · Not available yet</Ui> are listed but disabled, and the note under the picker reads <Ui>Not available yet. Zero latency is used.</Ui>.
-- **Output:** <Ui>OUTPUT TRIM</Ui> has a knob and a numeric field from −24 to +12 dB. <Ui>HEADROOM</Ui> has a numeric field from −24 to +12 dB; <Ui>Auto</Ui> sets it to cancel the largest correction boost within that range. <Ui>CLIP</Ui> shows <Ui>OK</Ui> or <Ui>CLIP</Ui>; <Ui>Reset</Ui> clears the clip latch.
+- **Output:** <Ui>OUTPUT TRIM</Ui> has a knob and a numeric field from −24 to +12 dB. <Ui>HEADROOM</Ui> has a numeric field from −24 to +12 dB; <Ui>Auto</Ui> sets it to cancel the largest boost that automatic headroom has not cancelled yet, within that range. <Ui>CLIP</Ui> shows <Ui>OK</Ui> or <Ui>CLIP</Ui>; <Ui>Reset</Ui> clears the clip latch.
 - **Appearance:** seven accent swatches (Graphite is the default, shown by its name and the <Ui>Default</Ui> chip), a 0–100 contrast slider and <Ui>Light</Ui> or <Ui>Dark</Ui> theme. Appearance is plugin state, not host automation.
 - **Keyboard:** the output trim knob takes arrow keys (0.5 dB per press) when focused. The Correction switch and the <Ui>Auto</Ui> headroom button are labelled for screen readers.
 - **Profile picker and Appearance** are saved in plugin state, not exposed as host parameters.
@@ -160,7 +160,7 @@ These parameters are exposed to the host and can be automated; their IDs are sta
 
 | ID | Name | Editor control |
 |---|---|---|
-| `corr` | Correction enabled | Correction switch |
+| `corr` | Correction enabled | Correction switch. Off sounds the same as Bypass. |
 | `bypass` | Bypass | <Ui>Hold to bypass</Ui> and the host's own bypass button |
 | `drywet` | Dry/wet | <Ui>Strength</Ui> |
 | `target` | Target | Target picker |
@@ -176,7 +176,7 @@ These parameters are exposed to the host and can be automated; their IDs are sta
 ### Double correction warning
 
 - Do not run system-wide Correction and the plugin on the same Output without checking.
-- The running desktop app reports whether system-wide Correction is active through its local control endpoint, and the plugin shows a warning banner with a <Ui>Disable systemwide</Ui> action. The desktop never writes a `systemwide` flag into `active.json`, which stores only the active profile id; the plugin still parses an optional `systemwide` field from older or hand-written pointers. Correction stays on unless you bypass it.
+- The running desktop app reports whether system-wide Correction is active through its local control endpoint. The plugin shows a warning banner with a <Ui>Disable systemwide</Ui> action while it changes the sound too. The desktop never writes a `systemwide` flag into `active.json`, which stores only the active profile id; the plugin still parses an optional `systemwide` field from older or hand-written pointers. Correction stays on unless you bypass it.
 - While connected, the action turns the desktop Correction switch off. Without the app or endpoint, the action opens the <Ui>Disable systemwide correction</Ui> help window with instructions.
 
 ### Build and install
