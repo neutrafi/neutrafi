@@ -6,6 +6,7 @@
 //! atomics.
 
 mod apps;
+mod playback;
 mod recover;
 mod sink_volume;
 
@@ -14,8 +15,7 @@ use crate::format::Kind;
 use crate::graph::{base_name, check_target, choose_target, Graph, FALLBACK_RATE};
 use crate::rt::{Render, Shared};
 use crate::streams::{
-    capture_flags, capture_listener, connect_with_format, playback_channels, playback_flags,
-    playback_listener, playback_props, target_props,
+    capture_flags, capture_listener, connect_with_format, playback_listener, playback_props,
 };
 use crate::volume::SinkVolume;
 use crate::{
@@ -481,88 +481,6 @@ impl State {
         if let Err(err) = self.defaults.write_configured(Some(&neutrafi)) {
             tracing::warn!(%err, "could not set the default back to neutrafi");
         }
-    }
-
-    /// Moves the playback stream to `next`, or leaves it idle for `None`.
-    fn retarget(&mut self, next: Option<String>) {
-        self.disconnect_playback();
-        if let Some(name) = next {
-            if let Err(err) = self.connect_playback(&name) {
-                tracing::warn!(%err, "could not move the output");
-            }
-        }
-    }
-
-    /// An output said how many channels it has: connect again when it is the
-    /// one in use and the playback stream has another number.
-    fn match_channels(&mut self, name: String) {
-        if self.recovering || self.target.as_deref() != Some(name.as_str()) {
-            return;
-        }
-        let wanted = self.graph.borrow().sink(&name).map_or(0, |s| s.channels);
-        if playback_channels(wanted) != self.shared.channels.load(Ordering::Acquire) {
-            self.retarget(Some(name));
-        }
-    }
-
-    /// Points the playback stream at `name` and connects it. The guard refuses
-    /// Neutrafi's own sink. The stream is disconnected here, so nothing plays
-    /// until the owner has loaded this output's sound.
-    fn connect_playback(&mut self, name: &str) -> Result<(), LinuxAudioError> {
-        check_target(name)?;
-        let (full, description, channels) = {
-            let graph = self.graph.borrow();
-            let full = graph.full_name(name);
-            let sink = graph.sink(name);
-            let channels = playback_channels(sink.map_or(0, |sink| sink.channels));
-            let description = sink.map_or_else(|| full.clone(), |sink| sink.description.clone());
-            (full, description, channels)
-        };
-        let playback = self
-            .playback
-            .as_ref()
-            .ok_or_else(|| LinuxAudioError::PipeWire("no playback stream".into()))?;
-        let target = base_name(&full).to_owned();
-        if let Some(on_output) = &self.on_output {
-            on_output(&target);
-        }
-        let props = target_props(&full);
-        // SAFETY: `playback` is a live stream owned by this thread, and the
-        // dictionary is valid for the duration of the call.
-        let updated = unsafe {
-            pipewire::sys::pw_stream_update_properties(playback.as_raw_ptr(), props.dict().as_raw())
-        };
-        if updated < 0 {
-            return Err(LinuxAudioError::PipeWire(format!(
-                "target update failed: {updated}"
-            )));
-        }
-        // The stream is not connected here, so no callback reads the old count.
-        self.shared.channels.store(channels, Ordering::Release);
-        connect_with_format(
-            playback,
-            Direction::Output,
-            playback_flags(),
-            self.rate,
-            channels,
-        )?;
-        self.shared
-            .playback
-            .store(playback.as_raw_ptr(), Ordering::Release);
-        self.target = Some(target.clone());
-        self.publish(Some(&target), &description);
-        Ok(())
-    }
-
-    fn disconnect_playback(&mut self) {
-        self.shared
-            .playback
-            .store(std::ptr::null_mut(), Ordering::Release);
-        if let Some(playback) = &self.playback {
-            let _ = playback.disconnect();
-        }
-        self.target = None;
-        self.publish(None, "");
     }
 
     /// Stops the streams and gives the default back. The loop then quits once
