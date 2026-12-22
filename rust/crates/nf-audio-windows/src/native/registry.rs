@@ -1,10 +1,9 @@
 //! Values and keys under HKLM. Each value keeps its kind and exact bytes, so a
-//! restore writes back what the backup recorded. Strings that are not standard
-//! NUL-terminated UTF-16 are refused, never rewritten with different bytes.
+//! restore writes back what the backup recorded.
 
 use super::wide::{check_registry, registry_error, to_wide};
 use crate::error::Result;
-use crate::value::{RegData, RegValue};
+use crate::value::{decode, encode, RegValue};
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_ITEMS};
 use windows::Win32::System::Registry::{
@@ -12,14 +11,6 @@ use windows::Win32::System::Registry::{
     RegOpenKeyExW, RegQueryInfoKeyW, RegSetValueExW, HKEY, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WRITE,
     REG_OPTION_NON_VOLATILE, REG_SAM_FLAGS, REG_VALUE_TYPE,
 };
-
-// Registry value kinds, as the API reports them.
-const KIND_SZ: u32 = 1;
-const KIND_EXPAND_SZ: u32 = 2;
-const KIND_BINARY: u32 = 3;
-const KIND_DWORD: u32 = 4;
-const KIND_MULTI_SZ: u32 = 7;
-const KIND_QWORD: u32 = 11;
 
 const SUBKEY_NAME_CHARS: usize = 256;
 
@@ -154,103 +145,9 @@ fn read_value(
         .and_then(|units| String::from_utf16(units).ok())
         .ok_or_else(|| registry_error("enumerate", key, "a value name is not valid UTF-16"))?;
     let bytes = data.get(..data_len as usize).unwrap_or_default();
-    let data = decode(kind, bytes).ok_or_else(|| {
-        registry_error(
-            "read",
-            key,
-            format!("value `{name_text}` has an unsupported kind or data"),
-        )
-    })?;
     Ok(RegValue {
         name: name_text,
-        data,
-    })
-}
-
-/// Reads registry data. `None` for a kind or layout this module will not write back exactly.
-fn decode(kind: u32, bytes: &[u8]) -> Option<RegData> {
-    match kind {
-        KIND_SZ => decode_string(bytes).map(RegData::String),
-        KIND_EXPAND_SZ => decode_string(bytes).map(RegData::ExpandString),
-        KIND_MULTI_SZ => decode_multi(bytes).map(RegData::MultiString),
-        KIND_DWORD => Some(RegData::Dword(u32::from_le_bytes(bytes.try_into().ok()?))),
-        KIND_QWORD => Some(RegData::Qword(u64::from_le_bytes(bytes.try_into().ok()?))),
-        KIND_BINARY => Some(RegData::Binary(bytes.to_vec())),
-        _ => None,
-    }
-}
-
-/// One NUL-terminated UTF-16 string, with exactly one terminator and no NUL inside.
-fn decode_string(bytes: &[u8]) -> Option<String> {
-    let units = utf16_units(bytes)?;
-    let (last, body) = units.split_last()?;
-    if *last != 0 || body.contains(&0) {
-        return None;
-    }
-    String::from_utf16(body).ok()
-}
-
-/// A REG_MULTI_SZ list: each item NUL-terminated, the list ended by an empty item.
-fn decode_multi(bytes: &[u8]) -> Option<Vec<String>> {
-    let units = utf16_units(bytes)?;
-    let mut items = Vec::new();
-    let mut current = Vec::new();
-    let mut ended = false;
-    for unit in units {
-        if unit != 0 {
-            current.push(unit);
-        } else if current.is_empty() {
-            ended = true;
-            break;
-        } else {
-            items.push(String::from_utf16(&current).ok()?);
-            current.clear();
-        }
-    }
-    // An empty item in the middle or a list without its final terminator is not written back exactly.
-    (ended && items.iter().all(|item| !item.is_empty())).then_some(items)
-}
-
-fn utf16_units(bytes: &[u8]) -> Option<Vec<u16>> {
-    if !bytes.len().is_multiple_of(2) {
-        return None;
-    }
-    let (pairs, _) = bytes.as_chunks::<2>();
-    Some(pairs.iter().map(|pair| u16::from_le_bytes(*pair)).collect())
-}
-
-/// The registry kind and bytes of a value, as Windows stores them. `None` when a
-/// string holds a NUL character, which the registry cannot store.
-fn encode(data: &RegData) -> Option<(u32, Vec<u8>)> {
-    let text_bytes = |text: &str| -> Option<Vec<u8>> {
-        if text.contains('\0') {
-            return None;
-        }
-        Some(
-            text.encode_utf16()
-                .chain(std::iter::once(0))
-                .flat_map(u16::to_le_bytes)
-                .collect(),
-        )
-    };
-    Some(match data {
-        RegData::String(text) => (KIND_SZ, text_bytes(text)?),
-        RegData::ExpandString(text) => (KIND_EXPAND_SZ, text_bytes(text)?),
-        RegData::MultiString(items) => {
-            let mut bytes = Vec::new();
-            for item in items {
-                bytes.extend(text_bytes(item)?);
-            }
-            // The list ends with one more terminator; an empty list needs two.
-            bytes.extend([0, 0]);
-            if items.is_empty() {
-                bytes.extend([0, 0]);
-            }
-            (KIND_MULTI_SZ, bytes)
-        }
-        RegData::Dword(value) => (KIND_DWORD, value.to_le_bytes().to_vec()),
-        RegData::Qword(value) => (KIND_QWORD, value.to_le_bytes().to_vec()),
-        RegData::Binary(bytes) => (KIND_BINARY, bytes.clone()),
+        data: decode(kind, bytes),
     })
 }
 

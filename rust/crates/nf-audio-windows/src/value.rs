@@ -3,6 +3,14 @@
 
 use serde::{Deserialize, Serialize};
 
+// Registry value kinds, as the API reports them.
+const KIND_SZ: u32 = 1;
+const KIND_EXPAND_SZ: u32 = 2;
+const KIND_BINARY: u32 = 3;
+const KIND_DWORD: u32 = 4;
+const KIND_MULTI_SZ: u32 = 7;
+const KIND_QWORD: u32 = 11;
+
 /// One named registry value. The empty name is the key's default value.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RegValue {
@@ -20,6 +28,12 @@ pub enum RegData {
     Qword(u64),
     #[serde(with = "hex_bytes")]
     Binary(Vec<u8>),
+    /// Data of another kind, or whose bytes do not fit its kind, kept as Windows returned it.
+    Raw {
+        kind: u32,
+        #[serde(with = "hex_bytes")]
+        bytes: Vec<u8>,
+    },
 }
 
 impl RegValue {
@@ -56,6 +70,10 @@ impl RegValue {
         match &self.data {
             RegData::String(text) | RegData::ExpandString(text) => !text.trim().is_empty(),
             RegData::MultiString(items) => items.iter().any(|item| !item.trim().is_empty()),
+            RegData::Raw { kind, bytes } => {
+                matches!(*kind, KIND_SZ | KIND_EXPAND_SZ | KIND_MULTI_SZ)
+                    && bytes.iter().any(|&byte| byte != 0)
+            }
             RegData::Dword(_) | RegData::Qword(_) | RegData::Binary(_) => false,
         }
     }
@@ -66,6 +84,77 @@ pub fn find<'a>(values: &'a [RegValue], name: &str) -> Option<&'a RegValue> {
     values
         .iter()
         .find(|value| value.name.eq_ignore_ascii_case(name))
+}
+
+/// Reads registry data. Data that its typed form would not write back with the same
+/// kind and bytes is kept as `Raw`.
+pub fn decode(kind: u32, bytes: &[u8]) -> RegData {
+    decode_typed(kind, bytes)
+        .filter(|data| encode(data).is_some_and(|written| written.0 == kind && written.1 == bytes))
+        .unwrap_or_else(|| RegData::Raw {
+            kind,
+            bytes: bytes.to_vec(),
+        })
+}
+
+fn decode_typed(kind: u32, bytes: &[u8]) -> Option<RegData> {
+    Some(match kind {
+        KIND_SZ => RegData::String(decode_string(bytes)?),
+        KIND_EXPAND_SZ => RegData::ExpandString(decode_string(bytes)?),
+        KIND_MULTI_SZ => {
+            let text = decode_string(bytes)?;
+            RegData::MultiString(text.split_terminator('\0').map(str::to_string).collect())
+        }
+        KIND_DWORD => RegData::Dword(u32::from_le_bytes(bytes.try_into().ok()?)),
+        KIND_QWORD => RegData::Qword(u64::from_le_bytes(bytes.try_into().ok()?)),
+        KIND_BINARY => RegData::Binary(bytes.to_vec()),
+        _ => return None,
+    })
+}
+
+/// UTF-16 text without its last terminator.
+fn decode_string(bytes: &[u8]) -> Option<String> {
+    let (pairs, []) = bytes.as_chunks::<2>() else {
+        return None;
+    };
+    let units: Vec<u16> = pairs.iter().map(|pair| u16::from_le_bytes(*pair)).collect();
+    String::from_utf16(units.strip_suffix(&[0])?).ok()
+}
+
+/// The registry kind and bytes of a value, as Windows stores them. `None` when a
+/// string holds a NUL character, which the registry cannot store.
+pub fn encode(data: &RegData) -> Option<(u32, Vec<u8>)> {
+    let text_bytes = |text: &str| -> Option<Vec<u8>> {
+        if text.contains('\0') {
+            return None;
+        }
+        Some(
+            text.encode_utf16()
+                .chain(std::iter::once(0))
+                .flat_map(u16::to_le_bytes)
+                .collect(),
+        )
+    };
+    Some(match data {
+        RegData::String(text) => (KIND_SZ, text_bytes(text)?),
+        RegData::ExpandString(text) => (KIND_EXPAND_SZ, text_bytes(text)?),
+        RegData::MultiString(items) => {
+            let mut bytes = Vec::new();
+            for item in items {
+                bytes.extend(text_bytes(item)?);
+            }
+            // The list ends with one more terminator; an empty list needs two.
+            bytes.extend([0, 0]);
+            if items.is_empty() {
+                bytes.extend([0, 0]);
+            }
+            (KIND_MULTI_SZ, bytes)
+        }
+        RegData::Dword(value) => (KIND_DWORD, value.to_le_bytes().to_vec()),
+        RegData::Qword(value) => (KIND_QWORD, value.to_le_bytes().to_vec()),
+        RegData::Binary(bytes) => (KIND_BINARY, bytes.clone()),
+        RegData::Raw { kind, bytes } => (*kind, bytes.clone()),
+    })
 }
 
 /// Serde adapter: binary data as lower-case hex, so the backup stays readable JSON.
