@@ -291,6 +291,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - On macOS, Neutrafi plays on outputs that Audio MIDI Setup combined from several devices, and measures through them. Before, they stayed silent while Neutrafi said it was running. A group refuses such an output and says to use routes instead.
 - On macOS, a room measurement with an output that also has inputs, such as an audio interface, and another microphone records that microphone. It recorded the input of the output. Repeat a measurement that you made with such devices.
 - The New route and New group dialogs no longer move while you type.
+- The EQ graph's help names the Option key on a Mac.
 - Exclusions are disabled, with the reason, on a Mac that cannot apply them.
 - Messages about output changes show on every page, not only on Outputs.
 - The tray offers the Permissions page only when a permission is the cause of the start error.

@@ -27,6 +27,7 @@ import {
   yToGain,
   type Size,
 } from '@/lib/eqGraph'
+import { modifierName } from '@/lib/shortcuts'
 import { cn } from '@/lib/utils'
 import { type GlobalEq, type ParametricBand, type ResponsePoint } from '@/types'
 
@@ -483,11 +484,12 @@ export function EqGraph({
 }
 
 export function EqGraphHelp() {
+  const alt = modifierName('Alt')
   return (
     <p id="eq-graph-help" className="nf-meta leading-4">
-      Drag a node to set frequency and gain. Scroll or pinch over a node, or hold Alt while
+      Drag a node to set frequency and gain. Scroll or pinch over a node, or hold {alt} while
       dragging, to change Q. Double-click empty space to add a band; double-click a node to reset
-      its gain. Arrow keys nudge (Shift for fine steps, Alt for Q); Delete removes.
+      its gain. Arrow keys nudge (Shift for fine steps, {alt} for Q); Delete removes.
     </p>
   )
 }

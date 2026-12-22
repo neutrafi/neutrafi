@@ -201,7 +201,7 @@ export function describeShortcut(command: string, targets: ShortcutTargets): str
 }
 
 /** What the keyboard of this computer calls a modifier that has another name in the file. */
-function modifierName(name: string): string {
+export function modifierName(name: string): string {
   const os = osFromUserAgent(navigator.userAgent)
   if (os === 'mac') return { Alt: 'Option', Super: '⌘' }[name] ?? name
   return os === 'win' && name === 'Super' ? 'Win' : name
