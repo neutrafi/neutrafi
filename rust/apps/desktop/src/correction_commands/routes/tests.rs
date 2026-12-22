@@ -42,6 +42,14 @@ fn a_new_route_of_the_output_that_plays_is_heard_at_once() {
 }
 
 #[test]
+fn forgetting_the_sound_of_an_output_leaves_its_route() {
+    let mut control = playing(SPEAKERS);
+    control.set_routes(routes(&[(SPEAKERS, rear())]), Some(SPEAKERS));
+    control.forget_output(SPEAKERS);
+    assert_eq!(control.live_params().route, rear());
+}
+
+#[test]
 fn an_output_brings_its_own_route_when_it_starts_to_play() {
     let mut control = playing(SPEAKERS);
     control.set_routes(routes(&[(SPEAKERS, rear())]), Some(SPEAKERS));

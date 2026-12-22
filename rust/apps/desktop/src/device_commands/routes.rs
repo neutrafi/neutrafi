@@ -74,14 +74,24 @@ pub(super) fn why_unavailable(route: &StoredRoute, devices: &[AudioDevice]) -> S
     }
 }
 
-pub(super) fn default_route_for<'a>(
-    routes: &'a [StoredRoute],
+/// The route an output plays with: the last one it was used with, or else its
+/// first one. A connected output needs one that it can play. One that is not in
+/// `devices` keeps its route for its return.
+pub(super) fn route_of_output<'a>(
+    settings: &'a DeviceSettings,
     devices: &[AudioDevice],
     uid: &str,
 ) -> Option<&'a StoredRoute> {
-    routes
-        .iter()
-        .find(|route| route.device_id == uid && !route_unavailable(route, devices))
+    let connected = output_device(devices, uid).is_some_and(|device| device.alive);
+    let fits = |route: &&StoredRoute| {
+        route.device_id == uid && !(connected && route_unavailable(route, devices))
+    };
+    settings
+        .last_routes
+        .get(uid)
+        .and_then(|id| route_with_id(&settings.routes, id))
+        .filter(fits)
+        .or_else(|| settings.routes.iter().find(fits))
 }
 
 pub(super) fn route_with_id<'a>(routes: &'a [StoredRoute], id: &str) -> Option<&'a StoredRoute> {
@@ -92,14 +102,44 @@ pub(super) fn route_with_id<'a>(routes: &'a [StoredRoute], id: &str) -> Option<&
 /// The route in use is then one of that output's routes, or none. Runs before
 /// a change, never after it: the system can still report the old output then.
 pub(super) fn follow_output_in_use(settings: &mut DeviceSettings, uid: &str) {
-    let on_it = |route: &&StoredRoute| route.device_id == uid;
     let active = settings
         .active_route_id
         .as_deref()
         .and_then(|id| route_with_id(&settings.routes, id))
-        .filter(on_it)
-        .or_else(|| settings.routes.iter().find(on_it));
+        .filter(|route| route.device_id == uid)
+        .or_else(|| route_of_output(settings, &[], uid));
     settings.active_route_id = active.map(|route| route.id.clone());
+}
+
+/// Settle the route in use on the output it is on, or else on the one that
+/// plays. The last route of an output changes only when the user takes another
+/// one: a stand-in for lost channels must not replace it.
+pub(super) fn settle_route_in_use(
+    settings: &mut DeviceSettings,
+    devices: &[AudioDevice],
+    playing: Option<&str>,
+) {
+    // A deleted route, or one that was moved to another device.
+    let routes = &settings.routes;
+    settings
+        .last_routes
+        .retain(|uid, id| route_with_id(routes, id).is_some_and(|route| route.device_id == *uid));
+    let active = settings
+        .active_route_id
+        .as_deref()
+        .and_then(|id| route_with_id(&settings.routes, id))
+        .filter(|route| !route_unavailable(route, devices))
+        .map(|route| route.device_id.as_str())
+        .or(playing)
+        .and_then(|uid| route_of_output(settings, devices, uid))
+        .cloned();
+    settings.active_route_id = active.as_ref().map(|route| route.id.clone());
+    if let Some(route) = active {
+        settings
+            .last_routes
+            .entry(route.device_id)
+            .or_insert(route.id);
+    }
 }
 
 pub(super) fn seed_routes(settings: &mut DeviceSettings, devices: &[AudioDevice]) {
@@ -177,6 +217,7 @@ pub(super) fn apply_route_id(
         ));
     }
     service.backend().set_default_output(&route.device_id)?;
-    settings.active_route_id = Some(route.id);
+    settings.active_route_id = Some(route.id.clone());
+    settings.last_routes.insert(route.device_id, route.id);
     Ok(())
 }

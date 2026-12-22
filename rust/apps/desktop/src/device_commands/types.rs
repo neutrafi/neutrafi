@@ -104,6 +104,9 @@ pub struct OutputsState {
     pub(super) return_when_reappears: bool,
     pub(super) survey_active: bool,
     pub(super) capabilities: OutputCapabilities,
+    /// For the live chain, by device uid. The windows do not need it.
+    #[serde(skip)]
+    pub(super) routes_in_use: BTreeMap<String, nf_live::Route>,
 }
 
 impl OutputsState {

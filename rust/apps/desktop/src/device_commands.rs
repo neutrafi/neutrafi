@@ -214,13 +214,14 @@ pub use route_commands::outputs_save_route;
 #[cfg(test)]
 use route_commands::remove_route;
 use routes::apply_route_id;
-use routes::default_route_for;
 use routes::follow_output_in_use;
 use routes::output_device;
+use routes::route_of_output;
 use routes::route_unavailable;
 use routes::route_with_id;
 use routes::seed_route_for_device;
 use routes::seed_routes;
+use routes::settle_route_in_use;
 use routes::unique_id;
 use routes::why_unavailable;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]

@@ -91,25 +91,149 @@ fn a_route_that_cannot_play_says_what_is_missing() {
 }
 
 #[test]
-fn the_default_route_is_the_first_usable_one_for_that_output() {
-    let mut dead = sample_output("dev-dead", "Dead");
-    dead.alive = false;
-    let devices = vec![sample_output("dev-a", "Main"), dead];
-    let routes = vec![
-        route("r-broken", "dev-a", 3, 3),
-        route("r-good", "dev-a", 1, 2),
-        route("r-other", "dev-b", 1, 2),
-    ];
-    assert_eq!(
-        default_route_for(&routes, &devices, "dev-a").map(|r| r.id.as_str()),
-        Some("r-good")
-    );
-    assert!(default_route_for(&routes, &devices, "dev-dead").is_none());
-    assert_eq!(
-        route_with_id(&routes, "r-other").map(|r| r.device_id.as_str()),
-        Some("dev-b")
-    );
-    assert!(route_with_id(&routes, "r-none").is_none());
+fn an_output_plays_with_its_last_route_or_the_first_it_can_play() {
+    let mut settings = DeviceSettings {
+        routes: vec![
+            route("rear", "dev-a", 3, 4),
+            route("front", "dev-a", 1, 2),
+            route("swapped", "dev-a", 2, 1),
+            route("other", "dev-b", 1, 2),
+        ],
+        ..DeviceSettings::default()
+    };
+    let of = |settings: &DeviceSettings, channels: u32| {
+        let devices = [interface("dev-a", channels)];
+        route_of_output(settings, &devices, "dev-a").map(|route| route.id.clone())
+    };
+    assert_eq!(of(&settings, 4).as_deref(), Some("rear"));
+    assert_eq!(of(&settings, 2).as_deref(), Some("front"));
+    assert_eq!(of(&settings, 1), None);
+    // A route of another device, or one that is gone, does not count.
+    for (last, plays) in [("swapped", "swapped"), ("other", "rear"), ("gone", "rear")] {
+        let last = BTreeMap::from([("dev-a".to_string(), last.to_string())]);
+        settings.last_routes = last;
+        assert_eq!(of(&settings, 4).as_deref(), Some(plays));
+    }
+    // One that is not connected keeps its last route, also one with more channels.
+    settings.last_routes = BTreeMap::from([("dev-a".to_string(), "rear".to_string())]);
+    let away = route_of_output(&settings, &[], "dev-a").map(|route| route.id.as_str());
+    assert_eq!(away, Some("rear"));
+}
+
+/// An interface with two routes and headphones, as the app sees them.
+struct Desk {
+    service: DeviceService,
+    settings: DeviceSettings,
+}
+
+impl Desk {
+    fn new() -> Self {
+        let mut desk = Self {
+            service: service_with(vec![interface("dac", 4), interface("phones", 2)], vec![]),
+            settings: DeviceSettings {
+                routes: vec![
+                    route("front", "dac", 1, 2),
+                    route("rear", "dac", 3, 4),
+                    route("phones", "phones", 1, 2),
+                ],
+                ..DeviceSettings::default()
+            },
+        };
+        desk.system_plays("dac");
+        desk
+    }
+
+    /// Any change ends with this, and so does every device event.
+    fn active(&mut self) -> Option<String> {
+        let playing = self.service.backend().default_output_uid().expect("output");
+        if let Some(uid) = playing {
+            follow_output_in_use(&mut self.settings, &uid);
+        }
+        let config = crate::config::OutputsConfig::default();
+        let state = build_outputs_state(&self.service, &mut self.settings, &config);
+        state.expect("state").active_route_id
+    }
+
+    fn system_plays(&mut self, output: &str) -> Option<String> {
+        let backend = self.service.backend();
+        backend.set_default_output(output).expect("system");
+        self.active()
+    }
+
+    fn select(&mut self, output: &str) -> Option<String> {
+        select_output_in_change(&self.service, &mut self.settings, output).expect("select");
+        self.active()
+    }
+
+    fn take(&mut self, route: &str) -> Option<String> {
+        apply_route_id(&self.service, &mut self.settings, route).expect("route");
+        self.active()
+    }
+}
+
+#[test]
+fn an_output_comes_back_with_its_last_used_route() {
+    let mut desk = Desk::new();
+    assert_eq!(desk.active().as_deref(), Some("front"), "nothing chosen");
+    desk.take("rear");
+    // Chosen in Neutrafi, by a fallback, or in the system's own sound menu.
+    for leave in [Desk::select, Desk::system_plays] {
+        for come_back in [Desk::select, Desk::system_plays] {
+            assert_eq!(leave(&mut desk, "phones").as_deref(), Some("phones"));
+            assert_eq!(come_back(&mut desk, "dac").as_deref(), Some("rear"));
+        }
+    }
+    // A restart, while the other output plays.
+    desk.system_plays("phones");
+    let saved = serde_json::to_string(&desk.settings).expect("json");
+    desk.settings = serde_json::from_str(&saved).expect("settings");
+    assert_eq!(desk.system_plays("dac").as_deref(), Some("rear"));
+    // Another one is the last one now.
+    desk.take("front");
+    desk.select("phones");
+    assert_eq!(desk.select("dac").as_deref(), Some("front"));
+}
+
+#[test]
+fn a_deleted_or_moved_route_is_the_last_one_of_no_output() {
+    let mut desk = Desk::new();
+    desk.take("rear");
+    desk.select("phones");
+    // Deleted while the other output plays, and a new one gets its id.
+    remove_route(&mut desk.settings, "rear").expect("delete");
+    desk.active();
+    desk.settings.routes.push(route("rear", "dac", 3, 4));
+    assert_eq!(desk.select("dac").as_deref(), Some("front"));
+
+    desk.take("rear");
+    desk.select("phones");
+    // Moved to the headphones, which keep the route they were used with.
+    let moved = &mut desk.settings.routes[2];
+    (moved.device_id, moved.left_channel, moved.right_channel) = ("phones".to_string(), 1, 2);
+    assert_eq!(desk.active().as_deref(), Some("phones"));
+    assert_eq!(desk.select("dac").as_deref(), Some("front"));
+}
+
+#[test]
+fn a_route_comes_back_with_its_channels() {
+    let mut settings = Desk::new().settings;
+    settings.active_route_id = Some("rear".to_string());
+    settings.last_routes = BTreeMap::from([("dac".to_string(), "rear".to_string())]);
+    let mut active = |channels: u32| {
+        let service = service_with(vec![interface("dac", channels)], vec![]);
+        let config = crate::config::OutputsConfig::default();
+        let state = build_outputs_state(&service, &mut settings, &config).expect("state");
+        state.active_route_id
+    };
+    for (channels, plays) in [
+        (4, Some("rear")),
+        (2, Some("front")),
+        (2, Some("front")),
+        (1, None),
+        (4, Some("rear")),
+    ] {
+        assert_eq!(active(channels).as_deref(), plays, "{channels} channels");
+    }
 }
 
 #[test]

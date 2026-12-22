@@ -102,6 +102,21 @@ describe('outputs mock', () => {
     expect(state.activeRouteId).toBe(created?.id)
   })
 
+  it('brings an output back with its last used route', async () => {
+    const comeBack = async () => {
+      await selectOutput('out-builtin')
+      return (await selectOutput('out-main')).activeRouteId
+    }
+    expect(await comeBack()).toBe('route-main')
+    await setActiveRoute('route-cue')
+    expect(await comeBack()).toBe('route-cue')
+    await switchAb()
+    expect(await comeBack()).toBe('route-main')
+    await setActiveRoute('route-cue')
+    expect((await deleteRoute('route-cue')).activeRouteId).toBe('route-main')
+    expect(await comeBack()).toBe('route-main')
+  })
+
   it('changes the sample rate on macOS only', async () => {
     const state = await changeSampleRate('out-main', 96_000)
     expect(state.devices.find((device) => device.id === 'out-main')?.sampleRate).toBe(96_000)

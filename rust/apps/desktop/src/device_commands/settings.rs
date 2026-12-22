@@ -51,6 +51,9 @@ pub(super) struct DeviceSettings {
     pub(super) routes: Vec<StoredRoute>,
     pub(super) groups: Vec<StoredGroup>,
     pub(super) active_route_id: Option<String>,
+    /// The route each output was used with last, by device uid. An output comes
+    /// back with it, also when its channels were gone for a while.
+    pub(super) last_routes: BTreeMap<String, String>,
     pub(super) ab_pair: Vec<String>,
     /// Software volume `0.0..=1.0` for outputs without hardware volume.
     #[serde(default = "unity_level")]
@@ -81,6 +84,7 @@ impl Default for DeviceSettings {
             routes: Vec::new(),
             groups: Vec::new(),
             active_route_id: None,
+            last_routes: BTreeMap::new(),
             ab_pair: Vec::new(),
             software_volume: unity_level(),
             launch_at_login_applied: None,

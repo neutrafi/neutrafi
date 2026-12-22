@@ -31,7 +31,7 @@ function routeAvailable(state: OutputsState, route: OutputRoute): boolean {
   return Boolean(device?.connected)
 }
 
-export function requireAvailable(state: OutputsState, route: OutputRoute): void {
+function requireAvailable(state: OutputsState, route: OutputRoute): void {
   if (routeAvailable(state, route)) return
   const device = state.devices.find((entry) => entry.id === route.deviceId)
   const why = device?.connected
@@ -57,8 +57,27 @@ export class OutputsApiError extends Error {
   }
 }
 
+/** The route each output was used with last, by device id. */
+export const lastRoutes = new Map<string, string>()
+
+/** The route an output comes back with: its last one, or else the first it can play. */
+function routeOfOutput(state: OutputsState, deviceId: string): OutputRoute | undefined {
+  const usable = state.routes.filter(
+    (route) => route.deviceId === deviceId && routeAvailable(state, route),
+  )
+  return usable.find((route) => route.id === lastRoutes.get(deviceId)) ?? usable[0]
+}
+
+/** The user takes this route, which is the last one of its output from now on. */
+export function takeRoute(state: OutputsState, route: OutputRoute): void {
+  requireAvailable(state, route)
+  state.activeRouteId = route.id
+  lastRoutes.set(route.deviceId, route.id)
+  playDevice(state, route.deviceId)
+}
+
 /** Sound plays on this device from now on, and on no group. */
-export function playDevice(state: OutputsState, id: string): void {
+function playDevice(state: OutputsState, id: string): void {
   state.activeOutputId = id
   for (const group of state.groups) group.playing = false
   playOn(id)
@@ -72,7 +91,7 @@ export async function selectOutput(id: string): Promise<OutputsState> {
   }
   playDevice(state, id)
 
-  let route = state.routes.find((entry) => entry.deviceId === id && !entry.unavailable)
+  let route = routeOfOutput(state, id)
   if (!route) {
     route = {
       id: newId('route'),
@@ -137,10 +156,7 @@ export async function changeSampleRate(deviceId: string, rate: number): Promise<
 
 export async function setActiveRoute(id: string): Promise<OutputsState> {
   const state = ensureStore()
-  const route = findRoute(state, id)
-  requireAvailable(state, route)
-  state.activeRouteId = id
-  playDevice(state, route.deviceId)
+  takeRoute(state, findRoute(state, id))
   return clone(state)
 }
 
@@ -211,10 +227,7 @@ export async function deleteRoute(id: string): Promise<OutputsState> {
   state.abPair = state.abPair.filter((entry) => entry !== id)
   if (state.activeRouteId === id) {
     // The sound stays on its device: the next route of it, or none for channels 1-2.
-    const next = state.routes.find(
-      (entry) => entry.deviceId === state.activeOutputId && routeAvailable(state, entry),
-    )
-    state.activeRouteId = next?.id ?? null
+    state.activeRouteId = routeOfOutput(state, state.activeOutputId ?? '')?.id ?? null
   }
   for (const group of state.groups) {
     group.destinations = group.destinations.filter((entry) => entry.routeId !== id)

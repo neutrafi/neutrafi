@@ -3,7 +3,7 @@ import { resolvePlatform } from '../platform'
 import type { OutputsScenario, OutputsState } from '../outputsApi'
 import type { VolumeChange } from '../volumeApi'
 import { mockState } from './mockState'
-import { OutputsApiError, outputDevice } from './outputsRoutes'
+import { lastRoutes, OutputsApiError, outputDevice } from './outputsRoutes'
 import { seed } from './outputs'
 import { playOn } from './sounds'
 
@@ -36,6 +36,7 @@ export function resetOutputsMock(
   scenario: OutputsScenario = outputsScenario(),
 ): void {
   store = seed(platform, scenario)
+  lastRoutes.clear()
   if (store.activeOutputId) playOn(store.activeOutputId)
   storeScenario = scenario
   firstLoadFailed = false

@@ -28,7 +28,7 @@ pub(super) fn select_output_in_change(
     service.backend().set_default_output(&device.uid)?;
     seed_route_for_device(settings, &device);
     settings.active_route_id =
-        default_route_for(&settings.routes, &devices, &device.uid).map(|route| route.id.clone());
+        route_of_output(settings, &devices, &device.uid).map(|route| route.id.clone());
     Ok(())
 }
 

@@ -25,17 +25,7 @@ pub(super) fn build_outputs_state(
 
     seed_routes(settings, &devices);
 
-    if settings
-        .active_route_id
-        .as_deref()
-        .and_then(|id| route_with_id(&settings.routes, id))
-        .is_none_or(|route| route_unavailable(route, &devices))
-    {
-        settings.active_route_id = default_output
-            .as_deref()
-            .and_then(|uid| default_route_for(&settings.routes, &devices, uid))
-            .map(|route| route.id.clone());
-    }
+    settle_route_in_use(settings, &devices, default_output.as_deref());
 
     let ui_devices = devices
         .iter()
@@ -177,6 +167,7 @@ pub(super) fn build_outputs_state(
         return_when_reappears: outputs_config.return_when_reappears,
         survey_active: false,
         capabilities,
+        routes_in_use: routes_in_use::of(settings, &devices),
     })
 }
 
@@ -230,12 +221,12 @@ where
     let state = build_outputs_state(service(), &mut settings, &outputs_config)?;
     settings.save(&path)?;
     drop(_guard);
-    if let Some(notice) = routes_in_use::lost_channels(route_before.as_deref(), &state) {
+    if let Some(notice) = routes_in_use::lost_channels(route_before.as_deref(), &settings, &state) {
         let _ = app.emit(crate::output_fallback::OUTPUT_NOTICE_EVENT, notice);
     }
     crate::correction_commands::use_routes(
         app,
-        routes_in_use::of(&state),
+        state.routes_in_use.clone(),
         state.active_output_id.as_deref(),
     );
     crate::correction_commands::load_output_in_use(app, state.active_output_id.clone());

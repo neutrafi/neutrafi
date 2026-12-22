@@ -1,14 +1,7 @@
 import { groupsNote, supportsGroups } from '../platform'
 import type { OutputsState } from '../outputsApi'
 import { clone, ensureStore } from './outputsState'
-import {
-  OutputsApiError,
-  findRoute,
-  newId,
-  outputDevice,
-  playDevice,
-  requireAvailable,
-} from './outputsRoutes'
+import { OutputsApiError, findRoute, newId, outputDevice, takeRoute } from './outputsRoutes'
 import { playOn } from './sounds'
 
 export async function setAbPair(ids: string[]): Promise<OutputsState> {
@@ -32,10 +25,7 @@ export async function switchAb(): Promise<OutputsState> {
   }
   const [a, b] = state.abPair
   const targetId = state.activeRouteId === a ? b : a
-  const target = findRoute(state, targetId)
-  requireAvailable(state, target)
-  state.activeRouteId = targetId
-  playDevice(state, target.deviceId)
+  takeRoute(state, findRoute(state, targetId))
   return clone(state)
 }
 

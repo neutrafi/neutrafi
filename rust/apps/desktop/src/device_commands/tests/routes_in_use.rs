@@ -11,7 +11,7 @@ fn state(settings: &mut DeviceSettings, devices: Vec<AudioDevice>) -> OutputsSta
 }
 
 fn of(settings: &mut DeviceSettings, devices: Vec<AudioDevice>) -> BTreeMap<String, Route> {
-    super::super::routes_in_use::of(&state(settings, devices))
+    state(settings, devices).routes_in_use
 }
 
 #[test]
@@ -53,23 +53,34 @@ fn every_output_has_the_route_it_plays_with() {
             route("a-rear", "dev-a", 3, 4),
             route("b-rear", "dev-b", 3, 4),
             route("b-front", "dev-b", 1, 2),
-            route("gone-rear", "dev-gone", 5, 6),
             route("gone-front", "dev-gone", 1, 2),
+            route("gone-rear", "dev-gone", 5, 6),
+            route("c-front", "dev-c", 1, 2),
+            route("c-rear", "dev-c", 3, 4),
         ],
         active_route_id: Some("a-rear".to_string()),
+        last_routes: [
+            ("dev-a", "a-rear"),
+            ("dev-gone", "gone-rear"),
+            ("dev-c", "c-rear"),
+        ]
+        .map(|(uid, id)| (uid.to_string(), id.to_string()))
+        .into(),
         ..DeviceSettings::default()
     };
     let channels = |routes: BTreeMap<String, Route>| {
-        ["dev-a", "dev-b", "dev-gone"].map(|uid| routes[uid].channels)
+        ["dev-a", "dev-b", "dev-gone", "dev-c"].map(|uid| routes[uid].channels)
     };
     let mut in_use = interface("dev-a", 4);
     in_use.is_default_output = true;
+    let devices = vec![in_use, interface("dev-b", 2), interface("dev-c", 4)];
     assert_eq!(
-        channels(of(&mut settings, vec![in_use, interface("dev-b", 2)])),
+        channels(of(&mut settings, devices)),
         [
             [2, 3], // the active one
             [0, 1], // the first one this device can play
-            [4, 5], // the first one, for the return of the device
+            [4, 5], // the last one, for the return of the device
+            [2, 3], // the last one, for an app that plays there on Windows
         ]
     );
 }
@@ -83,12 +94,14 @@ fn the_user_hears_of_it_once_when_the_channels_of_the_route_in_use_are_gone() {
             device
         });
         let before = settings.active_route_id.clone();
+        follow_output_in_use(settings, in_use);
         let state = state(settings, devices.into());
-        super::super::routes_in_use::lost_channels(before.as_deref(), &state)
+        super::super::routes_in_use::lost_channels(before.as_deref(), settings, &state)
     };
     let settings = |routes: &[StoredRoute]| DeviceSettings {
         routes: routes.to_vec(),
         active_route_id: Some("Rear".to_string()),
+        last_routes: BTreeMap::from([("DAC".to_string(), "Rear".to_string())]),
         ..DeviceSettings::default()
     };
     let (front, rear) = (route("Front", "DAC", 1, 2), route("Rear", "DAC", 3, 4));
@@ -100,8 +113,12 @@ fn the_user_hears_of_it_once_when_the_channels_of_the_route_in_use_are_gone() {
         Some("DAC has 2 channels now, so Rear cannot play. Now playing through Front.")
     );
     assert_eq!(notice(&mut both, "DAC", 2), None, "said once");
+    assert_eq!(notice(&mut both, "Headphones", 2), None);
+    assert!(notice(&mut both, "DAC", 2).is_some(), "it comes back so");
+    assert_eq!(notice(&mut both, "DAC", 4), None, "and is itself again");
 
     let mut only = settings(&[rear]);
+    assert_eq!(notice(&mut only, "DAC", 4), None, "all channels are there");
     assert_eq!(
         notice(&mut only.clone(), "Headphones", 2),
         None,
