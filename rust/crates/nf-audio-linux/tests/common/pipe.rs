@@ -49,45 +49,25 @@ pub fn start() -> Option<Pipe> {
     write_configs(&config);
 
     let mut pipe = Pipe {
-        dir: dir.clone(),
+        dir,
         children: Vec::new(),
         wp04: wireplumber_is_04(),
         _serial: serial,
     };
-    let pipewire = Command::new("pipewire")
-        .arg("-c")
-        .arg(config.join("pipewire/neutrafi-test.conf"))
-        .envs(private_env(&runtime, &state, &config))
-        .stdin(Stdio::null())
-        .stdout(log_file(&dir, "pipewire.log"))
-        .stderr(log_file(&dir, "pipewire.err"))
-        .spawn()
-        .expect("spawn pipewire");
-    pipe.children.push(("pipewire", pipewire));
-    wait_for(Duration::from_secs(10), || {
-        runtime.join("pipewire-0").exists()
-    })
-    .expect("pipewire socket appears");
+    pipe.start_pipewire();
 
     let bus = Command::new("dbus-daemon")
         .args(["--session", "--nofork", "--nopidfile", "--address"])
         .arg(format!("unix:path={}", runtime.join("bus").display()))
         .stdin(Stdio::null())
-        .stdout(log_file(&dir, "dbus.log"))
-        .stderr(log_file(&dir, "dbus.err"))
+        .stdout(log_file(&pipe.dir, "dbus.log"))
+        .stderr(log_file(&pipe.dir, "dbus.err"))
         .spawn()
         .expect("spawn dbus-daemon");
     pipe.children.push(("dbus-daemon", bus));
     wait_for(Duration::from_secs(10), || runtime.join("bus").exists()).expect("bus socket appears");
 
-    let wireplumber = Command::new("wireplumber")
-        .envs(private_env(&runtime, &state, &config))
-        .stdin(Stdio::null())
-        .stdout(log_file(&dir, "wireplumber.log"))
-        .stderr(log_file(&dir, "wireplumber.err"))
-        .spawn()
-        .expect("spawn wireplumber");
-    pipe.children.push(("wireplumber", wireplumber));
+    pipe.start_wireplumber("wireplumber");
     Some(pipe)
 }
 
@@ -100,29 +80,56 @@ impl Pipe {
     /// Kills the private WirePlumber, as a crash would, and starts a new one on
     /// the same PipeWire. The graph loses its session manager until it is up.
     pub fn restart_wireplumber(&mut self) {
-        if let Some(index) = self
-            .children
-            .iter()
-            .position(|(name, _)| *name == "wireplumber")
-        {
+        self.kill("wireplumber");
+        if self.wp04 {
+            reset_node_ports();
+        }
+        self.start_wireplumber("wireplumber-2");
+    }
+
+    /// Kills the PipeWire daemon and the session manager, as a restart of the
+    /// user's sound server does.
+    pub fn kill_pipewire(&mut self) {
+        self.kill("pipewire");
+        self.kill("wireplumber");
+        let _ = fs::remove_file(self.dir.join("run/pipewire-0"));
+    }
+
+    /// Kills one child, as a crash would.
+    pub fn kill(&mut self, name: &str) {
+        if let Some(index) = self.children.iter().position(|(child, _)| *child == name) {
             let (_, mut child) = self.children.remove(index);
             let _ = child.kill();
             let _ = child.wait();
         }
-        if self.wp04 {
-            reset_node_ports();
-        }
-        let runtime = self.dir.join("run");
-        let state = self.dir.join("state");
-        let config = self.dir.join("config");
-        let wireplumber = Command::new("wireplumber")
-            .envs(private_env(&runtime, &state, &config))
+    }
+
+    pub fn start_pipewire(&mut self) {
+        let config = self.dir.join("config/pipewire/neutrafi-test.conf");
+        let child = self.spawn(Command::new("pipewire").arg("-c").arg(config), "pipewire");
+        self.children.push(("pipewire", child));
+        let socket = self.dir.join("run/pipewire-0");
+        wait_for(Duration::from_secs(10), || socket.exists()).expect("pipewire socket appears");
+    }
+
+    pub fn start_wireplumber(&mut self, log: &str) {
+        let child = self.spawn(&mut Command::new("wireplumber"), log);
+        self.children.push(("wireplumber", child));
+    }
+
+    fn spawn(&self, command: &mut Command, log: &str) -> Child {
+        let folder = |name: &str| self.dir.join(name);
+        command
+            .envs(private_env(
+                &folder("run"),
+                &folder("state"),
+                &folder("config"),
+            ))
             .stdin(Stdio::null())
-            .stdout(log_file(&self.dir, "wireplumber-2.log"))
-            .stderr(log_file(&self.dir, "wireplumber-2.err"))
+            .stdout(log_file(&self.dir, &format!("{log}.log")))
+            .stderr(log_file(&self.dir, &format!("{log}.err")))
             .spawn()
-            .expect("spawn the restarted wireplumber");
-        self.children.push(("wireplumber", wireplumber));
+            .unwrap_or_else(|error| panic!("spawn {log}: {error}"))
     }
 }
 

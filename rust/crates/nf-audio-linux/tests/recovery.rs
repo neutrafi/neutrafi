@@ -187,3 +187,33 @@ fn restore_after_crash_restores_default_and_live_stream_pins() {
     stop.store(true, Ordering::Relaxed);
     held.join().expect("held stream");
 }
+
+#[test]
+fn stopping_without_a_session_manager_keeps_the_previous_default_for_the_next_start() {
+    let Some(mut pipe) = pipe::start() else {
+        return;
+    };
+    wait_for_sinks();
+    client::Client::connect().set_configured(Some("fake-headphones"));
+    let session = LinuxAudioSession::start(Box::new(common::session::Gain(1.0)), options(&pipe))
+        .expect("start the session");
+    await_graph("neutrafi is the default", |snap| {
+        snap.configured().as_deref() == Some("neutrafi")
+    });
+
+    pipe.kill("wireplumber");
+    pipe::wait_for(WAIT, || !client::snapshot().default_metadata).expect("no session manager");
+    session.stop();
+    let path = common::session::restore_path(&pipe);
+    assert!(
+        path.exists(),
+        "the default could not be given back, so its name is kept"
+    );
+
+    pipe.start_wireplumber("wireplumber-2");
+    wait_for_sinks();
+    assert_eq!(restore_after_crash(&path), Ok(true));
+    await_graph("the previous default is back", |snap| {
+        snap.configured().as_deref() == Some("fake-headphones")
+    });
+}

@@ -78,6 +78,9 @@ struct State {
     info: Arc<Mutex<LiveInfo>>,
     running: Arc<AtomicBool>,
     restore_file: PathBuf,
+    /// True once the restore file holds the previous default. Only then does
+    /// the stop have a default to give back.
+    taken: bool,
     processor: Option<Box<dyn StereoProcessor>>,
     /// The configured default to put back on stop.
     previous: Option<String>,
@@ -305,6 +308,7 @@ impl State {
             info: setup.info,
             running: setup.running,
             restore_file: setup.restore_file,
+            taken: false,
             processor: Some(setup.processor),
             previous: None,
             target: None,
@@ -339,7 +343,13 @@ impl State {
             let graph = graph.borrow();
             let configured = graph.configured_name();
             let previous = if configured.as_deref() == Some(SINK_NODE_NAME) {
-                restore::read(&self.restore_file)?.and_then(|saved| saved.previous)
+                // A damaged file must not keep the engine from starting.
+                restore::read(&self.restore_file)
+                    .unwrap_or_else(|err| {
+                        tracing::warn!(%err, "could not read the previous default");
+                        None
+                    })
+                    .and_then(|saved| saved.previous)
             } else {
                 configured
             }
@@ -366,6 +376,7 @@ impl State {
                 pins: Vec::new(),
             },
         )?;
+        self.taken = true;
         self.previous = previous;
         self.rate = rate;
 
@@ -527,17 +538,8 @@ impl State {
         for id in ids {
             self.restore_stream(id);
         }
-        let previous = self
-            .previous
-            .as_deref()
-            .map(|name| self.graph.borrow().full_name(name));
-        if let Err(err) = self.defaults.write_configured(previous.as_deref()) {
-            tracing::warn!(%err, "could not restore the default output");
-        }
-        if self.moves.is_empty() {
-            if let Err(err) = restore::remove(&self.restore_file) {
-                tracing::warn!(%err, "could not remove the restore file");
-            }
+        if self.taken {
+            self.give_default_back();
         }
         self.recover_sync = None;
         let (ml, stopped) = (self.ml.clone(), self.stopped.clone());
@@ -556,6 +558,24 @@ impl State {
                 );
             }
             Err(_) => self.stopped.set(true),
+        }
+    }
+
+    /// Restores the default the user had. The restore file goes away only once
+    /// nothing is left to restore; otherwise the next start needs it.
+    fn give_default_back(&self) {
+        let previous = self
+            .previous
+            .as_deref()
+            .map(|name| self.graph.borrow().full_name(name));
+        if let Err(err) = self.defaults.write_configured(previous.as_deref()) {
+            tracing::warn!(%err, "could not restore the default output");
+            return;
+        }
+        if self.moves.is_empty() {
+            if let Err(err) = restore::remove(&self.restore_file) {
+                tracing::warn!(%err, "could not remove the restore file");
+            }
         }
     }
 

@@ -74,6 +74,54 @@ fn a_failed_start_clears_the_active_slot_for_the_next_session() {
 }
 
 #[test]
+fn a_start_that_fails_before_the_takeover_keeps_the_default_and_the_restore_file() {
+    let Some(pipe) = pipe::start() else { return };
+    wait_for_sinks();
+    Client::connect().set_configured(Some("fake-headphones"));
+    let path = restore_path(&pipe);
+    fs::create_dir_all(path.parent().expect("parent")).expect("dir");
+    fs::write(&path, r#"{"previous":"fake-headphones"}"#).expect("write restore file");
+    // The temp file cannot be written, so the start stops before it changes
+    // the default output.
+    fs::create_dir_all(format!("{}.tmp", path.display())).expect("block the temp file");
+
+    let started = LinuxAudioSession::start(
+        Box::new(Unity),
+        SessionOptions {
+            restore_file: path.clone(),
+            ..Default::default()
+        },
+    );
+    assert!(started.is_err(), "the restore file cannot be written");
+    assert_eq!(
+        client::snapshot().configured().as_deref(),
+        Some("fake-headphones"),
+        "the user's own default output stays"
+    );
+    assert!(path.exists(), "the file from the crash is still needed");
+}
+
+#[test]
+fn a_damaged_restore_file_does_not_block_the_start() {
+    let Some(pipe) = pipe::start() else { return };
+    wait_for_sinks();
+    // A crash left Neutrafi as the default and the file is cut short.
+    Client::connect().set_configured(Some("neutrafi"));
+    let path = restore_path(&pipe);
+    fs::create_dir_all(path.parent().expect("parent")).expect("dir");
+    fs::write(&path, r#"{"previous":"fake-he"#).expect("write restore file");
+
+    let session = start_session(&pipe, 1.0);
+    assert_eq!(session.info().target, "fake-speakers");
+    session.stop();
+    assert_ne!(
+        client::snapshot().configured().as_deref(),
+        Some("neutrafi"),
+        "stop does not leave Neutrafi as the default"
+    );
+}
+
+#[test]
 fn restore_after_crash_clears_an_unset_default_and_skips_stale_pins() {
     let Some(pipe) = pipe::start() else { return };
     wait_for_sinks();
