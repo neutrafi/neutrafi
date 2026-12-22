@@ -116,7 +116,7 @@ export function RemoteDevices() {
             </h2>
             <p className="mt-1 text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
               Off by default. When on, your phone can control this computer and act as a measurement
-              microphone over your home network. No account, no cloud, and no audio is sent to the
+              microphone over a direct connection. No account, no cloud, and no audio is sent to the
               phone.
             </p>
           </div>

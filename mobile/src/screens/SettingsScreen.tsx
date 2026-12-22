@@ -213,7 +213,7 @@ export function SettingsScreen() {
         <Eyebrow>Protocol</Eyebrow>
         <SectionTitle>Local protocol v{PROTOCOL_VERSION}</SectionTitle>
         <Body muted style={{ fontSize: 13, lineHeight: 19 }}>
-          Versioned and documented. Local-network only: no cloud relay, no account, no telemetry.
+          Versioned and documented. Direct connection: no cloud relay, no account, no telemetry.
           Pairing tokens are stored on this phone and sent only to your desktop.
         </Body>
         <LinkRow label="Read the protocol" onPress={() => setProtocolOpen(true)} />

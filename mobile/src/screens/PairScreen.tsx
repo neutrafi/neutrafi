@@ -239,7 +239,7 @@ export function PairScreen() {
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                   <Dot color={theme.signal.live} />
                   <Text style={{ color: theme.color.ink, fontSize: 14, fontWeight: '600' }}>
-                    Local network only
+                    Direct connection
                   </Text>
                 </View>
                 <Body muted style={{ fontSize: 13, lineHeight: 19 }}>
@@ -309,7 +309,7 @@ export function PairScreen() {
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                   <Dot color={theme.signal.live} />
                   <Text style={{ color: theme.color.ink, fontSize: 14, fontWeight: '600' }}>
-                    Same Wi-Fi only
+                    Direct connection
                   </Text>
                 </View>
                 <Body muted style={{ fontSize: 13, lineHeight: 19 }}>

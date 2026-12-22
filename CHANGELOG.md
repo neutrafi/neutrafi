@@ -42,7 +42,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - On macOS, Bit-perfect when Neutrafi is off (in the signal path card, or `bit_perfect_when_off` under `[outputs]`) takes the app out of the audio path while Neutrafi is switched off. The status reads Direct to device and app controls pause. On an output without hardware volume, the volume keys change nothing and say why.
 - Online headphone search in the EQ import sheet, off by default. The switch in Settings › Privacy stays disabled until a source gives written permission to share its measurements.
 - The phone lists desktops found on the network when pairing, and finds a paired desktop that changed address by its certificate pin.
-- The phone reaches the desktop over Tailscale. Enter the computer's Tailscale address by hand when you pair; the code, the certificate pin and encryption are the same as on the local network.
+- The phone reaches the desktop over Tailscale. Enter the computer's Tailscale address by hand when you pair; the code, the certificate pin and encryption are the same as on the local network. The phone and the pairing sheet say Direct connection instead of Local network only.
 - The guide covers first launch, Apps, Settings and the hardware check, and Privacy lists the permissions each platform asks for.
 - On macOS, first launch, Home and Settings explain the permission for the volume keys under the name your macOS version uses, list the steps, and ask for it with one Allow button. Neutrafi no longer asks at launch.
 - The first Close, including the red window button on macOS, explains once that Neutrafi keeps running in the tray (the menu bar on macOS) and where to quit it.

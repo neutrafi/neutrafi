@@ -352,7 +352,7 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
                   className="mt-0.5 h-4 w-4 shrink-0 text-[var(--nf-color-text-secondary)]"
                   aria-hidden="true"
                 />
-                Local network only. Nothing is uploaded.
+                Direct connection. Nothing is uploaded.
               </p>
             </div>
           </section>

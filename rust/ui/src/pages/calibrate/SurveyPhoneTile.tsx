@@ -43,7 +43,7 @@ export function SurveyPhoneTile({
             <p className="text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
               {phoneSessionError ??
                 (state.phone === 'paired'
-                  ? 'The phone is the measurement microphone. Local network only.'
+                  ? 'The phone is the measurement microphone. Direct connection.'
                   : state.phone === 'failed'
                     ? 'Measured spots are saved. Open Neutrafi Remote on the phone to rejoin; measuring continues when it is back.'
                     : 'A paired phone joins from Neutrafi Remote. A new phone needs the code.')}

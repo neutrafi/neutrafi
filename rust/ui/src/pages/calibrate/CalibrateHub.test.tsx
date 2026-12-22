@@ -76,7 +76,7 @@ describe('Calibrate start', () => {
     expect(card).toHaveTextContent(
       'A USB or interface mic works on its own. With your phone you can also follow each step from your seat.',
     )
-    expect(card).toHaveTextContent('Local network only. Nothing is uploaded.')
+    expect(card).toHaveTextContent('Direct connection. Nothing is uploaded.')
 
     // The code shows in the card, not in a sheet, once the person asks for it.
     expect(screen.queryByTestId('phone-pairing-inline')).not.toBeInTheDocument()

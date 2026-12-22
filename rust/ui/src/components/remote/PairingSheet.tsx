@@ -382,8 +382,8 @@ export function PairingSheet({
               className="mt-1 text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]"
             >
               {surveyMode
-                ? 'The phone records every sweep this computer plays. Positions and recordings stay on your local network. A phone paired before joins from its Calibrate tab without a code.'
-                : 'Turns Remote on if needed, then shows a one-use code. Same Wi-Fi only; there is no cloud relay or account.'}
+                ? 'The phone records every sweep this computer plays. Positions and recordings go only to this computer. A phone paired before joins from its Calibrate tab without a code.'
+                : 'Turns Remote on if needed, then shows a one-use code. The connection is direct; there is no cloud relay or account.'}
             </p>
           </div>
           <button
@@ -467,7 +467,7 @@ export function PairingSheet({
                 aria-hidden="true"
               />
               <div className="min-w-0">
-                <p className="text-[11px] font-semibold">Local network only</p>
+                <p className="text-[11px] font-semibold">Direct connection</p>
                 <p className="text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
                   No cloud, account or telemetry. Raw phone audio is not kept after the point is
                   deconvolved.

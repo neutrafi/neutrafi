@@ -469,7 +469,7 @@ export function HomeScreen() {
       >
         <Dot color={theme.signal.live} size={6} />
         <Text style={{ color: theme.color.inkTertiary, fontSize: 12 }}>
-          Local network only · no cloud · no account
+          Direct connection · no cloud · no account
         </Text>
       </View>
 
