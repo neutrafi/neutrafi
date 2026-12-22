@@ -36,6 +36,54 @@ impl GuiContextInner for DummyGui {
     fn request_restart(&self) {}
 }
 
+/// One edit the editor sent to the host.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum HostEdit {
+    Begin,
+    Set(f32),
+    End,
+}
+
+/// Records what the editor sends to the host. It does not change any value.
+#[derive(Clone, Default)]
+pub(super) struct RecordingGui(Arc<Mutex<Vec<HostEdit>>>);
+
+impl RecordingGui {
+    pub(super) fn edits(&self) -> Vec<HostEdit> {
+        self.0.lock().expect("edits").clone()
+    }
+
+    fn push(&self, edit: HostEdit) {
+        self.0.lock().expect("edits").push(edit);
+    }
+}
+
+impl GuiContextInner for RecordingGui {
+    fn plugin_api(&self) -> PluginApi {
+        PluginApi::Clap
+    }
+
+    unsafe fn raw_begin_set_parameter(&self, _param: ParamPtr) {
+        self.push(HostEdit::Begin);
+    }
+
+    unsafe fn raw_set_parameter_normalized(&self, _param: ParamPtr, normalized: f32) {
+        self.push(HostEdit::Set(normalized));
+    }
+
+    unsafe fn raw_end_set_parameter(&self, _param: ParamPtr) {
+        self.push(HostEdit::End);
+    }
+
+    fn get_state(&self) -> PluginState {
+        DummyGui.get_state()
+    }
+
+    fn set_state(&self, _state: PluginState) {}
+
+    fn request_restart(&self) {}
+}
+
 pub(super) fn test_state() -> (EditorState, ProfileCommandReceiver) {
     let params = Arc::new(PluginParams::default());
     let appearance = params.appearance();

@@ -32,6 +32,18 @@ impl Pointer {
             })
             .drop_without_applying_deltas();
     }
+
+    /// Press at `from`, move to `to` over ten frames, and let go.
+    fn drag(&mut self, from: Pos2, to: Pos2, mut draw: impl FnMut(&mut egui::Ui)) {
+        self.frame(vec![egui::Event::PointerMoved(from)], &mut draw);
+        self.frame(vec![button(from, true)], &mut draw);
+        for step in 1..=10 {
+            let position = from + (to - from) * (step as f32 / 10.0);
+            self.frame(vec![egui::Event::PointerMoved(position)], &mut draw);
+        }
+        self.frame(vec![button(to, false)], &mut draw);
+        self.frame(Vec::new(), &mut draw);
+    }
 }
 
 fn button(pos: Pos2, pressed: bool) -> egui::Event {
@@ -41,6 +53,46 @@ fn button(pos: Pos2, pressed: bool) -> egui::Event {
         pressed,
         modifiers: egui::Modifiers::NONE,
     }
+}
+
+fn assert_one_gesture(edits: &[HostEdit], what: &str) {
+    let begins = edits.iter().filter(|e| **e == HostEdit::Begin).count();
+    let ends = edits.iter().filter(|e| **e == HostEdit::End).count();
+    assert_eq!((begins, ends), (1, 1), "{what}: {edits:?}");
+    assert_eq!(edits.first(), Some(&HostEdit::Begin), "{what}");
+    assert_eq!(edits.last(), Some(&HostEdit::End), "{what}");
+    assert!(edits.len() > 4, "{what} moved the value: {edits:?}");
+}
+
+#[test]
+fn dragging_a_slider_is_one_host_gesture() {
+    let (state, _commands) = test_state();
+    let host = RecordingGui::default();
+    let setter = ParamSetter::new(&host);
+    // Label, then the rail: 42 pt label, 6 pt gap.
+    Pointer::new().drag(Pos2::new(60.0, 10.0), Pos2::new(140.0, 10.0), |ui| {
+        param_slider(
+            ui,
+            &setter,
+            &state.params.dry_wet,
+            "Strength",
+            0.0..=100.0,
+            " %",
+        );
+    });
+    assert_one_gesture(&host.edits(), "slider");
+}
+
+#[test]
+fn dragging_the_output_knob_is_one_host_gesture() {
+    let (state, _commands) = test_state();
+    let theme = Theme::resolve(state.appearance);
+    let host = RecordingGui::default();
+    let setter = ParamSetter::new(&host);
+    Pointer::new().drag(Pos2::new(20.0, 20.0), Pos2::new(20.0, 90.0), |ui| {
+        output_knob(ui, &state, &setter, &theme, false);
+    });
+    assert_one_gesture(&host.edits(), "knob");
 }
 
 #[test]

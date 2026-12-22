@@ -49,6 +49,29 @@ pub(super) fn latency_label(mode: LatencyMode) -> &'static str {
     }
 }
 
+/// Send `value` to the host if `response` changed it. A whole drag is one
+/// gesture, so that the host writes one automation pass and one undo step;
+/// typed values and key presses are a gesture each.
+pub(super) fn host_edit(
+    setter: &ParamSetter,
+    param: &FloatParam,
+    response: &Response,
+    value: f32,
+) -> bool {
+    let changed = response.changed() && (value - param.value()).abs() > 0.0001;
+    let in_drag = response.dragged() || response.drag_stopped();
+    if response.drag_started() || (changed && !in_drag) {
+        setter.begin_set_parameter(param);
+    }
+    if changed {
+        setter.set_parameter(param, value);
+    }
+    if response.drag_stopped() || (changed && !in_drag) {
+        setter.end_set_parameter(param);
+    }
+    changed
+}
+
 pub(super) const SLIDER_LABEL_WIDTH: f32 = 42.0;
 pub(super) const SLIDER_VALUE_WIDTH: f32 = 70.0;
 
@@ -81,9 +104,8 @@ pub(super) fn param_slider(
     range: std::ops::RangeInclusive<f32>,
     suffix: &str,
 ) -> bool {
-    let value = param.value();
-    let mut edited = value;
-    let mut touched = false;
+    let mut edited = param.value();
+    let mut changed = false;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
         let name = ui
@@ -99,13 +121,13 @@ pub(super) fn param_slider(
         // Leave room for the value, so the row stays inside its column.
         ui.spacing_mut().slider_width =
             (ui.available_width() - SLIDER_VALUE_WIDTH).clamp(40.0, 140.0);
-        touched |= slider(
+        let rail = slider(
             ui,
             egui::Slider::new(&mut edited, range.clone()).show_value(false),
         )
-        .labelled_by(name.id)
-        .changed();
-        touched |= ui
+        .labelled_by(name.id);
+        changed |= host_edit(setter, param, &rail, edited);
+        let number = ui
             .add(
                 egui::DragValue::new(&mut edited)
                     .range(range)
@@ -113,15 +135,9 @@ pub(super) fn param_slider(
                     .fixed_decimals(1)
                     .suffix(suffix),
             )
-            .labelled_by(name.id)
-            .changed();
+            .labelled_by(name.id);
+        changed |= host_edit(setter, param, &number, edited);
     });
-    let changed = touched && (edited - value).abs() > 0.0001;
-    if changed {
-        setter.begin_set_parameter(param);
-        setter.set_parameter(param, edited);
-        setter.end_set_parameter(param);
-    }
     changed
 }
 

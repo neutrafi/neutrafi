@@ -286,20 +286,14 @@ pub(super) fn draw_output_column(
         output_knob(ui, state, setter, theme, compact);
         ui.vertical(|ui| {
             let mut trim = state.params.output_trim_db.value();
-            if ui
-                .add(
-                    egui::DragValue::new(&mut trim)
-                        .range(-24.0..=12.0)
-                        .speed(0.1)
-                        .fixed_decimals(1)
-                        .suffix(" dB"),
-                )
-                .changed()
-            {
-                setter.begin_set_parameter(&state.params.output_trim_db);
-                setter.set_parameter(&state.params.output_trim_db, trim);
-                setter.end_set_parameter(&state.params.output_trim_db);
-            }
+            let number = ui.add(
+                egui::DragValue::new(&mut trim)
+                    .range(-24.0..=12.0)
+                    .speed(0.1)
+                    .fixed_decimals(1)
+                    .suffix(" dB"),
+            );
+            host_edit(setter, &state.params.output_trim_db, &number, trim);
             draw_meter(ui, state, theme, if compact { 18.0 } else { 22.0 });
         });
     });
@@ -310,20 +304,14 @@ pub(super) fn draw_output_column(
     });
     ui.horizontal(|ui| {
         let mut preamp = state.params.preamp_db.value();
-        if ui
-            .add(
-                egui::DragValue::new(&mut preamp)
-                    .range(-24.0..=12.0)
-                    .speed(0.1)
-                    .fixed_decimals(1)
-                    .suffix(" dB"),
-            )
-            .changed()
-        {
-            setter.begin_set_parameter(&state.params.preamp_db);
-            setter.set_parameter(&state.params.preamp_db, preamp);
-            setter.end_set_parameter(&state.params.preamp_db);
-        }
+        let number = ui.add(
+            egui::DragValue::new(&mut preamp)
+                .range(-24.0..=12.0)
+                .speed(0.1)
+                .fixed_decimals(1)
+                .suffix(" dB"),
+        );
+        host_edit(setter, &state.params.preamp_db, &number, preamp);
         let auto = ui
             .add(
                 egui::Button::new(RichText::new("Auto").size(9.0))
@@ -446,12 +434,12 @@ pub(super) fn output_knob(
     setter: &ParamSetter,
     theme: &Theme,
     compact: bool,
-) -> bool {
+) {
     let size = if compact { 46.0 } else { 54.0 };
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click_and_drag());
+    let (rect, mut response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click_and_drag());
     let value = state.params.output_trim_db.value();
     response.widget_info(|| egui::WidgetInfo::slider(true, f64::from(value), "Output trim"));
-    let mut changed = false;
+    let mut next = value;
     if response.has_focus() {
         // Arrow keys step the trim while the knob has keyboard focus.
         let direction = ui.input(|input| {
@@ -465,30 +453,19 @@ pub(super) fn output_knob(
                 _ => 0.0,
             }
         });
-        if direction != 0.0 {
-            let next = keyed_trim(value, direction);
-            setter.begin_set_parameter(&state.params.output_trim_db);
-            setter.set_parameter(&state.params.output_trim_db, next);
-            setter.end_set_parameter(&state.params.output_trim_db);
-            changed = true;
-        }
+        next = keyed_trim(value, direction);
     }
     if response.dragged() {
         let delta = ui.input(|input| input.pointer.delta().y);
-        if delta.abs() > 0.0 {
-            let next = (value - delta * 0.2).clamp(-24.0, 12.0);
-            setter.begin_set_parameter(&state.params.output_trim_db);
-            setter.set_parameter(&state.params.output_trim_db, next);
-            setter.end_set_parameter(&state.params.output_trim_db);
-            changed = true;
-        }
+        next = (value - delta * 0.2).clamp(-24.0, 12.0);
     }
     if response.double_clicked() {
-        setter.begin_set_parameter(&state.params.output_trim_db);
-        setter.set_parameter(&state.params.output_trim_db, 0.0);
-        setter.end_set_parameter(&state.params.output_trim_db);
-        changed = true;
+        next = 0.0;
     }
+    if next != value {
+        response.mark_changed();
+    }
+    host_edit(setter, &state.params.output_trim_db, &response, next);
 
     let painter = ui.painter();
     let center = rect.center();
@@ -510,5 +487,4 @@ pub(super) fn output_knob(
             Stroke::new(2.0_f32, theme.accent_focus),
         ));
     }
-    changed
 }
