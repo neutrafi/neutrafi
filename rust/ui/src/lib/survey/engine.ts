@@ -242,7 +242,7 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
       ? (state.draft.points.find((candidate) => candidate.id === pointId) ?? null)
       : suggestedPoint(state)
     if (!point) return Promise.resolve()
-    // A vanished mic pauses measuring until its replacement and the file of that are known.
+    // A vanished mic pauses measuring until its replacement, file and level are known.
     if (replacedDeviceHold(state)) return Promise.resolve()
     if (!providers?.capture) {
       return run('capture')

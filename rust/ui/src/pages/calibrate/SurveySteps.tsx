@@ -13,6 +13,7 @@ import {
 import { LEVEL_TONE } from '@/components/calibrate/LevelMeter'
 import { STRENGTH_PRESETS } from '@/lib/strength'
 import { roomPresetName } from '@/lib/roomTargets'
+import { micKey } from '@/lib/survey/surveyMic'
 import { SetupStep } from './steps/SetupStep'
 import { MicStep } from './steps/MicStep'
 import { LevelStep } from './steps/LevelStep'
@@ -49,7 +50,7 @@ export function SurveyStepBody({
       // falls back to a check the person drives.
       return <SpeakersStep state={state} engine={engine} />
     case STEP_INDEX.levels:
-      return <LevelStep state={state} engine={engine} />
+      return <LevelStep key={micKey(state.draft.setup)} state={state} engine={engine} />
     case STEP_INDEX.area:
       return <AreaStep state={state} engine={engine} />
     case STEP_INDEX.measure:

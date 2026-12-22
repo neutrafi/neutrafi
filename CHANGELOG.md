@@ -94,6 +94,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- A survey runs the level check again when another microphone takes over, before it measures more spots.
 - A limited correction range adds at most 0.25 dB below its start, as it already did above its end. Before, the filters could add up to 6 dB just below the range.
 - One narrow dip no longer stops the correction from lifting the frequencies around it. The dip itself is still not filled; the filters beside it may add up to 0.25 dB there.
 - Refine asks before it adds spots on another output than the room was measured on, and names both. Before, it took the new output at once.

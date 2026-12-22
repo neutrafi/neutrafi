@@ -1,4 +1,4 @@
-import type { ImportedMicInfo, SurveyDraft, SurveySetup } from './types'
+import type { ImportedMicInfo, SurveyDraft, SurveySetup, SurveyState } from './types'
 
 /** The microphone a setup measures with: an input's uid, or `phone`. */
 export function micKey(setup: SurveySetup): string {
@@ -33,6 +33,7 @@ export function withSetup(draft: SurveyDraft, setup: SurveySetup): SurveyDraft {
     ...draft,
     setup: { ...setup, askMicFile: !(to in earlierMics) && to !== 'phone' },
     earlierMics,
+    levelMic: draft.levelMic ?? from,
     importedMic: file,
     micId: file ? 'imported' : 'native',
     points: draft.points.map((point) =>
@@ -42,6 +43,16 @@ export function withSetup(draft: SurveyDraft, setup: SurveySetup): SurveyDraft {
           { ...point, channels: {} },
     ),
   }
+}
+
+/** The level results that stay valid with `setup`: a level belongs to the mic it was read with. */
+export function keptLevel(state: SurveyState, setup: SurveySetup): Partial<SurveyState> {
+  return micKey(state.draft.setup) === micKey(setup) ? {} : { level: null, levelAccepted: false }
+}
+
+/** Whether measuring waits for the level check of a mic that replaced another. */
+export function levelCheckNeeded(draft: SurveyDraft): boolean {
+  return draft.levelMic !== undefined && draft.levelMic !== micKey(draft.setup)
 }
 
 /** Whether measuring waits for the calibration file of a mic that replaced another. */

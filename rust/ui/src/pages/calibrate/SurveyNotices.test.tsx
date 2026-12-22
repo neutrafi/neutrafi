@@ -4,7 +4,7 @@ import { useSyncExternalStore } from 'react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { loadMicByDevice, rememberMicForDevice } from '@/lib/deviceHints'
 import { addMic, loadMicLibrary, saveMicLibrary } from '@/lib/micLibrary'
-import { createDraft, type SurveyEngine } from '@/lib/survey'
+import { createDraft, STEP_INDEX, type SurveyEngine } from '@/lib/survey'
 import { SurveyNotices } from './SurveyNotices'
 
 const FILE = '20 0\n1000 0\n20000 1.5'
@@ -71,5 +71,17 @@ describe('the notice for a replaced microphone', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Continue uncalibrated' }))
     expect(screen.queryByTestId('replacement-mic-file')).toBeNull()
     expect(engine.getState().draft.setup.flatMicFor).toBe('mock-volt-2')
+  })
+
+  it('then sends the person to the level check', () => {
+    const engine = replaced()
+    expect(screen.queryByTestId('replacement-mic-level')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Continue uncalibrated' }))
+    expect(screen.getByTestId('replacement-mic-level')).toHaveTextContent(
+      'The new microphone needs its own level check. Measuring is paused until you run it.',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Check the level' }))
+    expect(engine.getState().stepIndex).toBe(STEP_INDEX.levels)
+    expect(screen.queryByTestId('replacement-mic-level')).toBeNull()
   })
 })

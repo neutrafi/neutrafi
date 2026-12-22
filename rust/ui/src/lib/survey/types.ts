@@ -231,6 +231,8 @@ export interface SurveyDraft {
   importedMic?: ImportedMicInfo | null
   /** Calibration files of the mics used before this one, by the `mic` of their spots. */
   earlierMics?: Record<string, ImportedMicInfo | null>
+  /** The mic whose level was checked; another one is checked before it measures. */
+  levelMic?: string
 }
 
 export interface CorrectionSettings {

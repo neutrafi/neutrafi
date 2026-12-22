@@ -5,7 +5,14 @@ import { measurementClient } from './measureApi'
 import { MOCK_INPUT_DEVICES } from './mock/measure'
 import { createSurveyEngine } from './roomApi'
 import { micFor } from './roomApiSurvey'
-import { capturedPoints, createDraft, type SurveyEngine } from './survey'
+import {
+  capturedPoints,
+  continueHint,
+  createDraft,
+  replacedDeviceHold,
+  STEP_INDEX,
+  type SurveyEngine,
+} from './survey'
 import { surveyReducer } from './survey/reducer'
 import { micFileNeeded } from './survey/surveyMic'
 import { doneFor } from '@/test/measureDone'
@@ -43,6 +50,15 @@ async function seatMeasured() {
   return engine
 }
 
+/** Runs the level check and returns to the spots. */
+function checkLevel(engine: SurveyEngine) {
+  engine.goToStep(STEP_INDEX.levels)
+  engine.setLevelState('good')
+  engine.next()
+  engine.next()
+  expect(engine.getState().stepIndex).toBe(STEP_INDEX.measure)
+}
+
 describe('a microphone replaced during the survey', () => {
   beforeEach(() => {
     localStorage.clear()
@@ -61,6 +77,7 @@ describe('a microphone replaced during the survey', () => {
     expect(spots(engine)).toBe(1)
 
     await engine.importMic(SECOND, 'second.txt')
+    checkLevel(engine)
     await engine.capturePoint()
     expect(spots(engine)).toBe(2)
     await engine.analyze()
@@ -75,10 +92,53 @@ describe('a microphone replaced during the survey', () => {
     expect(micFor(engine.getState().draft)).toMatchObject({ calibrationText: FIRST })
   })
 
+  it('waits for its own level check', async () => {
+    const engine = await seatMeasured()
+    engine.setInput('mock-volt-2')
+    engine.setSetup({ flatMicFor: 'mock-volt-2' })
+    await engine.capturePoint()
+    expect(spots(engine)).toBe(1)
+    expect(replacedDeviceHold(engine.getState())).toBe(
+      'Check the level of the new microphone first.',
+    )
+    // A survey closed now still asks when it is opened again.
+    const later = createSurveyEngine({ persist: false, initialDraft: engine.getState().draft })
+    later.resumeSurvey()
+    expect(replacedDeviceHold(later.getState())).not.toBeNull()
+
+    engine.goToStep(STEP_INDEX.levels)
+    expect(continueHint(engine.getState())).toBe('Get a good level before continuing.')
+    checkLevel(engine)
+    await engine.capturePoint()
+    expect(spots(engine)).toBe(2)
+    // Each later change of microphone asks again.
+    engine.setInput('mock-umik-1')
+    expect(replacedDeviceHold(engine.getState())).toBe(
+      'Check the level of the new microphone first.',
+    )
+  })
+
+  it('needs no new level check when the first mic returns before one', async () => {
+    const engine = await seatMeasured()
+    engine.setInput('mock-volt-2')
+    engine.setInput('mock-umik-1')
+    expect(replacedDeviceHold(engine.getState())).toBeNull()
+  })
+
+  it('never uses the level read with the mic before it', async () => {
+    const engine = await seatMeasured()
+    engine.goToStep(STEP_INDEX.levels)
+    engine.setLevelState('good')
+    expect(continueHint(engine.getState())).toBeNull()
+    engine.setInput('mock-volt-2')
+    expect(continueHint(engine.getState())).toBe('Get a good level before continuing.')
+  })
+
   it('can go on without a file, by choice', async () => {
     const engine = await seatMeasured()
     engine.setInput('mock-volt-2')
     engine.setSetup({ flatMicFor: 'mock-volt-2' })
+    checkLevel(engine)
     await engine.capturePoint()
     expect(spots(engine)).toBe(2)
     await engine.analyze()
@@ -121,6 +181,7 @@ describe('a microphone replaced during the survey', () => {
 
     engine.setInput('mock-volt-2')
     engine.setSetup({ flatMicFor: 'mock-volt-2' })
+    checkLevel(engine)
     vi.mocked(measurementClient.capture).mockClear()
     await engine.retryPoint(seat, 'left')
     expect(

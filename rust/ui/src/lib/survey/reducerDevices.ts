@@ -1,7 +1,7 @@
 import type { SurveyDraft, SurveyState } from './types'
 import { STEP_INDEX } from './flow'
 import { type ActionGroup, type ActionOf, REFINE_OUTPUT_CHANGED, jumpTo } from './reducerShared'
-import { withSetup } from './surveyMic'
+import { keptLevel, withSetup } from './surveyMic'
 
 /** Microphone inputs, the output device and the OS permission. */
 
@@ -89,6 +89,7 @@ function devicesLoaded(state: SurveyState, action: ActionOf<'devicesLoaded'>): S
         }
   return {
     ...state,
+    ...keptLevel(state, outputSetup),
     inputs: devices,
     devicesBusy: false,
     permissionBusy: false,

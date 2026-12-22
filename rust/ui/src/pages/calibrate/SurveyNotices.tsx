@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button'
 import type { PhoneResumeNotice } from '@/lib/phoneResume'
 import { calibrationFileFor, rememberMicForDevice } from '@/lib/deviceHints'
 import { capturedPoints, STEP_INDEX, type SurveyEngine, type SurveyState } from '@/lib/survey'
-import { micFileNeeded } from '@/lib/survey/surveyMic'
+import { levelCheckNeeded, micFileNeeded } from '@/lib/survey/surveyMic'
 import { useMicImport } from './steps/MicStep'
 
 /** Asks for the calibration file of a mic that replaced another during the survey. */
@@ -102,6 +102,25 @@ export function SurveyNotices({
       {!state.pendingInput && state.stepIndex > STEP_INDEX.setup && micFileNeeded(state.draft) && (
         <ReplacementMicNotice state={state} engine={engine} />
       )}
+      {!state.pendingInput &&
+        !state.busy &&
+        !micFileNeeded(state.draft) &&
+        levelCheckNeeded(state.draft) &&
+        (state.stepIndex === STEP_INDEX.area || state.stepIndex === STEP_INDEX.measure) && (
+          <div
+            role="alert"
+            data-tone="warning"
+            data-testid="replacement-mic-level"
+            className="nf-notice mb-4 flex flex-wrap items-center gap-2.5 px-3.5 py-2.5"
+          >
+            <p className="flex-1 text-[12px] leading-[18px]">
+              The new microphone needs its own level check. Measuring is paused until you run it.
+            </p>
+            <Button size="sm" onClick={() => engine.goToStep(STEP_INDEX.levels)}>
+              Check the level
+            </Button>
+          </div>
+        )}
       {state.pendingOutput && (
         <div
           role="alert"

@@ -2,7 +2,7 @@ import { afterTest, micGainKind, micSensitivityDb, seatSplDb } from '@/lib/level
 import { loadMicLibrary } from '@/lib/micLibrary'
 import { ROOM_MEASUREMENT_UNAVAILABLE, isLiveMeasurementAvailable } from '@/lib/measureApi'
 import type { RoomAnalysis } from '@/lib/roomApi'
-import { micFileNeeded } from './surveyMic'
+import { levelCheckNeeded, micFileNeeded } from './surveyMic'
 import { SURVEY_STEPS } from './types'
 import type {
   SurveyChannel,
@@ -63,9 +63,8 @@ export function pointChannelsComplete(state: SurveyState, point: SurveyPoint): b
 export function replacedDeviceHold(state: SurveyState): string | null {
   if (state.pendingInput) return 'Confirm the new microphone first.'
   if (state.pendingOutput) return 'Confirm the new output first.'
-  return micFileNeeded(state.draft)
-    ? 'Choose the calibration file of the new microphone first.'
-    : null
+  if (micFileNeeded(state.draft)) return 'Choose the calibration file of the new microphone first.'
+  return levelCheckNeeded(state.draft) ? 'Check the level of the new microphone first.' : null
 }
 
 /** Channel checklist for one position, in capture order. */
