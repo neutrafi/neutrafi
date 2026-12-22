@@ -128,6 +128,7 @@ export function OnboardingWizard() {
       description="Everything stays on this computer. You can change any of this later in Settings."
       onClose={skipAll}
       closeLabel="Skip setup"
+      closeOnOutsideClick={false}
       footer={footer}
       testId="onboarding-wizard"
       widthClass="max-w-[560px]"

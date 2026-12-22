@@ -14,6 +14,8 @@ interface AccessibleDialogProps {
   testId?: string
   widthClass?: string
   closeLabel?: string
+  /** Whether a click beside the dialog closes it. */
+  closeOnOutsideClick?: boolean
 }
 
 /**
@@ -31,6 +33,7 @@ export function AccessibleDialog({
   testId,
   widthClass = 'max-w-[520px]',
   closeLabel = 'Close dialog',
+  closeOnOutsideClick = true,
 }: AccessibleDialogProps) {
   const titleId = useId()
   const descriptionId = useId()
@@ -45,7 +48,7 @@ export function AccessibleDialog({
       <div
         className="absolute inset-0 bg-[var(--nf-color-surface-scrim)]"
         aria-hidden="true"
-        onClick={() => onClose()}
+        onClick={closeOnOutsideClick ? () => onClose() : undefined}
       />
       <div
         ref={dialogRef}

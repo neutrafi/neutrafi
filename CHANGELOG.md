@@ -169,6 +169,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Reporting a crash saves the report once, and on Windows the report is suggested in Documents.
 - Settings › General says why system audio did not start, and Diagnostics says which check to run first.
 - Home offers Measure until a room is measured.
+- A click beside the first-launch setup no longer ends it. Escape, Skip setup and the close button still do.
 - An iPhone no longer loses the desktop every 30 seconds.
 - Phones find the desktop on the network, also after its address changed, and Remote moves to the new address when the computer changes network.
 - Remote starts even when its certificate or its list of phones is damaged. The damaged file is kept aside.

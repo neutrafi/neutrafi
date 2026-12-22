@@ -157,6 +157,19 @@ describe('onboarding', () => {
     expect(getOnboarding().wizardDone).toBe(true)
   })
 
+  it('stays open after a click beside it, and Escape still ends it', async () => {
+    const user = userEvent.setup()
+    render(<OnboardingHost />)
+    openWizard()
+    const beside = (await screen.findByTestId('onboarding-wizard')).firstElementChild!
+    await user.click(beside)
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(getOnboarding().wizardDone).toBe(false)
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(getOnboarding().wizardDone).toBe(true)
+  })
+
   it('checklist stays hidden until the wizard was seen, shows every step, can be dismissed', async () => {
     const user = userEvent.setup()
     render(<HomeSetupChecklist />)
