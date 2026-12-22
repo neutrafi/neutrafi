@@ -57,7 +57,9 @@ export function PrivacyPanel() {
           until you delete the survey, and a survey untouched for 30 days is deleted when Neutrafi
           starts. Nothing is recorded outside a measurement.
         </Row>
-        <Row label="Appearance and setup choices">Kept by the app window on this computer.</Row>
+        <Row label="Appearance and setup choices">
+          Saved in Neutrafi&apos;s settings on this computer.
+        </Row>
         <Row label="Remote">
           Only when Remote is on, and only on your local network. The computer&apos;s name is
           visible on the local network while Remote is on, and the local-network port opens at each
