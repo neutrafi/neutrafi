@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Switch between the two Compare outputs with a shortcut (Settings › Shortcuts) or `neutrafi output switch-ab`.
 - The first spot of each microphone plays every sweep twice, and the measurement is refused when the two differ, so noise suppression or automatic gain shows in a normal survey. The step says why this spot takes longer.
 - When another microphone takes over during a survey, Neutrafi asks for its own calibration file. Each spot is corrected with the file of the microphone that measured it.
 - Apply measures your seat through the filter in use before it saves the new one, so "worse than your previous filter" compares two measurements of the same seat.
@@ -154,6 +155,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- On macOS, every way to quit asks before it ends a running survey. Logging out never waits.
+- On Linux, opening the settings file or a link no longer freezes the app on desktops without an opener service.
+- The plugin warns about two corrections only while system audio runs.
+- The header shows the sample rate audio really runs at, and none while it is stopped.
+- Shortcuts record the letter your keyboard types on Windows and Linux, and show the key names of your system.
+- Escape closes only the front dialog, and the shortcuts for tabs work on every keyboard and never behind a dialog.
+- Setup notices a permission you changed in System Settings, and its last step works with the arrow keys.
+- Tabs and Settings sections open at their top.
+- `neutrafi` commands end quietly when piped into `head`, and start the Mac app correctly through a link.
+- Reporting a crash saves the report once, and on Windows the report is suggested in Documents.
+- Settings › General says why system audio did not start, and Diagnostics says which check to run first.
+- Home offers Measure until a room is measured.
 - An iPhone no longer loses the desktop every 30 seconds.
 - Phones find the desktop on the network, also after its address changed, and Remote moves to the new address when the computer changes network.
 - Remote starts even when its certificate or its list of phones is damaged. The damaged file is kept aside.
@@ -296,7 +309,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The phone now offers the `remote_actions` capability, so it receives each measurement step from the desktop and can answer it; a rejected spot now offers Retry and Skip on both sides.
 - Forgetting a paired phone on the desktop now closes its open connection, drops its session tokens and ends any survey or microphone stream it had.
 - Forgetting a phone on either side now removes the pairing on both sides; a phone the desktop forgot clears its token and pin and returns to pairing with a plain reason.
-- Verify in the tray popover starts the room measurement, or opens verification when a room profile is saved, the same as Verify now on Home.
+- Verify in the tray popover starts the room measurement, or opens verification when a room profile is saved, the same as on Home.
 - A new room survey in the desktop app starts without a made-up microphone, output or timing test, and a draft saved with mock devices resumes without them.
 - `neutrafi status` and `neutrafi correction` report `Not running` when the switch is on without the live audio path, and on systems without an engine the Correction command still saves the choice.
 - On Linux the output list refreshes by itself after PipeWire or PulseAudio restarts: the device monitor reconnects with a 1 s to 30 s backoff and sends a change event.
