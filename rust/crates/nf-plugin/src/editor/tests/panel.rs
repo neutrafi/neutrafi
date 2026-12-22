@@ -290,3 +290,16 @@ fn an_open_editor_keeps_drawing_while_the_host_is_stopped() {
     }
     assert_eq!(delay, std::time::Duration::from_millis(250));
 }
+
+#[test]
+fn a_bypass_the_host_ended_is_no_longer_held() {
+    let (mut state, _commands) = test_state();
+    // Latched here, then switched off with the host's own bypass button.
+    state.held_bypass = true;
+    state.bypass_hold.latched = true;
+    let snapshot = snapshot_with(|_| {});
+    let texts = panel_texts(&mut state, &snapshot, 760.0, 480.0, false);
+    assert!(!texts.iter().any(|text| text == "Bypassed"), "{texts:?}");
+    assert!(!state.held_bypass);
+    assert!(!state.bypass_hold.latched);
+}

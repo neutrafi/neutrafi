@@ -344,6 +344,11 @@ pub(super) fn draw_header(
                     );
                 }
 
+                // The host's own control can end a latched bypass.
+                if state.bypass_hold.latched && !state.params.bypass.value() {
+                    state.bypass_hold.latched = false;
+                    state.held_bypass = false;
+                }
                 let held = state.held_bypass;
                 let glow = ui.painter().add(egui::Shape::Noop);
                 let hold = ui.add(

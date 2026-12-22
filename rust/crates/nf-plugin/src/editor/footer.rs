@@ -10,7 +10,7 @@ pub(super) fn draw_footer(
     systemwide_active: bool,
     theme: &Theme,
 ) {
-    let bypassed = state.held_bypass || state.params.bypass.value();
+    let bypassed = state.params.bypass.value();
     Frame::new()
         .fill(theme.base)
         .inner_margin(Margin::symmetric(4, 2))

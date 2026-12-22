@@ -171,7 +171,9 @@ fn footer_draws_the_format_line_the_status_and_the_latency() {
         .any(|text| text == "Correction active \u{00B7} local only"));
     assert!(texts.iter().any(|text| text == "0.5 ms \u{00B7} 44.1 k"));
 
-    state.held_bypass = true;
+    Arc::get_mut(&mut state.params)
+        .expect("unique params")
+        .bypass = nice_plug::prelude::BoolParam::new("Bypass", true);
     let texts = drawn_texts(760.0, 40.0, |ui| {
         draw_footer(ui, &state, &snapshot, false, &theme);
     });
