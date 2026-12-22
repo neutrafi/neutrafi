@@ -8,7 +8,9 @@ use neutrafi_desktop::live_tracking::{NoticeSink, TrackingSetup, TRACKING_EVENT}
 use neutrafi_desktop::live_tracking::{
     TrackingWorker, DEFAULT_EAR_HEIGHT_M, DEFAULT_SPEAKER_HEIGHT_M,
 };
+use nf_measure::{ClickTrainPlayer, LiveInput, LiveInputConfig, LiveInputSink};
 use serde::Deserialize;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::sync::Mutex;
 use tauri::Emitter;
@@ -34,13 +36,55 @@ pub struct WiredTrackingRequest {
 
 struct WiredSession {
     worker: TrackingWorker,
-    input: nf_measure::LiveInput,
-    /// The click train; `None` while a wired sweep plays.
-    clicks: Option<nf_measure::ClickTrainPlayer>,
-    channels: [u16; 2],
-    sample_rate: u32,
+    /// The mic stream and the click train; `None` while a wired sweep plays,
+    /// which needs the measurement engine for itself.
+    running: Option<(LiveInput, ClickTrainPlayer)>,
+    source: Source,
     /// Dropped last, after the mic stream has stopped.
     _rates: crate::measure_commands::RatesInUse,
+}
+
+/// What it takes to start the mic stream and the clicks, also after a sweep.
+#[derive(Clone)]
+struct Source {
+    mic: LiveInputConfig,
+    channels: [u16; 2],
+    /// Index the tracker gives the next sample, across all mic streams.
+    next_sample: Arc<AtomicU64>,
+}
+
+impl Source {
+    fn start(
+        &self,
+        app: &AppHandle,
+        chunks: impl FnMut(u64, Vec<f32>) + Send + 'static,
+    ) -> Result<(LiveInput, ClickTrainPlayer), RemoteError> {
+        let sink = numbered(Arc::clone(&self.next_sample), self.mic.sample_rate, chunks);
+        let input = nf_measure::start_live_input(&self.mic, None, sink)
+            .map_err(|error| RemoteError::new("remote.tracking.input", error.to_string()))?;
+        // On failure `input` drops here, which stops the stream.
+        let clicks =
+            crate::remote_commands::start_clicks(app, self.channels, self.mic.sample_rate)?;
+        Ok((input, clicks))
+    }
+}
+
+/// Number the samples of a mic stream on after those of the one before it,
+/// one second later, as the tracker reads one stream.
+fn numbered(
+    next: Arc<AtomicU64>,
+    sample_rate: u32,
+    mut chunks: impl FnMut(u64, Vec<f32>) + Send + 'static,
+) -> LiveInputSink {
+    let offset = match next.load(Ordering::Acquire) {
+        0 => 0,
+        heard => heard + u64::from(sample_rate),
+    };
+    Box::new(move |first, samples| {
+        let first = offset + first;
+        next.store(first + samples.len() as u64, Ordering::Release);
+        chunks(first, samples);
+    })
 }
 
 /// The running wired session, if any. Managed as Tauri state.
@@ -62,13 +106,18 @@ fn take_session(app: &AppHandle) -> Option<WiredSession> {
 }
 
 fn end_session(session: WiredSession, reason: &str) {
-    if let Some(clicks) = session.clicks {
-        crate::remote_commands::stop_clicks(clicks);
-    }
-    if let Err(error) = session.input.stop() {
-        tracing::warn!("wired live input ended with an error: {error}");
+    if let Some(running) = session.running {
+        silence(running);
     }
     session.worker.end(reason);
+}
+
+/// Stop the clicks and the mic stream, and wait for both.
+fn silence((input, clicks): (LiveInput, ClickTrainPlayer)) {
+    crate::remote_commands::stop_clicks(clicks);
+    if let Err(error) = input.stop() {
+        tracing::warn!("wired live input ended with an error: {error}");
+    }
 }
 
 /// End the wired session, if one runs. Returns whether one did.
@@ -99,24 +148,24 @@ pub fn hold(app: &AppHandle, speaker: usize) -> bool {
     }
 }
 
-/// Clicks stopped for a wired sweep or level check; dropping it restarts them.
+/// Locating stopped for a wired sweep or level check; dropping it goes on.
 pub struct SweepPause {
     app: Option<AppHandle>,
 }
 
-/// Stop the clicks and pause locating while the measurement engine plays.
-/// A no-op guard when no wired session runs.
+/// Stop the clicks and the mic stream, and pause locating, while the
+/// measurement engine plays. A no-op guard when no wired session runs.
 pub fn pause_for_sweep(app: &AppHandle) -> SweepPause {
-    let clicks = app.try_state::<WiredTracking>().and_then(|state| {
+    let running = app.try_state::<WiredTracking>().and_then(|state| {
         let mut slot = state.0.lock().ok()?;
         let session = slot.as_mut()?;
         session.worker.pause();
-        Some(session.clicks.take())
+        Some(session.running.take())
     });
-    if let Some(clicks) = clicks {
-        // Stopping joins the click thread; keep it outside the lock.
-        if let Some(clicks) = clicks {
-            crate::remote_commands::stop_clicks(clicks);
+    if let Some(running) = running {
+        // Stopping joins their threads; keep it outside the lock.
+        if let Some(running) = running {
+            silence(running);
         }
         return SweepPause {
             app: Some(app.clone()),
@@ -133,40 +182,40 @@ impl Drop for SweepPause {
     }
 }
 
-/// Restart the clicks after a sweep and resume locating. Ends the session
-/// when the clicks cannot restart.
+/// Restart the mic stream and the clicks after a sweep and resume locating.
+/// Ends the session when they cannot restart.
 fn resume(app: &AppHandle) {
     let Some(state) = app.try_state::<WiredTracking>() else {
         return;
     };
-    let Some((channels, rate)) = state.0.lock().ok().and_then(|slot| {
+    let Some((source, chunks)) = state.0.lock().ok().and_then(|slot| {
         slot.as_ref()
-            .filter(|session| session.clicks.is_none())
-            .map(|session| (session.channels, session.sample_rate))
+            .filter(|session| session.running.is_none())
+            .map(|session| (session.source.clone(), session.worker.chunk_sender()))
     }) else {
         return;
     };
-    let started = crate::remote_commands::start_clicks(app, channels, rate);
+    let started = source.start(app, chunks);
     let Ok(mut slot) = state.0.lock() else {
         return;
     };
     match (
-        slot.as_mut().filter(|session| session.clicks.is_none()),
+        slot.as_mut().filter(|session| session.running.is_none()),
         started,
     ) {
-        (Some(session), Ok(clicks)) => {
-            session.clicks = Some(clicks);
+        (Some(session), Ok(running)) => {
+            session.running = Some(running);
             session.worker.resume();
         }
         (Some(_), Err(error)) => {
             if let Some(session) = slot.take() {
                 drop(slot);
-                end_session(session, &format!("clicks failed: {}", error.message));
+                end_session(session, &format!("locating failed: {}", error.message));
             }
         }
-        (None, Ok(clicks)) => {
+        (None, Ok(running)) => {
             drop(slot);
-            crate::remote_commands::stop_clicks(clicks);
+            silence(running);
         }
         (None, Err(_)) => {}
     }
@@ -194,7 +243,16 @@ pub fn room_tracking_start_wired(
         ));
     }
     stop(&app);
-    let channels = channels_for(request.output_pair, request.swapped);
+    let source = Source {
+        channels: channels_for(request.output_pair, request.swapped),
+        next_sample: Arc::default(),
+        mic: LiveInputConfig {
+            output_uid: request.output_uid,
+            input_uid: request.input_uid,
+            input_channel: request.input_channel,
+            sample_rate: request.sample_rate,
+        },
+    };
     let setup = TrackingSetup {
         sample_rate: request.sample_rate,
         speaker_height_m: heights[0],
@@ -206,19 +264,7 @@ pub fn room_tracking_start_wired(
     });
     let worker = TrackingWorker::start(setup, sink)?;
     let rates = crate::measure_commands::RatesInUse::new();
-    let input = nf_measure::start_live_input(
-        &nf_measure::LiveInputConfig {
-            output_uid: request.output_uid,
-            input_uid: request.input_uid,
-            input_channel: request.input_channel,
-            sample_rate: request.sample_rate,
-        },
-        None,
-        Box::new(worker.chunk_sender()),
-    )
-    .map_err(|error| RemoteError::new("remote.tracking.input", error.to_string()))?;
-    // On failure `input` drops here, which stops the stream.
-    let clicks = crate::remote_commands::start_clicks(&app, channels, request.sample_rate)?;
+    let running = source.start(&app, worker.chunk_sender())?;
     let state = app.state::<WiredTracking>();
     let mut slot = state
         .0
@@ -226,10 +272,8 @@ pub fn room_tracking_start_wired(
         .map_err(|_| RemoteError::new("remote.tracking", "The tracking state is unavailable."))?;
     *slot = Some(WiredSession {
         worker,
-        input,
-        clicks: Some(clicks),
-        channels,
-        sample_rate: request.sample_rate,
+        running: Some(running),
+        source,
         _rates: rates,
     });
     Ok(())
@@ -244,5 +288,23 @@ mod tests {
         assert_eq!(channels_for(0, false), [0, 1]);
         assert_eq!(channels_for(2, true), [3, 2]);
         assert_eq!(channels_for(u16::MAX, false), [u16::MAX, u16::MAX]);
+    }
+
+    #[test]
+    fn a_new_mic_stream_is_numbered_on_after_the_one_before() {
+        let next = Arc::new(AtomicU64::new(0));
+        let heard = Arc::new(Mutex::new(Vec::new()));
+        for _ in 0..2 {
+            let heard = Arc::clone(&heard);
+            let mut stream = numbered(Arc::clone(&next), 48_000, move |first, samples| {
+                heard.lock().unwrap().push((first, samples.len()));
+            });
+            stream(0, vec![0.0; 960]);
+            stream(960, vec![0.0; 40]);
+        }
+        assert_eq!(
+            *heard.lock().unwrap(),
+            [(0, 960), (960, 40), (49_000, 960), (49_960, 40)]
+        );
     }
 }
