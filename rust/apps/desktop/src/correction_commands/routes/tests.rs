@@ -1,5 +1,7 @@
+use crate::correction_commands::tests::room_profile;
 use crate::correction_commands::CorrectionControl;
 use nf_live::{Route, RouteMode};
+use nf_profile::Correction;
 use std::collections::BTreeMap;
 
 const SPEAKERS: &str = "usb-speakers";
@@ -58,6 +60,24 @@ fn an_output_brings_its_own_route_when_it_starts_to_play() {
     assert_eq!(control.live_params().route, quieter);
     control.play_on("group-main");
     assert_eq!(control.live_params().route, Route::default(), "a group");
+}
+
+#[test]
+fn another_profile_leaves_the_route_alone() {
+    let mut control = playing(SPEAKERS);
+    control.set_routes(routes(&[(SPEAKERS, rear())]), Some(SPEAKERS));
+    let room = room_profile("Studio");
+    let mut flat = room_profile("Flat");
+    flat.correction = Correction::None;
+    for profile in [&room, &flat] {
+        let before = control.live_params();
+        control
+            .set_correction(SPEAKERS, profile)
+            .expect("the profile plays");
+        let now = control.live_params();
+        assert_ne!(now, before, "{} is heard", profile.name);
+        assert_eq!(now.route, rear(), "{}", profile.name);
+    }
 }
 
 #[test]
