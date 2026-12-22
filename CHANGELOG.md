@@ -286,6 +286,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Number fields keep what you type until Enter or until you leave the field, then clamp it to the allowed range. Arrow keys apply at once.
 - Compare pair saves every click and keeps at most two routes.
 - A group that cannot start names the group and the sample rates that do not match.
+- On macOS, a group plays the sound with Neutrafi's processing. It could stay silent, because it recorded its own output.
 - On macOS, Neutrafi plays on outputs that Audio MIDI Setup combined from several devices, and measures through them. Before, they stayed silent while Neutrafi said it was running. A group refuses such an output and says to use routes instead.
 - Exclusions are disabled, with the reason, on a Mac that cannot apply them.
 - Messages about output changes show on every page, not only on Outputs.

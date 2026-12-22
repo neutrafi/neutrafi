@@ -19,6 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include "aggregate.h"
 
 // Overload counting, shared with live.m.
 extern void nf_dropout_watch_device(AudioObjectID device);
@@ -262,7 +263,8 @@ int nf_group_create(const char *const *uids,
             if (excluded[index] != 0) [excluded_objects addObject:@(excluded[index])];
         }
         CATapDescription *description =
-            [[CATapDescription alloc] initStereoGlobalTapButExcludeProcesses:excluded_objects];
+            [[CATapDescription alloc]
+                initStereoGlobalTapButExcludeProcesses:nf_tap_exclusions(excluded_objects)];
         description.name = @"Neutrafi Group Tap";
         description.privateTap = YES;
         description.muteBehavior = CATapMutedWhenTapped;
