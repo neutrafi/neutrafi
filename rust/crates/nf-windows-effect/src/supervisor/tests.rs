@@ -213,6 +213,33 @@ fn the_last_good_settings_go_out_dry_when_the_file_breaks() {
 }
 
 #[test]
+fn a_file_another_program_holds_is_read_again_without_a_change_on_disk() {
+    let fakes = Fakes::new();
+    fakes.set_file(Ok(good()), 10);
+    let mut test = supervisor(&fakes);
+    let base = Instant::now();
+    tick_at(&mut test, base, 0);
+
+    // A virus scanner has the new file open for one tick: the sound does not change.
+    fakes.set_file(Err(SettingsError::Unreadable), 11);
+    tick_at(&mut test, base, 100);
+    fakes.set_file(Ok(good()), 11);
+    tick_at(&mut test, base, 200);
+    assert_eq!(fakes.published(), vec![(true, 1), (true, 1)]);
+
+    // It stays unreadable: that is refused, and still read again.
+    fakes.set_file(Err(SettingsError::Unreadable), 12);
+    tick_at(&mut test, base, 300);
+    tick_at(&mut test, base, 400);
+    let state = fakes.last_state().expect("state");
+    assert_eq!(state.settings_error.as_deref(), Some("unreadable"));
+    assert!(!state.processing);
+    fakes.set_file(Ok(good()), 12);
+    tick_at(&mut test, base, 500);
+    assert!(fakes.last_state().expect("state").processing);
+}
+
+#[test]
 fn a_repeated_error_is_logged_once() {
     let fakes = Fakes::new();
     fakes.set_file(Err(SettingsError::WrongVersion), 5);

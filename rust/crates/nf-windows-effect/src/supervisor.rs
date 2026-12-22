@@ -74,7 +74,10 @@ pub struct Supervisor<S, P, K, L> {
     generation: u64,
     /// Whether the file on disk is the accepted one.
     usable: bool,
+    /// The file last read. Not set for one that could not be opened.
     stamp: Option<Stamp>,
+    /// Whether the last read could not open the file.
+    unreadable: bool,
     /// Kind of the last refusal, when the file on disk is not usable.
     refusal: Option<String>,
     alive: Option<bool>,
@@ -137,6 +140,7 @@ where
             good: accepted,
             generation,
             stamp,
+            unreadable: false,
             refusal,
             alive: None,
             next_probe: None,
@@ -183,11 +187,20 @@ where
         if stamp == self.stamp {
             return;
         }
-        self.stamp = stamp;
         let loaded = self
             .source
             .read()
             .and_then(|params| validate_for_rate(&params, self.rate).map(|()| params));
+        // Another program, such as a virus scanner, can hold the new file for a moment. It is
+        // read again on the next tick, and only a second failure changes what plays.
+        if matches!(loaded, Err(SettingsError::Unreadable)) {
+            if !std::mem::replace(&mut self.unreadable, true) {
+                return;
+            }
+        } else {
+            self.stamp = stamp;
+            self.unreadable = false;
+        }
         match loaded {
             Ok(params) => {
                 self.good = Some(params);

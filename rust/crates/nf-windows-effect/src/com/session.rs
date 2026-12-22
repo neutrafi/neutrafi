@@ -26,7 +26,7 @@ pub(super) fn start(
     fault.store(false, std::sync::atomic::Ordering::Release);
     let data = data_dir();
     let settings = FileSettings::new(live_settings_path(&data, key));
-    let stamp = settings.stamp();
+    let mut stamp = settings.stamp();
     let log = EffectLog::new(effect_log_path(&data));
     // The settings read now decide what the chain is built with; the worker takes over from here.
     let mut refusal = None;
@@ -39,6 +39,10 @@ pub(super) fn start(
         Err(error) => {
             log.event(&format!("{}: {}", settings.name(), error.describe()));
             refusal = Some(error.kind());
+            if error == SettingsError::Unreadable {
+                // The worker reads the same file again.
+                stamp = None;
+            }
             None
         }
     };

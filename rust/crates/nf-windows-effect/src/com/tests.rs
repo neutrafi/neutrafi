@@ -200,7 +200,7 @@ fn wait_state(path: &Path, mut wanted: impl FnMut(&nf_audio_windows::state::Effe
     }
 }
 
-/// Holds the lock file the way the app does: no sharing, so the DLL's probe sees the app.
+/// Holds a file with no sharing, as the app does with its lock file, so the DLL's probe sees it.
 fn hold_lock(path: &Path) -> File {
     OpenOptions::new()
         .write(true)
@@ -387,6 +387,18 @@ fn a_fault_passes_sound_through_from_the_next_block() {
     wait_state(&data.state, |state| {
         state.fault.is_some() && !state.processing
     });
+}
+
+#[test]
+fn settings_another_program_holds_at_lock_time_play_once_it_lets_go() {
+    let data = data();
+    write_settings(&data.settings, true, -6.0);
+    let _lock = hold_lock(&data.lock);
+    let scanner = hold_lock(&data.settings);
+    let mut session = Session::open(&CLSID_ENDPOINT, &data.device);
+    session.block();
+    drop(scanner);
+    wait_state(&data.state, |state| state.processing);
 }
 
 #[test]
