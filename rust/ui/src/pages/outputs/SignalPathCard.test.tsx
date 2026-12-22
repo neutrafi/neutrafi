@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { audioStatus, getCorrection, subscribe } from '@/lib/api'
-import type { AudioDevice, OutputFormat } from '@/lib/outputsApi'
+import type { AudioDevice, OutputFormat, OutputRoute } from '@/lib/outputsApi'
 import { getOutputFormat, setBitPerfectWhenOff } from '@/lib/outputsApi'
 import { getVolume, subscribeVolumeChanges } from '@/lib/volumeApi'
 import type { CorrectionSnapshot } from '@/types'
@@ -72,6 +72,7 @@ function renderCard(
   volumeKnown = true,
   platform: 'mac' | 'linux' | 'win' = 'mac',
   running = true,
+  route: OutputRoute | null = null,
 ) {
   vi.mocked(audioStatus).mockResolvedValue({
     running,
@@ -102,6 +103,7 @@ function renderCard(
   return render(
     <SignalPathCard
       device={device}
+      route={route}
       platform={platform}
       surveyActive={false}
       onState={vi.fn()}
@@ -162,6 +164,32 @@ describe('SignalPathCard', () => {
     try {
       renderCard(false, true, 'linux')
       expect(await screen.findByText('Direct to device')).toBeInTheDocument()
+    } finally {
+      await setBitPerfectWhenOff(false)
+    }
+  })
+
+  it('says why Neutrafi stays in the path when the route changes the sound', async () => {
+    await setBitPerfectWhenOff(true)
+    try {
+      renderCard(false, true, 'mac', true, {
+        id: 'route-desk',
+        name: 'Desk Speakers',
+        deviceId: 'out-main',
+        leftChannel: 1,
+        rightChannel: 2,
+        mode: 'stereo',
+        trimDb: -3,
+        balance: 0,
+      })
+      expect(
+        await screen.findByText(
+          'Desk Speakers changes the channels or the level, so Neutrafi stays in the audio path.',
+        ),
+      ).toBeInTheDocument()
+      expect(screen.getByText('Correction off')).toBeInTheDocument()
+      expect(screen.queryByText('Direct to device')).not.toBeInTheDocument()
+      expect(within(step('route')).getByText('trim −3.0 dB')).toBeInTheDocument()
     } finally {
       await setBitPerfectWhenOff(false)
     }

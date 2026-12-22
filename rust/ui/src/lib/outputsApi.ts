@@ -325,6 +325,30 @@ export function formatBalance(value: number): string {
   return `${value < 0 ? 'L' : 'R'}${Math.abs(value)}`
 }
 
+/** True when the output sounds the same without Neutrafi, as the desktop decides it. */
+export function isPlainRoute(route: OutputRoute): boolean {
+  return (
+    route.leftChannel === 1 &&
+    route.rightChannel === 2 &&
+    route.mode === 'stereo' &&
+    route.trimDb === 0 &&
+    route.balance === 0
+  )
+}
+
+/** The route the sound has on the output in use. A group plays without one. */
+export function routeInUse(state: OutputsState): OutputRoute | null {
+  if (state.groups.some((group) => group.playing)) return null
+  return (
+    state.routes.find(
+      (route) =>
+        route.id === state.activeRouteId &&
+        route.deviceId === state.activeOutputId &&
+        !route.unavailable,
+    ) ?? null
+  )
+}
+
 export function abTag(routeId: string, pair: string[]): 'A' | 'B' | null {
   if (pair[0] === routeId) return 'A'
   if (pair[1] === routeId) return 'B'

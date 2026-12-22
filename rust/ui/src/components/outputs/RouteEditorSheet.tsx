@@ -12,6 +12,10 @@ import {
   type RouteDraft,
   type RouteMode,
 } from '@/lib/outputsApi'
+import type { Platform } from '@/lib/platform'
+
+/** `CORRECTED_CHANNELS` in `nf-audio-windows`: the effect passes wider formats on as they are. */
+const WINDOWS_MAX_CHANNELS = 8
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -53,6 +57,7 @@ export function RouteEditorSheet({
   devices,
   routes,
   activeOutputId,
+  platform,
   onClose,
   onSave,
   onDelete,
@@ -61,6 +66,7 @@ export function RouteEditorSheet({
   devices: AudioDevice[]
   routes: OutputRoute[]
   activeOutputId: string | null
+  platform: Platform
   onClose: () => void
   onSave: (draft: RouteDraft) => Promise<void>
   onDelete: (route: OutputRoute) => void
@@ -185,6 +191,13 @@ export function RouteEditorSheet({
               Channels reset to 1–2 because the device changed.
             </p>
           )}
+          {platform === 'win' && maxChannel > WINDOWS_MAX_CHANNELS && (
+            <p className="mt-1.5 flex items-center gap-1.5 text-[12px] text-[var(--nf-color-feedback-warning)]">
+              <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+              On Windows, Neutrafi cannot change the sound of an output with more than{' '}
+              {WINDOWS_MAX_CHANNELS} channels. This route has no effect.
+            </p>
+          )}
         </div>
 
         <div className="grid grid-cols-3 gap-3">
@@ -276,7 +289,7 @@ export function RouteEditorSheet({
           />
           {draft.trimDb > 0 && (
             <p className="mt-1.5 text-[12px] text-[var(--nf-color-feedback-warning)]">
-              Positive trim raises the output level; watch the safety headroom.
+              A positive trim makes this output louder. The limiter keeps it from clipping.
             </p>
           )}
         </div>

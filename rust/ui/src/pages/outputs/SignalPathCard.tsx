@@ -1,7 +1,12 @@
 import { StatusBadge } from '@/components/StatusBadge'
 import { useSystemAudio } from '@/hooks/useSystemAudio'
 import { BitPerfectToggle } from '@/components/outputs/BitPerfectToggle'
-import type { AudioDevice, OutputsState } from '@/lib/outputsApi'
+import {
+  isPlainRoute,
+  type AudioDevice,
+  type OutputRoute,
+  type OutputsState,
+} from '@/lib/outputsApi'
 import type { Platform } from '@/lib/platform'
 import { correctionStatus } from '@/lib/correctionStatus'
 import { cn } from '@/lib/utils'
@@ -16,12 +21,15 @@ import { useBitPerfectSetting, useCorrectionStatus, useVolumeStatus } from './us
  */
 export function SignalPathCard({
   device,
+  route,
   platform,
   surveyActive,
   onState,
   onNotice,
 }: {
   device: AudioDevice
+  /** The route in use on this device. */
+  route: OutputRoute | null
   platform: Platform
   surveyActive: boolean
   onState: (state: OutputsState) => void
@@ -33,10 +41,21 @@ export function SignalPathCard({
   const { audio } = useSystemAudio()
   const running = audio.running
   const faulted = audio.correctionFaulted === true
-  const steps = signalSteps({ device, format: model.format, correction, running, faulted, volume })
+  const steps = signalSteps({
+    device,
+    format: model.format,
+    correction,
+    running,
+    faulted,
+    volume,
+    route,
+  })
   const bitPerfect = useBitPerfectSetting()
-  // The same rule as the desktop's step-aside: macOS and Linux, setting on, Correction off.
-  const steppedAside = correction?.settings.enabled === false && bitPerfect && platform !== 'win'
+  // The same rule as the desktop's step-aside: macOS and Linux, setting on, Correction off
+  // and a route that changes nothing.
+  const wantsAside = correction?.settings.enabled === false && bitPerfect && platform !== 'win'
+  const keptBy = wantsAside && route && !isPlainRoute(route) ? route : null
+  const steppedAside = wantsAside && !keptBy
   const status = correction
     ? correctionStatus({
         enabled: correction.settings.enabled,
@@ -68,7 +87,10 @@ export function SignalPathCard({
         />
       </div>
 
-      <ol aria-label="Signal path" className="mt-3 grid gap-2 sm:grid-cols-5">
+      <ol
+        aria-label="Signal path"
+        className={cn('mt-3 grid gap-2', steps.length > 5 ? 'sm:grid-cols-3' : 'sm:grid-cols-5')}
+      >
         {steps.map((step) => (
           <li
             key={step.id}
@@ -91,6 +113,11 @@ export function SignalPathCard({
 
       <div data-testid="signal-path-bit-perfect-slot" className="mt-3">
         <BitPerfectToggle />
+        {keptBy && (
+          <p className="nf-meta">
+            {keptBy.name} changes the channels or the level, so Neutrafi stays in the audio path.
+          </p>
+        )}
       </div>
 
       <div className="mt-4 border-t border-[var(--nf-ink-line)] pt-4">

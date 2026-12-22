@@ -142,7 +142,8 @@ export function RoutesView({
               Compare pair
             </h2>
             <p className="nf-meta mt-0.5">
-              Select exactly two routes. Each keeps its own level; Correction does not change.
+              Select exactly two routes. Each keeps its own level. Routes of the same output share
+              its correction and EQ.
             </p>
           </div>
           <Button
@@ -193,7 +194,7 @@ export function RoutesView({
 
       <PlatformNote className="mt-3">
         Routes are channel mappings on one device. Groups play one mix on several devices
-        (experimental). Compare never changes Correction.
+        (experimental).
       </PlatformNote>
 
       {editor && (
@@ -202,6 +203,7 @@ export function RoutesView({
           devices={state.devices}
           routes={state.routes}
           activeOutputId={state.activeOutputId}
+          platform={state.platform}
           onClose={() => setEditor(null)}
           onSave={async (draft: RouteDraft) => {
             const next = await saveRoute(draft)

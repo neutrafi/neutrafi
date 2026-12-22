@@ -12,6 +12,7 @@ import { Switch } from '@/components/ui/switch'
 import { useOutputView } from '@/hooks/useOutputView'
 import {
   changeSampleRate,
+  routeInUse,
   selectOutput,
   setDeviceMute,
   setDeviceVolume,
@@ -106,6 +107,7 @@ export function DevicesView({
       {active?.connected && (
         <SignalPathCard
           device={active}
+          route={routeInUse(state)}
           platform={state.platform}
           surveyActive={state.surveyActive}
           onState={onState}

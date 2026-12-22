@@ -1,10 +1,18 @@
-import type { AudioDevice, OutputFormat } from '@/lib/outputsApi'
+import {
+  formatBalance,
+  formatTrimDb,
+  isPlainRoute,
+  routeModeLabel,
+  type AudioDevice,
+  type OutputFormat,
+  type OutputRoute,
+} from '@/lib/outputsApi'
 import type { VolumeChange } from '@/lib/volumeApi'
 import type { CorrectionSnapshot } from '@/types'
 import { formatDb, kHz } from './formatModel'
 
 export interface SignalStep {
-  id: 'source' | 'mixer' | 'correction' | 'volume' | 'output'
+  id: 'source' | 'mixer' | 'correction' | 'volume' | 'route' | 'output'
   label: string
   value: string
   /** One line on what the step does. */
@@ -22,6 +30,8 @@ export interface SignalInputs {
   /** Correction stopped on an error; audio passes through uncorrected. */
   faulted: boolean
   volume: VolumeChange | null
+  /** The route of the output in use, if it has one. */
+  route: OutputRoute | null
 }
 
 /** What Correction, the target and the EQ do to the samples, from the backend's own numbers. */
@@ -59,9 +69,30 @@ function correctionStep({
   )
 }
 
+/** What the route does with the sound. A route that changes nothing is no step. */
+function routeStep({
+  route,
+  running,
+  faulted,
+}: Pick<SignalInputs, 'route' | 'running' | 'faulted'>): SignalStep[] {
+  if (!route || isPlainRoute(route)) return []
+  const step = (value: string, line: string, changesSamples = false): SignalStep[] => [
+    { id: 'route', label: 'Route', value, line, changesSamples },
+  ]
+  if (!running) return step('Not running', 'Sound plays without this route.')
+  const channels = `Channels ${route.leftChannel}–${route.rightChannel}`
+  if (faulted) return step(channels, 'Correction hit an error. Only the channels are used.')
+  const parts = [
+    route.mode === 'stereo' ? null : routeModeLabel(route.mode),
+    route.trimDb === 0 ? null : `trim ${formatTrimDb(route.trimDb)}`,
+    route.balance === 0 ? null : `balance ${formatBalance(route.balance)}`,
+  ].filter((part) => part !== null)
+  return step(channels, parts.join(' · ') || 'Samples are not changed.', parts.length > 0)
+}
+
 /**
- * The five steps from the app to the device, with only the facts Neutrafi
- * knows. A fact it cannot read is shown as "Unknown", never guessed.
+ * The steps from the app to the device, with only the facts Neutrafi knows.
+ * A fact it cannot read is shown as "Unknown", never guessed.
  */
 export function signalSteps({
   device,
@@ -70,6 +101,7 @@ export function signalSteps({
   running,
   faulted,
   volume,
+  route,
 }: SignalInputs): SignalStep[] {
   const rate = kHz(device.sampleRate)
   const bits = format?.bitDepth ?? null
@@ -125,6 +157,7 @@ export function signalSteps({
     },
     correctionStep({ correction, running, faulted }),
     volumeStep,
+    ...routeStep({ route, running, faulted }),
     {
       id: 'output',
       label: 'Output',

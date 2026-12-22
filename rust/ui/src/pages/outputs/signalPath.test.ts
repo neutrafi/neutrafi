@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { AudioDevice, OutputFormat } from '@/lib/outputsApi'
+import type { AudioDevice, OutputFormat, OutputRoute } from '@/lib/outputsApi'
 import type { VolumeChange } from '@/lib/volumeApi'
 import type { CorrectionSnapshot } from '@/types'
 import { signalSteps as steps_, type SignalInputs } from './signalPath'
@@ -36,12 +36,12 @@ function correction(enabled: boolean, extra: Partial<CorrectionSnapshot> = {}): 
   } as CorrectionSnapshot
 }
 
-type Optional = 'running' | 'faulted'
+type Optional = 'running' | 'faulted' | 'route'
 
-/** With system audio running and no fault unless a test says otherwise. */
+/** With system audio running, no fault and no route unless a test says otherwise. */
 const signalSteps = (
   inputs: Omit<SignalInputs, Optional> & Partial<Pick<SignalInputs, Optional>>,
-) => steps_({ running: true, faulted: false, ...inputs })
+) => steps_({ running: true, faulted: false, route: null, ...inputs })
 
 function step(steps: ReturnType<typeof signalSteps>, id: string) {
   const found = steps.find((entry) => entry.id === id)
@@ -59,6 +59,52 @@ describe('signal path steps', () => {
       'volume',
       'output',
     ])
+  })
+
+  it('shows a route only when it changes something, and only what is applied', () => {
+    const plain: OutputRoute = {
+      id: 'route-main',
+      name: 'Main Monitors',
+      deviceId: 'out-main',
+      leftChannel: 1,
+      rightChannel: 2,
+      mode: 'stereo',
+      trimDb: 0,
+      balance: 0,
+    }
+    const with_ = (route: Partial<OutputRoute>, more: Partial<SignalInputs> = {}) =>
+      signalSteps({
+        device,
+        format,
+        correction: correction(false),
+        volume: null,
+        route: { ...plain, ...route },
+        ...more,
+      })
+    expect(with_({}).map((entry) => entry.id)).not.toContain('route')
+
+    const pair = with_({ leftChannel: 3, rightChannel: 4 })
+    expect(pair.map((entry) => entry.id).slice(-2)).toEqual(['route', 'output'])
+    expect(step(pair, 'route')).toMatchObject({
+      value: 'Channels 3–4',
+      line: 'Samples are not changed.',
+      changesSamples: false,
+    })
+    const all = { leftChannel: 3, rightChannel: 4, mode: 'swap', trimDb: 3, balance: -10 } as const
+    expect(step(with_(all), 'route')).toMatchObject({
+      value: 'Channels 3–4',
+      line: 'Swap L/R · trim +3.0 dB · balance L10',
+      changesSamples: true,
+    })
+    expect(step(with_(all, { faulted: true }), 'route')).toMatchObject({
+      value: 'Channels 3–4',
+      changesSamples: false,
+    })
+    expect(step(with_(all, { running: false }), 'route')).toMatchObject({
+      value: 'Not running',
+      line: 'Sound plays without this route.',
+      changesSamples: false,
+    })
   })
 
   it('reports Correction on with its filter count and headroom, and flags the edge', () => {

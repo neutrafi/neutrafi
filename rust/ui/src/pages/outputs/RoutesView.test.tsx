@@ -4,6 +4,7 @@ import { resetOutputsMock } from '@/lib/mock'
 import type { OutputsState } from '@/lib/outputsApi'
 import * as outputsApi from '@/lib/outputsApi'
 import { OutputsPage } from './OutputsPage'
+import { RoutesView } from './RoutesView'
 
 describe('RoutesView compare pair', () => {
   beforeEach(() => {
@@ -42,5 +43,21 @@ describe('RoutesView compare pair', () => {
     expect(first).not.toBeChecked()
     expect(second).not.toBeChecked()
     setPair.mockRestore()
+  })
+
+  it('says on Windows when an output has too many channels for a route to work', async () => {
+    const editor = async (platform: 'win' | 'mac', channels: number) => {
+      resetOutputsMock(platform, 'default')
+      const state = await outputsApi.getOutputsState()
+      state.devices.find((device) => device.id === 'out-main')!.channels = channels
+      const { unmount } = render(<RoutesView state={state} onState={vi.fn()} onNotice={vi.fn()} />)
+      fireEvent.click(screen.getByRole('button', { name: 'Edit Main Monitors' }))
+      const warned = screen.queryByText(/This route has no effect/) !== null
+      unmount()
+      return warned
+    }
+    expect(await editor('win', 16)).toBe(true)
+    expect(await editor('win', 8)).toBe(false)
+    expect(await editor('mac', 16)).toBe(false)
   })
 })
