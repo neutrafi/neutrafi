@@ -8,6 +8,7 @@ import { NumberInput } from '@/components/ui/number-input'
 import { Slider } from '@/components/ui/slider'
 import { ResponseCurve } from '@/components/ResponseCurve'
 import { channelDelayFor, curveSummary, strengthCorrection } from '@/lib/survey'
+import { phoneWithoutFile } from '@/lib/survey/surveyMic'
 import {
   MIC_RANGE_HZ,
   MIN_AMOUNT,
@@ -45,7 +46,6 @@ export function DesignStep({ state, engine }: StepProps) {
     canAlign &&
     (correction.alignArrival ??
       (Math.abs(arrivalDifference) > 0.1 && Math.abs(arrivalDifference) < 20))
-  const phoneWithoutFile = state.draft.setup.micSource === 'phone' && !state.draft.importedMic
   const automatic = automaticRange(state.draft)
   const range = correctionRange(state.draft)
   const rangeKey = `${range.minHz}-${range.maxHz}`
@@ -205,7 +205,8 @@ export function DesignStep({ state, engine }: StepProps) {
             <KV label="Mic" value={micValue} />
           </dl>
           <RangeLine
-            phoneWithoutFile={phoneWithoutFile}
+            phoneWithoutFile={phoneWithoutFile(state.draft)}
+            phoneMic={state.draft.setup.micSource === 'phone'}
             calibrated={state.draft.importedMic != null}
             fullRange={correction.fullRange === true}
             range={range}
@@ -400,7 +401,7 @@ export function DesignStep({ state, engine }: StepProps) {
                 </p>
               )}
               <p className="mt-1 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
-                Automatic follows the mic: calibrated 20 Hz–10 kHz, phone without a file 20–350 Hz.
+                Automatic follows the mics: calibrated 20 Hz–10 kHz, phone without a file 20–350 Hz.
               </p>
             </div>
           </Details>
@@ -555,15 +556,17 @@ function rangeText({ minHz, maxHz }: { minHz: number; maxHz: number }) {
   return maxHz < 1000 ? `${minHz}–${maxHz} Hz` : `${hz(minHz)}–${hz(maxHz)}`
 }
 
-/** The range the correction covers, set by the mic (plan W11). */
+/** The range the correction covers, set by the mics that measured (plan W11). */
 function RangeLine({
   phoneWithoutFile,
+  phoneMic,
   calibrated,
   fullRange,
   range,
   onFullRange,
 }: {
   phoneWithoutFile: boolean
+  phoneMic: boolean
   calibrated: boolean
   fullRange: boolean
   range: { minHz: number; maxHz: number }
@@ -575,10 +578,12 @@ function RangeLine({
         className="mt-2 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]"
         data-testid="strength-range"
       >
-        {calibrated
-          ? 'Your mic has a calibration file, so correction covers the full range.'
-          : phoneWithoutFile && !fullRange
+        {phoneWithoutFile && !fullRange
+          ? phoneMic && !calibrated
             ? 'Phone mic without a calibration file: correction stays in the bass.'
+            : 'A phone without a calibration file measured some spots: correction stays in the bass.'
+          : calibrated && !phoneWithoutFile
+            ? 'Your mic has a calibration file, so correction covers the full range.'
             : `Corrects ${rangeText(range)}.`}
       </p>
       {phoneWithoutFile && (

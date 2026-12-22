@@ -88,6 +88,23 @@ describe('DesignStep', () => {
     expect(screen.getByTestId('strength-range')).toHaveTextContent('Corrects 20 Hz–10 kHz.')
   })
 
+  it('stays in the bass when a phone without a file measured some spots', () => {
+    const base = createDraft()
+    const [first, ...others] = base.points
+    const engine = createMockSurveyEngine({
+      persist: false,
+      initialDraft: createDraft({
+        setup: { ...base.setup, micSource: 'device', inputUid: 'umik' },
+        points: [{ ...first, captured: true, active: true, mic: 'phone:a' }, ...others],
+      }),
+    })
+    renderStep(engine)
+    expect(screen.getByTestId('strength-range')).toHaveTextContent(
+      'A phone without a calibration file measured some spots: correction stays in the bass.',
+    )
+    expect(screen.getByRole('checkbox', { name: 'Use full range' })).not.toBeChecked()
+  })
+
   it('says the correction covers the full range with a calibration file', () => {
     const engine = createMockSurveyEngine({
       persist: false,

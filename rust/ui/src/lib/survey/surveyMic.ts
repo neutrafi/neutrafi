@@ -25,6 +25,15 @@ export function micFileOfSpot(draft: SurveyDraft, pointId: string): ImportedMicI
     : (draft.earlierMics?.[mic] ?? null)
 }
 
+/** Whether a phone without a calibration file measures now, or measured a spot in use. */
+export function phoneWithoutFile(draft: SurveyDraft): boolean {
+  if (isPhone(micKey(draft.setup)) && !currentMicFile(draft)) return true
+  return draft.points.some(
+    ({ id, captured, active, mic }) =>
+      captured && active && mic !== undefined && isPhone(mic) && !micFileOfSpot(draft, id),
+  )
+}
+
 /** `draft` with `phone` in place of the phone that had not given its id. */
 function withPhoneId(draft: SurveyDraft, phone: string): SurveyDraft {
   const known = <T extends string | undefined>(mic: T) => (mic === UNKNOWN_PHONE ? phone : mic)

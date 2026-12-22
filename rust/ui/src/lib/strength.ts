@@ -1,3 +1,4 @@
+import { phoneWithoutFile } from '@/lib/survey/surveyMic'
 import type { SurveyDraft, SurveyRoomCaps } from '@/lib/survey/types'
 
 /** How strongly the room correction follows the target. */
@@ -76,10 +77,8 @@ export interface CorrectionRange {
   maxHz: number
 }
 
-/** The range automatic follows for the draft's microphone. */
-export function automaticRange(
-  draft: Pick<SurveyDraft, 'setup' | 'importedMic' | 'correction'>,
-): CorrectionRange {
+/** The range automatic follows for the draft's microphones. */
+export function automaticRange(draft: SurveyDraft): CorrectionRange {
   return MIC_RANGE_HZ[micRangeFor(draft)]
 }
 
@@ -104,9 +103,7 @@ export function validateCorrectionRange(
 }
 
 /** The range the filter designs over: the custom range when valid, else automatic. */
-export function correctionRange(
-  draft: Pick<SurveyDraft, 'setup' | 'importedMic' | 'correction'>,
-): CorrectionRange {
+export function correctionRange(draft: SurveyDraft): CorrectionRange {
   const automatic = automaticRange(draft)
   const custom = draft.correction.rangeHz
   return custom && validateCorrectionRange(custom, automatic) === null ? custom : automatic
@@ -115,11 +112,8 @@ export function correctionRange(
 /**
  * Which range a survey designs over: a phone without a calibration file is
  * trusted only in the bass region unless the person switched to full range.
+ * One spot of such a phone is enough, whatever measured the others.
  */
-export function micRangeFor(
-  draft: Pick<SurveyDraft, 'setup' | 'importedMic' | 'correction'>,
-): MicRange {
-  return draft.setup.micSource === 'phone' && !draft.importedMic && !draft.correction.fullRange
-    ? 'phoneBass'
-    : 'calibrated'
+export function micRangeFor(draft: SurveyDraft): MicRange {
+  return phoneWithoutFile(draft) && !draft.correction.fullRange ? 'phoneBass' : 'calibrated'
 }

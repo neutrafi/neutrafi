@@ -50,8 +50,10 @@ describe('strength presets', () => {
 describe('micRangeFor', () => {
   const draft = (micSource: 'device' | 'phone', importedMic: unknown, fullRange?: boolean) =>
     ({
-      setup: { micSource },
+      setup: { micSource, inputUid: 'umik' },
+      micId: importedMic ? 'imported' : 'native',
       importedMic,
+      points: [],
       correction: { fullRange },
     }) as unknown as Parameters<typeof micRangeFor>[0]
 
@@ -66,8 +68,9 @@ describe('micRangeFor', () => {
 describe('correction range', () => {
   const draft = (rangeHz?: { minHz: number; maxHz: number } | null) =>
     ({
-      setup: { micSource: 'device' },
+      setup: { micSource: 'device', inputUid: 'umik' },
       importedMic: null,
+      points: [],
       correction: { rangeHz },
     }) as unknown as Parameters<typeof correctionRange>[0]
 
