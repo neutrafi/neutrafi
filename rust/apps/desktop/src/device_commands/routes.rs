@@ -73,6 +73,20 @@ pub(super) fn route_with_id<'a>(routes: &'a [StoredRoute], id: &str) -> Option<&
     routes.iter().find(|route| route.id == id)
 }
 
+/// The system or another app may have switched the output since Neutrafi did.
+/// The route in use is then one of that output's routes, or none. Runs before
+/// a change, never after it: the system can still report the old output then.
+pub(super) fn follow_output_in_use(settings: &mut DeviceSettings, uid: &str) {
+    let on_it = |route: &&StoredRoute| route.device_id == uid;
+    let active = settings
+        .active_route_id
+        .as_deref()
+        .and_then(|id| route_with_id(&settings.routes, id))
+        .filter(on_it)
+        .or_else(|| settings.routes.iter().find(on_it));
+    settings.active_route_id = active.map(|route| route.id.clone());
+}
+
 pub(super) fn seed_routes(settings: &mut DeviceSettings, devices: &[AudioDevice]) {
     if !settings.routes.is_empty() {
         return;

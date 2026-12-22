@@ -245,3 +245,51 @@ fn a_sound_server_volume_is_named_system_not_hardware() {
     assert_eq!(state.devices[0].volume, "system");
     assert!(state.devices[0].capabilities.volume);
 }
+
+#[test]
+fn the_active_route_follows_an_output_the_system_chose() {
+    let temp = TempDir::new();
+    let profiles = profiles(&temp);
+    let config = crate::config::OutputsConfig::default();
+    let service = service_with(
+        vec![
+            sample_output("dev-a", "Desk A"),
+            sample_output("dev-b", "Desk B"),
+        ],
+        Vec::new(),
+    );
+    let backend = service.backend();
+    backend.set_default_output("dev-a").unwrap();
+    let mut settings = DeviceSettings::default();
+    let mut active_device = || {
+        follow_output_in_use(
+            &mut settings,
+            &backend.default_output_uid().unwrap().unwrap(),
+        );
+        let state = build_outputs_state(&service, &mut settings, &profiles, &config).unwrap();
+        let active = state.active_route_id?;
+        let route = state.routes.into_iter().find(|route| route.id == active)?;
+        Some(route.device_id)
+    };
+    assert_eq!(active_device().as_deref(), Some("dev-a"));
+    // The user picks the other output in the system's own sound menu.
+    backend.set_default_output("dev-b").unwrap();
+    assert_eq!(active_device().as_deref(), Some("dev-b"));
+}
+
+#[test]
+fn an_output_without_a_route_leaves_no_route_in_use() {
+    let temp = TempDir::new();
+    let profiles = profiles(&temp);
+    let config = crate::config::OutputsConfig::default();
+    let mut settings = DeviceSettings::default();
+    let first = service_with(vec![sample_output("dev-a", "Desk A")], Vec::new());
+    build_outputs_state(&first, &mut settings, &profiles, &config).unwrap();
+    let mut new = sample_output("dev-new", "Headphones");
+    new.is_default_output = true;
+    let service = service_with(vec![sample_output("dev-a", "Desk A"), new], Vec::new());
+    follow_output_in_use(&mut settings, "dev-new");
+    let state = build_outputs_state(&service, &mut settings, &profiles, &config).unwrap();
+    assert_eq!(state.active_output_id.as_deref(), Some("dev-new"));
+    assert_eq!(state.active_route_id, None);
+}

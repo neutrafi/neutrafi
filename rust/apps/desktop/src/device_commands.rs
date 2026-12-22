@@ -219,6 +219,7 @@ use route_commands::route_was_active;
 use routes::activate_device_profile;
 use routes::apply_route_id;
 use routes::default_route_for;
+use routes::follow_output_in_use;
 use routes::output_device;
 use routes::profile_choices;
 use routes::route_unavailable;

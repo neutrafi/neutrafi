@@ -32,18 +32,10 @@ pub(super) fn build_outputs_state(
         .and_then(|id| route_with_id(&settings.routes, id))
         .is_none_or(|route| route_unavailable(route, &devices))
     {
-        let next = default_output
+        settings.active_route_id = default_output
             .as_deref()
             .and_then(|uid| default_route_for(&settings.routes, &devices, uid))
-            .or_else(|| {
-                settings
-                    .routes
-                    .iter()
-                    .find(|route| !route_unavailable(route, &devices))
-            })
-            .or_else(|| settings.routes.first())
             .map(|route| route.id.clone());
-        settings.active_route_id = next;
     }
 
     let profiles = profile_choices(profiles)?;
@@ -267,6 +259,9 @@ where
     let before = profiles.active_id()?;
     let outputs_config = config.config().outputs;
     let mut settings = DeviceSettings::load(&path)?;
+    if let Ok(Some(uid)) = service().backend().default_output_uid() {
+        follow_output_in_use(&mut settings, &uid);
+    }
     change(service(), &mut settings, profiles)?;
     reconcile_group_playback(app, service(), &mut settings);
     let state = build_outputs_state(service(), &mut settings, profiles, &outputs_config)?;
