@@ -34,13 +34,17 @@ pub(super) fn ui_state(
 ) -> Result<UiState, CommandError> {
     let engine = engine(&settings)?;
     let frequencies = response_frequencies(20.0, 20_000.0, RESPONSE_POINTS);
-    let response = frequencies
-        .iter()
-        .map(|hz| ResponsePoint {
-            hz: *hz,
-            db: engine.response_db(*hz),
-        })
-        .collect();
+    let side = |channel| -> Vec<ResponsePoint> {
+        frequencies
+            .iter()
+            .map(|hz| ResponsePoint {
+                hz: *hz,
+                db: engine.channel_response_db(channel, *hz),
+            })
+            .collect()
+    };
+    let response = side(0);
+    let response_right = Some(side(1)).filter(|right| *right != response);
     Ok(UiState {
         output,
         stage_count: engine.stage_count(),
@@ -51,6 +55,7 @@ pub(super) fn ui_state(
         settings,
         entry_id,
         response,
+        response_right,
     })
 }
 

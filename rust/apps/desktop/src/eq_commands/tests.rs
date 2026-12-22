@@ -140,3 +140,32 @@ fn ui_state_reports_bands_and_a_response_curve_for_the_settings() {
         .expect("points");
     assert!(far.db.abs() < 0.5, "far response was {} dB", far.db);
 }
+
+#[test]
+fn ui_state_gives_each_side_its_own_curve_when_they_differ() {
+    let band = |channel, gain_db| ParametricBand {
+        gain_db,
+        channel,
+        ..ParametricBand::default()
+    };
+    let mut settings = GlobalEq::default();
+    settings.parametric.bands = vec![band(nf_eq::Channel::Both, 6.0)];
+    let state = ui_state(String::new(), with_eq(settings.clone()), 0.0).expect("ui state");
+    assert!(state.response_right.is_none(), "one curve for both sides");
+
+    settings.parametric.bands = vec![
+        band(nf_eq::Channel::Left, 6.0),
+        band(nf_eq::Channel::Right, -3.0),
+    ];
+    let state = ui_state(String::new(), with_eq(settings), 0.0).expect("ui state");
+    let at_1_khz = |points: &[ResponsePoint]| {
+        points
+            .iter()
+            .min_by(|a, b| (a.hz - 1_000.0).abs().total_cmp(&(b.hz - 1_000.0).abs()))
+            .expect("points")
+            .db
+    };
+    let right = state.response_right.expect("two curves");
+    assert!((at_1_khz(&state.response) - 6.0).abs() < 0.1);
+    assert!((at_1_khz(&right) + 3.0).abs() < 0.1);
+}

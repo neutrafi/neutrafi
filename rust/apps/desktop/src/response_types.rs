@@ -1,6 +1,6 @@
 use super::{GlobalEq, Serialize};
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ResponsePoint {
     pub(super) hz: f32,
@@ -17,7 +17,10 @@ pub(super) struct UiState {
     pub(super) entry_id: Option<String>,
     pub(super) suggested_preamp_db: f32,
     pub(super) sample_rate: u32,
+    /// What the EQ does, preamp included. The left side when the sides differ.
     pub(super) response: Vec<ResponsePoint>,
+    /// The right side, when a filter for one side makes it differ from the left.
+    pub(super) response_right: Option<Vec<ResponsePoint>>,
     pub(super) stage_count: usize,
     pub(super) band_count: usize,
     pub(super) graphic_band_count: usize,
