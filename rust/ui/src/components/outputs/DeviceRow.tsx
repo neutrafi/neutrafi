@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/StatusBadge'
-import type { AudioDevice, OutputsState } from '@/lib/outputsApi'
+import { connectionPrefix, type AudioDevice, type OutputsState } from '@/lib/outputsApi'
 import {
   hardwareVolumeLabel,
   sampleRateNote,
@@ -13,21 +13,6 @@ import {
 import { VolumeThrottle } from '@/lib/volumeThrottle'
 import { cn } from '@/lib/utils'
 import { FormatDisclosure } from '@/pages/outputs/FormatControls'
-
-const TRANSPORTS: Record<AudioDevice['transport'], string> = {
-  usb: 'USB',
-  builtin: 'Built-in',
-  hdmi: 'HDMI',
-  virtual: 'Virtual',
-  bluetooth: 'Bluetooth',
-  aggregate: 'Aggregate',
-  displayPort: 'DisplayPort',
-  airPlay: 'AirPlay',
-  thunderbolt: 'Thunderbolt',
-  firewire: 'FireWire',
-  pci: 'PCI',
-  unknown: 'Unknown',
-}
 
 function DeviceIcon({ device }: { device: AudioDevice }) {
   const Icon =
@@ -175,7 +160,8 @@ export function DeviceRow({
             {input && <StatusBadge label="Input" tone="bypassed" />}
           </div>
           <p className="mt-0.5 text-[11.5px] leading-4 text-[var(--nf-color-text-tertiary)]">
-            {TRANSPORTS[device.transport]} · {input ? 'input' : 'output'} ·{' '}
+            {connectionPrefix(device)}
+            {input ? 'input' : 'output'} ·{' '}
             {device.connected ? `${(device.sampleRate / 1000).toFixed(1)} kHz` : 'not connected'}
             {' · '}
             {hardwareVolumeLabel(device.volume)}

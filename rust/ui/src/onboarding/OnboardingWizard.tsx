@@ -15,7 +15,7 @@ import {
 } from '@/lib/hostApi'
 import { ROOM_MEASUREMENT_UNAVAILABLE } from '@/lib/measureApi'
 import { useHostPermissions } from '@/hooks/useHostPermissions'
-import { getOutputsState, selectOutput, type AudioDevice } from '@/lib/outputsApi'
+import { connectionPrefix, getOutputsState, selectOutput, type AudioDevice } from '@/lib/outputsApi'
 import { getMediaKeysStatus } from '@/lib/volumeApi'
 import { navigateTo } from './navigation'
 import { closeWizard, updateOnboarding } from './onboardingStore'
@@ -249,7 +249,8 @@ function OutputStep() {
               <span className="nf-radio" data-checked={selected} aria-hidden="true" />
               <span className="min-w-0 flex-1 truncate font-medium">{device.name}</span>
               <span className="shrink-0 text-[11px] tabular-nums text-[var(--nf-color-text-secondary)]">
-                {device.transport} · {(device.sampleRate / 1000).toFixed(1)} kHz
+                {connectionPrefix(device)}
+                {(device.sampleRate / 1000).toFixed(1)} kHz
               </span>
             </button>
           )

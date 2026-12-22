@@ -74,6 +74,21 @@ impl Transport {
             _ => Self::Unknown,
         }
     }
+
+    /// The transport of a Windows endpoint from the bus that enumerated its
+    /// device. `display` marks a monitor's sound: Windows does not say whether
+    /// it uses HDMI or DisplayPort, so that stays unknown.
+    pub fn from_windows_bus(enumerator: &str, display: bool) -> Self {
+        let bus = enumerator.trim().to_ascii_uppercase();
+        match bus.as_str() {
+            _ if display => Self::Unknown,
+            "HDAUDIO" | "INTELAUDIO" => Self::BuiltIn,
+            "USB" => Self::Usb,
+            // BTHENUM for classic Bluetooth, BTHLEDEVICE and BTHLEENUM for LE.
+            _ if bus.starts_with("BTH") => Self::Bluetooth,
+            _ => Self::Unknown,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -370,6 +385,23 @@ mod tests {
         assert_eq!(Transport::from_code(5), Transport::Hdmi);
         assert_eq!(Transport::from_code(99), Transport::Unknown);
         assert_eq!(Platform::current().as_str(), Platform::current().as_str());
+    }
+
+    #[test]
+    fn a_windows_output_is_named_after_its_bus() {
+        let of = |bus| Transport::from_windows_bus(bus, false);
+        assert_eq!(of("HDAUDIO"), Transport::BuiltIn);
+        assert_eq!(of("INTELAUDIO"), Transport::BuiltIn);
+        assert_eq!(of("USB"), Transport::Usb);
+        assert_eq!(of("BTHENUM"), Transport::Bluetooth);
+        assert_eq!(of("BTHLEDEVICE"), Transport::Bluetooth);
+        assert_eq!(of("ROOT"), Transport::Unknown);
+        assert_eq!(of(""), Transport::Unknown);
+        // A monitor hangs off the same HD Audio bus as the speakers.
+        assert_eq!(
+            Transport::from_windows_bus("HDAUDIO", true),
+            Transport::Unknown
+        );
     }
 
     #[test]

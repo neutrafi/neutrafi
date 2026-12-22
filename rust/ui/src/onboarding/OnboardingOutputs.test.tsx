@@ -6,7 +6,7 @@ import { resetMockBackend, resetHostMock, resetOutputsMock } from '@/lib/mock'
 import { OnboardingHost } from './OnboardingHost'
 import { openWizard, resetOnboarding } from './onboardingStore'
 
-const store = vi.hoisted(() => ({ none: false }))
+const store = vi.hoisted(() => ({ none: false, unnamed: false }))
 
 vi.mock('@/lib/outputsApi', async (importOriginal) => {
   const real = await importOriginal<typeof import('@/lib/outputsApi')>()
@@ -14,6 +14,7 @@ vi.mock('@/lib/outputsApi', async (importOriginal) => {
     ...real,
     getOutputsState: async () => {
       const state = await real.getOutputsState()
+      if (store.unnamed) for (const device of state.devices) device.transport = 'unknown'
       return store.none ? { ...state, devices: [] } : state
     },
   }
@@ -26,6 +27,23 @@ describe('onboarding output step', () => {
     resetOnboarding()
     resetOutputsMock()
     store.none = false
+    store.unnamed = false
+  })
+
+  it('names the connection in words and leaves out one the system does not name', async () => {
+    const view = render(<OnboardingHost />)
+    openWizard()
+    expect(await screen.findByRole('radio', { name: /Main Output/ })).toHaveTextContent(
+      'USB · 48.0 kHz',
+    )
+    view.unmount()
+
+    store.unnamed = true
+    render(<OnboardingHost />)
+    const row = await screen.findByRole('radio', { name: /Main Output/ })
+    expect(row).toHaveTextContent('48.0 kHz')
+    expect(row).not.toHaveTextContent(/unknown/i)
+    expect(row).not.toHaveTextContent('·')
   })
 
   it('offers Scan again when no output is connected', async () => {

@@ -29,7 +29,7 @@ pub fn transport_from_enumerator(enumerator: &str) -> TransportType {
     } else if bus.starts_with("BTH") {
         // BTHENUM for classic Bluetooth, BTHLEDEVICE and BTHLEENUM for LE.
         TransportType::Bluetooth
-    } else if bus == "HDAUDIO" {
+    } else if matches!(bus.as_str(), "HDAUDIO" | "INTELAUDIO") {
         TransportType::BuiltIn
     } else {
         TransportType::Unknown

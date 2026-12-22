@@ -62,6 +62,27 @@ export interface AudioDevice {
   capabilities?: DeviceCapabilities
 }
 
+const TRANSPORTS: Record<Transport, string | null> = {
+  usb: 'USB',
+  builtin: 'Built-in',
+  hdmi: 'HDMI',
+  virtual: 'Virtual',
+  bluetooth: 'Bluetooth',
+  aggregate: 'Aggregate',
+  displayPort: 'DisplayPort',
+  airPlay: 'AirPlay',
+  thunderbolt: 'Thunderbolt',
+  firewire: 'FireWire',
+  pci: 'PCI',
+  unknown: null,
+}
+
+/** "USB · " to start a device's detail line, or nothing when the system does not name the connection. */
+export function connectionPrefix(device: Pick<AudioDevice, 'transport'>): string {
+  const name = TRANSPORTS[device.transport]
+  return name ? `${name} · ` : ''
+}
+
 export interface OutputRoute {
   id: string
   name: string

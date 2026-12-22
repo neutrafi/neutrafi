@@ -39,6 +39,10 @@ fn enumerator_names_map_to_transports() {
         TransportType::Bluetooth
     );
     assert_eq!(transport_from_enumerator("HDAUDIO"), TransportType::BuiltIn);
+    assert_eq!(
+        transport_from_enumerator("INTELAUDIO"),
+        TransportType::BuiltIn
+    );
     assert_eq!(transport_from_enumerator("ROOT"), TransportType::Unknown);
     assert_eq!(transport_from_enumerator(""), TransportType::Unknown);
 }

@@ -21,14 +21,19 @@ use crate::types::{
 use std::sync::mpsc;
 use std::thread;
 use windows::core::{Interface, HRESULT, PCWSTR};
-use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
+use windows::Win32::Devices::FunctionDiscovery::{
+    PKEY_Device_EnumeratorName, PKEY_Device_FriendlyName,
+};
+use windows::Win32::Foundation::PROPERTYKEY;
 use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioEndpointVolumeCallback};
 use windows::Win32::Media::Audio::{
-    eConsole, eMultimedia, eRender, IAudioClient, IMMDevice, IMMDeviceEnumerator, IMMEndpoint,
-    IMMNotificationClient, MMDeviceEnumerator, DEVICE_STATE_ACTIVE,
-    ENDPOINT_HARDWARE_SUPPORT_VOLUME,
+    eConsole, eMultimedia, eRender, DigitalAudioDisplayDevice, IAudioClient, IMMDevice,
+    IMMDeviceEnumerator, IMMEndpoint, IMMNotificationClient, MMDeviceEnumerator,
+    PKEY_AudioEndpoint_FormFactor, DEVICE_STATE_ACTIVE, ENDPOINT_HARDWARE_SUPPORT_VOLUME,
 };
-use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PropVariantToBSTR};
+use windows::Win32::System::Com::StructuredStorage::{
+    PropVariantClear, PropVariantToBSTR, PropVariantToUInt32, PROPVARIANT,
+};
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL,
     COINIT_MULTITHREADED, STGM_READ,
@@ -170,17 +175,37 @@ fn device_id(device: &IMMDevice) -> windows::core::Result<String> {
     }
 }
 
-fn friendly_name(device: &IMMDevice) -> windows::core::Result<String> {
+/// One property of the endpoint, converted by `read`.
+fn property<T>(
+    device: &IMMDevice,
+    key: &PROPERTYKEY,
+    read: impl FnOnce(&PROPVARIANT) -> windows::core::Result<T>,
+) -> windows::core::Result<T> {
     // SAFETY: OpenPropertyStore returns an owned IPropertyStore. GetValue fills a PROPVARIANT that
-    // PropVariantToBSTR only reads: it copies the text into a BSTR, which is converted to a String.
-    // PropVariantClear then frees `value`'s own allocation, after the copy is no longer needed.
+    // `read` only borrows and copies from. PropVariantClear then frees `value`'s own allocation,
+    // after the copy is made.
     unsafe {
         let store = device.OpenPropertyStore(STGM_READ)?;
-        let mut value = store.GetValue(&PKEY_Device_FriendlyName)?;
-        let name = PropVariantToBSTR(&value).map(|text| text.to_string());
+        let mut value = store.GetValue(key)?;
+        let copy = read(&value);
         let _ = PropVariantClear(&mut value);
-        name
+        copy
     }
+}
+
+fn text(value: &PROPVARIANT) -> windows::core::Result<String> {
+    // SAFETY: `value` is a live PROPVARIANT that is only read; the BSTR it copies into is owned.
+    unsafe { PropVariantToBSTR(value) }.map(|text| text.to_string())
+}
+
+fn device_transport(device: &IMMDevice) -> Transport {
+    let bus = property(device, &PKEY_Device_EnumeratorName, text).unwrap_or_default();
+    // SAFETY: the PROPVARIANT is live and only read; the number is returned by value.
+    let form = property(device, &PKEY_AudioEndpoint_FormFactor, |value| unsafe {
+        PropVariantToUInt32(value)
+    });
+    let display = form.is_ok_and(|form| form == DigitalAudioDisplayDevice.0 as u32);
+    Transport::from_windows_bus(&bus, display)
 }
 
 /// Channel count and sample rate of the shared-mode mix format.
@@ -291,9 +316,10 @@ impl DeviceBackend for WindowsBackend {
                 };
                 let endpoint = endpoint_volume(&device).ok();
                 devices.push(AudioDevice {
-                    name: friendly_name(&device).unwrap_or_else(|_| uid.clone()),
+                    name: property(&device, &PKEY_Device_FriendlyName, text)
+                        .unwrap_or_else(|_| uid.clone()),
                     kind: DeviceKind::Output,
-                    transport: Transport::Unknown,
+                    transport: device_transport(&device),
                     output_channels: channels,
                     input_channels: 0,
                     nominal_sample_rate: rate,
