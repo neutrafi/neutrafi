@@ -163,7 +163,7 @@ describe('EqWorkspace library state', () => {
     await screen.findByRole('heading', { name: 'Bright night' })
     expect(screen.getByText(/1 band · Preamp .* · saved$/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
-    expect(screen.getByText('1 stage · 48 kHz')).toBeInTheDocument()
+    expect(screen.getByText('1 stage · curve at 48 kHz')).toBeInTheDocument()
     cleanup()
 
     renderWorkspace(vi.fn(), { snapshot: at(withBand(-3)) })

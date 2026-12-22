@@ -53,7 +53,6 @@ function renderHome(profile: Profile, onTabChange: (tab: AppTabId) => void) {
           profileMeta="Speaker & room"
           profile={profile}
           onTabChange={onTabChange}
-          sampleRate={48000}
         />
       </CorrectionProvider>
     </AppearanceProvider>,

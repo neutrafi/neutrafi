@@ -38,7 +38,6 @@ function renderHome() {
           profileName="Living room"
           profileMeta="Speaker & room"
           onTabChange={() => {}}
-          sampleRate={48000}
         />
       </CorrectionProvider>
     </AppearanceProvider>,

@@ -42,7 +42,6 @@ describe('Home room measurement on a system without it', () => {
             profileName="Living room"
             profileMeta="Speaker & room"
             onTabChange={() => {}}
-            sampleRate={48000}
           />
         </CorrectionProvider>
       </AppearanceProvider>

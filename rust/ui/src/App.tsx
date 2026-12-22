@@ -409,7 +409,6 @@ function MainShell({
               ?.name ?? profile.name
           }
           onTabChange={onTabChange}
-          sampleRate={snapshot.sampleRate}
         />
       )}
       {activeTab === 'sound' && (

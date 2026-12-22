@@ -56,7 +56,6 @@ interface HomePageProps {
   /** The profile that holds the correction on screen. */
   profile?: Profile | null
   onTabChange: (tab: AppTabId) => void
-  sampleRate: number
 }
 
 /** 28-liquid-glass card eyebrow: small, bold, accent-tinted (AA-safe focus shade). */

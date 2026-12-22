@@ -412,7 +412,7 @@ export function EqWorkspace({
                 <EqGraphHelp />
               </div>
               <span className="nf-meta whitespace-nowrap">
-                {snapshot.stageCount} {snapshot.stageCount === 1 ? 'stage' : 'stages'} ·{' '}
+                {snapshot.stageCount} {snapshot.stageCount === 1 ? 'stage' : 'stages'} · curve at{' '}
                 {(snapshot.sampleRate / 1000).toFixed(0)} kHz
               </span>
             </div>
