@@ -100,7 +100,9 @@ class PinnedWebSocketModule : Module() {
       } finally {
         recorders.remove(id)
       }
-    }
+      // Expo runs all async functions of all modules on one thread by default,
+      // and this one waits for the whole recording.
+    }.runOnQueue(appContext.backgroundCoroutineScope)
 
     Function("stopRecording") { id: String ->
       recorders.remove(id)?.cancel()
