@@ -169,7 +169,7 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
         </p>
         {fileName && (
           <p className="font-mono text-[11px] text-[var(--nf-color-text-secondary)]">
-            {fileName}
+            <bdi>{fileName}</bdi>
             {calibration ? ` · ${calibration.pointCount} points · ${calibration.rangeLabel}` : ''}
           </p>
         )}

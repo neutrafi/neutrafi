@@ -123,4 +123,17 @@ describe('RoutesView compare pair', () => {
       expect(screen.getByTestId('route-row-route-near')).toHaveTextContent('Outputs 1–2'),
     )
   })
+
+  it('keeps names in any script apart from the words and numbers beside them', async () => {
+    const names = (dialog: HTMLElement) =>
+      [...dialog.querySelectorAll('bdi')].map((name) => name.textContent)
+    render(<OutputsPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Routes & Compare' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Nearfields' }))
+    expect(names(await screen.findByRole('dialog'))).toEqual(['Nearfields', 'Main Output'])
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Groups' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'New group' }))
+    expect(names(await screen.findByRole('dialog'))).toContain('Main Output')
+  })
 })

@@ -122,7 +122,7 @@ function CreateGroupDialog({
               <label htmlFor={id} className="min-w-0 flex-1">
                 <span className="block truncate text-[13px] font-medium">{route.name}</span>
                 <span className="block text-[11.5px] text-[var(--nf-color-text-tertiary)]">
-                  {device?.name ?? 'Missing device'} ·{' '}
+                  <bdi>{device?.name ?? 'Missing device'}</bdi> ·{' '}
                   {device ? `${(device.sampleRate / 1000).toFixed(1)} kHz` : '—'}
                 </span>
               </label>

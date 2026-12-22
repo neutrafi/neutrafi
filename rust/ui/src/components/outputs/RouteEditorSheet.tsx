@@ -118,9 +118,14 @@ export function RouteEditorSheet({
     <AccessibleDialog
       title={route ? 'Edit route' : 'New route'}
       description={
-        route
-          ? `${route.name} · ${device?.name ?? 'missing device'} · outputs ${route.leftChannel}–${route.rightChannel}`
-          : 'Routes are channel mappings on one device. A stereo route is created when you choose an output.'
+        route ? (
+          <>
+            <bdi>{route.name}</bdi> · <bdi>{device?.name ?? 'missing device'}</bdi> · outputs{' '}
+            {route.leftChannel}–{route.rightChannel}
+          </>
+        ) : (
+          'Routes are channel mappings on one device. A stereo route is created when you choose an output.'
+        )
       }
       eyebrow="Routes"
       onClose={onClose}

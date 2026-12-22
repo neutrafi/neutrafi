@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils'
 
 interface AccessibleDialogProps {
   title: string
-  description?: string
+  description?: ReactNode
   eyebrow?: string
   onClose: () => void
   children?: ReactNode
@@ -68,7 +68,7 @@ export function AccessibleDialog({
             <h2 id={titleId} className="text-[17px] font-semibold leading-6">
               {title}
             </h2>
-            {description && (
+            {Boolean(description) && (
               <p
                 id={descriptionId}
                 className="mt-1 text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]"
