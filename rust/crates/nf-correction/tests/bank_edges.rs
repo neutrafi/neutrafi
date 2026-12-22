@@ -253,6 +253,23 @@ fn a_single_channel_band_only_reaches_its_own_channel() {
 }
 
 #[test]
+fn left_and_right_boosts_need_the_headroom_of_the_louder_side_only() {
+    let side = |channel, gain_db| ParametricBand {
+        channel,
+        ..peaking(1_000.0, gain_db)
+    };
+    // No side plays more than +4 dB, whatever the other side does.
+    for (left, right) in [(3.0, 4.0), (4.0, -4.0), (-4.0, 4.0)] {
+        let compiled = bank(vec![side(Channel::Left, left), side(Channel::Right, right)]);
+        assert!(
+            (compiled.preamp_db() + 4.0).abs() < 0.01,
+            "left {left} dB, right {right} dB: turned down by {} dB",
+            compiled.preamp_db()
+        );
+    }
+}
+
+#[test]
 fn each_build_gets_a_new_id_and_clones_keep_theirs() {
     let first = bank(vec![peaking(1_000.0, 1.0)]);
     let second = bank(vec![peaking(1_000.0, 1.0)]);

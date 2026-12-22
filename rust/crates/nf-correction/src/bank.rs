@@ -352,7 +352,7 @@ impl CorrectionBank {
         -self.filter_peak.gain_db.max(0.0)
     }
 
-    /// Largest summed cascade gain before attenuation.
+    /// Largest summed cascade gain of either side, before attenuation.
     pub fn peak_gain_db(&self) -> f32 {
         self.filter_peak.gain_db
     }
@@ -484,12 +484,20 @@ fn peak_response(
         return peak;
     }
 
+    // Each side on its own: a left-only and a right-only boost never add up.
     let mut evaluate = |frequency_hz: f32| {
-        let response: f32 = stages
-            .iter()
-            .map(|stage| stage.coeffs.response_db(frequency_hz, sample_rate as f32))
-            .sum();
-        if response > peak.gain_db {
+        let mut sides = [0.0_f32; 2];
+        for stage in stages {
+            let gain_db = stage.coeffs.response_db(frequency_hz, sample_rate as f32);
+            for (channel, side) in sides.iter_mut().enumerate() {
+                if stage.channel.applies_to(channel) {
+                    *side += gain_db;
+                }
+            }
+        }
+        let response = sides[0].max(sides[1]);
+        // A flat side rounds to about 1e-15 dB, which is no boost.
+        if response > peak.gain_db.max(1e-6) {
             peak = CorrectionPeak {
                 frequency_hz,
                 gain_db: response,
