@@ -4,6 +4,7 @@ import type { ComponentProps } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { SoundPage } from './SoundPage'
 import { AppearanceProvider } from '@/components/AppearanceProvider'
+import { CorrectionProvider } from '@/hooks/useCorrection'
 import { DEFAULT_TARGET_VALUES } from '@/lib/target'
 
 describe('SoundPage EQ load error', () => {
@@ -26,7 +27,9 @@ describe('SoundPage EQ load error', () => {
     } as unknown as ComponentProps<typeof SoundPage>
     render(
       <AppearanceProvider>
-        <SoundPage {...props} />
+        <CorrectionProvider enabled onEnabledChange={() => {}}>
+          <SoundPage {...props} />
+        </CorrectionProvider>
       </AppearanceProvider>,
     )
 

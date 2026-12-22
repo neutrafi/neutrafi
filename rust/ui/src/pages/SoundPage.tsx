@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { CircleCheck } from 'lucide-react'
 import { EqWorkspace, type EqWorkspaceProps } from '@/components/eq/EqWorkspace'
+import { NotHeardNotice } from '@/components/NotHeardNotice'
 import { ResponseCurve } from '@/components/ResponseCurve'
 import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/slider'
@@ -92,6 +93,14 @@ export function SoundPage({
           </div>
         </div>
       </div>
+
+      <NotHeardNotice
+        effect={
+          view === 'eq'
+            ? 'your EQ is not heard. You can still edit it'
+            : 'this target is not heard. You can still change it'
+        }
+      />
 
       {view === 'eq' && eqLoadError ? (
         <section

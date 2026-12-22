@@ -4,6 +4,7 @@ import type { ComponentProps } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SoundPage } from './SoundPage'
 import { AppearanceProvider } from '@/components/AppearanceProvider'
+import { CorrectionProvider } from '@/hooks/useCorrection'
 import * as api from '@/lib/api'
 import * as roomApi from '@/lib/roomApi'
 import { seedProfiles } from '@/lib/profiles'
@@ -57,7 +58,9 @@ function renderPage(profile: Profile, onRoomProfile = vi.fn()) {
   } as unknown as ComponentProps<typeof SoundPage>
   render(
     <AppearanceProvider>
-      <SoundPage {...props} />
+      <CorrectionProvider enabled onEnabledChange={() => {}}>
+        <SoundPage {...props} />
+      </CorrectionProvider>
     </AppearanceProvider>,
   )
   return onRoomProfile
