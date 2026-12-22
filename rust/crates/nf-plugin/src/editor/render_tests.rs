@@ -183,9 +183,9 @@ fn realistic_snapshot() -> EditorSnapshot {
     snapshot.status.profile_id = Some("studio-room".to_string());
     snapshot.status.profile_name = Some("Studio room".to_string());
     snapshot.status.designed_sample_rate = Some(48_000);
-    snapshot.latency_samples = nf_correction::FRACTIONAL_DELAY_LATENCY_SAMPLES as u32;
-    snapshot.target_mode = TargetMode::Preference;
-    snapshot.target_label = "Preference".to_string();
+    snapshot.corrects = true;
+    snapshot.target_mode = TargetMode::Profile;
+    snapshot.target_label = "Profile".to_string();
     snapshot.profiles = vec![
         crate::profile::ProfileListEntry {
             id: "studio-room".to_string(),
@@ -255,6 +255,8 @@ fn render_headless_screenshot() {
     let dummy = DummyGui;
     let setter = ParamSetter::new(&dummy);
     for (name, appearance) in [
+        // The picture on the website, in the look the plugin starts with.
+        ("nf-plugin-editor-site", AppearanceSettings::default()),
         (
             "nf-plugin-editor-light",
             AppearanceSettings {
@@ -277,16 +279,20 @@ fn render_headless_screenshot() {
             state.params.set_appearance(appearance);
             state.appearance = appearance;
             state.applied_appearance = appearance;
-            state.target_mode_ui = TargetMode::Preference;
             state.snapshot = Arc::new(Mutex::new(realistic_snapshot()));
+            (state.meter_l, state.meter_r) = (0.32, 0.25);
             let snapshot = state.snapshot.lock().expect("snapshot").clone();
             let ctx = egui::Context::default();
             ctx.set_fonts(font_definitions());
             state.apply_style(&ctx);
-            let input = egui::RawInput {
+            let mut input = egui::RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(width, height))),
                 ..Default::default()
             };
+            if name == "nf-plugin-editor-site" {
+                let screen = input.viewports.entry(input.viewport_id).or_default();
+                screen.native_pixels_per_point = Some(2.0);
+            }
             let mut output = ctx.run_ui(input, |ui| {
                 egui::CentralPanel::default()
                     .frame(egui::Frame::NONE)
@@ -295,7 +301,15 @@ fn render_headless_screenshot() {
                     });
             });
             let pixels_per_point = output.pixels_per_point;
-            let primitives = ctx.tessellate(output.shapes, pixels_per_point);
+            let mut primitives = ctx.tessellate(output.shapes, pixels_per_point);
+            for clipped in &mut primitives {
+                clipped.clip_rect = clipped.clip_rect * pixels_per_point;
+                if let egui::epaint::Primitive::Mesh(mesh) = &mut clipped.primitive {
+                    for vertex in &mut mesh.vertices {
+                        vertex.pos = (vertex.pos.to_vec2() * pixels_per_point).to_pos2();
+                    }
+                }
+            }
             let mut textures = std::collections::HashMap::new();
             collect_textures(&output.textures_delta, &mut textures);
             let pixel_width = (width * pixels_per_point).round() as usize;
