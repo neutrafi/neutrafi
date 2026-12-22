@@ -255,15 +255,6 @@ export function audioStatus(): AudioStatus {
           correctionFaulted: true,
           effectState: 'not_loaded',
         }
-      case 'enhancements_off':
-        return {
-          running: false,
-          sampleRate: 48000,
-          bufferFrames: 0,
-          message: `Audio enhancements are off for ${outputName}. Turn them on in the Windows Sound settings to use Correction.`,
-          correctionFaulted: false,
-          effectState,
-        }
       case 'unsupported_format':
         return {
           running: false,

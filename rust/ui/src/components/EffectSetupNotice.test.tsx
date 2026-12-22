@@ -1,7 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as api from '@/lib/api'
-import * as hostApi from '@/lib/hostApi'
 import { EffectSetupNotice } from './EffectSetupNotice'
 
 const audio = {
@@ -64,28 +63,6 @@ describe('EffectSetupNotice', () => {
     rerender(<EffectSetupNotice />)
     expect(screen.getByRole('button', { name: 'Set up' })).toBeInTheDocument()
     expect(screen.queryByText('Correction is set up on Speakers.')).not.toBeInTheDocument()
-  })
-
-  it('says after a setup that audio enhancements are off, and opens the Sound settings', async () => {
-    vi.spyOn(api, 'effectSetup').mockResolvedValue(undefined)
-    const open = vi.spyOn(hostApi, 'hostOpenSystemSettings').mockResolvedValue(undefined)
-    const { rerender } = render(<EffectSetupNotice />)
-    fireEvent.click(screen.getByRole('button', { name: 'Set up' }))
-    fireEvent.click(await screen.findByTestId('effect-setup-confirm'))
-    expect(await screen.findByText('Correction is set up on Speakers.')).toBeInTheDocument()
-
-    const before = { ...audio }
-    Object.assign(audio, {
-      effectState: 'enhancements_off',
-      message: 'Audio enhancements are off for Speakers.',
-    })
-    rerender(<EffectSetupNotice />)
-    expect(screen.getByText('Correction is set up on Speakers.')).toBeInTheDocument()
-    expect(screen.getByText('Audio enhancements are off for Speakers.')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Set up' })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Open Sound settings' }))
-    expect(open).toHaveBeenCalledWith('sound')
-    Object.assign(audio, before)
   })
 
   it('reports a cancelled administrator prompt and a failure', async () => {

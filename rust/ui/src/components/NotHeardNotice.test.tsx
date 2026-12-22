@@ -14,11 +14,6 @@ describe('NotHeardNotice on a Windows output that keeps correction from running'
 
   it.each([
     ['not_set_up', 'Your EQ is not heard. Correction is not set up on Speakers.', 'Set up'],
-    [
-      'enhancements_off',
-      'Your EQ is not heard. Audio enhancements are off for Speakers.',
-      'Open Sound settings',
-    ],
     ['unsupported_format', 'Your EQ is not heard. This output plays 1 channel at 48 kHz.', null],
   ])('%s: gives the real reason instead of a Start button', async (state, text, button) => {
     window.history.replaceState({}, '', `/?platform=win&mockEffect=${state}`)

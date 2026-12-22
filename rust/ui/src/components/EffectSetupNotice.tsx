@@ -3,8 +3,7 @@ import { AccessibleDialog } from '@/components/apps/AccessibleDialog'
 import { Button } from '@/components/ui/button'
 import { useSystemAudio } from '@/hooks/useSystemAudio'
 import * as api from '@/lib/api'
-import { needsOutputChange } from '@/lib/correctionStatus'
-import { hostOpenSystemSettings } from '@/lib/hostApi'
+import { needsSetup } from '@/lib/correctionStatus'
 
 interface Outcome {
   tone: 'success' | 'cancelled' | 'error'
@@ -15,8 +14,7 @@ interface Outcome {
  * Windows: correction is not set up on the default output until its effect is
  * installed for that output. Explains the administrator prompt first, then
  * runs `neutrafi effect setup --output <id>` elevated and reports cancel,
- * failure and success. With the output's audio enhancements off, it opens the
- * Sound settings instead. `missed` is a sentence on what the user does not hear.
+ * failure and success. `missed` is a sentence on what the user does not hear.
  */
 export function EffectSetupNotice({ missed = '' }: { missed?: string }) {
   const { audio } = useSystemAudio()
@@ -24,8 +22,7 @@ export function EffectSetupNotice({ missed = '' }: { missed?: string }) {
   const [busy, setBusy] = useState(false)
   const [outcome, setOutcome] = useState<Outcome | null>(null)
   const [finishedFor, setFinishedFor] = useState<string | null>(null)
-  const enhancementsOff = audio.effectState === 'enhancements_off'
-  const missing = needsOutputChange(audio.effectState) && !enhancementsOff
+  const missing = needsSetup(audio.effectState)
   const [wasMissing, setWasMissing] = useState(missing)
   if (missing !== wasMissing) {
     setWasMissing(missing)
@@ -41,8 +38,7 @@ export function EffectSetupNotice({ missed = '' }: { missed?: string }) {
 
   const finished = finishedFor === outputId
 
-  const setup = missing && !finished
-  if (!setup && !enhancementsOff && !outcome) return null
+  if ((!missing || finished) && !outcome) return null
 
   const confirm = async () => {
     if (!outputId || busy) return
@@ -72,17 +68,9 @@ export function EffectSetupNotice({ missed = '' }: { missed?: string }) {
     }
   }
 
-  const openSoundSettings = async () => {
-    try {
-      await hostOpenSystemSettings('sound')
-    } catch (cause) {
-      setOutcome({ tone: 'error', message: cause instanceof Error ? cause.message : String(cause) })
-    }
-  }
-
   return (
     <>
-      {(setup || enhancementsOff) && (
+      {missing && !finished && (
         <div
           role="status"
           className="nf-note mb-4 flex-wrap items-center !px-3.5 !py-2.5"
@@ -92,23 +80,17 @@ export function EffectSetupNotice({ missed = '' }: { missed?: string }) {
           <span className="min-w-0 flex-1 text-[12px] leading-4 text-foreground">
             {`${missed} ${message}`.trim()}
           </span>
-          {enhancementsOff ? (
-            <Button type="button" size="sm" onClick={() => void openSoundSettings()}>
-              Open Sound settings
-            </Button>
-          ) : (
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => {
-                setOutcome(null)
-                setOpen(true)
-              }}
-              data-testid="effect-setup-open"
-            >
-              Set up
-            </Button>
-          )}
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => {
+              setOutcome(null)
+              setOpen(true)
+            }}
+            data-testid="effect-setup-open"
+          >
+            Set up
+          </Button>
         </div>
       )}
       {outcome && (

@@ -79,16 +79,6 @@ describe('CorrectionControls', () => {
     window.history.replaceState({}, '', '/')
   })
 
-  it('has nothing to start while Windows audio enhancements are off', async () => {
-    window.history.replaceState({}, '', '/?platform=win&mockEffect=enhancements_off')
-    render(<Harness />)
-    await waitFor(() =>
-      expect(screen.getByTestId('correction-status')).toHaveTextContent('Not running'),
-    )
-    await waitFor(() => expect(screen.queryByTestId('audio-start')).not.toBeInTheDocument())
-    window.history.replaceState({}, '', '/')
-  })
-
   it('says Not running until the system-audio path starts', async () => {
     render(<Harness />)
     await waitFor(() =>

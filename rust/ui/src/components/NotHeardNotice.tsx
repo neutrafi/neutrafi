@@ -3,12 +3,7 @@ import { EffectSetupNotice } from '@/components/EffectSetupNotice'
 import { useCorrection } from '@/hooks/useCorrection'
 import { useMainSwitch } from '@/hooks/useMainSwitch'
 import { useSystemAudio } from '@/hooks/useSystemAudio'
-import {
-  SWITCH_IS_OFF,
-  TURN_SWITCH_ON,
-  blockedByOutput,
-  needsOutputChange,
-} from '@/lib/correctionStatus'
+import { SWITCH_IS_OFF, TURN_SWITCH_ON, blockedByOutput, needsSetup } from '@/lib/correctionStatus'
 import { LIVE_CORRECTION_UNAVAILABLE } from '@/lib/hostApi'
 
 /**
@@ -29,7 +24,7 @@ export function NotHeardNotice({ effect }: { effect: string }) {
   if (canRun && enabled && !audio.running && blockedByOutput(audio.effectState)) {
     // The message about the output is a sentence of its own, so what is missed comes first.
     const missed = `${effect[0].toUpperCase()}${effect.slice(1)}.`
-    return needsOutputChange(audio.effectState) ? (
+    return needsSetup(audio.effectState) ? (
       <div className="mt-3">
         <EffectSetupNotice missed={missed} />
       </div>

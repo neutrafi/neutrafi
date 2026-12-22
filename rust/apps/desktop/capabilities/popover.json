@@ -17,7 +17,6 @@
     "allow-correction-apply-profile",
     "allow-correction-set-bypass",
     "allow-get-correction",
-    "allow-host-open-system-settings",
     "allow-host-permissions",
     "allow-effect-setup",
     "allow-log-ui-error",
