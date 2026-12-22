@@ -107,12 +107,12 @@ export function mockDiagnostics<T>(command: string, args?: Record<string, unknow
       const right = { ...left, directDelayMs: 3.6 }
       return {
         status: 'pass',
-        summary: 'Latency 3.4 ms, L/R arrival difference +0.40 ms, peak -18.4 dBFS.',
+        summary: 'Latency 3.4 ms, peak -18.4 dBFS.',
         stopped: false,
         left,
         right,
         latencyMs: 3.4,
-        arrivalDifferenceMs: 0.4,
+        arrivalDifferenceMs: null,
         warnings: [],
       } as T
     }

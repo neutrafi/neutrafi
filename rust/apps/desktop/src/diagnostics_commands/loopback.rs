@@ -35,7 +35,8 @@ pub struct LoopbackVerdict {
     pub status: String,
     pub summary: String,
     pub latency_ms: f64,
-    pub arrival_difference_ms: f64,
+    /// Right minus left, or `None` without a loopback reference in both runs.
+    pub arrival_difference_ms: Option<f64>,
     pub warnings: Vec<String>,
 }
 
@@ -78,11 +79,22 @@ pub(crate) fn arrival_from_samples(
 /// Clipping, a signal too quiet to use, or an SNR under [`SNR_MIN_DB`] fails
 /// the check because the timing is not trustworthy. An arrival difference over
 /// [`ARRIVAL_LIMIT_MS`] is a warning: it is a real room or placement property.
+///
+/// Each channel is its own run, and playback and recording start apart by a
+/// different amount in every run. Only a loopback reference takes that out, so
+/// without one there is no arrival difference to report.
 pub(crate) fn summarize_loopback(left: &ChannelArrival, right: &ChannelArrival) -> LoopbackVerdict {
     let latency =
         |arrival: &ChannelArrival| arrival.loopback_delay_ms.unwrap_or(arrival.direct_delay_ms);
     let latency_ms = (latency(left) + latency(right)) / 2.0;
-    let arrival_difference_ms = right.direct_delay_ms - left.direct_delay_ms;
+    let since_reference = |arrival: &ChannelArrival| {
+        arrival
+            .loopback_delay_ms
+            .map(|reference_ms| arrival.direct_delay_ms - reference_ms)
+    };
+    let arrival_difference_ms = since_reference(right)
+        .zip(since_reference(left))
+        .map(|(right_ms, left_ms)| right_ms - left_ms);
 
     let mut warnings = Vec::new();
     let mut failed = false;
@@ -113,15 +125,18 @@ pub(crate) fn summarize_loopback(left: &ChannelArrival, right: &ChannelArrival) 
             _ => {}
         }
     }
-    if arrival_difference_ms.abs() > ARRIVAL_LIMIT_MS {
+    if let Some(difference_ms) = arrival_difference_ms.filter(|ms| ms.abs() > ARRIVAL_LIMIT_MS) {
         warnings.push(format!(
             "The L/R arrival difference is {:.1} ms, more than the {ARRIVAL_LIMIT_MS:.0} ms that Align arrival times can correct.",
-            arrival_difference_ms.abs()
+            difference_ms.abs()
         ));
     }
     let status = if failed { "fail" } else { "pass" };
+    let difference = arrival_difference_ms
+        .map(|ms| format!("L/R arrival difference {ms:+.2} ms, "))
+        .unwrap_or_default();
     let summary = format!(
-        "Latency {latency_ms:.1} ms, L/R arrival difference {arrival_difference_ms:+.2} ms, peak {:.1} dBFS.",
+        "Latency {latency_ms:.1} ms, {difference}peak {:.1} dBFS.",
         left.peak_dbfs.max(right.peak_dbfs)
     );
     LoopbackVerdict {
@@ -256,7 +271,7 @@ fn run_loopback(app: &AppHandle, request: &LoopbackRequest) -> Result<LoopbackCh
         left: Some(left),
         right: Some(right),
         latency_ms: Some(verdict.latency_ms),
-        arrival_difference_ms: Some(verdict.arrival_difference_ms),
+        arrival_difference_ms: verdict.arrival_difference_ms,
         warnings: verdict.warnings,
     })
 }

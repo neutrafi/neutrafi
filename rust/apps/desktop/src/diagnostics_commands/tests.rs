@@ -344,7 +344,7 @@ fn loopback_arrivals_from_a_synthetic_impulse_response_show_the_offset() {
     let left = arrival_from_samples(
         left_analysis.direct.delay_samples,
         left_analysis.snr_db,
-        None,
+        Some(0.0),
         sample_rate,
         -20.0,
         false,
@@ -353,7 +353,7 @@ fn loopback_arrivals_from_a_synthetic_impulse_response_show_the_offset() {
     let right = arrival_from_samples(
         right_analysis.direct.delay_samples,
         right_analysis.snr_db,
-        None,
+        Some(0.0),
         sample_rate,
         -20.0,
         false,
@@ -362,7 +362,7 @@ fn loopback_arrivals_from_a_synthetic_impulse_response_show_the_offset() {
     // The right channel is 48 samples (1 ms) later.
     let verdict = summarize_loopback(&left, &right);
     assert!(
-        (verdict.arrival_difference_ms - 1.0).abs() < 0.05,
+        (verdict.arrival_difference_ms.expect("a reference") - 1.0).abs() < 0.05,
         "{verdict:?}"
     );
     assert_eq!(verdict.status, "pass", "{:?}", verdict.warnings);
@@ -390,14 +390,34 @@ fn loopback_verdict_fails_on_clipping_quiet_or_noisy_takes() {
 
 #[test]
 fn loopback_large_arrival_difference_is_a_warning_not_a_failure() {
-    let left = arrival(3.0, Some(40.0));
-    let right = arrival(30.0, Some(40.0));
-    let verdict = summarize_loopback(&left, &right);
+    let on_reference = |delay_ms| ChannelArrival {
+        loopback_delay_ms: Some(1.0),
+        ..arrival(delay_ms, Some(40.0))
+    };
+    let verdict = summarize_loopback(&on_reference(3.0), &on_reference(30.0));
     assert_eq!(verdict.status, "pass");
     assert!(verdict
         .warnings
         .iter()
         .any(|w| w.contains("Align arrival times")));
+}
+
+#[test]
+fn the_start_of_each_run_is_not_an_arrival_difference() {
+    // The same path twice: the second run only started 7 ms later.
+    let first = arrival(3.0, Some(40.0));
+    let second = arrival(10.0, Some(40.0));
+    let verdict = summarize_loopback(&first, &second);
+    assert_eq!(verdict.arrival_difference_ms, None);
+    assert!(!verdict.summary.contains("arrival"), "{}", verdict.summary);
+
+    // A loopback reference in both runs takes the start out.
+    let with = |take: ChannelArrival, reference_ms| ChannelArrival {
+        loopback_delay_ms: Some(reference_ms),
+        ..take
+    };
+    let verdict = summarize_loopback(&with(first, 1.0), &with(second, 8.0));
+    assert_eq!(verdict.arrival_difference_ms, Some(0.0));
 }
 
 #[test]

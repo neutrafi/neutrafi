@@ -68,6 +68,7 @@ export interface LoopbackCheck {
   left: ChannelArrival | null
   right: ChannelArrival | null
   latencyMs: number | null
+  /** Right minus left. Null without a loopback reference channel. */
   arrivalDifferenceMs: number | null
   warnings: string[]
 }
