@@ -50,9 +50,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `neutrafi` action commands accept `--json` and print the change. With `--json`, an error is printed as a JSON object on stdout. `neutrafi tools profile validate` also accepts `--json`.
 - A volume key or shortcut that fails shows its message in the volume display while the volume display is on.
 - Survey charts have a short text summary for screen readers.
-- The plugin editor's Hold to bypass works with Space or Enter, and a hold longer than 600 ms latches it. Arrow keys change the output trim.
+- The plugin editor's Hold to bypass works with Space or Enter, and after 600 ms it stays on until the next press. Arrow keys change the output trim.
 - The phone keeps its screen awake while it measures. If the app goes to the background, the measurement stops and the phone says why.
-- The phone's Hold to bypass latches after 600 ms, and a screen reader can turn it on and off.
+- The phone's Hold to bypass stays on after 600 ms, and a screen reader can turn it on and off.
 - The phone app keeps a redacted event log for seven days: pairing, connection, survey steps, microphone permission and errors, one line each, at most 1 MB. Settings › Phone log shares it as a text file through the system share sheet, or sends it to the desktop, which saves it next to the app log as `phone.log.<day>`. IP addresses, pairing codes, tokens, keys and audio are never written.
 - Local protocol 1.6 adds the `phone_log` message and capability. The desktop accepts it only from a paired, authenticated phone, redacts it again and refuses text over 128 KiB.
 - Local protocol 1.7 tells the phone whether audio runs, what the Windows effect does, and that a measurement is open to join.
