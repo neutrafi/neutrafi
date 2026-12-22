@@ -185,6 +185,7 @@ export function PairingSheet({
   // Live authenticated connection, from the remote server, before the survey join.
   const phoneConnected = (status?.remote.connectedPhones ?? 0) > 0
 
+  const codeOpen = activePairing !== null
   const connection = useMemo(() => {
     if (phoneJoined) {
       return {
@@ -196,7 +197,8 @@ export function PairingSheet({
         spin: false,
       }
     }
-    if (!surveyMode && phoneConnected) {
+    // While a code is open, a phone that was connected before is not the new one.
+    if (!surveyMode && phoneConnected && !codeOpen) {
       return {
         icon: Check,
         color: 'var(--nf-color-feedback-live)',
@@ -212,7 +214,7 @@ export function PairingSheet({
         color: 'var(--nf-accent-ink)',
         title: surveyMode ? 'Starting the measurement…' : 'Turning Remote on…',
         copy: surveyMode
-          ? 'Turning Remote on and telling the desktop which positions to expect.'
+          ? 'Turning Remote on and getting the survey ready for your phone.'
           : 'Remote listens on your local network only while it is on.',
         label: 'Starting',
         spin: true,
@@ -236,8 +238,10 @@ export function PairingSheet({
       label: 'Waiting',
       spin: true,
     }
-  }, [busy, phoneConnected, phoneJoined, surveyMode])
+  }, [busy, codeOpen, phoneConnected, phoneJoined, surveyMode])
   const StatusIcon = connection.icon
+  // The phone used the code up, so there is nothing left to scan or type.
+  const codeUsed = connection.label === 'Paired' && !codeOpen
 
   const newCode = async () => {
     setError(null)
@@ -312,7 +316,7 @@ export function PairingSheet({
     return (
       <div data-testid="phone-pairing-inline" className="space-y-3">
         {errorNotice}
-        <div className="flex items-start gap-4">
+        <div className={cn('flex items-start gap-4', codeUsed && 'hidden')}>
           {qrBox}
           <div className="min-w-0 flex-1">
             <p className="text-[12.5px] font-semibold leading-[17px]">Scan with Neutrafi Remote</p>
@@ -347,7 +351,7 @@ export function PairingSheet({
             Done
           </Button>
           <Button variant="ghost" size="sm" onClick={() => void newCode()} disabled={busy}>
-            New code
+            {codeUsed ? 'Pair another phone' : 'New code'}
           </Button>
         </div>
       </div>
@@ -398,7 +402,7 @@ export function PairingSheet({
 
         {errorNotice}
 
-        <div className="mt-4 flex flex-col gap-4 sm:flex-row">
+        <div className={cn('mt-4 flex flex-col gap-4 sm:flex-row', codeUsed && 'hidden')}>
           {qrBox}
           <div className="min-w-0 flex-1">
             <p className="nf-eyebrow">Pairing code</p>
@@ -469,8 +473,8 @@ export function PairingSheet({
               <div className="min-w-0">
                 <p className="text-[11px] font-semibold">Direct connection</p>
                 <p className="text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
-                  No cloud, account or telemetry. Raw phone audio is not kept after the point is
-                  deconvolved.
+                  No cloud, account or telemetry. The phone's recording is not kept after a spot is
+                  measured.
                 </p>
                 {windows && (
                   <p className="text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
@@ -499,6 +503,11 @@ export function PairingSheet({
               <Button variant="secondary" size="sm" onClick={() => void simulateJoin()}>
                 <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
                 Simulate pairing
+              </Button>
+            ) : null}
+            {codeUsed ? (
+              <Button variant="ghost" size="sm" onClick={() => void newCode()} disabled={busy}>
+                Pair another phone
               </Button>
             ) : null}
             {!surveyMode ? (

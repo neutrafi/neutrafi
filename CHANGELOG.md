@@ -426,3 +426,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The curve on Home is named after what bends it: Correction, EQ or both. An EQ over a flat correction was called Correction.
 - The numbered room map no longer draws the seat marker over the 1 of the first spot.
 - On macOS, phones see the computer's own name from System Settings instead of the network name.
+- The pairing sheet puts a used code away and offers Pair another phone, and an already connected phone no longer counts as the new one.

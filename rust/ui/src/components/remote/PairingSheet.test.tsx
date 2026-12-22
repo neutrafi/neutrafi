@@ -56,6 +56,32 @@ describe('PairingSheet', () => {
     expect(screen.getByTestId('phone-handoff-code')).toHaveTextContent('— — —')
   })
 
+  it('puts the used code away once the phone is connected', async () => {
+    let changed = () => {}
+    vi.spyOn(api, 'subscribeRemoteStatus').mockImplementation((onChange) => {
+      changed = onChange
+      return Promise.resolve(() => {})
+    })
+    const user = userEvent.setup()
+    render(<PairingSheet variant="pair" onClose={() => {}} />)
+    const countdown = await screen.findByTestId('phone-handoff-countdown')
+    await waitFor(() => expect(countdown).toHaveTextContent(/Expires in/))
+    const status = { ...(await api.remoteSurveyStatus()), phoneConnected: false }
+    const remote = { ...status.remote, connectedPhones: 1 }
+    const spy = vi.spyOn(api, 'remoteSurveyStatus')
+    // Another phone was connected already: this code still waits for the new one.
+    spy.mockResolvedValue({ ...status, remote })
+    changed()
+    expect(await screen.findByText('Waiting for your phone…')).toBeVisible()
+    spy.mockResolvedValue({ ...status, remote, pairing: undefined })
+    changed()
+    expect(await screen.findByText('Phone connected')).toBeVisible()
+    expect(countdown.closest('.hidden')).not.toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Pair another phone' }))
+    await waitFor(() => expect(countdown.closest('.hidden')).toBeNull())
+    expect(countdown).toHaveTextContent(/Expires in/)
+  })
+
   it('on macOS shows no firewall line and the close button says pairing', async () => {
     window.history.replaceState({}, '', '/?platform=mac')
     render(<PairingSheet variant="pair" onClose={() => {}} />)
