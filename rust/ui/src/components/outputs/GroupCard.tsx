@@ -1,4 +1,4 @@
-import { Pause, Play, Trash2, TriangleAlert, Volume2, VolumeX } from 'lucide-react'
+import { Play, Square, Trash2, TriangleAlert, Volume2, VolumeX } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -60,16 +60,16 @@ export function GroupCard({
             variant="secondary"
             size="sm"
             disabled={disabled || blocked || playbackDisabled}
-            aria-label={`${group.playing ? 'Pause' : 'Play'} ${group.name}`}
+            aria-label={`${group.playing ? 'Stop' : 'Play'} ${group.name}`}
             title={playbackDisabled ? playbackReason : undefined}
             onClick={onTogglePlaying}
           >
             {group.playing ? (
-              <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+              <Square className="h-3.5 w-3.5" aria-hidden="true" />
             ) : (
               <Play className="h-3.5 w-3.5" aria-hidden="true" />
             )}
-            {group.playing ? 'Pause' : 'Play'}
+            {group.playing ? 'Stop' : 'Play'}
           </Button>
           <Button
             type="button"
