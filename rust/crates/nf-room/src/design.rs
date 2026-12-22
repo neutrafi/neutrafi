@@ -10,7 +10,7 @@
 //! * only peaking bands, so the result is causal and stable;
 //! * per-band gain in `[-max_cut, +max_boost]` (default −12…+6 dB);
 //! * the **summed** predicted correction never exceeds the boost/cut caps;
-//! * above the design range the correction adds at most [`SKIRT_BOOST_DB`];
+//! * outside the design range the correction adds at most [`SKIRT_BOOST_DB`];
 //! * a narrow, deep null in the measurement is never filled: the skirts of the
 //!   bands beside it add at most [`SKIRT_BOOST_DB`] there. The null detector
 //!   runs on the measured curve.
@@ -27,7 +27,7 @@ pub const DEFAULT_MAX_BANDS: usize = 16;
 pub const DEFAULT_MAX_BOOST_DB: f64 = 6.0;
 /// Default cut cap in dB (positive magnitude).
 pub const DEFAULT_MAX_CUT_DB: f64 = 12.0;
-/// The most the summed correction may add where it must not boost, in dB: above
+/// The most the summed correction may add where it must not boost, in dB: outside
 /// its design range and in a protected null. A band always reaches a little past
 /// its centre, so zero would forbid every boost nearby; a quarter of a dB is too
 /// little to hear.

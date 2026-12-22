@@ -78,17 +78,17 @@ pub fn design_filter(request: &DesignRequest<'_>) -> Result<FilterDesign, Design
         .collect();
 
     // The most boost allowed at each frequency. Bands reach past the range
-    // they are fitted to, so the frequencies above it are watched as well.
-    let above = above_range(caps.max_frequency_hz, nyquist);
+    // they are fitted to, so the frequencies outside it are watched as well.
+    let outside = outside_range(caps.min_frequency_hz, caps.max_frequency_hz, nyquist);
     let max_boost_db: Vec<f64> = null_mask
         .iter()
         .map(|null| match null {
             true => SKIRT_BOOST_DB.min(caps.max_boost_db),
             false => caps.max_boost_db,
         })
-        .chain(above.iter().map(|_| SKIRT_BOOST_DB))
+        .chain(outside.iter().map(|_| SKIRT_BOOST_DB))
         .collect();
-    let watched: Vec<f64> = frequencies.iter().copied().chain(above).collect();
+    let watched: Vec<f64> = frequencies.iter().copied().chain(outside).collect();
 
     let candidates =
         build_candidates(&watched, frequencies.len(), request.sample_rate, caps.max_q)?;
@@ -189,10 +189,14 @@ pub fn design_filter(request: &DesignRequest<'_>) -> Result<FilterDesign, Design
     })
 }
 
-/// Frequencies above a limited design range, 24 per octave up to 20 kHz.
-fn above_range(max_hz: f64, nyquist: f64) -> Vec<f64> {
-    (0..)
-        .map(|step| max_hz * 2.0_f64.powf(f64::from(step) / 24.0))
-        .take_while(|hz| *hz < 20_000.0_f64.min(nyquist))
+/// Frequencies below and above a limited design range, 24 per octave from 20 Hz
+/// to 20 kHz.
+fn outside_range(min_hz: f64, max_hz: f64, nyquist: f64) -> Vec<f64> {
+    let steps = || (0..).map(|step| 2.0_f64.powf(f64::from(step) / 24.0));
+    let below = steps().map(|ratio| min_hz / ratio);
+    let above = steps().map(|ratio| max_hz * ratio);
+    below
+        .take_while(|hz| *hz > 20.0)
+        .chain(above.take_while(|hz| *hz < 20_000.0_f64.min(nyquist)))
         .collect()
 }

@@ -173,6 +173,42 @@ fn a_limited_range_is_not_boosted_above_its_end() {
 }
 
 #[test]
+fn a_limited_range_is_not_boosted_below_its_start() {
+    let freqs = log_frequencies(20.0, 20_000.0, 480);
+    let target = vec![0.0; freqs.len()];
+    let fine = log_frequencies(20.0, 20_000.0, 4_000);
+    for start_hz in [40.0, 80.0, 150.0, 300.0] {
+        // The room is 6 dB short up to two octaves above the start.
+        let measured: Vec<f64> = freqs
+            .iter()
+            .map(|hz| if *hz < start_hz * 4.0 { -6.0 } else { 0.0 })
+            .collect();
+        let mut request = DesignRequest::new(&freqs, &measured, &target, 48_000);
+        request.caps.min_frequency_hz = start_hz;
+        let design = design_filter(&request).unwrap();
+        let played = predicted_correction_db(&design.bands, 48_000, &fine).unwrap();
+        let most = |below: bool| {
+            fine.iter()
+                .zip(&played)
+                .filter(|(hz, _)| (**hz < start_hz) == below)
+                .map(|(_, db)| *db)
+                .fold(f64::MIN, f64::max)
+        };
+        // The bands are only checked at 24 frequencies per octave.
+        assert!(
+            most(true) <= SKIRT_BOOST_DB + 0.05,
+            "{start_hz} Hz: {:.2} dB below the range",
+            most(true)
+        );
+        assert!(
+            most(false) > 2.0,
+            "{start_hz} Hz: only {:.2} dB inside the range",
+            most(false)
+        );
+    }
+}
+
+#[test]
 fn caps_limit_large_cuts_and_boosts() {
     let freqs = log_frequencies(20.0, 20_000.0, 400);
     let mut measured = vec![0.0; freqs.len()];
