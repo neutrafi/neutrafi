@@ -34,11 +34,54 @@ private enum MicSession {
   }
 }
 
+/**
+ * Calls `onLoss` on the main queue when the microphone stops by itself: a call
+ * takes it, or the input changes. iOS stops the engine then without an error,
+ * so nothing else says that no more samples come. Watches until it is released.
+ */
+private final class MicWatch {
+  private var observers: [NSObjectProtocol] = []
+
+  init(engine: AVAudioEngine, onLoss: @escaping () -> Void) {
+    let center = NotificationCenter.default
+    observers.append(
+      center.addObserver(
+        forName: AVAudioSession.interruptionNotification,
+        object: nil,
+        queue: .main
+      ) { note in
+        let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+        if type == AVAudioSession.InterruptionType.began.rawValue {
+          onLoss()
+        }
+      }
+    )
+    observers.append(
+      center.addObserver(
+        forName: .AVAudioEngineConfigurationChange,
+        object: engine,
+        queue: .main
+      ) { [weak engine] _ in
+        if engine?.isRunning == false {
+          onLoss()
+        }
+      }
+    )
+  }
+
+  deinit {
+    for observer in observers {
+      NotificationCenter.default.removeObserver(observer)
+    }
+  }
+}
+
 final class PinnedAudioRecorder {
   private let id: String
   private let targetFormat: AVAudioFormat?
   private let lock = NSLock()
   private var engine: AVAudioEngine?
+  private var watch: MicWatch?
   private var holdsSession = false
   private var converter: AVAudioConverter?
   private var samples: [Float] = []
@@ -86,6 +129,17 @@ final class PinnedAudioRecorder {
         input.installTap(onBus: 0, bufferSize: 4_096, format: inputFormat) { [weak self] buffer, _ in
           self?.append(buffer)
         }
+        let watch = MicWatch(engine: engine) { [weak self] in
+          self?.stopEngine()
+          self?.reject(
+            code: "capture_failed",
+            message: "The microphone stopped, for example for a call. Join the survey again to continue."
+          )
+          onFinish()
+        }
+        self.lock.lock()
+        self.watch = watch
+        self.lock.unlock()
         engine.prepare()
         try engine.start()
         if self.isFinished {
@@ -183,6 +237,7 @@ final class PinnedAudioRecorder {
     engine = nil
     converter = nil
     lock.lock()
+    watch = nil
     let held = holdsSession
     holdsSession = false
     lock.unlock()
@@ -217,6 +272,7 @@ final class MicStreamer {
   private let targetFormat: AVAudioFormat?
   private let lock = NSLock()
   private var engine: AVAudioEngine?
+  private var watch: MicWatch?
   private var holdsSession = false
   private var converter: AVAudioConverter?
   private var pending: [Float] = []
@@ -266,8 +322,12 @@ final class MicStreamer {
           promise.reject("capture_failed", "Cannot convert the microphone to 48 kHz mono float32.")
           return
         }
+        let watch = MicWatch(engine: engine) { [weak self] in
+          self?.fail()
+        }
         self.lock.lock()
         self.engine = engine
+        self.watch = watch
         self.converter = converter
         self.lock.unlock()
         input.installTap(onBus: 0, bufferSize: 4_096, format: inputFormat) { [weak self] buffer, _ in
@@ -347,17 +407,23 @@ final class MicStreamer {
   private func sent(bytes: Int, ok: Bool) {
     lock.lock()
     queuedBytes -= bytes
-    let failed = !ok && !stopped
-    if failed {
-      stopped = true
-    }
     lock.unlock()
-    if failed {
-      DispatchQueue.main.async { [self] in
-        stopEngine()
-      }
-      onEnd?("failed")
+    if !ok {
+      fail()
     }
+  }
+
+  /// End the stream because no more audio can come or go.
+  private func fail() {
+    lock.lock()
+    let ended = stopped
+    stopped = true
+    lock.unlock()
+    if ended { return }
+    DispatchQueue.main.async { [self] in
+      stopEngine()
+    }
+    onEnd?("failed")
   }
 
   private func convert(_ buffer: AVAudioPCMBuffer) -> [Float]? {
@@ -390,6 +456,7 @@ final class MicStreamer {
     lock.lock()
     let engine = self.engine
     self.engine = nil
+    self.watch = nil
     self.converter = nil
     let held = holdsSession
     holdsSession = false
