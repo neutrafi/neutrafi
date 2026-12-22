@@ -50,7 +50,7 @@ impl RemoteServer {
             Some(ip) => ip,
             None => match config.bind {
                 config::BindMode::Loopback => IpAddr::from(std::net::Ipv4Addr::LOCALHOST),
-                config::BindMode::Lan => lan_bind_ip(config::first_private_ipv4())?,
+                config::BindMode::Lan => lan_bind_ip(config::lan_ipv4())?,
                 config::BindMode::Any => IpAddr::from(std::net::Ipv4Addr::UNSPECIFIED),
             },
         };
@@ -146,7 +146,7 @@ impl RemoteServer {
         let bound = self.local_addr.ip();
         should_move_from(
             bound,
-            config::first_private_ipv4(),
+            config::lan_ipv4(),
             config::address_gone(bound),
             self.live_connections().connections > 0,
         )

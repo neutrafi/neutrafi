@@ -186,6 +186,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A wired microphone that is unplugged during live locating is noticed after three seconds: the clicks stop, and the survey names the microphone and waits.
 - On macOS, a spot can be measured with a wired microphone while live locating runs. Locating kept the microphone, so the sweep was refused as already running.
 - On Linux and Windows, live locating with a wired microphone hears the clicks for as long as you hold it. It recorded only the first tenth of a second, so the speakers were never found.
+- The QR code and network discovery name the computer's address on your network, also with Docker, virtual machines, WSL, Hyper-V or a VPN on the computer. The code could hold an address that no phone reaches.
 - An iPhone no longer loses the desktop every 30 seconds.
 - Phones find the desktop on the network, also after its address changed, and Remote moves to the new address when the computer changes network.
 - Remote starts even when its certificate or its list of phones is damaged. The damaged file is kept aside.

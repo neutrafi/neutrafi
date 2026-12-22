@@ -256,11 +256,76 @@ fn lan_peer_classes_are_private_loopback_or_link_local_only() {
 }
 
 #[test]
-fn first_private_ipv4_result_is_private_when_present() {
-    if let Some(ip) = first_private_ipv4() {
+fn lan_ipv4_result_is_private_when_present() {
+    if let Some(ip) = lan_ipv4() {
         assert!(ip.is_private());
         assert!(!ip.is_loopback());
     }
+}
+
+fn candidate(ip: [u8; 4], interface: &str, tunnel: bool) -> Candidate {
+    Candidate {
+        ip: Ipv4Addr::from(ip),
+        interface: interface.to_string(),
+        tunnel,
+    }
+}
+
+#[test]
+fn a_phone_gets_the_address_of_the_default_route() {
+    let candidates = [
+        candidate([172, 17, 0, 1], "docker0", false),
+        candidate([192, 168, 1, 20], "eth0", false),
+        candidate([192, 168, 1, 21], "wlan0", false),
+    ];
+    let wifi = Ipv4Addr::new(192, 168, 1, 21);
+    assert_eq!(reachable(&candidates, Some(wifi)), Some(wifi));
+
+    // An external Hyper-V switch takes over the real network card.
+    let hyper_v = [
+        candidate([172, 28, 0, 1], "vEthernet (WSL)", false),
+        candidate([192, 168, 1, 20], "vEthernet (External)", false),
+    ];
+    let lan = Ipv4Addr::new(192, 168, 1, 20);
+    assert_eq!(reachable(&hyper_v, Some(lan)), Some(lan));
+}
+
+#[test]
+fn a_network_of_virtual_machines_is_skipped_without_a_default_route() {
+    for name in [
+        "docker0",
+        "br-c38055c6d409",
+        "virbr0",
+        "vmnet8",
+        "vEthernet (WSL (Hyper-V firewall))",
+    ] {
+        let candidates = [
+            candidate([172, 17, 0, 1], name, false),
+            candidate([192, 168, 1, 20], "br0", false),
+        ];
+        assert_eq!(
+            reachable(&candidates, None),
+            Some(Ipv4Addr::new(192, 168, 1, 20)),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_vpn_that_takes_the_default_route_is_not_the_local_network() {
+    let vpn = Ipv4Addr::new(10, 8, 0, 2);
+    let candidates = [
+        candidate([10, 8, 0, 2], "wg0", true),
+        candidate([172, 17, 0, 1], "docker0", false),
+        candidate([192, 168, 1, 20], "wlan0", false),
+    ];
+    assert_eq!(
+        reachable(&candidates, Some(vpn)),
+        Some(Ipv4Addr::new(192, 168, 1, 20))
+    );
+    // Nothing else is there: better than refusing to start.
+    assert_eq!(reachable(&candidates[..1], Some(vpn)), Some(vpn));
+    assert_eq!(reachable(&[], Some(vpn)), None);
 }
 
 #[test]

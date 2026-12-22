@@ -85,6 +85,11 @@ allowed). Default port: **47931**. The service is advertised only while
 Neutrafi is running and either pairing is armed or at least one paired phone
 may connect. It MUST NOT be advertised on the public internet.
 
+The desktop listens on one private IPv4 address, and mDNS and the QR code hold
+that address. It is the address of the default route. A VPN tunnel, or a
+network of virtual machines or containers without the default route, is used
+only when the computer has nothing better.
+
 ### 3.2 TXT record fields
 
 | Key | Required | Example | Meaning |

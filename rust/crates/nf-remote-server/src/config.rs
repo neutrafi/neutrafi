@@ -4,7 +4,7 @@
 //! does not open a socket or advertise anything; [`crate::RemoteServer::start`]
 //! does that when the user enables Remote in the desktop UI.
 
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::{IpAddr, Ipv4Addr, UdpSocket};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -172,13 +172,13 @@ pub enum ConfigError {
 }
 
 /// The host a phone should use. Prefers an explicit override, then the bound
-/// address, then the first private local IPv4.
+/// address, then the address on the local network.
 pub(crate) fn advertised_host(config: &RemoteServerConfig, bound: IpAddr) -> String {
     if let Some(host) = &config.advertised_host {
         return host.clone();
     }
     match bound {
-        IpAddr::V4(ip) if ip.is_unspecified() => first_private_ipv4()
+        IpAddr::V4(ip) if ip.is_unspecified() => lan_ipv4()
             .map(|ip| ip.to_string())
             .unwrap_or_else(|| Ipv4Addr::LOCALHOST.to_string()),
         IpAddr::V6(ip) if ip.is_unspecified() => Ipv4Addr::LOCALHOST.to_string(),
@@ -186,16 +186,78 @@ pub(crate) fn advertised_host(config: &RemoteServerConfig, bound: IpAddr) -> Str
     }
 }
 
-/// First non-loopback private IPv4 address, if the host has one.
-pub(crate) fn first_private_ipv4() -> Option<Ipv4Addr> {
-    if_addrs::get_if_addrs()
+/// A private address of this computer and what tells whether a phone can
+/// reach it.
+struct Candidate {
+    ip: Ipv4Addr,
+    interface: String,
+    /// The other end is one machine: a VPN, not the local network.
+    tunnel: bool,
+}
+
+/// Starts of the interface names Docker, virtual machines, WSL and Hyper-V
+/// use. Only this computer and its guests are on these networks.
+const VIRTUAL_NETWORKS: [&str; 9] = [
+    "docker",
+    "br-",
+    "veth",
+    "virbr",
+    "vmnet",
+    "vboxnet",
+    "vEthernet",
+    "VMware",
+    "VirtualBox",
+];
+
+/// This computer's private IPv4 address on the network phones share with it.
+pub(crate) fn lan_ipv4() -> Option<Ipv4Addr> {
+    let candidates: Vec<Candidate> = if_addrs::get_if_addrs()
         .ok()?
         .into_iter()
-        .filter_map(|interface| match interface.addr {
-            if_addrs::IfAddr::V4(v4) if !v4.ip.is_loopback() && v4.ip.is_private() => Some(v4.ip),
+        .filter_map(|interface| match &interface.addr {
+            if_addrs::IfAddr::V4(v4) if !v4.ip.is_loopback() && v4.ip.is_private() => {
+                Some(Candidate {
+                    ip: v4.ip,
+                    // Windows does not mark every VPN as point-to-point.
+                    tunnel: interface.is_p2p() || v4.prefixlen >= 31,
+                    interface: interface.name,
+                })
+            }
             _ => None,
         })
-        .next()
+        .collect();
+    reachable(&candidates, default_route_ipv4())
+}
+
+/// The candidate a phone most likely reaches: on the default route, else on a
+/// real network. A VPN can hold the default route, so it comes last. The
+/// system's order decides between equals.
+fn reachable(candidates: &[Candidate], default_route: Option<Ipv4Addr>) -> Option<Ipv4Addr> {
+    candidates
+        .iter()
+        .min_by_key(|candidate| {
+            let virtual_network = VIRTUAL_NETWORKS
+                .iter()
+                .any(|name| candidate.interface.starts_with(name));
+            (
+                candidate.tunnel,
+                default_route != Some(candidate.ip),
+                virtual_network,
+            )
+        })
+        .map(|candidate| candidate.ip)
+}
+
+/// The address this computer uses for the default route. Connecting a UDP
+/// socket only looks up the route: it sends nothing.
+fn default_route_ipv4() -> Option<Ipv4Addr> {
+    let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
+    // An address reserved for documentation, so nobody has it.
+    socket.connect((Ipv4Addr::new(192, 0, 2, 1), 9)).ok()?;
+    match socket.local_addr().ok()?.ip() {
+        IpAddr::V4(ip) => Some(ip),
+        IpAddr::V6(_) => None,
+    }
 }
 
 /// Whether no network interface has `ip` any more.
