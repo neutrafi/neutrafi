@@ -431,3 +431,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A survey calls the places you measure spots everywhere, also in messages, for screen readers and on the phone.
 - The phone shows the Setup step when it joins there, and the right step after going back from Listen.
 - In the Levels step the phone asks for the same change as the computer, its test shows on both screens, and the computer names the phone as the microphone.
+- Phone app: no duplicate lines on the Pair and Calibrate screens, a speaker that was not heard reads Not found, and Home offers Measure your room until a room profile plays.

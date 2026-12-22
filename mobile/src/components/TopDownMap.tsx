@@ -34,7 +34,7 @@ export function mapSummary(
   directionDeg: number | undefined,
   uncertaintyRadiusM: number,
 ): string {
-  const point = current ? `Current point ${current.label}.` : 'No current point.'
+  const point = current ? `Current spot ${current.label}.` : 'No current spot.'
   const direction =
     directionDeg === undefined ? '' : ` Direction ${Math.round(directionDeg)} degrees.`
   return `Top-down map. ${point}${direction} Position uncertainty plus or minus ${Math.round(uncertaintyRadiusM * 100)} cm.`

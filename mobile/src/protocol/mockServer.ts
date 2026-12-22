@@ -100,7 +100,7 @@ export class MockServer {
         channels: 2,
       },
     ],
-    headroomDb: 4.5,
+    headroomDb: -4.5,
     updatedAt: new Date().toISOString(),
   }
 

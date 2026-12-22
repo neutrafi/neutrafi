@@ -18,7 +18,7 @@ const SPEAKER_STATE_LABEL: Record<string, string> = {
   waiting: 'Waiting',
   listening: 'Listening…',
   found: 'Found',
-  failed: 'Failed',
+  failed: 'Not found',
 }
 
 function SpeakerArt({

@@ -155,7 +155,6 @@ export function QrScannerCard({ onScanned }: { onScanned: (uri: string) => void 
         <Body style={{ textAlign: 'center', fontWeight: '600', fontSize: 15 }}>
           Scan the code on your desktop
         </Body>
-        <Meta style={{ textAlign: 'center' }}>Settings &gt; Remote devices &gt; Pair a phone</Meta>
         <Button
           label="Scan QR code"
           variant="secondary"

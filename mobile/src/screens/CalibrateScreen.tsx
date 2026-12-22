@@ -124,7 +124,6 @@ export function CalibrateScreen() {
     redoPoint,
     leaveSurvey,
     dismissSurvey,
-    setTab,
     openPair,
     reconnect,
     notice,
@@ -233,7 +232,7 @@ export function CalibrateScreen() {
           style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}
         >
           <Title>Calibrate</Title>
-          <Meta>{guidance ? `Point ${guidance.pointIndex} of ${guidance.pointCount}` : ''}</Meta>
+          <Meta>{guidance ? `Spot ${guidance.pointIndex} of ${guidance.pointCount}` : ''}</Meta>
         </View>
         {guidance ? (
           <ProgressSegments index={guidance.pointIndex} count={guidance.pointCount} />
@@ -248,9 +247,9 @@ export function CalibrateScreen() {
           <Title style={{ fontSize: 24, lineHeight: 30, marginTop: 4 }}>
             {accepted
               ? guidance
-                ? `Point ${guidance.pointIndex} captured`
-                : 'Point captured'
-              : 'Point rejected'}
+                ? `Spot ${guidance.pointIndex} measured`
+                : 'Spot measured'
+              : 'Spot not usable'}
           </Title>
           <Meta>
             {accepted
@@ -289,20 +288,20 @@ export function CalibrateScreen() {
               label={
                 guidance && guidance.pointIndex >= guidance.pointCount
                   ? 'Finish survey'
-                  : 'Next point'
+                  : 'Next spot'
               }
               height={52}
               onPress={nextPoint}
             />
             <Button
-              label={accepted ? 'Re-do this point' : 'Re-do'}
+              label={accepted ? 'Measure this spot again' : 'Measure again'}
               variant="secondary"
               height={48}
               onPress={redoPoint}
             />
           </>
         ) : (
-          <Meta style={{ textAlign: 'center' }}>The next point is started on the desktop.</Meta>
+          <Meta style={{ textAlign: 'center' }}>The next spot is started on the desktop.</Meta>
         )}
         <Pressable
           onPress={leaveSurvey}
@@ -333,7 +332,7 @@ export function CalibrateScreen() {
         >
           <Title>Calibrate</Title>
           {guidance ? (
-            <Meta>{`Point ${guidance.pointIndex} of ${guidance.pointCount}`}</Meta>
+            <Meta>{`Spot ${guidance.pointIndex} of ${guidance.pointCount}`}</Meta>
           ) : null}
         </View>
         {resumeText ? <Meta>{resumeText}</Meta> : null}
@@ -405,7 +404,7 @@ export function CalibrateScreen() {
                 }}
               >
                 <Text style={{ color: theme.color.ink, fontSize: 15, fontWeight: '600' }}>
-                  {index !== undefined ? `Measuring point ${index}` : 'Measuring'}
+                  {index !== undefined ? `Measuring spot ${index}` : 'Measuring'}
                 </Text>
                 {secondsLeft !== null ? <Meta>{secondsLeft} s left</Meta> : null}
               </View>
@@ -418,12 +417,12 @@ export function CalibrateScreen() {
               height={48}
               onPress={cancelCapture}
             />
-            <Meta style={{ textAlign: 'center' }}>Stopping now discards this point.</Meta>
+            <Meta style={{ textAlign: 'center' }}>Stopping now discards this spot.</Meta>
           </>
         ) : (
           <>
             <Button
-              label={waiting ? 'Preparing measure…' : 'Measure here'}
+              label={waiting ? 'Getting ready…' : 'Measure here'}
               height={52}
               onPress={beginCapture}
               disabled={waiting}
@@ -473,7 +472,7 @@ export function CalibrateScreen() {
   const canJoin = connection === 'connected' && surveyReady
   const output = snapshot.output
   const outputLine = output
-    ? `Connected to ${output.name} · ${rateText(output.sampleRateHz)}`
+    ? `Output: ${output.name} · ${rateText(output.sampleRateHz)}`
     : null
   const localNetworkProven = mode === 'network' && connection === 'connected'
   return (
@@ -481,7 +480,7 @@ export function CalibrateScreen() {
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
         <Title>Calibrate</Title>
         {surveyInfo ? (
-          <Meta>{`Point ${surveyInfo.pointIndex} of ${surveyInfo.pointCount}`}</Meta>
+          <Meta>{`Spot ${surveyInfo.pointIndex} of ${surveyInfo.pointCount}`}</Meta>
         ) : null}
       </View>
       {notice ? <Notice text={notice} onDismiss={clearNotice} /> : null}
@@ -510,13 +509,13 @@ export function CalibrateScreen() {
       </Text>
       <Body muted>
         {surveyReady
-          ? 'A desktop survey is ready. You can join it as a remote microphone. The desktop chooses the points; this phone guides you and sends short captures.'
+          ? 'A desktop survey is ready. You can join it as a remote microphone. The desktop chooses the spots; this phone guides you and sends short recordings.'
           : 'This phone can be the measurement microphone for a desktop room survey.'}
       </Body>
 
       <WarningCard title="Phone mics are not reference-grade">
         Use a calibrated mic for correction you keep. Phone capture is best for position and quick
-        checks. You can stop at any point.
+        checks. You can stop at any time.
       </WarningCard>
 
       <Card style={{ gap: 6 }}>
@@ -543,7 +542,7 @@ export function CalibrateScreen() {
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               {surveyReady ? <Dot color={theme.signal.live} /> : null}
               <Text style={{ color: theme.color.ink, fontSize: 15, fontWeight: '600' }}>
-                Point {surveyInfo.pointIndex} of {surveyInfo.pointCount}
+                Spot {surveyInfo.pointIndex} of {surveyInfo.pointCount}
               </Text>
             </View>
             {outputLine ? <Meta>{outputLine}</Meta> : null}
@@ -560,17 +559,12 @@ export function CalibrateScreen() {
         )}
       </Card>
 
-      <Footnote>Captures stay on this phone and your desktop. Nothing is uploaded.</Footnote>
+      <Footnote>Recordings go only to your desktop. Nothing is uploaded.</Footnote>
 
-      {canJoin ? null : (
-        <Meta style={{ textAlign: 'center' }}>
-          {connection === 'connected'
-            ? 'No measurement is running on the desktop. Start one there, then join from here.'
-            : 'Connect to your desktop to join. Joining needs a connection.'}
-        </Meta>
+      {connection === 'connected' ? null : (
+        <Meta style={{ textAlign: 'center' }}>Connect to your desktop to join.</Meta>
       )}
       <Button label="Join survey" height={52} onPress={joinSurvey} disabled={!canJoin} />
-      <Button label="Cancel" variant="secondary" height={48} onPress={() => setTab('home')} />
       <Meta style={{ textAlign: 'center' }}>A calibrated USB mic is always the better source.</Meta>
     </Screen>
   )

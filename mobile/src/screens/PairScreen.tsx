@@ -184,7 +184,7 @@ export function PairScreen() {
                 Done
               </Text>
             ) : (
-              <StatusBadge label="Local only" tone="neutral" />
+              <StatusBadge label="No cloud" tone="neutral" />
             )}
           </View>
 

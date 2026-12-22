@@ -70,13 +70,13 @@ describe('restored positions', () => {
 })
 
 describe('resume notice', () => {
-  test('names the position the phone continues at', () => {
-    expect(resumeNotice(resume)).toBe('Continuing at position 3 of 9')
+  test('names the spot the phone continues at', () => {
+    expect(resumeNotice(resume)).toBe('Continuing at spot 3 of 9')
   })
 
   test('says the desktop must resume first when the survey is not live yet', () => {
     expect(resumeNotice({ ...resume, active: false })).toBe(
-      'Continuing at position 3 of 9. Waiting for the desktop to resume this survey.',
+      'Continuing at spot 3 of 9. Waiting for the desktop to resume this survey.',
     )
   })
 

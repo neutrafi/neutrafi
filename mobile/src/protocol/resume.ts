@@ -23,6 +23,6 @@ export function shouldRecordPoint(
 /** Copy shown when the phone reconnects to a saved survey, or null when there is none. */
 export function resumeNotice(resume: SurveyResume | null | undefined): string | null {
   if (!resume) return null
-  const line = `Continuing at position ${resume.pointIndex} of ${resume.pointCount}`
+  const line = `Continuing at spot ${resume.pointIndex} of ${resume.pointCount}`
   return resume.active === true ? line : `${line}. Waiting for the desktop to resume this survey.`
 }

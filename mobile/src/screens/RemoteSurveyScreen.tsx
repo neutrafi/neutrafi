@@ -73,10 +73,14 @@ function ActionButtons({
     })
   }
   if (offers('retry')) {
+    // While a speaker is still being found, starting over is a side door.
+    const listening =
+      view.view === 'speakers' &&
+      !(view.data.speakers ?? []).some((speaker) => speaker.state === 'failed')
     buttons.push({
       key: 'retry',
-      label: view.view === 'levels' ? 'Test again' : 'Retry',
-      variant: 'primary',
+      label: view.view === 'levels' ? 'Test level' : 'Retry',
+      variant: listening ? 'secondary' : 'primary',
       run: () => onAction(retryAction(ref)),
     })
   }

@@ -171,7 +171,7 @@ describe('remote survey screens', () => {
     expect(screen.labels).toContain('Speaker illustration, asking about the right speaker')
   })
 
-  test('levels draws the prompt, the meter and Test again', () => {
+  test('levels draws the prompt, the meter and Test level', () => {
     const screen = renderView(
       viewOf(
         'levels',
@@ -187,7 +187,7 @@ describe('remote survey screens', () => {
     expect(screen.texts).toContain('Turn the speakers up a little')
     expect(screen.texts).toContain('The test was too quiet to measure the bass.')
     expect(screen.texts).toContain('−38 dBFS')
-    expect(screen.labels).toContain('Test again')
+    expect(screen.labels).toContain('Test level')
     expect(screen.labels).not.toContain('Retry')
   })
 

@@ -702,7 +702,7 @@ one snapshot. `seq` increases by one per emitted snapshot.
 | `profiles` | array | yes | At least 0; entries `{id, name, kind, correctionEnabled}`. `kind` is `"speaker"`, `"headphone"` or `"none"`. |
 | `output` | object \| absent | no | `{deviceId, name, sampleRateHz, channels}`. Absent means no output/permission. |
 | `outputs` | array | no | Up to 32 switchable outputs, same shape as `output`, in desktop Outputs page order with hidden entries left out. Absent on older desktops. |
-| `headroomDb` | number | yes | Current safety headroom, −24…24 dB. Negative means the limiter is engaged. |
+| `headroomDb` | number | yes | Automatic level change that keeps boosts from clipping, −24…24 dB. Negative means quieter. |
 | `survey` | object \| absent | no | `{surveyId, pointIndex, pointCount, role}`: the survey this phone joined, or the live one it may join. |
 | `updatedAt` | RFC 3339 string | no | Desktop clock; display only. |
 | `effectState` | string \| absent | no | Live-correction state code, 1–32 characters of `a`–`z` and `_`, when the desktop reports one: `not_installed`, `not_set_up`, `ready`, `live`, `refused`, `fault`, `not_loaded`, `unsupported_format`, `no_output` or `stopped`. |

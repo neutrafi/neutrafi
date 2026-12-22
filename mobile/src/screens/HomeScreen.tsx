@@ -450,7 +450,7 @@ export function HomeScreen() {
       <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
         <View style={{ flex: 1, gap: 2 }}>
           <Text style={{ color: theme.color.ink, fontSize: 15, fontWeight: '600' }}>
-            Re-verify this room
+            {activeProfile?.kind === 'speaker' ? 'Re-verify this room' : 'Measure your room'}
           </Text>
           <Text style={{ color: theme.color.inkSecondary, fontSize: 13 }}>
             Start a measurement on the desktop, then join from here.

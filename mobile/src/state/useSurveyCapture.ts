@@ -49,7 +49,7 @@ export interface SurveyCaptureDeps {
 const MIC_NEEDED_TO_JOIN =
   'Microphone access is off, so this phone cannot join the survey. Turn it on in Settings, then join again.'
 const MIC_NEEDED_TO_CAPTURE =
-  'Microphone access is off, so this point was not captured. Turn it on in Settings.'
+  'Microphone access is off, so this spot was not measured. Turn it on in Settings.'
 /** How long the phone waits for the desktop's first position guidance (a phone-side choice). */
 const DESKTOP_WAIT_MS = 30_000
 const DESKTOP_WAIT_TIMEOUT =

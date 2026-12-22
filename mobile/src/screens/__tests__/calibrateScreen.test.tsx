@@ -194,7 +194,7 @@ describe('CalibrateScreen', () => {
     expect(text(root)).toContain('Desktop offline')
     expect(text(root)).toContain('Showing the last state from Studio desktop')
     expect(text(root)).toContain('Reconnecting… next try at')
-    expect(text(root)).not.toContain('Point 2 of 3')
+    expect(text(root)).not.toContain('Spot 2 of 3')
     expect(text(root)).toContain('Desktop disconnected')
     press(root, 'Reconnect')
     expect(mockApp.reconnect).toHaveBeenCalledTimes(1)
