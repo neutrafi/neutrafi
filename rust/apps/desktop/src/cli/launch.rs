@@ -13,7 +13,10 @@ pub fn attach_console() {
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(super) fn bundle_path(executable: &Path) -> Option<PathBuf> {
+    // macOS names the program as it was called, and that may be a link in `/usr/local/bin`.
     executable
+        .canonicalize()
+        .unwrap_or_else(|_| executable.to_path_buf())
         .ancestors()
         .find(|ancestor| {
             ancestor

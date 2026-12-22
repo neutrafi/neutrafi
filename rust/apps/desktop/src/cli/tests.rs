@@ -235,6 +235,20 @@ pub(super) fn bundle_path_finds_the_enclosing_app() {
         Some(PathBuf::from("/Applications/Neutrafi.app"))
     );
     assert_eq!(bundle_path(Path::new("/tmp/target/debug/neutrafi")), None);
+
+    #[cfg(unix)]
+    {
+        let root = std::env::temp_dir().join(format!("nf-cli-link-{}", std::process::id()));
+        let program = root.join("Neutrafi.app/Contents/MacOS/neutrafi");
+        std::fs::create_dir_all(program.parent().expect("folder")).expect("bundle");
+        std::fs::write(&program, "").expect("program");
+        let link = root.join("neutrafi");
+        std::os::unix::fs::symlink(&program, &link).expect("link");
+        let found = bundle_path(&link);
+        let real = root.canonicalize().expect("root").join("Neutrafi.app");
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(found, Some(real));
+    }
 }
 
 #[test]
