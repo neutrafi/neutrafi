@@ -1,6 +1,6 @@
 ---
 title: Install Neutrafi from source
-description: Build and run the Neutrafi desktop app from source on macOS 14.2+ or Linux with PipeWire, and allow System Audio Recording on macOS.
+description: Build and run the Neutrafi desktop app from source on macOS 14.2+, Windows 11 or Linux with PipeWire, and allow System Audio Recording on macOS.
 ---
 
 There are no signed or notarized builds yet. You must build Neutrafi from source.
@@ -13,7 +13,7 @@ Neutrafi is an alpha. Public-release qualification and multi-device hardware tes
 
 - A current stable Rust toolchain.
 - Node 22+ and npm.
-- The live system-audio path and the AU wrapper need macOS 14.2+ with Xcode or Command Line Tools. On Linux, Neutrafi needs PipeWire to change the sound and to measure a room.
+- The live system-audio path and the AU wrapper need macOS 14.2+ with Xcode or Command Line Tools. On Windows 11, you need the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/#windows). On Linux, Neutrafi needs PipeWire to change the sound and to measure a room.
 - If `~/.cargo` is not writable, set `CARGO_HOME` to a writable directory.
 
 These requirements come from [BUILDING.md](https://github.com/neutrafi/neutrafi/blob/main/BUILDING.md).
@@ -77,9 +77,41 @@ npm run tauri:build      # bundled desktop app
 
 </Steps>
 
+## Install on Windows
+
+Neutrafi changes the sound on Windows through an effect on each output. The installer sets that effect up, so install Neutrafi instead of running the development app.
+
+<Steps>
+
+<Step>
+
+**Build the installer.** Run this at the repository root, after `npm ci` in `rust/ui`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File rust\scripts\build-windows-installer.ps1
+```
+
+</Step>
+
+<Step>
+
+**Run it.** Open the `.exe` in `rust\target\release\bundle\nsis` and allow administrator rights. The build is not code-signed, so SmartScreen warns the first time. The sound stops for a moment while the installer sets up your outputs.
+
+</Step>
+
+<Step>
+
+**Open Neutrafi.** To set up an output that was not connected, choose it and press <Ui>Set up</Ui> on Home.
+
+</Step>
+
+</Steps>
+
+To remove Neutrafi, uninstall it in Windows Settings. The uninstaller takes the effect off every output and puts the maker's settings back.
+
 ## Allow System Audio Recording
 
-This section is for macOS. On Linux, Neutrafi asks no permission for system audio or the microphone.
+This section is for macOS. On Windows and Linux, Neutrafi asks no permission for system audio or the microphone.
 
 <Steps>
 

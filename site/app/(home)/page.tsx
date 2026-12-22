@@ -89,8 +89,8 @@ export default function HomePage() {
         '@type': 'SoftwareApplication',
         name: SITE_NAME,
         description:
-          'Open-source macOS Core Audio system-wide EQ with room correction, AutoEQ headphone import, Equalizer APO text, CLAP/VST3/AU plugin, and phone mic companion.',
-        operatingSystem: 'macOS 14.2+',
+          'Open-source system-wide EQ for macOS, Windows and Linux with room correction, AutoEQ headphone import, Equalizer APO text, CLAP/VST3/AU plugin, and phone mic companion.',
+        operatingSystem: 'macOS 14.2+, Windows 11, Linux',
         applicationCategory: 'MultimediaApplication',
         license: `${GITHUB_URL}/blob/main/LICENSE`,
         url: homeUrl,
@@ -131,7 +131,7 @@ export default function HomePage() {
       <main>
         <section className="hero wrap">
           <span className="chip glass mono">
-            <b>ALPHA</b> Open source · macOS 14.2+
+            <b>ALPHA</b> Open source · macOS, Windows, Linux
           </span>
           <h1>One Correction for everything you play.</h1>
           <p className="lede">
@@ -472,7 +472,7 @@ export default function HomePage() {
               <em>4</em>
             </h3>
             <div className="it glass">
-              Desktop app<span>macOS 14.2+, Core Audio tap</span>
+              Desktop app<span>macOS 14.2+, Windows 11, Linux</span>
             </div>
             <div className="it glass">
               Monitor Correction plugin<span>CLAP; VST3 and AU on macOS</span>
@@ -502,11 +502,8 @@ export default function HomePage() {
           <div className="glass">
             <h3>
               <span className="state no">Not yet</span>
-              <em>2</em>
+              <em>1</em>
             </h3>
-            <div className="it glass">
-              Windows and Linux<span>no system-audio path yet</span>
-            </div>
             <div className="it glass">
               Installers<span>no signed or notarized builds</span>
             </div>
@@ -532,7 +529,7 @@ export default function HomePage() {
             <h3>Help keep Neutrafi independent.</h3>
             <p>
               Sponsorship funds Apple Developer notarization, test audio hardware and measurement
-              microphones, and Windows/Linux system-audio work.
+              microphones.
             </p>
           </div>
           <a className="btn glass" href={SPONSORS_URL} target="_blank" rel="noreferrer noopener">
@@ -594,7 +591,7 @@ export default function HomePage() {
 
       <section className="closing wrap rise">
         <h2>Try the alpha.</h2>
-        <p>Build it from source on macOS 14.2 or later.</p>
+        <p>Build it from source on macOS, Windows or Linux.</p>
         <div className="ctas">
           <Link className="btn primary" href="/docs/">
             Get started

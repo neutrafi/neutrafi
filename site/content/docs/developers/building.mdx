@@ -3,7 +3,7 @@ title: Building the desktop app, plugin, and phone companion
 description: Compile and test the Neutrafi Rust workspace, Tauri desktop app, React UI, CLAP/VST3/AU Monitor Correction plugin, and Expo phone companion from source.
 ---
 
-Everything lives under `rust/` (workspace, Tauri desktop app, React UI, plugin) and `mobile/` (phone companion). Requirements: a current stable Rust toolchain, Node 22+ and npm. On macOS, the live system-audio path and the AU wrapper need macOS 14.2+ with Xcode or Command Line Tools. On Linux, the live system-audio path and room measurement need PipeWire. If `~/.cargo` is not writable, set `CARGO_HOME` to a writable directory.
+Everything lives under `rust/` (workspace, Tauri desktop app, React UI, plugin) and `mobile/` (phone companion). Requirements: a current stable Rust toolchain, Node 22+ and npm. On macOS, the live system-audio path and the AU wrapper need macOS 14.2+ with Xcode or Command Line Tools. On Windows 11, you need the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/#windows), and the live system-audio path needs the effect that the [installer](#windows-installer) sets up. On Linux, the live system-audio path and room measurement need PipeWire. If `~/.cargo` is not writable, set `CARGO_HOME` to a writable directory.
 
 ## Rust workspace and desktop app
 
@@ -20,7 +20,17 @@ npm run tauri:build      # bundled desktop app
 
 `rust/scripts/test-all.sh` runs the full local gate: format, Rust tests, TypeScript, lint, component tests, Playwright E2E and a Tauri build. Install the browser once with `cd rust/ui && npx playwright install chromium`. `npm run dev` runs the UI in a browser against an in-memory mock, without Tauri.
 
-Starting live processing on macOS asks for System Audio Recording permission. The app bundle's `Info.plist` is `rust/apps/desktop/Info.plist`. A development build is not Developer ID signed and not notarized, and macOS may ask again for permission after a rebuild. On Linux, Neutrafi asks no permission for system audio or the microphone.
+Starting live processing on macOS asks for System Audio Recording permission. The app bundle's `Info.plist` is `rust/apps/desktop/Info.plist`. A development build is not Developer ID signed and not notarized, and macOS may ask again for permission after a rebuild. On Windows and Linux, Neutrafi asks no permission for system audio or the microphone.
+
+## Windows installer
+
+Neutrafi changes the sound on Windows through an effect on each output, and the installer sets that effect up. Build it on Windows after `npm ci` in `rust/ui`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File rust\scripts\build-windows-installer.ps1
+```
+
+The installer lands in `rust\target\release\bundle\nsis`. It asks for administrator rights and is not code-signed, so SmartScreen warns the first time.
 
 ## Plugin (CLAP, VST3, AU)
 

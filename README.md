@@ -15,7 +15,7 @@
   <a href="https://github.com/sponsors/Kallz02">Sponsor</a>
 </p>
 
-Neutrafi is an open-source, system-wide EQ with room and headphone correction. A desktop app (Rust core, Tauri shell, React UI) applies a Correction Profile to everything you play. Your phone can act as the measurement microphone for room correction, and the same Correction runs inside a DAW as a CLAP plugin with VST3 and AUv2 wrappers on macOS.
+Neutrafi is an open-source, system-wide EQ with room and headphone correction for macOS, Windows and Linux. A desktop app (Rust core, Tauri shell, React UI) applies a Correction Profile to everything you play. Your phone can act as the measurement microphone for room correction, and the same Correction runs inside a DAW as a CLAP plugin with VST3 and AUv2 wrappers on macOS.
 
 > **Alpha:** Public-release qualification, multi-device hardware testing, and signed and notarized builds are still required. Hardware compatibility, latency and audio quality are not verified.
 
@@ -27,17 +27,19 @@ Neutrafi is an open-source, system-wide EQ with room and headphone correction. A
 | **Monitor Correction plugin** | Loads the desktop Profile inside a DAW as CLAP, with VST3 and AUv2 wrappers on macOS | `nf-plugin`, `rust/plugin-wrapper` |
 | **Phone as mic** | Expo / React Native companion pairing over the local network with pinned TLS (`neutrafi.remote` v1) | `mobile/`, `nf-remote-proto` |
 
-The live system-audio path uses a macOS 14.2+ Core Audio tap (`nf-audio-macos`) on macOS and PipeWire (`nf-audio-linux`) on Linux. Neutrafi has no account, telemetry or cloud dependency. Playback audio is processed in memory and never uploaded; room measurement recordings stay on disk until you clear them.
+The live system-audio path uses a Core Audio tap (`nf-audio-macos`) on macOS 14.2+, an audio effect on each output (`nf-audio-windows`, `nf-windows-effect`) on Windows 11, and PipeWire (`nf-audio-linux`) on Linux. Neutrafi has no account, telemetry or cloud dependency. Playback audio is processed in memory and never uploaded; room measurement recordings stay on disk until you clear them.
 
 ## Quick start
 
-See [BUILDING.md](BUILDING.md) for full prerequisites (current stable Rust, Node 22+, npm, Xcode or Command Line Tools on macOS 14.2+, and PipeWire on Linux for live audio).
+See [BUILDING.md](BUILDING.md) for full prerequisites (current stable Rust, Node 22+, npm, Xcode or Command Line Tools on macOS 14.2+, the Tauri prerequisites on Windows, and PipeWire on Linux for live audio).
 
 ```sh
 cd rust
 cargo test --workspace
 cd ui && npm ci && npm run tauri:dev
 ```
+
+On Windows, [build the installer](BUILDING.md#windows-installer): it sets up the effect that changes the sound.
 
 ## Documentation
 
@@ -47,7 +49,7 @@ cd ui && npm ci && npm run tauri:dev
 
 ## Support development
 
-Neutrafi is free, open-source software maintained independently. If you would like to fund ongoing work, please consider sponsoring via [GitHub Sponsors (`Kallz02`)](https://github.com/sponsors/Kallz02). Sponsorship helps cover Apple Developer notarization, test hardware and measurement microphones, and Windows system-audio work and Linux hardware testing.
+Neutrafi is free, open-source software maintained independently. If you would like to fund ongoing work, please consider sponsoring via [GitHub Sponsors (`Kallz02`)](https://github.com/sponsors/Kallz02). Sponsorship helps cover Apple Developer notarization, test hardware for macOS, Windows and Linux, and measurement microphones.
 
 ## License
 

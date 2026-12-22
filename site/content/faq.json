@@ -6,7 +6,7 @@
   },
   {
     "q": "Which platforms does it run on today?",
-    "a": "The desktop app's live system-audio path uses a macOS 14.2+ Core Audio tap on macOS and PipeWire on Linux. The phone companion targets iOS and Android, and the VST3 and AUv2 plugin wrappers are macOS-only in this build. A Windows system-audio backend is not part of this slice.",
+    "a": "The desktop app runs on macOS 14.2 or later, Windows 11 and Linux with PipeWire. The phone companion runs on iOS and Android. The plugin is a CLAP on all three systems, and its VST3 and AUv2 wrappers are macOS-only in this build.",
     "source": "README.md, BUILDING.md, ARCHITECTURE.md, rust/README.md, rust/crates/nf-plugin/README.md, mobile/README.md, site/content/docs/guide/phone.mdx"
   },
   {

@@ -1,6 +1,6 @@
 ---
 title: Hardware compatibility and qualification status
-description: Hardware qualification checks and current testing status for built-in outputs, USB DACs, audio interfaces, HDMI/DisplayPort, and Thunderbolt devices on macOS and Linux.
+description: Hardware qualification checks and current testing status for built-in outputs, USB DACs, audio interfaces, HDMI/DisplayPort, and Thunderbolt devices on macOS, Windows and Linux.
 ---
 
 Detected devices are untested until the following checks have passed on the exact hardware and OS combination. No vendor model is pre-approved.
@@ -14,11 +14,19 @@ Detected devices are untested until the following checks have passed on the exac
 | Audient / Focusrite / MOTU / SSL / UA Volt | iD14 original MKI only; no family inference | Pending | Pending | Pending | Other models and revisions untested |
 | HDMI / DisplayPort | Pending | Pending | Pending | Pending | Untested |
 | Thunderbolt interface | Pending | Pending | Pending | Pending | Untested |
+| Windows built-in output (Realtek) | Speakers and headphones, each with its own sound | Pending | Pending | Pending | Verified on one HP ProBook 445 G8, Windows 11. Other Windows outputs untested |
 | Linux built-in output (PipeWire, ALSA) | Pending | Pending | 44.1 kHz and S16LE applied and confirmed on a running stream; Default removes the rule | Pending | Format writes verified on HDA Intel PCH, PipeWire 1.6.12, WirePlumber 0.5.21. Other Linux outputs untested |
 
 ## Required test checks
 
 Test 44.1, 48 and 96 kHz and buffers from 32 to 1024 frames where supported. Test each output, fades, bypass with system playback, input recording with a DAW, unplug/replug, sleep/wake, permissions and Core Audio restart in a controlled session. For room measurement, also test the chosen output and input pair, including a loopback channel where available. Do not run daemon restarts or disruptive format tests during real recording sessions.
+
+## Windows measurements
+
+- HP ProBook 445 G8, Realtek speakers and headphones, Windows 11 Home 25H2 (26200.8037), 2026-12-22. Secure Boot, test signing and Memory Integrity were off. PCs with one of them on are untested.
+- The sound of an output was recorded with WASAPI loopback while a tone played. An EQ of -12 dB lowered the tone by 12 dB, and the original sound came back when Neutrafi was switched off or closed.
+- Speakers and headphones played at the same time, each with its own EQ and route. A change on one left the other as it was.
+- Install, update over the running app and uninstall worked. After the uninstall, the audio settings in the registry were the same as before the install, apart from counters that Windows keeps itself.
 
 ## Linux measurements
 

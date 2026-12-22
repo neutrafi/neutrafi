@@ -26,7 +26,7 @@ const jetbrainsMono = localFont({
 
 const title = 'Neutrafi: system-wide EQ with room and headphone correction';
 const description =
-  'Open-source macOS Core Audio system-wide EQ with room correction, AutoEQ headphone import, Equalizer APO text, CLAP/VST3/AU plugin, and phone mic companion.';
+  'Open-source system-wide EQ for macOS, Windows and Linux with room correction, AutoEQ headphone import, Equalizer APO text, CLAP/VST3/AU plugin, and phone mic companion.';
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
