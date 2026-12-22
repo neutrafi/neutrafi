@@ -299,6 +299,49 @@ fn biquad_state_resets_on_non_finite_input() {
 }
 
 #[test]
+fn filters_at_the_top_of_the_44_1_khz_range_are_stable_and_play_their_response() {
+    const RATE: f32 = 44_100.0;
+    for kind in [
+        FilterKind::Peaking,
+        FilterKind::LowShelf,
+        FilterKind::HighShelf,
+        FilterKind::LowPass,
+        FilterKind::HighPass,
+        FilterKind::Notch,
+        FilterKind::BandPass,
+        FilterKind::AllPass,
+    ] {
+        // 24 kHz is the highest band a user can set; here it lies above Nyquist.
+        for frequency_hz in [20_000.0, 22_000.0, 24_000.0] {
+            for (gain_db, q) in [(24.0, 0.1), (-24.0, 0.1), (24.0, 18.0), (-24.0, 18.0)] {
+                let label = format!("{kind:?} {frequency_hz} Hz {gain_db} dB Q {q}");
+                let coeffs = BiquadCoeffs::new(kind, RATE, frequency_hz, gain_db, q);
+                // Both poles inside the unit circle.
+                assert!(
+                    coeffs.a2.abs() < 1.0 && coeffs.a1.abs() < 1.0 + coeffs.a2,
+                    "{label}: {coeffs:?}"
+                );
+                let mut state = BiquadState::default();
+                let mut energy = 0.0;
+                for index in 0..88_200 {
+                    let phase = std::f64::consts::TAU * 1_000.0 * f64::from(index) / 44_100.0;
+                    let out = state.process(phase.sin(), &coeffs);
+                    if index >= 44_100 {
+                        energy += out * out;
+                    }
+                }
+                let played = (energy / 22_050.0).sqrt();
+                let wanted = 10.0_f64.powf(f64::from(coeffs.response_db(1_000.0, RATE)) / 20.0);
+                assert!(
+                    (played - wanted).abs() < 1e-2 * wanted.max(0.01),
+                    "{label}: 1 kHz plays at {played}, its response says {wanted}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn biquad_design_degrades_to_identity_on_bad_sample_rate() {
     for rate in [0.0_f32, -48_000.0, f32::NAN, f32::INFINITY] {
         let coeffs = BiquadCoeffs::new(FilterKind::LowPass, rate, 1_000.0, 0.0, 0.7);
