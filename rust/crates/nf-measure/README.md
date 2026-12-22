@@ -89,6 +89,8 @@ results as magnitude-only.
 - A quiet pre-roll and a strong direct sound are needed for trustworthy phase
   and SNR. The result reports `measure.too_quiet`, `measure.noisy_room`,
   `measure.clipped` and drift warnings instead of accepting them silently.
+- An input the system may process, by removing noise for instance, gives
+  `measure.processed_input`. Only the Windows backend can tell.
 
 ## Build and test
 

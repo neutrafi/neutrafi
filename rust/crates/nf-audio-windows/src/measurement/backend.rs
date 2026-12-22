@@ -138,6 +138,10 @@ impl MeasurementBackend for WasapiMeasurementBackend {
         }
         self.sink = None;
     }
+
+    fn input_is_processed(&self) -> bool {
+        self.shared.processed_input()
+    }
 }
 
 impl Drop for WasapiMeasurementBackend {

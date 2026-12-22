@@ -1,17 +1,21 @@
 //! Shared-mode, event-driven WASAPI streams in 32-bit float at the plan's rate,
-//! and the MMCSS registration the audio threads hold.
+//! and the MMCSS registration the audio threads hold. Streams are raw where the
+//! device offers it, so its noise suppression, gain control or loudness effects
+//! do not change a sweep. An endpoint effect, such as Neutrafi's own, still runs.
 
 use super::com::com_error;
+use super::endpoints::{enhancements_off, offers_raw};
 use super::errors::stream_error;
 use super::route::default_channel_mask;
 use nf_measure::MeasureError;
 use windows::core::w;
-use windows::core::{GUID, PCWSTR};
+use windows::core::{Interface, GUID, PCWSTR};
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Media::Audio::{
-    IAudioClient, IMMDevice, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
-    AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, WAVEFORMATEX,
-    WAVEFORMATEXTENSIBLE, WAVEFORMATEXTENSIBLE_0,
+    AudioCategory_Other, AudioClientProperties, IAudioClient, IAudioClient2, IMMDevice,
+    AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
+    AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
+    AUDCLNT_STREAMOPTIONS_RAW, WAVEFORMATEX, WAVEFORMATEXTENSIBLE, WAVEFORMATEXTENSIBLE_0,
 };
 use windows::Win32::System::Com::{CoTaskMemFree, CLSCTX_ALL};
 use windows::Win32::System::Threading::{
@@ -68,12 +72,39 @@ pub(super) fn mix_format(client: &IAudioClient) -> Result<MixFormat, MeasureErro
     Ok(format)
 }
 
-/// Activates the audio client of `device`.
-pub(super) fn activate(device: &IMMDevice, capture: bool) -> Result<IAudioClient, MeasureError> {
+/// An activated audio client.
+pub(super) struct Activated {
+    pub(super) client: IAudioClient,
+    /// Whether its stream skips the maker's and Windows' stream and mode effects.
+    pub(super) raw: bool,
+}
+
+/// Activates the audio client of `device`, raw when the device offers that. Every caller goes
+/// through here because the raw mix format can differ from the processed one.
+pub(super) fn activate(device: &IMMDevice, capture: bool) -> Result<Activated, MeasureError> {
     // SAFETY: Activate writes one owned IAudioClient through its return value. `device` is live
     // for the call, and CLSCTX_ALL with no activation parameters is the documented form.
-    unsafe { device.Activate(CLSCTX_ALL, None) }
-        .map_err(|error| stream_error(error.code().0 as u32, capture))
+    let client: IAudioClient = unsafe { device.Activate(CLSCTX_ALL, None) }
+        .map_err(|error| stream_error(error.code().0 as u32, capture))?;
+    let raw = offers_raw(device) && request_raw(&client).is_ok();
+    Ok(Activated { client, raw })
+}
+
+/// Asks for a raw stream. Must come before the client is initialised.
+fn request_raw(client: &IAudioClient) -> windows::core::Result<()> {
+    let properties = AudioClientProperties {
+        cbSize: size_of::<AudioClientProperties>() as u32,
+        bIsOffload: false.into(),
+        eCategory: AudioCategory_Other,
+        Options: AUDCLNT_STREAMOPTIONS_RAW,
+    };
+    // SAFETY: `properties` lives on this stack frame with its own size in `cbSize`;
+    // SetClientProperties copies it before returning.
+    unsafe {
+        client
+            .cast::<IAudioClient2>()?
+            .SetClientProperties(&raw const properties)
+    }
 }
 
 /// Auto-reset event handle, closed when dropped.
@@ -108,6 +139,8 @@ pub(super) struct Stream {
     pub(super) event: Event,
     pub(super) channels: usize,
     pub(super) buffer_frames: u32,
+    /// Whether the maker's or Windows' effects may change the sound of this stream.
+    pub(super) processed: bool,
 }
 
 /// Opens a shared-mode stream on `device` in 32-bit float at `sample_rate`. Windows converts the
@@ -117,7 +150,7 @@ pub(super) fn open(
     sample_rate: u32,
     capture: bool,
 ) -> Result<Stream, MeasureError> {
-    let client = activate(device, capture)?;
+    let Activated { client, raw } = activate(device, capture)?;
     let mix = mix_format(&client)?;
     let mask = if mix.mask != 0 {
         mix.mask
@@ -153,6 +186,7 @@ pub(super) fn open(
         event,
         channels: mix.channels as usize,
         buffer_frames,
+        processed: !raw && !enhancements_off(device),
     })
 }
 

@@ -57,6 +57,7 @@ fn warnings_and_stages_have_stable_codes_and_plain_words() {
             MeasureWarning::ReferenceMissing,
             "measure.reference_missing",
         ),
+        (MeasureWarning::ProcessedInput, "measure.processed_input"),
     ];
     for (warning, code) in warnings {
         assert_eq!(warning.code(), code, "{warning:?}");

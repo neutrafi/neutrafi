@@ -59,6 +59,8 @@ pub enum MeasureWarning {
     ProcessedMic,
     /// Equal sweeps came back with different levels or shapes.
     TakesDisagree,
+    /// The system reports that it may process this input.
+    ProcessedInput,
 }
 
 impl MeasureWarning {
@@ -73,6 +75,7 @@ impl MeasureWarning {
             Self::ReferenceMissing => "measure.reference_missing",
             Self::ProcessedMic => "measure.processed_mic",
             Self::TakesDisagree => "measure.takes_disagree",
+            Self::ProcessedInput => "measure.processed_input",
         }
     }
 
@@ -100,6 +103,9 @@ impl MeasureWarning {
             }
             Self::TakesDisagree => {
                 "Two equal sweeps came back different. Turn off noise suppression, echo cancellation and automatic gain for the microphone, leave the volume alone and measure again."
+            }
+            Self::ProcessedInput => {
+                "The system may change this microphone's sound. Turn off its audio enhancements in the sound settings, or use another microphone."
             }
         }
     }

@@ -125,6 +125,25 @@ fn a_flat_system_measures_flat_in_the_bass() {
 }
 
 #[test]
+fn an_input_the_system_processes_is_a_warning() {
+    for processed_input in [false, true] {
+        let mut backend = FakeBackend::new(FakeBehavior::Success {
+            delay: 480,
+            gain: 1.0,
+        });
+        backend.processed_input = processed_input;
+        let options = options(backend, Arc::new(FakeHook::new()));
+        let session = MeasurementSession::start_with(test_config(), options).unwrap();
+        let warnings = session.wait().unwrap().warnings;
+        assert_eq!(
+            warnings.contains(&MeasureWarning::ProcessedInput),
+            processed_input,
+            "{warnings:?}"
+        );
+    }
+}
+
+#[test]
 fn cancellation_restores_the_hook() {
     let hook = Arc::new(FakeHook::new());
     let session = MeasurementSession::start_with(

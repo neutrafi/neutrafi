@@ -254,6 +254,9 @@ pub(super) fn capture_and_analyze(
     if takes_disagree(&irs, plan.sample_rate) {
         warnings.push(MeasureWarning::TakesDisagree);
     }
+    if backend.input_is_processed() {
+        warnings.push(MeasureWarning::ProcessedInput);
+    }
     if plan.loopback_channel.is_some() && reference_peaks.iter().all(Option::is_none) {
         warnings.push(MeasureWarning::ReferenceMissing);
     }

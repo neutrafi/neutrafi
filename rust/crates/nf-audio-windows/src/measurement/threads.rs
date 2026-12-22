@@ -27,9 +27,19 @@ pub(super) struct Shared {
     /// QPC time (100 ns units) at which the render timeline's frame 0 reached the
     /// device; 0 when unknown. Capture starts only after this is set.
     render_start: AtomicU64,
+    /// Set in setup when Windows may change the microphone's sound before it is recorded.
+    processed_input: AtomicBool,
 }
 
 impl Shared {
+    pub(super) fn set_processed_input(&self, processed: bool) {
+        self.processed_input.store(processed, Ordering::SeqCst);
+    }
+
+    pub(super) fn processed_input(&self) -> bool {
+        self.processed_input.load(Ordering::SeqCst)
+    }
+
     pub(super) fn stop(&self) {
         self.stop.store(true, Ordering::SeqCst);
     }

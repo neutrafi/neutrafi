@@ -46,6 +46,7 @@ pub(super) fn run(job: CaptureJob, shared: Arc<Shared>, ready: Ready) {
             return;
         }
     };
+    shared.set_processed_input(setup.stream.processed);
     let _ = ready.send(Ok(()));
     let Some(render_start) = shared.wait_for_render_start() else {
         return;

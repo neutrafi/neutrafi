@@ -31,6 +31,13 @@ with WASAPI. `measurement::PLATFORM` is the value the desktop passes to
   converts the rate with its own resampler, so the channel count stays the mix
   format's. The threads register with MMCSS as "Pro Audio" and follow
   `REALTIME_AUDIO.md`: no allocation, lock, log or panic in the loops.
+- Effects: both streams are raw where the device offers it
+  (`System.Devices.AudioDevice.RawProcessingSupported`), so the maker's and
+  Windows' stream and mode effects, such as noise suppression, gain control or
+  loudness, do not change the sweep. An endpoint effect still runs on a raw
+  stream; Neutrafi's own passes sound through while a measurement runs. When a
+  microphone has no raw stream and its audio enhancements are on, the result
+  carries `measure.processed_input`.
 - Click trains: the render thread loops the train until cancel, and a cancel
   returns Ok, as on macOS and Linux. A second timeline plays on its own output
   channel and needs a looping plan. Bad channels and lengths give the same

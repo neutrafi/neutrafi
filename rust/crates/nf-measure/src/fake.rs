@@ -22,6 +22,8 @@ pub enum FakeBehavior {
 /// Test backend.
 pub struct FakeBackend {
     behavior: FakeBehavior,
+    /// What `input_is_processed` answers.
+    pub processed_input: bool,
     plan: Option<CapturePlan>,
     sink: Option<Arc<CaptureSink>>,
 }
@@ -30,6 +32,7 @@ impl FakeBackend {
     pub fn new(behavior: FakeBehavior) -> Self {
         Self {
             behavior,
+            processed_input: false,
             plan: None,
             sink: None,
         }
@@ -120,6 +123,10 @@ impl MeasurementBackend for FakeBackend {
 
     fn stop(&mut self) {
         self.sink = None;
+    }
+
+    fn input_is_processed(&self) -> bool {
+        self.processed_input
     }
 }
 

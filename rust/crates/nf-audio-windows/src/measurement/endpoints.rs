@@ -12,9 +12,12 @@ use windows::Win32::Devices::FunctionDiscovery::{
 use windows::Win32::Foundation::PROPERTYKEY;
 use windows::Win32::Media::Audio::{
     eCapture, eConsole, eRender, EDataFlow, IMMDevice, IMMDeviceEnumerator, IMMEndpoint,
-    MMDeviceEnumerator, DEVICE_STATE_ACTIVE,
+    MMDeviceEnumerator, PKEY_AudioEndpoint_Disable_SysFx, DEVICE_STATE_ACTIVE,
 };
-use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PropVariantToBSTR};
+use windows::Win32::Storage::EnhancedStorage::PKEY_Devices_AudioDevice_RawProcessingSupported;
+use windows::Win32::System::Com::StructuredStorage::{
+    PropVariantClear, PropVariantToBSTR, PropVariantToBoolean, PropVariantToUInt32, PROPVARIANT,
+};
 use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL, STGM_READ};
 
 /// Every active capture endpoint, with its channels, rate, bus and default flag.
@@ -42,7 +45,7 @@ pub fn list_input_devices() -> Result<Vec<InputDevice>, MeasureError> {
         let Ok(client) = activate(&device, true) else {
             continue;
         };
-        let Ok(format) = mix_format(&client) else {
+        let Ok(format) = mix_format(&client.client) else {
             continue;
         };
         let endpoint = CaptureEndpoint {
@@ -73,7 +76,7 @@ pub fn output_channel_count(uid: &str) -> Result<u32, MeasureError> {
     let enumerator = enumerator()?;
     let device = endpoint(&enumerator, uid, eRender, "output device not found")?;
     let client = activate(&device, false)?;
-    Ok(mix_format(&client)?.channels)
+    Ok(mix_format(&client.client)?.channels)
 }
 
 /// The device enumerator. COM must already be initialised on this thread.
@@ -126,15 +129,48 @@ fn device_id(device: &IMMDevice) -> Result<String, MeasureError> {
     Ok(take_string(raw))
 }
 
+/// Whether the device's driver offers a raw stream: one without the maker's or Windows' effects.
+pub(super) fn offers_raw(device: &IMMDevice) -> bool {
+    let key = &PKEY_Devices_AudioDevice_RawProcessingSupported;
+    let read = |value: &PROPVARIANT| {
+        // SAFETY: PropVariantToBoolean only reads the live PROPVARIANT.
+        unsafe { PropVariantToBoolean(value) }.is_ok_and(|raw| raw.as_bool())
+    };
+    property(device, key, read).unwrap_or(false)
+}
+
+/// Whether the user turned the device's audio enhancements off in the Windows sound settings.
+pub(super) fn enhancements_off(device: &IMMDevice) -> bool {
+    let read = |value: &PROPVARIANT| {
+        // SAFETY: PropVariantToUInt32 only reads the live PROPVARIANT.
+        unsafe { PropVariantToUInt32(value) }.is_ok_and(|disabled| disabled != 0)
+    };
+    property(device, &PKEY_AudioEndpoint_Disable_SysFx, read).unwrap_or(false)
+}
+
 /// A string property of the device, or `None` when Windows has no such value.
 fn string_property(device: &IMMDevice, key: &PROPERTYKEY) -> Option<String> {
-    // SAFETY: OpenPropertyStore returns an owned store. GetValue fills a PROPVARIANT that
-    // PropVariantToBSTR copies from; PropVariantClear then frees the PROPVARIANT once.
+    let read = |value: &PROPVARIANT| {
+        // SAFETY: PropVariantToBSTR copies from the live PROPVARIANT.
+        let text = unsafe { PropVariantToBSTR(value) };
+        text.ok().map(|text| text.to_string())
+    };
+    property(device, key, read).flatten()
+}
+
+/// Reads one property of the device. `None` when its property store cannot be read.
+fn property<T>(
+    device: &IMMDevice,
+    key: &PROPERTYKEY,
+    read: impl FnOnce(&PROPVARIANT) -> T,
+) -> Option<T> {
+    // SAFETY: OpenPropertyStore returns an owned store. GetValue fills a PROPVARIANT that `read`
+    // only looks at; PropVariantClear then frees it once.
     unsafe {
         let store = device.OpenPropertyStore(STGM_READ).ok()?;
         let mut value = store.GetValue(key).ok()?;
-        let text = PropVariantToBSTR(&value).ok().map(|text| text.to_string());
+        let result = read(&value);
         let _ = PropVariantClear(&mut value);
-        text
+        Some(result)
     }
 }
