@@ -47,9 +47,10 @@ pub(super) fn room_ref_of(profile: &Profile) -> Result<&ProfileRoomRef, RoomComm
 
 pub(super) fn load_design_input(
     app_data: &Path,
-    room: &ProfileRoomRef,
+    profile: &Profile,
 ) -> Result<StoredDesignInput, RoomCommandError> {
-    recover_interrupted_restore(app_data, room)?;
+    let room = room_ref_of(profile)?;
+    recover_interrupted_restore(app_data, profile)?;
     let folder = Path::new(&room.path)
         .parent()
         .unwrap_or_else(|| Path::new(""));
@@ -73,7 +74,7 @@ pub(super) fn redesign_blocking(
     profile: &Profile,
     room_target: RoomTargetSpec,
 ) -> Result<(StoredDesignInput, RoomDesignResult), RoomCommandError> {
-    let stored = load_design_input(app_data, room_ref_of(profile)?)?;
+    let stored = load_design_input(app_data, profile)?;
     let design = design_from_input(
         DesignInput {
             analysis_id: stored.analysis.analysis_id.clone(),
@@ -140,11 +141,15 @@ pub(super) fn apply_target_blocking(
     profile
         .validate()
         .map_err(|error| RoomCommandError::new("room.redesign.profile", error.to_string()))?;
-    fs::write(&room_profile_path, room_json.as_bytes())
+    let staged = StagedRoom::new(app_data, &existing.id)?;
+    if let Some(live) = room_profile_path.parent() {
+        copy_dir_all(live, &staged.dir)?;
+    }
+    fs::write(staged.dir.join("profile.json"), room_json.as_bytes())
         .map_err(|error| io_error("write room profile", error))?;
-    store
-        .save(&profile)
-        .map_err(|error| RoomCommandError::new("room.redesign.profile", error.to_string()))
+    staged.install(store, &profile, |error| {
+        RoomCommandError::new("room.redesign.profile", error.to_string())
+    })
 }
 
 /// Re-design a saved room profile toward another room target from its stored
@@ -188,8 +193,7 @@ pub async fn room_has_design_input(
         let profile = store
             .get(&profile_id)
             .map_err(|error| RoomCommandError::new("room.redesign.profile", error.to_string()))?;
-        let room = room_ref_of(&profile)?;
-        match load_design_input(&app_data, room) {
+        match load_design_input(&app_data, &profile) {
             Ok(_) => Ok(true),
             Err(error) if error.code == "room.redesign.no_input" => Ok(false),
             Err(error) => Err(error),

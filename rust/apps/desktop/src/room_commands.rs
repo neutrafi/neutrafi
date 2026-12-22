@@ -173,7 +173,7 @@ pub use restore::__tauri_command_name_room_restore_profile;
 #[cfg(test)]
 use restore::restore_profile_blocking;
 pub use restore::room_restore_profile;
-use restore::{backup_previous_profile, recover_interrupted_restore};
+use restore::{backup_previous_profile, copy_dir_all, recover_interrupted_restore, StagedRoom};
 pub use save::__cmd__room_save_profile;
 pub use save::__tauri_command_name_room_save_profile;
 pub use save::room_save_profile;

@@ -71,7 +71,7 @@ fn new_profile_slot(
             Ok(profile) => {
                 let same = room_ref_of(&profile).is_ok_and(|room| {
                     room.profile_id == id
-                        && load_design_input(app_data, room)
+                        && load_design_input(app_data, &profile)
                             .is_ok_and(|stored| same_measurement(&stored.analysis, analysis))
                 });
                 if same {
@@ -155,13 +155,14 @@ pub(super) fn save_room_profile_blocking(
         None => free_name(&store, name)?,
     };
     let created_at = utc_timestamp(unix_seconds());
-    let room_dir = app_data.join("room").join(&id);
     if let Some(previous) = &replaced {
         backup_previous_profile(&app_data, &id, previous)?;
     }
+    let staged = StagedRoom::new(&app_data, &id)?;
+    let room_dir = &staged.dir;
     let ir_dir = room_dir.join("ir");
     fs::create_dir_all(&ir_dir).map_err(|error| io_error("create room directory", error))?;
-    let (mic_ref, calibration_applied) = build_mic_ref(&room_dir, request.mic)?;
+    let (mic_ref, calibration_applied) = build_mic_ref(room_dir, request.mic)?;
     let (measurements, positions) = if request.captures.is_empty() {
         match cached {
             Some(cached)
@@ -279,7 +280,7 @@ pub(super) fn save_room_profile_blocking(
     let room_profile_path = room_dir.join("profile.json");
     fs::write(&room_profile_path, room_json_bytes)
         .map_err(|error| io_error("write room profile", error))?;
-    write_design_input(&room_dir, &request.analysis, &request.design)?;
+    write_design_input(room_dir, &request.analysis, &request.design)?;
     let mut profile = build_profile_document(
         &id,
         &name,
@@ -301,7 +302,7 @@ pub(super) fn save_room_profile_blocking(
             room.saved_targets = old.saved_targets;
         }
     }
-    let saved = store.save(&profile).map_err(|error| match error {
+    let saved = staged.install(&store, &profile, |error| match error {
         crate::profile_store::StoreError::InvalidId(_) => {
             RoomCommandError::new("room.save.invalid", "generated profile id is invalid")
         }

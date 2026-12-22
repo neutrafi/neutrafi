@@ -57,8 +57,7 @@ fn design_input_that_is_not_json_is_refused_with_its_code() {
         "{ \"analysis\": ",
     )
     .expect("corrupt");
-    let error = load_design_input(&temp.path, room_ref_of(&result.profile).expect("room"))
-        .expect_err("corrupt input");
+    let error = load_design_input(&temp.path, &result.profile).expect_err("corrupt input");
     let (code, _) = error_pair(&error);
     assert_eq!(code, "room.redesign.input");
 }
@@ -74,8 +73,7 @@ fn design_input_path_that_is_a_folder_is_an_io_error_not_no_input() {
     let input = temp.path.join(folder).join(DESIGN_INPUT_FILE);
     fs::remove_file(&input).expect("remove file");
     fs::create_dir(&input).expect("folder in its place");
-    let error = load_design_input(&temp.path, room_ref_of(&result.profile).expect("room"))
-        .expect_err("unreadable");
+    let error = load_design_input(&temp.path, &result.profile).expect_err("unreadable");
     let (code, message) = error_pair(&error);
     assert_eq!(code, "io");
     assert!(message.starts_with("read design input: "), "{message}");

@@ -98,8 +98,7 @@ fn save_writes_the_design_input() {
     let temp = TempDir::new();
     let store = ProfileStore::new(temp.path.join("profiles"));
     let result = saved_simulated_room(&temp, &store);
-    let stored = load_design_input(&temp.path, room_ref_of(&result.profile).expect("room"))
-        .expect("design input");
+    let stored = load_design_input(&temp.path, &result.profile).expect("design input");
     assert!(stored.analysis.magnitude.len() >= 8);
     assert!(!stored.correct_level);
 }

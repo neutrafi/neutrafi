@@ -62,7 +62,8 @@ pub(crate) fn write_atomic(target: &Path, text: &str) -> std::io::Result<()> {
     result
 }
 
-pub(super) fn rename_replace(from: &Path, to: &Path) -> std::io::Result<()> {
+/// Rename, trying again on Windows while a scanner still holds the file.
+pub(crate) fn rename_replace(from: &Path, to: &Path) -> std::io::Result<()> {
     #[cfg(windows)]
     {
         let mut result = fs::rename(from, to);

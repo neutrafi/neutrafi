@@ -8,8 +8,9 @@
 
 #[allow(clippy::wildcard_imports)]
 use super::*;
+use crate::config::rename_replace;
 
-fn copy_dir_all(source: &Path, destination: &Path) -> Result<(), RoomCommandError> {
+pub(super) fn copy_dir_all(source: &Path, destination: &Path) -> Result<(), RoomCommandError> {
     fs::create_dir_all(destination).map_err(|error| io_error("create profile backup", error))?;
     for entry in fs::read_dir(source).map_err(|error| io_error("read profile backup", error))? {
         let entry = entry.map_err(|error| io_error("read profile backup", error))?;
@@ -41,9 +42,16 @@ fn lock_room_folders() -> MutexGuard<'static, ()> {
     ROOM_FOLDERS.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Undo a restore that a crash stopped between its two renames or before its
-/// document was saved: the folder the document names is still in `<id>.old`.
-fn recover_room_dir(app_data: &Path, room: &ProfileRoomRef) -> Result<(), RoomCommandError> {
+/// Undo an [`StagedRoom::install`] that a crash stopped between its two renames
+/// or before its document was saved: the folder the document names is still in
+/// `<id>.old`.
+fn recover_room_dir(app_data: &Path, profile: &Profile) -> Result<(), RoomCommandError> {
+    let Correction::Room(room) = &profile.correction else {
+        return Ok(());
+    };
+    // A duplicated profile reads the folder of the profile it was copied from.
+    // That folder follows the document of its owner.
+    let owner = room.profile_id == profile.id;
     let profile_path = app_data.join(&room.path);
     let Some((live, name)) = profile_path
         .parent()
@@ -55,24 +63,127 @@ fn recover_room_dir(app_data: &Path, room: &ProfileRoomRef) -> Result<(), RoomCo
     let named_by_document = |dir: &Path| {
         fs::read(dir.join("profile.json")).is_ok_and(|bytes| sha256_hex(&bytes) == room.sha256)
     };
-    if !old.is_dir() || (live.exists() && (named_by_document(live) || !named_by_document(&old))) {
+    if !old.is_dir()
+        || (live.exists() && (!owner || named_by_document(live) || !named_by_document(&old)))
+    {
         return Ok(());
     }
     if live.exists() {
-        // Only a copy: the version it came from is still in its own slot.
+        // Its document was never saved, so no profile uses this version.
         fs::remove_dir_all(live)
-            .map_err(|error| io_error("clear interrupted room restore", error))?;
+            .map_err(|error| io_error("clear interrupted room version", error))?;
     }
-    fs::rename(&old, live).map_err(|error| io_error("recover room profile", error))
+    rename_replace(&old, live).map_err(|error| io_error("recover room profile", error))
 }
 
 /// [`recover_room_dir`] for a caller that only reads the room folder.
 pub(super) fn recover_interrupted_restore(
     app_data: &Path,
-    room: &ProfileRoomRef,
+    profile: &Profile,
 ) -> Result<(), RoomCommandError> {
     let _guard = lock_room_folders();
-    recover_room_dir(app_data, room)
+    recover_room_dir(app_data, profile)
+}
+
+/// Write every file of a folder to the disk, so a power cut after the rename
+/// does not leave empty files behind.
+fn sync_dir_all(dir: &Path) -> std::io::Result<()> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            sync_dir_all(&entry.path())?;
+        } else {
+            // Windows only flushes a file that is open for writing.
+            fs::OpenOptions::new()
+                .write(true)
+                .open(entry.path())?
+                .sync_all()?;
+        }
+    }
+    Ok(())
+}
+
+/// A new version of a room folder, built beside the live one. The live folder
+/// stays as it is until [`StagedRoom::install`], and an error or a crash on the
+/// way leaves the folder and its document of before.
+pub(super) struct StagedRoom {
+    pub(super) dir: PathBuf,
+    live: PathBuf,
+    _guard: MutexGuard<'static, ()>,
+}
+
+impl StagedRoom {
+    /// An empty folder for the next version of the room `id`.
+    pub(super) fn new(app_data: &Path, id: &str) -> Result<Self, RoomCommandError> {
+        Self::locked(app_data, id, lock_room_folders())
+    }
+
+    fn locked(
+        app_data: &Path,
+        id: &str,
+        guard: MutexGuard<'static, ()>,
+    ) -> Result<Self, RoomCommandError> {
+        let staged = Self {
+            dir: slot_dir(app_data, id, "staging"),
+            live: app_data.join("room").join(id),
+            _guard: guard,
+        };
+        if staged.dir.exists() {
+            fs::remove_dir_all(&staged.dir)
+                .map_err(|error| io_error("clear staging room profile", error))?;
+        }
+        fs::create_dir_all(&staged.dir)
+            .map_err(|error| io_error("create staging room profile", error))?;
+        Ok(staged)
+    }
+
+    /// Put the folder in place and save the document that names it. When the
+    /// document cannot be saved, the folder of before comes back.
+    pub(super) fn install(
+        self,
+        store: &ProfileStore,
+        profile: &Profile,
+        save_error: impl FnOnce(crate::profile_store::StoreError) -> RoomCommandError,
+    ) -> Result<Profile, RoomCommandError> {
+        sync_dir_all(&self.dir).map_err(|error| io_error("write room profile", error))?;
+        let old = self.live.with_file_name(format!(
+            "{}.old",
+            self.live.file_name().unwrap_or_default().to_string_lossy()
+        ));
+        if old.exists() {
+            fs::remove_dir_all(&old)
+                .map_err(|error| io_error("clear previous room profile", error))?;
+        }
+        let had_live = self.live.exists();
+        if had_live {
+            rename_replace(&self.live, &old)
+                .map_err(|error| io_error("move room profile aside", error))?;
+        }
+        let saved = rename_replace(&self.dir, &self.live)
+            .map_err(|error| io_error("install room profile", error))
+            .and_then(|()| store.save(profile).map_err(save_error));
+        if saved.is_err() {
+            let _ = fs::remove_dir_all(&self.live);
+            if had_live {
+                let _ = rename_replace(&old, &self.live);
+            }
+        } else if had_live {
+            if let Err(error) = fs::remove_dir_all(&old) {
+                tracing::warn!(
+                    "could not remove the old room profile backup {}: {error}",
+                    old.display()
+                );
+            }
+        }
+        saved
+    }
+}
+
+impl Drop for StagedRoom {
+    fn drop(&mut self) {
+        // Already gone after an install.
+        let _ = fs::remove_dir_all(&self.dir);
+    }
 }
 
 fn write_slot(
@@ -81,9 +192,7 @@ fn write_slot(
     version: &str,
     profile: &Profile,
 ) -> Result<(), RoomCommandError> {
-    if let Correction::Room(room) = &profile.correction {
-        recover_room_dir(app_data, room)?;
-    }
+    recover_room_dir(app_data, profile)?;
     let dir = slot_dir(app_data, profile_id, version);
     if dir.exists() {
         fs::remove_dir_all(&dir).map_err(|error| io_error("replace profile backup", error))?;
@@ -205,7 +314,7 @@ pub(super) fn restore_profile_blocking(
     profile_id: &str,
     version: &str,
 ) -> Result<Profile, RoomCommandError> {
-    let _guard = lock_room_folders();
+    let guard = lock_room_folders();
     let current = store.get(profile_id).map_err(|error| match error {
         crate::profile_store::StoreError::NotFound(_)
         | crate::profile_store::StoreError::InvalidId(_) => RoomCommandError::new(
@@ -221,26 +330,11 @@ pub(super) fn restore_profile_blocking(
             "the saved filter is not a room profile",
         ));
     };
-    let room_root = app_data.join("room");
-    let staging = room_root.join(format!("{profile_id}.staging"));
-    let old = room_root.join(format!("{profile_id}.old"));
-    if staging.exists() {
-        fs::remove_dir_all(&staging)
-            .map_err(|error| io_error("clear staging room profile", error))?;
-    }
-    if let Err(error) = copy_dir_all(&backup_room, &staging) {
-        let _ = fs::remove_dir_all(&staging);
-        return Err(error);
-    }
-    let staged = match fs::read(staging.join("profile.json")) {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            let _ = fs::remove_dir_all(&staging);
-            return Err(io_error("read staged room profile", error));
-        }
-    };
-    if sha256_hex(&staged) != room_ref.sha256 {
-        let _ = fs::remove_dir_all(&staging);
+    let staged = StagedRoom::locked(app_data, profile_id, guard)?;
+    copy_dir_all(&backup_room, &staged.dir)?;
+    let copied = fs::read(staged.dir.join("profile.json"))
+        .map_err(|error| io_error("read staged room profile", error))?;
+    if sha256_hex(&copied) != room_ref.sha256 {
         return Err(RoomCommandError::new(
             "room.restore.mismatch",
             "the staged room profile did not match the saved filter document",
@@ -252,55 +346,13 @@ pub(super) fn restore_profile_blocking(
         "previous"
     };
     // Keep the version being replaced so the choice can be changed and survives a restart.
-    if let Err(error) = write_slot(app_data, profile_id, other, &current) {
-        let _ = fs::remove_dir_all(&staging);
-        return Err(error);
-    }
-    let live_room = room_root.join(profile_id);
-    let had_live = live_room.exists();
-    if old.exists() {
-        if let Err(error) = fs::remove_dir_all(&old) {
-            let _ = fs::remove_dir_all(&staging);
-            return Err(io_error("clear previous room profile", error));
+    write_slot(app_data, profile_id, other, &current)?;
+    staged.install(store, &restored, |error| match error {
+        crate::profile_store::StoreError::InvalidId(_) => {
+            RoomCommandError::new("room.restore.invalid", "generated profile id is invalid")
         }
-    }
-    if had_live {
-        if let Err(error) = fs::rename(&live_room, &old) {
-            let _ = fs::remove_dir_all(&staging);
-            return Err(io_error("move room profile aside", error));
-        }
-    }
-    if let Err(error) = fs::rename(&staging, &live_room) {
-        if had_live {
-            let _ = fs::rename(&old, &live_room);
-        }
-        let _ = fs::remove_dir_all(&staging);
-        return Err(io_error("install restored room profile", error));
-    }
-    let saved = match store.save(&restored) {
-        Ok(saved) => saved,
-        Err(error) => {
-            let _ = fs::remove_dir_all(&live_room);
-            if had_live {
-                let _ = fs::rename(&old, &live_room);
-            }
-            return Err(match error {
-                crate::profile_store::StoreError::InvalidId(_) => {
-                    RoomCommandError::new("room.restore.invalid", "generated profile id is invalid")
-                }
-                other => RoomCommandError::new("room.restore.profile", other.to_string()),
-            });
-        }
-    };
-    if had_live {
-        if let Err(error) = fs::remove_dir_all(&old) {
-            tracing::warn!(
-                "could not remove the old room profile backup {}: {error}",
-                old.display()
-            );
-        }
-    }
-    Ok(saved)
+        other => RoomCommandError::new("room.restore.profile", other.to_string()),
+    })
 }
 
 /// Restore the saved previous or refined filter of a room profile. The outputs
