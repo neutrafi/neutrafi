@@ -13,24 +13,28 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+interface Read {
+  deviceId: string
+  format: OutputFormat | null
+  error: string | null
+}
+
 /**
  * Reads the output format of one device and keeps it current. The read runs
- * again when the sample rate changes, since the format follows the rate.
+ * again when the sample rate changes, since the format follows the rate. An
+ * answer belongs to the device it was asked for and is never shown for another.
  */
 export function useOutputFormat(deviceId: string, sampleRate: number): OutputFormatModel {
-  const [format, setFormat] = useState<OutputFormat | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [read, setRead] = useState<Read>({ deviceId, format: null, error: null })
 
   useEffect(() => {
     let cancelled = false
     getOutputFormat(deviceId).then(
-      (next) => {
-        if (cancelled) return
-        setFormat(next)
-        setError(null)
+      (format) => {
+        if (!cancelled) setRead({ deviceId, format, error: null })
       },
       (caught: unknown) => {
-        if (!cancelled) setError(messageOf(caught))
+        if (!cancelled) setRead((last) => failed(last, deviceId, caught))
       },
     )
     return () => {
@@ -39,13 +43,22 @@ export function useOutputFormat(deviceId: string, sampleRate: number): OutputFor
   }, [deviceId, sampleRate])
 
   const apply = async (change: Promise<OutputFormat>) => {
-    try {
-      setFormat(await change)
-      setError(null)
-    } catch (caught) {
-      setError(messageOf(caught))
-    }
+    const next = await change.then(
+      (format) => (): Read => ({ deviceId, format, error: null }),
+      (caught: unknown) => (last: Read) => failed(last, deviceId, caught),
+    )
+    setRead((last) => (last.deviceId === deviceId ? next(last) : last))
   }
 
-  return { format, error, apply }
+  const current = read.deviceId === deviceId
+  return { format: current ? read.format : null, error: current ? read.error : null, apply }
+}
+
+/** A failed read or write keeps this device's last format and says why. */
+function failed(last: Read, deviceId: string, caught: unknown): Read {
+  return {
+    deviceId,
+    format: last.deviceId === deviceId ? last.format : null,
+    error: messageOf(caught),
+  }
 }
