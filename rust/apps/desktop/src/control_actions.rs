@@ -234,19 +234,35 @@ impl OutputsStatus {
     }
 }
 
+/// The sound system's own words are for the log. Any other error already says
+/// what to do.
+fn unreadable(what: &str, error: CommandError) -> CommandError {
+    if !matches!(error.code.as_str(), "devices.io" | "devices.core_audio") {
+        return error;
+    }
+    tracing::warn!("Could not read the {what}: {}", error.message);
+    CommandError::new(
+        "devices.unreadable",
+        format!("The {what} cannot be read now. Try again in a moment."),
+    )
+}
+
+async fn read_outputs(app: &AppHandle) -> Result<device_commands::OutputsState, CommandError> {
+    device_commands::outputs_state_for(app.clone(), app_store(app))
+        .await
+        .map_err(|error| unreadable("outputs", error))
+}
+
 async fn outputs_status(app: &AppHandle) -> OutputsStatus {
     if let Err(waiting) = crate::audio_start::devices_ready() {
         return OutputsStatus::unknown(waiting.message);
     }
-    match device_commands::outputs_state_for(app.clone(), app_store(app)).await {
+    match read_outputs(app).await {
         Ok(outputs) => OutputsStatus::new(
             outputs.active_output(),
             volume_control::current_in(&app.state::<AppState>()),
         ),
-        Err(error) => {
-            tracing::warn!("Could not read the outputs: {}", error.message);
-            OutputsStatus::unknown("The outputs cannot be read now. Try again in a moment.")
-        }
+        Err(error) => OutputsStatus::unknown(error.message),
     }
 }
 
@@ -406,8 +422,7 @@ pub async fn execute_query(app: &AppHandle, query: Query) -> Result<Value, Comma
     match query {
         Query::Status => to_value(&status_report(app).await?),
         Query::OutputList => {
-            let store = app_store(app);
-            let state = device_commands::outputs_state_for(app.clone(), store).await?;
+            let state = read_outputs(app).await?;
             let active_id = state.active_output().map(|(id, _)| id);
             let outputs = state
                 .connected_outputs()
@@ -426,7 +441,9 @@ pub async fn execute_query(app: &AppHandle, query: Query) -> Result<Value, Comma
             to_value(&list)
         }
         Query::AppList => {
-            let state = device_commands::apps_state_for(app.clone()).await?;
+            let state = device_commands::apps_state_for(app.clone())
+                .await
+                .map_err(|error| unreadable("apps", error))?;
             let (per_app_volume, per_app_mute, detail) = state.capability_summary();
             let apps = state
                 .saved_apps()
@@ -451,10 +468,10 @@ pub async fn execute_query(app: &AppHandle, query: Query) -> Result<Value, Comma
 
 async fn output_action(app: &AppHandle, kind: OutputAction) -> Result<Value, CommandError> {
     let store = app_store(app);
+    let outputs = read_outputs(app).await?;
     let state = match kind {
         OutputAction::Set(target) => {
-            let state = device_commands::outputs_state_for(app.clone(), store.clone()).await?;
-            let id = resolve_target(&target, &state.connected_outputs())?;
+            let id = resolve_target(&target, &outputs.connected_outputs())?;
             device_commands::select_output(app.clone(), store.clone(), id).await?
         }
         OutputAction::Next => {

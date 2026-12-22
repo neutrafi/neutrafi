@@ -66,7 +66,7 @@ neutrafi volume get --json
 
 `status` prints the active output, volume, mute, Correction state, active Profile, live engine state and version. If the app is not running, `status` says it is not running and exits with `3` instead of starting it. When Correction is switched on but system audio is not running, the Correction line says `not running` and `correction on` prints the same state; on systems without the live engine the switch choice is still saved.
 
-`status` always answers. When the outputs cannot be read, for example while PipeWire restarts, it says so in the `Output` line and still prints the rest. While macOS asks if Neutrafi may record system audio, the `Engine` line says `Waiting for permission`. Until you answer, macOS tells Neutrafi nothing about your outputs, so commands that need them end with the same message and exit `1`.
+`status` always answers. When the outputs cannot be read, for example while PipeWire restarts, it says so in the `Output` line and still prints the rest. The `output` commands and `app list` then end with the same sentence and exit `1`. While macOS asks if Neutrafi may record system audio, the `Engine` line says `Waiting for permission`. Until you answer, macOS tells Neutrafi nothing about your outputs, so commands that need them end with the same message and exit `1`.
 
 ## Switch output
 

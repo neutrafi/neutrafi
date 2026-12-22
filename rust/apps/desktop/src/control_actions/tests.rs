@@ -148,3 +148,18 @@ fn a_status_without_the_outputs_still_says_the_rest() {
     assert_eq!(read["mute"], true);
     assert!(read["outputsError"].is_null());
 }
+
+#[test]
+fn a_sound_system_that_is_away_is_said_in_plain_words() {
+    let away = nf_devices::DeviceError::Io("`pactl`: Connection failure".to_string());
+    let plain = unreadable("outputs", away.into());
+    assert_eq!(
+        plain.message,
+        "The outputs cannot be read now. Try again in a moment."
+    );
+    let missing = nf_devices::DeviceError::Unsupported("Install `pulseaudio-utils`.".to_string());
+    assert_eq!(
+        unreadable("outputs", missing.into()).message,
+        "Install `pulseaudio-utils`."
+    );
+}
