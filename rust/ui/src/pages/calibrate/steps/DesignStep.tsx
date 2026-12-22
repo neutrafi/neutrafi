@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Panel, KV, Segmented, FieldLabel, Details, SeriesLegend, type StepProps } from './shared'
+import { Panel, KV, FieldLabel, Details, SeriesLegend, type StepProps } from './shared'
 import { AlertTriangle, Check, Loader2, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -327,37 +327,6 @@ export function DesignStep({ state, engine }: StepProps) {
                 {canAlign && (
                   <p className="text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">{`Left ${alignment.left.toFixed(2)} ms · Right ${alignment.right.toFixed(2)} ms`}</p>
                 )}
-              </div>
-            </div>
-            <div className="mt-3">
-              <p className="nf-label text-[11px]">Latency</p>
-              <div className="mt-1">
-                <Segmented
-                  label="Latency mode"
-                  value={correction.latency}
-                  options={[
-                    {
-                      value: 'minimum',
-                      label:
-                        design?.latencyMs != null
-                          ? `Minimum ${design.latencyMs.toFixed(1)} ms`
-                          : 'Minimum',
-                    },
-                    {
-                      value: 'mixed',
-                      label: 'Mixed — planned',
-                      disabled: true,
-                      hint: 'Planned for a later version',
-                    },
-                    {
-                      value: 'linear',
-                      label: 'Linear — planned',
-                      disabled: true,
-                      hint: 'Planned for a later version',
-                    },
-                  ]}
-                  onChange={(latency) => setCorrection({ latency })}
-                />
               </div>
             </div>
             <div className="mt-3 border-t border-[var(--nf-color-border-subtle)] pt-3">

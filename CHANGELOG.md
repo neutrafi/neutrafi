@@ -168,6 +168,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - One phone build can show the demo desktop and connect to a real desktop. The real transport is the default when the native `neutrafi-pinned-ws` module is in the build, Expo Go says that build can only show the demo, Try the demo desktop works in every build, and six digits are a real pairing code when the real transport is present. A restart reopens the demo in demo mode and reconnects to the desktop after a real pairing.
 - The notes on the Results step say in plain words how many spots are averaged and how left and right differ.
 - A measured spot no longer repeats that the microphone has no shared clock. Setup and Results name the timing in use.
+- The Advanced part of the strength step no longer shows a latency choice: only one option ever worked.
 
 ### Fixed
 

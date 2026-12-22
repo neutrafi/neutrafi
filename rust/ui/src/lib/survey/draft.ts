@@ -173,7 +173,6 @@ export function createDraft(overrides: Partial<SurveyDraft> = {}): SurveyDraft {
     roomTarget: normalizeRoomTarget(),
     correction: {
       ...strengthCorrection(DEFAULT_STRENGTH),
-      latency: 'minimum',
       matchLevel: false,
       alignArrival: null,
       rangeHz: null,

@@ -110,7 +110,7 @@ export function Segmented<T extends string>({
 }: {
   label: string
   value: T
-  options: ReadonlyArray<{ value: T; label: string; disabled?: boolean; hint?: string }>
+  options: ReadonlyArray<{ value: T; label: string }>
   onChange: (value: T) => void
   disabled?: boolean
 }) {
@@ -121,8 +121,7 @@ export function Segmented<T extends string>({
           key={option.value}
           type="button"
           aria-pressed={value === option.value}
-          disabled={disabled || option.disabled}
-          title={option.hint}
+          disabled={disabled}
           onClick={() => onChange(option.value)}
           className="nf-segment disabled:cursor-not-allowed disabled:opacity-45"
         >

@@ -117,11 +117,10 @@ export function buildDesign(
   )
   return {
     bands: bandCount,
-    latencyMs: settings.latency === 'minimum' ? 2.1 : settings.latency === 'mixed' ? 8.4 : 21.3,
+    latencyMs: 2.1,
     safetyGainDb: Number(safetyGainDb.toFixed(1)),
     maxBoostDb: Number((Math.min(settings.boostLfDb, 6.4) * 0.65).toFixed(1)),
     amount,
-    latency: settings.latency,
     abstainedHz: analysis.overfitRisk ? [60, 90] : null,
     before: mockRoomCurve('before', targetValues),
     after: mockRoomCurve(amount >= 50 ? 'after' : 'before', targetValues),

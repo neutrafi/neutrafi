@@ -242,7 +242,6 @@ export interface CorrectionSettings {
   boostHfDb: number
   cutDb: number
   amount: number
-  latency: 'minimum' | 'mixed' | 'linear'
   /** Apply a gain-only trim so the louder channel matches the quieter one. */
   matchLevel: boolean
   /** Design up to 10 kHz with a phone that has no calibration file (warned). */
@@ -443,7 +442,6 @@ export interface CorrectionDesign {
   safetyGainDb: number
   maxBoostDb: number
   amount: number
-  latency: 'minimum' | 'mixed' | 'linear'
   abstainedHz: [number, number] | null
   before: ResponsePoint[]
   after: ResponsePoint[]

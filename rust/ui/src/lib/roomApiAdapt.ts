@@ -138,7 +138,6 @@ export function adaptDesign(room: RoomDesignResult, draft: SurveyDraft): Correct
       room.bands.reduce((peak, band) => Math.max(peak, band.gainDb), 0).toFixed(1),
     ),
     amount: draft.correction.amount,
-    latency: 'minimum',
     abstainedHz: null,
     before: room.measured,
     after: room.corrected,

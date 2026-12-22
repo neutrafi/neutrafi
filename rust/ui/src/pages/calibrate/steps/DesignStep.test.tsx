@@ -177,7 +177,6 @@ describe('DesignStep range', () => {
         safetyGainDb: -3,
         maxBoostDb: 3,
         amount: 100,
-        latency: 'minimum',
         abstainedHz: null,
         before: [],
         after: [],
