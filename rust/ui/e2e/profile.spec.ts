@@ -18,7 +18,8 @@ test('switches the active profile through the chip', async ({ page }) => {
   await page.getByTestId('profile-chip').click()
   await page.getByRole('menuitemradio', { name: /Flat/ }).click()
   await expect(page.getByTestId('profile-chip')).toContainText('Flat')
-  await expect(page.getByTestId('status-badge')).toContainText('Correction off')
+  // The switch is the user's: no profile turns it off, not even Flat.
+  await expect(page.getByTestId('status-badge')).toContainText('Correction on')
 
   await page.getByTestId('profile-chip').click()
   await page.getByRole('menuitemradio', { name: /Studio room/ }).click()

@@ -21,9 +21,7 @@ test('loads the EQ console with ten graphic bands and flat response', async ({ p
   await expect(page.getByTestId('toast')).toContainText('Preview mode')
 })
 
-test('Sound has no second on/off, Start or Preview controls (one Correction model)', async ({
-  page,
-}) => {
+test('Sound has no second on/off or Preview controls (one Correction model)', async ({ page }) => {
   await expect(page.getByRole('switch', { name: 'EQ on' })).toHaveCount(0)
   await expect(page.getByText('Processing')).toHaveCount(0)
   await expect(page.getByRole('button', { name: /system audio/i })).toHaveCount(0)

@@ -20,7 +20,7 @@ test('profile-switch', async ({ page }) => {
     await page.waitForTimeout(350)
     await clickLike(page, page.getByRole('menuitemradio', { name: /Flat/ }))
     await expect(chip).toContainText('Flat')
-    await expect(status).toContainText('Correction off')
+    await expect(status).toContainText('Correction on')
     await page.waitForTimeout(600)
 
     await clickLike(page, chip)
