@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { VolumeKeysAccess } from '@/components/VolumeKeysAccess'
 import { useMediaKeysStatus } from '@/hooks/useMediaKeysStatus'
-import { hostOpenSystemSettings } from '@/lib/hostApi'
+import { requestVolumeKeys, VOLUME_KEYS_PERMISSION } from '@/lib/volumeApi'
 import { useOnboarding } from '@/onboarding/onboardingStore'
 
 const DISMISSED_KEY = 'neutrafi.volumeKeysNotice.dismissed.v1'
@@ -23,12 +24,12 @@ function saveDismissed(): void {
 }
 
 /**
- * Explains that macOS lost Accessibility access for the volume keys after an
- * update. The onboarding step asks the first time; this shows once onboarding
- * is done and goes away by itself when trust arrives.
+ * Says that macOS does not let Neutrafi have the volume keys, as after an
+ * update that changed the app's signature. First launch asks the first time;
+ * this shows once that is done and goes away by itself when access arrives.
  */
 export function VolumeKeysNotice() {
-  const { status } = useMediaKeysStatus()
+  const { status, setStatus } = useMediaKeysStatus()
   const { state: onboarding } = useOnboarding()
   const [dismissed, setDismissed] = useState(readDismissed)
   const [error, setError] = useState<string | null>(null)
@@ -43,9 +44,9 @@ export function VolumeKeysNotice() {
     return null
   }
 
-  const openAccessibility = async () => {
+  const allow = async () => {
     try {
-      await hostOpenSystemSettings('accessibility')
+      setStatus(await requestVolumeKeys())
       setError(null)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
@@ -58,17 +59,20 @@ export function VolumeKeysNotice() {
       className="nf-notice flex flex-wrap items-center gap-3 px-3.5 py-2.5"
       data-testid="volume-keys-notice"
     >
-      <p className="min-w-0 flex-1 text-[12px] leading-[18px]">
-        The volume keys don&apos;t reach Neutrafi. macOS needs you to allow it again in
-        Accessibility. If Neutrafi is already on there, switch it off and on.
-      </p>
+      <div className="w-full text-[12px] leading-[18px]">
+        <p>
+          The volume keys don&apos;t reach Neutrafi. macOS needs you to allow it in{' '}
+          {VOLUME_KEYS_PERMISSION[status.permission]}.
+        </p>
+        <VolumeKeysAccess permission={status.permission} />
+      </div>
       {error && (
         <p role="alert" className="w-full text-[12px] text-[var(--nf-color-feedback-danger)]">
           {error}
         </p>
       )}
-      <Button size="sm" variant="secondary" onClick={() => void openAccessibility()}>
-        Open Accessibility settings
+      <Button size="sm" variant="secondary" onClick={() => void allow()}>
+        Allow
       </Button>
       <Button
         size="sm"

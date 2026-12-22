@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { VolumeKeysAccess } from '@/components/VolumeKeysAccess'
 import { Button } from '@/components/ui/button'
 import {
   hostOpenSystemSettings,
@@ -10,7 +11,12 @@ import {
   type PermissionPane,
   type PermissionState,
 } from '@/lib/hostApi'
-import { getMediaKeysStatus } from '@/lib/volumeApi'
+import {
+  getMediaKeysStatus,
+  requestVolumeKeys,
+  VOLUME_KEYS_PERMISSION,
+  type MediaKeysStatus,
+} from '@/lib/volumeApi'
 import { Row, SettingsCard, SettingsPanel, messageOf } from './SettingsParts'
 import {
   LIVE_CORRECTION_UNAVAILABLE,
@@ -29,7 +35,7 @@ function stateText(perms: HostPermissions | null, loadFailed: boolean, state?: P
 export function PermissionsPanel() {
   const [perms, setPerms] = useState<HostPermissions | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
-  const [trusted, setTrusted] = useState<boolean | null>(null)
+  const [keys, setKeys] = useState<MediaKeysStatus | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -47,10 +53,7 @@ export function PermissionsPanel() {
             setError(messageOf(e))
           },
         ),
-        getMediaKeysStatus().then(
-          (status) => setTrusted(status.trusted),
-          () => setTrusted(null),
-        ),
+        getMediaKeysStatus().then(setKeys, () => setKeys(null)),
       ]),
     [],
   )
@@ -69,10 +72,10 @@ export function PermissionsPanel() {
       setError(messageOf(e))
     }
   }
-  const allow = async () => {
+  const allow = async (request: () => Promise<unknown>) => {
     setBusy(true)
     try {
-      await hostRequestMicrophone()
+      await request()
       await refresh()
     } catch (e: unknown) {
       setError(messageOf(e))
@@ -108,7 +111,11 @@ export function PermissionsPanel() {
               {perms?.roomMeasurement !== false &&
                 perms?.microphone === 'notDetermined' &&
                 perms?.platform !== 'windows' && (
-                  <Button size="sm" onClick={() => void allow()} disabled={busy}>
+                  <Button
+                    size="sm"
+                    onClick={() => void allow(hostRequestMicrophone)}
+                    disabled={busy}
+                  >
                     Allow microphone
                   </Button>
                 )}
@@ -150,22 +157,27 @@ export function PermissionsPanel() {
         </Row>
         {perms?.platform === 'macos' && (
           <Row
-            label="Accessibility"
+            label={keys ? VOLUME_KEYS_PERMISSION[keys.permission] : 'Volume keys'}
             action={
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => void open('accessibility')}
-                data-testid="permission-accessibility-open"
-              >
-                Open System Settings
-              </Button>
+              keys && !keys.trusted ? (
+                <Button
+                  size="sm"
+                  onClick={() => void allow(requestVolumeKeys)}
+                  disabled={busy}
+                  data-testid="permission-volume-keys-allow"
+                >
+                  Allow
+                </Button>
+              ) : (
+                settingsButton('accessibility', true)
+              )
             }
           >
-            <span data-testid="permission-accessibility">
-              {trusted === null ? 'Unknown' : trusted ? 'Allowed' : 'Not allowed'}
+            <span data-testid="permission-volume-keys">
+              {keys === null ? 'Unknown' : keys.trusted ? 'Allowed' : 'Not allowed'}
             </span>
             {' · '}Needed so the volume keys change Neutrafi’s volume.
+            {keys && !keys.trusted && <VolumeKeysAccess permission={keys.permission} />}
           </Row>
         )}
       </SettingsCard>

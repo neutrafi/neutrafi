@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { hostPermissions } from '@/lib/hostApi'
 import { resetMockBackend, resetHostMock } from '@/lib/mock'
+import * as volumeApi from '@/lib/volumeApi'
 import { PermissionsPanel } from './PermissionsPanel'
 
 vi.mock('@/lib/hostApi', async (importOriginal) => {
@@ -40,13 +41,21 @@ describe('PermissionsPanel', () => {
       'Not applicable on this system',
     )
     expect(screen.queryByRole('button', { name: 'Open System Settings' })).not.toBeInTheDocument()
-    expect(screen.queryByText('Accessibility')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('permission-volume-keys')).not.toBeInTheDocument()
   })
 
-  it('on macOS shows the Accessibility status with Open System Settings', async () => {
+  it('on macOS explains the volume keys permission by its name and asks on Allow', async () => {
+    const user = userEvent.setup()
     window.history.replaceState({}, '', '/?platform=mac')
+    const ask = vi.spyOn(volumeApi, 'requestVolumeKeys')
     render(<PermissionsPanel />)
-    expect(await screen.findByTestId('permission-accessibility')).toHaveTextContent('Not allowed')
-    expect(screen.getByTestId('permission-accessibility-open')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.getByTestId('permission-volume-keys')).toHaveTextContent('Not allowed'),
+    )
+    expect(screen.getByText('System & App Protection Override')).toBeInTheDocument()
+    expect(screen.getAllByRole('listitem')).toHaveLength(4)
+    await user.click(screen.getByTestId('permission-volume-keys-allow'))
+    expect(ask).toHaveBeenCalledOnce()
+    ask.mockRestore()
   })
 })

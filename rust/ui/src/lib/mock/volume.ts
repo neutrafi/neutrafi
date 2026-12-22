@@ -4,6 +4,16 @@ import { activeVolume, setActiveVolume, stepActiveVolume, toggleActiveMute } fro
 
 let mockEnabled = true
 
+function mediaKeysStatus(): MediaKeysStatus {
+  return {
+    enabled: mockEnabled,
+    trusted: false,
+    permission: 'override',
+    active: false,
+    platform: 'browser',
+  }
+}
+
 /** Command name to mock handler, merged into the browser mock's dispatch. */
 export const volumeCommands: Record<string, (args: Record<string, unknown>) => unknown> = {
   volume_get: () => activeVolume(),
@@ -20,14 +30,10 @@ export const volumeCommands: Record<string, (args: Record<string, unknown>) => u
     return stepActiveVolume(delta)
   },
   volume_toggle_mute: () => toggleActiveMute(),
-  media_keys_status: (): MediaKeysStatus => ({
-    enabled: mockEnabled,
-    trusted: false,
-    active: false,
-    platform: 'browser',
-  }),
-  media_keys_set_enabled: (args): MediaKeysStatus => {
+  media_keys_status: () => mediaKeysStatus(),
+  media_keys_request_trust: () => mediaKeysStatus(),
+  media_keys_set_enabled: (args) => {
     mockEnabled = Boolean(args.enabled)
-    return { enabled: mockEnabled, trusted: false, active: false, platform: 'browser' }
+    return mediaKeysStatus()
   },
 }

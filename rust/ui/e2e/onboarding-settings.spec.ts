@@ -14,7 +14,7 @@ test('first-run wizard walks its steps, then Home shows the checklist', async ({
   await expect(page.getByTestId('wizard-mic-status')).toHaveText('Allowed')
   await page.getByTestId('wizard-next').click()
 
-  // macOS only: the volume keys step explains Accessibility before it is asked.
+  // macOS only: the volume keys step explains the permission before macOS asks.
   await expect(page.getByTestId('wizard-step-volume-keys')).toBeVisible()
   await page.getByTestId('wizard-volume-later').click()
 

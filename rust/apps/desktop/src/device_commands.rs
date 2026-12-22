@@ -269,12 +269,10 @@ pub use volume::__tauri_command_name_outputs_set_device_mute;
 pub use volume::__tauri_command_name_outputs_set_device_volume;
 pub use volume::devices_watch_start;
 pub(crate) use volume::launch_at_login_applied;
-pub(crate) use volume::media_keys_prompted_build;
 pub use volume::outputs_set_device_mute;
 pub use volume::outputs_set_device_volume;
 pub(crate) use volume::restore_software_volume;
 pub(crate) use volume::save_launch_at_login_applied;
-pub(crate) use volume::save_media_keys_prompted_build;
 pub(crate) use volume::save_software_volume;
 pub(crate) use volume::{save_tray_close_notice_shown, tray_close_notice_shown};
 

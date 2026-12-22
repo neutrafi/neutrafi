@@ -136,11 +136,8 @@ pub(super) fn on_menu(app: &AppHandle, id: &str) {
             });
         }
         Action::AllowVolumeKeys => {
-            if let Err(error) =
-                crate::host_commands::host_open_system_settings("accessibility".to_string())
-            {
-                report(app, "Couldn't open Accessibility settings.", &error.message);
-            }
+            // Settings explains the permission and its steps before it asks.
+            open_main(app, Some("settings"), Some("general"), None);
         }
         Action::SetUp => {
             if let Some(output) = setup_output {

@@ -60,7 +60,7 @@ describe('onboarding', () => {
     expect(getOnboarding().wizardDone).toBe(true)
   })
 
-  it('on macOS the volume-keys step asks for Accessibility, and Not now moves on', async () => {
+  it('on macOS the volume-keys step explains the way first and stays open after Allow', async () => {
     const user = userEvent.setup()
     render(<OnboardingHost />)
     openWizard()
@@ -68,18 +68,24 @@ describe('onboarding', () => {
     await user.click(screen.getByTestId('wizard-next'))
     await user.click(await screen.findByTestId('wizard-next'))
     expect(await screen.findByTestId('wizard-step-volume-keys')).toHaveTextContent(
-      /Accessibility access/,
+      /only with System & App Protection Override/,
     )
     expect(screen.queryByTestId('wizard-next')).not.toBeInTheDocument()
+    const ask = vi.spyOn(volumeApi, 'requestVolumeKeys')
     await user.click(screen.getByTestId('wizard-volume-allow'))
+    expect(ask).toHaveBeenCalledOnce()
+    ask.mockRestore()
+    // The steps to follow in System Settings stay readable.
+    await user.click(await screen.findByRole('button', { name: 'Next' }))
     expect(await screen.findByTestId('wizard-step-correction')).toBeInTheDocument()
   })
 
-  it('on macOS says Accessibility is already allowed instead of asking again', async () => {
+  it('on macOS says the volume keys are allowed instead of asking again', async () => {
     const user = userEvent.setup()
     const status = vi.spyOn(volumeApi, 'getMediaKeysStatus').mockResolvedValue({
       enabled: true,
       trusted: true,
+      permission: 'accessibility',
       active: true,
       platform: 'macos',
     })
@@ -88,7 +94,7 @@ describe('onboarding', () => {
     await user.click(await screen.findByRole('radio', { name: /Main Output/ }))
     await user.click(screen.getByTestId('wizard-next'))
     await user.click(await screen.findByTestId('wizard-next'))
-    expect(await screen.findByText(/Accessibility is already allowed/)).toBeInTheDocument()
+    expect(await screen.findByText(/macOS allows it/)).toBeInTheDocument()
     expect(screen.queryByTestId('wizard-volume-allow')).not.toBeInTheDocument()
     await user.click(screen.getByTestId('wizard-volume-next'))
     expect(await screen.findByTestId('wizard-step-correction')).toBeInTheDocument()

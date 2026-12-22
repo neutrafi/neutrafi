@@ -1,23 +1,42 @@
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { hostRequestAccessibility } from '@/lib/hostApi'
+import { VolumeKeysAccess } from '@/components/VolumeKeysAccess'
+import {
+  requestVolumeKeys,
+  VOLUME_KEYS_PERMISSION,
+  type VolumeKeysPermission,
+} from '@/lib/volumeApi'
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-/** macOS only: explains the Accessibility prompt that the volume keys need. */
-export function VolumeKeysStep({ trusted, onDone }: { trusted: boolean; onDone: () => void }) {
+/**
+ * macOS only: explains the permission that the volume keys need. It stays open
+ * after Allow, since the steps to follow in System Settings are here.
+ */
+export function VolumeKeysStep({
+  trusted,
+  permission,
+  onDone,
+}: {
+  trusted: boolean
+  permission: VolumeKeysPermission
+  onDone: () => void
+}) {
+  const [asked, setAsked] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const allow = async () => {
     setBusy(true)
     try {
-      await hostRequestAccessibility()
-      onDone()
+      await requestVolumeKeys()
+      setAsked(true)
+      setError(null)
     } catch (e: unknown) {
       setError(messageOf(e))
+    } finally {
       setBusy(false)
     }
   }
@@ -26,8 +45,8 @@ export function VolumeKeysStep({ trusted, onDone }: { trusted: boolean; onDone: 
     return (
       <div data-testid="wizard-step-volume-keys" className="flex flex-col gap-3">
         <p className="text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
-          Accessibility is already allowed, so Neutrafi handles the volume keys. You can switch them
-          off later in Settings.
+          macOS allows it, so the volume keys change Neutrafi’s volume. You can switch them off
+          later in Settings.
         </p>
         <div className="flex justify-end">
           <Button size="sm" onClick={onDone} data-testid="wizard-volume-next">
@@ -40,11 +59,14 @@ export function VolumeKeysStep({ trusted, onDone }: { trusted: boolean; onDone: 
 
   return (
     <div data-testid="wizard-step-volume-keys" className="flex flex-col gap-3">
-      <p className="text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
-        Neutrafi handles the volume keys, so the volume display and Neutrafi’s volume change
-        together. macOS asks for Accessibility access to let it do that. It acts only on the volume
-        keys. You can switch them off later in Settings.
-      </p>
+      <div className="text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
+        <p>
+          Neutrafi takes the volume keys, so they change its volume and show its display. macOS
+          allows that only with {VOLUME_KEYS_PERMISSION[permission]}. You can switch the keys off
+          later in Settings.
+        </p>
+        <VolumeKeysAccess permission={permission} />
+      </div>
       {error && (
         <p role="alert" className="nf-notice px-3 py-2 text-[12px]" data-tone="danger">
           {error}
@@ -52,7 +74,7 @@ export function VolumeKeysStep({ trusted, onDone }: { trusted: boolean; onDone: 
       )}
       <div className="flex justify-end gap-2">
         <Button size="sm" variant="secondary" onClick={onDone} data-testid="wizard-volume-later">
-          Not now
+          {asked ? 'Next' : 'Not now'}
         </Button>
         <Button
           size="sm"

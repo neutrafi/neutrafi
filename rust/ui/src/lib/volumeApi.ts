@@ -14,10 +14,23 @@ export interface VolumeChange {
   adjustable: boolean
 }
 
+/** The macOS permission to take the volume keys, by the name System Settings gives it. */
+export const VOLUME_KEYS_PERMISSION = {
+  accessibility: 'Accessibility',
+  // macOS 27.0 to 27.2.
+  deviceControl: 'Device Control and Data Access',
+  // macOS 27.3 and newer.
+  override: 'System & App Protection Override',
+} as const
+
+export type VolumeKeysPermission = keyof typeof VOLUME_KEYS_PERMISSION
+
 export interface MediaKeysStatus {
   enabled: boolean
-  /** macOS Accessibility trust; always true on Windows. */
+  /** The macOS permission is given; always true on Windows. */
   trusted: boolean
+  /** Which name and steps the permission has on this macOS version. */
+  permission: VolumeKeysPermission
   /** The key tap is installed and receiving keys. */
   active: boolean
   /** `macos`, `windows`, `linux`, or `browser` in the preview. */
@@ -91,6 +104,14 @@ export async function subscribeMediaKeysChanges(
 
 export async function setMediaKeysEnabled(enabled: boolean): Promise<MediaKeysStatus> {
   return call<MediaKeysStatus>('media_keys_set_enabled', { enabled })
+}
+
+/**
+ * macOS: ask for the volume keys and open the settings pane that allows them.
+ * Show `VolumeKeysAccess` first: it says what this is and which steps follow.
+ */
+export async function requestVolumeKeys(): Promise<MediaKeysStatus> {
+  return call<MediaKeysStatus>('media_keys_request_trust')
 }
 
 /**

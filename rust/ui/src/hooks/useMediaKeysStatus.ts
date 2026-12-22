@@ -11,7 +11,7 @@ function errorText(cause: unknown): string {
 
 /**
  * The volume-key status, kept current from `media-keys://changed` and on
- * window focus. Shared by Settings and the Home Accessibility notice.
+ * window focus. Shared by first launch, Settings and the Home notice.
  */
 export function useMediaKeysStatus() {
   const [status, setStatus] = useState<MediaKeysStatus | null>(null)

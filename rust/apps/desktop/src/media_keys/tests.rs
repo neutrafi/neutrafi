@@ -111,11 +111,6 @@ pub(super) fn alt_and_shift_together_select_the_fine_step() {
 }
 
 #[test]
-pub(super) fn build_id_starts_with_the_package_version() {
-    assert!(build_id().starts_with(env!("CARGO_PKG_VERSION")));
-}
-
-#[test]
 pub(super) fn mute_toggles_once_per_hold() {
     let mut keys = Keys::default();
     let now = Instant::now();
@@ -163,6 +158,7 @@ pub(super) fn status_changes_cover_trust_and_the_live_tap() {
     let base = MediaKeysStatus {
         enabled: true,
         trusted: true,
+        permission: Permission::Override,
         active: true,
         platform: "macos",
     };
@@ -198,4 +194,45 @@ pub(super) fn linux_has_no_media_key_backend() {
     assert!(!status.trusted);
     assert!(!status.active);
     assert_eq!(status.enabled, ENABLED.load(Ordering::Relaxed));
+}
+
+#[test]
+fn the_permission_has_the_name_of_the_macos_version() {
+    for (version, expected) in [
+        (Some("14.2"), Permission::Accessibility),
+        (Some("26.5.1"), Permission::Accessibility),
+        (Some("27.0"), Permission::DeviceControl),
+        (Some("27.2.1"), Permission::DeviceControl),
+        (Some("27.3"), Permission::Override),
+        (Some("28.0"), Permission::Override),
+        (None, Permission::Accessibility),
+    ] {
+        assert_eq!(Permission::on(version), expected, "{version:?}");
+    }
+}
+
+#[test]
+fn asking_clears_the_old_entry_then_asks_then_opens_the_pane() {
+    let steps = std::cell::RefCell::new(Vec::new());
+    let run = |already: bool| {
+        steps.borrow_mut().clear();
+        let asked = ask_for_trust(
+            |prompt| {
+                if prompt {
+                    steps.borrow_mut().push("ask");
+                }
+                already
+            },
+            || steps.borrow_mut().push("clear"),
+            || {
+                steps.borrow_mut().push("open");
+                Ok::<(), ()>(())
+            },
+        );
+        assert!(asked.is_ok());
+        steps.borrow().clone()
+    };
+    assert_eq!(run(false), ["clear", "ask", "open"]);
+    // A working grant must never be removed.
+    assert!(run(true).is_empty());
 }

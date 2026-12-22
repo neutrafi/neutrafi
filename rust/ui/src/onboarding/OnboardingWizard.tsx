@@ -15,8 +15,8 @@ import {
 } from '@/lib/hostApi'
 import { ROOM_MEASUREMENT_UNAVAILABLE } from '@/lib/measureApi'
 import { useHostPermissions } from '@/hooks/useHostPermissions'
+import { useMediaKeysStatus } from '@/hooks/useMediaKeysStatus'
 import { connectionPrefix, getOutputsState, selectOutput, type AudioDevice } from '@/lib/outputsApi'
-import { getMediaKeysStatus } from '@/lib/volumeApi'
 import { navigateTo } from './navigation'
 import { closeWizard, updateOnboarding } from './onboardingStore'
 import { VolumeKeysStep } from './VolumeKeysStep'
@@ -46,17 +46,8 @@ export function OnboardingWizard() {
   const [step, setStep] = useState(0)
   const [choice, setChoice] = useState<CorrectionChoice>('measure')
   const host = useHostPermissions()
-  const [keysTrusted, setKeysTrusted] = useState<boolean | null>(null)
-  useEffect(() => {
-    let cancelled = false
-    getMediaKeysStatus()
-      .then((status) => !cancelled && setKeysTrusted(status.trusted))
-      .catch(() => {})
-    return () => {
-      cancelled = true
-    }
-  }, [])
-  // The volume-keys step is only for macOS, where the Accessibility prompt exists.
+  const { status: keys } = useMediaKeysStatus()
+  // The volume-keys step is only for macOS, which asks for a permission.
   // Granted access only changes its text, so the step list never shifts mid-wizard.
   const steps = STEPS.filter((name) => name !== 'Volume keys' || host?.platform === 'macos')
   const current = steps[step]
@@ -137,7 +128,11 @@ export function OnboardingWizard() {
       {current === 'Output' && <OutputStep />}
       {current === 'Permissions' && <PermissionsStep />}
       {current === 'Volume keys' && (
-        <VolumeKeysStep trusted={keysTrusted === true} onDone={() => setStep(step + 1)} />
+        <VolumeKeysStep
+          trusted={keys?.trusted === true}
+          permission={keys?.permission ?? 'override'}
+          onDone={() => setStep(step + 1)}
+        />
       )}
       {current === 'Correction' && (
         <CorrectionStep choice={effectiveChoice} onChoice={setChoice} canMeasure={canMeasure} />

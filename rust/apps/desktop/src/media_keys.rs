@@ -5,8 +5,8 @@
 //! goes through [`crate::volume_control`] and shows Neutrafi's OSD.
 //!
 //! - macOS: a CoreGraphics event tap (`media_keys/macos.m`) on its own run-loop
-//!   thread. Swallowing events needs Accessibility trust; without it the tap is
-//!   not installed and trust is re-checked until it is granted.
+//!   thread. Swallowing events needs the permission in [`Permission`]; without it the
+//!   tap is not installed and trust is re-checked until it is granted.
 //! - Windows: a `WH_KEYBOARD_LL` hook on its own message-loop thread.
 //! - Linux: unsupported.
 //!
@@ -181,12 +181,43 @@ fn fine_from_state(alt: i16, shift: i16) -> bool {
     alt as u16 & DOWN != 0 && shift as u16 & DOWN != 0
 }
 
+/// The macOS permission the keys need, under the name System Settings gives it.
+/// The system call is the same; the name and the way to allow it changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Permission {
+    /// "Accessibility", with a switch for each app.
+    Accessibility,
+    /// "Device Control and Data Access" (27.0 to 27.2), with the same switch.
+    DeviceControl,
+    /// "System & App Protection Override" (27.3), with a list and no switch.
+    Override,
+}
+
+impl Permission {
+    fn on(macos: Option<&str>) -> Self {
+        let from = |major, minor| {
+            macos.is_some_and(|version| {
+                crate::host_commands::version_at_least(version, major, minor)
+            })
+        };
+        if from(27, 3) {
+            Self::Override
+        } else if from(27, 0) {
+            Self::DeviceControl
+        } else {
+            Self::Accessibility
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MediaKeysStatus {
     pub(crate) enabled: bool,
-    /// Accessibility trust on macOS; always true on Windows; false on Linux.
+    /// The macOS permission to take the keys; always true on Windows; false on Linux.
     pub(crate) trusted: bool,
+    pub(crate) permission: Permission,
     /// The tap or hook is installed and receiving keys.
     pub(crate) active: bool,
     pub(crate) platform: &'static str,
@@ -207,6 +238,7 @@ fn status() -> MediaKeysStatus {
     MediaKeysStatus {
         enabled: ENABLED.load(Ordering::Relaxed),
         trusted: platform::trusted(false),
+        permission: Permission::on(crate::host_commands::macos_version()),
         active: hook_running() && platform::active(),
         platform: platform::NAME,
     }
@@ -236,21 +268,6 @@ fn refresh() {
         }
         *KEYS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Keys::default();
     }
-}
-
-/// Identity of this build. A rebuild of an ad-hoc signed app loses macOS
-/// Accessibility trust, so the prompt may show once per build.
-fn build_id() -> String {
-    let version = env!("CARGO_PKG_VERSION");
-    std::env::current_exe()
-        .and_then(|path| path.metadata())
-        .and_then(|meta| meta.modified())
-        .ok()
-        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-        .map_or_else(
-            || version.to_string(),
-            |age| format!("{version}-{}", age.as_secs()),
-        )
 }
 
 /// Start the worker, apply the saved setting and keep re-checking trust.
@@ -286,7 +303,7 @@ pub fn install(app: &App) {
         .config()
         .volume_keys
         .enabled;
-    // No prompt here: first launch asks in onboarding, and Settings asks on switch-on.
+    // Never ask here: the windows explain first, then call `media_keys_request_trust`.
     ENABLED.store(enabled, Ordering::Relaxed);
     refresh();
 
@@ -308,7 +325,7 @@ pub fn install(app: &App) {
                 if ENABLED.load(Ordering::Relaxed) {
                     refresh();
                 }
-                // The tray's Accessibility item and every volume-keys user follow the tap.
+                // The tray's Allow Volume Keys item and every volume-keys user follow the tap.
                 let current = status();
                 if status_changed(&last, &current) {
                     last = current;
@@ -336,12 +353,37 @@ pub fn media_keys_status() -> MediaKeysStatus {
     status()
 }
 
-/// The onboarding "Allow" button: show the Accessibility prompt now.
+/// Ask macOS for the permission. `clear` first: an entry from an earlier build
+/// stays in the list and does not count. Asking puts Neutrafi in the list
+/// `open` then shows.
+fn ask_for_trust<E>(
+    trusted: impl Fn(bool) -> bool,
+    clear: impl FnOnce(),
+    open: impl FnOnce() -> Result<(), E>,
+) -> Result<(), E> {
+    if trusted(false) {
+        return Ok(());
+    }
+    clear();
+    trusted(true);
+    open()
+}
+
+/// Every "Allow" button for the volume keys. The window has explained the
+/// permission and its steps before it calls this.
 #[tauri::command]
-pub fn media_keys_request_trust() -> MediaKeysStatus {
-    platform::trusted(true);
-    refresh();
-    status()
+pub async fn media_keys_request_trust(app: AppHandle) -> Result<MediaKeysStatus, CommandError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        ask_for_trust(
+            platform::trusted,
+            || platform::clear_trust(&app.config().identifier),
+            || crate::host_commands::host_open_system_settings("accessibility".to_string()),
+        )?;
+        refresh();
+        Ok(status())
+    })
+    .await
+    .map_err(|error| CommandError::internal(format!("volume key worker failed: {error}")))?
 }
 
 #[tauri::command]
@@ -354,13 +396,6 @@ pub async fn media_keys_set_enabled(
         let mut volume_keys = manager.config().volume_keys;
         volume_keys.enabled = enabled;
         crate::config::save_section(&app, "volume_keys", &volume_keys)?;
-        let mut prompted_build = crate::device_commands::media_keys_prompted_build(&app);
-        if enabled && platform::SUPPORTED && !platform::trusted(false) {
-            // An explicit switch-on may prompt again.
-            platform::trusted(true);
-            prompted_build = Some(build_id());
-        }
-        crate::device_commands::save_media_keys_prompted_build(&app, prompted_build)?;
         refresh();
         let current = status();
         emit_status(&app, current);
@@ -399,11 +434,25 @@ mod platform {
         dispatch(event, fine)
     }
 
-    /// `prompt` shows the system Accessibility dialog when untrusted.
+    /// `prompt` asks macOS when untrusted: a dialog up to 27.2, and from 27.3
+    /// only an entry under Recently Requested.
     pub fn trusted(prompt: bool) -> bool {
         // SAFETY: the shim takes only a bool, builds its options dictionary itself, and returns a
         // bool.
         unsafe { nf_ax_trusted(prompt) }
+    }
+
+    /// Remove this app's own entry from the permission list. Needs no password.
+    pub fn clear_trust(identifier: &str) {
+        let result = std::process::Command::new("/usr/bin/tccutil")
+            .args(["reset", "Accessibility", identifier])
+            .output();
+        match result {
+            Ok(output) if output.status.success() => {}
+            // Also the answer when there is no entry, so asking goes on.
+            Ok(output) => tracing::info!("tccutil reset ended with {}", output.status),
+            Err(error) => tracing::warn!("tccutil could not run: {error}"),
+        }
     }
 
     pub fn active() -> bool {
@@ -517,6 +566,8 @@ mod platform {
         true
     }
 
+    pub fn clear_trust(_identifier: &str) {}
+
     pub fn active() -> bool {
         THREAD
             .lock()
@@ -577,6 +628,8 @@ mod platform {
     pub fn trusted(_prompt: bool) -> bool {
         false
     }
+
+    pub fn clear_trust(_identifier: &str) {}
 
     pub fn active() -> bool {
         false

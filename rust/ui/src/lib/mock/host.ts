@@ -103,6 +103,5 @@ export const hostCommands: Record<string, (args: Record<string, unknown>) => unk
   // Browser preview: there is no OS pane to open. The caller words the UI so.
   host_open_system_settings: () => undefined,
   host_open_url: (args) => openUrl(String(args.url)),
-  media_keys_request_trust: () => undefined,
   host_plugin_status: () => pluginStatus(),
 }

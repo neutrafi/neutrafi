@@ -200,8 +200,7 @@ pub fn host_permissions() -> HostPermissions {
     }
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn version_at_least(version: &str, major: u32, minor: u32) -> bool {
+pub(crate) fn version_at_least(version: &str, major: u32, minor: u32) -> bool {
     let mut parts = version.trim().split('.');
     let parsed_major = parts.next().and_then(|part| part.parse::<u32>().ok());
     let parsed_minor = parts
@@ -215,22 +214,25 @@ fn version_at_least(version: &str, major: u32, minor: u32) -> bool {
     }
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn macos_version() -> Option<String> {
-    if cfg!(target_os = "macos") {
-        std::process::Command::new("/usr/bin/sw_vers")
-            .arg("-productVersion")
-            .output()
-            .ok()
-            .filter(|output| output.status.success())
-            .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
-            .filter(|version| !version.is_empty())
-    } else {
-        None
-    }
+/// `None` off macOS. Read once: callers ask often, and it cannot change while the app runs.
+pub(crate) fn macos_version() -> Option<&'static str> {
+    static VERSION: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    VERSION
+        .get_or_init(|| {
+            if !cfg!(target_os = "macos") {
+                return None;
+            }
+            std::process::Command::new("/usr/bin/sw_vers")
+                .arg("-productVersion")
+                .output()
+                .ok()
+                .filter(|output| output.status.success())
+                .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
+                .filter(|version| !version.is_empty())
+        })
+        .as_deref()
 }
 
-/// Read once: the tray and toggles ask often, and the OS version cannot change.
 /// On Linux only a positive answer is kept: the sound server may start later.
 pub(crate) fn live_correction_supported() -> bool {
     #[cfg(target_os = "linux")]
@@ -249,10 +251,7 @@ pub(crate) fn live_correction_supported() -> bool {
     }
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
-        static SUPPORTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        *SUPPORTED.get_or_init(|| {
-            macos_version().is_some_and(|version| version_at_least(&version, 14, 2))
-        })
+        macos_version().is_some_and(|version| version_at_least(version, 14, 2))
     }
 }
 

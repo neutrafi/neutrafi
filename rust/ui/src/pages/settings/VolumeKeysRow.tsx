@@ -1,17 +1,22 @@
 import { useState } from 'react'
+import { VolumeKeysAccess } from '@/components/VolumeKeysAccess'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { useMediaKeysStatus } from '@/hooks/useMediaKeysStatus'
-import { hostOpenSystemSettings } from '@/lib/hostApi'
-import { setMediaKeysEnabled, type MediaKeysStatus } from '@/lib/volumeApi'
+import {
+  requestVolumeKeys,
+  setMediaKeysEnabled,
+  VOLUME_KEYS_PERMISSION,
+  type MediaKeysStatus,
+} from '@/lib/volumeApi'
 import { Row, messageOf } from './SettingsParts'
 
 function volumeKeysText(status: MediaKeysStatus): string {
   if (!status.enabled) return 'Off. The volume keys use the system volume and display.'
   if (status.active) return 'On. The volume keys change Neutrafi’s volume and show its display.'
   if (!status.trusted)
-    return 'Needs Accessibility access: allow Neutrafi in Privacy & Security › Accessibility. After an update, Neutrafi may already be listed and on: switch it off and on again. It starts working as soon as you do.'
-  return 'Access is granted but the key tap is not running yet. Neutrafi retries automatically. If this stays, switch Neutrafi off and on again in the Accessibility list.'
+    return `On, but macOS needs you to allow it in ${VOLUME_KEYS_PERMISSION[status.permission]}. The keys start working as soon as you do.`
+  return 'Allowed, but the volume keys do not reach Neutrafi yet. It keeps trying. If this stays, quit Neutrafi and open it again.'
 }
 
 /** Settings › General: let Neutrafi handle the keyboard volume keys. */
@@ -29,10 +34,10 @@ export function VolumeKeysRow() {
     )
   }
 
-  const toggle = async (enabled: boolean) => {
+  const run = async (change: () => Promise<MediaKeysStatus>) => {
     setBusy(true)
     try {
-      setStatus(await setMediaKeysEnabled(enabled))
+      setStatus(await change())
       setError(null)
     } catch (e: unknown) {
       setError(messageOf(e))
@@ -41,14 +46,7 @@ export function VolumeKeysRow() {
     }
   }
 
-  const openAccessibility = async () => {
-    try {
-      await hostOpenSystemSettings('accessibility')
-    } catch (e: unknown) {
-      setError(messageOf(e))
-    }
-  }
-
+  const needsAccess = status?.platform === 'macos' && status.enabled && !status.trusted
   const shownError = error ?? loadError
 
   return (
@@ -56,27 +54,29 @@ export function VolumeKeysRow() {
       label="Volume keys"
       action={
         <>
-          {status?.platform === 'macos' && status.enabled && !status.trusted && (
+          {needsAccess && (
             <Button
               size="sm"
               variant="secondary"
-              onClick={() => void openAccessibility()}
-              data-testid="open-accessibility"
+              disabled={busy}
+              onClick={() => void run(requestVolumeKeys)}
+              data-testid="volume-keys-allow"
             >
-              Open Accessibility settings
+              Allow
             </Button>
           )}
           <Switch
             aria-label="Handle volume keys in Neutrafi"
             checked={status?.enabled ?? false}
             disabled={!status || busy}
-            onCheckedChange={(checked) => void toggle(checked)}
+            onCheckedChange={(checked) => void run(() => setMediaKeysEnabled(checked))}
             data-testid="volume-keys-switch"
           />
         </>
       }
     >
       <span data-testid="volume-keys-status">{status ? volumeKeysText(status) : 'Checking…'}</span>
+      {needsAccess && <VolumeKeysAccess permission={status.permission} />}
       {status?.platform === 'windows' && (
         <span className="block">
           Neutrafi watches the volume keys with a keyboard hook and reads no other keys.

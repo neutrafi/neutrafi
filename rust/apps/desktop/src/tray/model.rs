@@ -70,8 +70,8 @@ pub struct TrayState {
     /// Whether the volume keys go through Neutrafi; `None` where key capture
     /// is unsupported (Linux).
     pub volume_keys: Option<bool>,
-    /// The volume keys are on but macOS Accessibility access is missing, so
-    /// they do nothing until it is granted.
+    /// The volume keys are on but the macOS permission for them is missing, so
+    /// they keep macOS's own volume until it is granted.
     pub volume_keys_blocked: bool,
     /// The output clipped within the last couple of seconds.
     pub clipping: bool,
@@ -347,11 +347,7 @@ pub fn menu_entries(state: &TrayState) -> Vec<Entry> {
     if let Some(enabled) = state.volume_keys {
         entries.push(check(ids::VOLUME_KEYS, "Volume keys", enabled, true));
         if enabled && state.volume_keys_blocked {
-            entries.push(item(
-                ids::VOLUME_KEYS_ALLOW,
-                "Allow Volume Keys in Accessibility…",
-                true,
-            ));
+            entries.push(item(ids::VOLUME_KEYS_ALLOW, "Allow Volume Keys…", true));
         }
     }
     entries.push(Entry::Separator);

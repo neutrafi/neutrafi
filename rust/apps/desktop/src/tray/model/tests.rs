@@ -134,7 +134,7 @@ fn volume_keys_item_follows_platform_support() {
 }
 
 #[test]
-fn blocked_volume_keys_offer_accessibility() {
+fn blocked_volume_keys_offer_to_allow_them() {
     let mut state = TrayState {
         volume_keys: Some(true),
         ..TrayState::default()

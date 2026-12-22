@@ -27,27 +27,6 @@ pub(crate) fn save_software_volume(app: &AppHandle, level: f32) -> Result<(), Co
     Ok(())
 }
 
-/// The build the volume-key Accessibility prompt was last shown for. This is
-/// state, so it stays in the app data folder. Unreadable state gives `None`.
-pub(crate) fn media_keys_prompted_build(app: &AppHandle) -> Option<String> {
-    device_settings_path(app)
-        .ok()
-        .and_then(|path| DeviceSettings::load(&path).ok())
-        .and_then(|settings| settings.media_keys_prompted_build)
-}
-
-pub(crate) fn save_media_keys_prompted_build(
-    app: &AppHandle,
-    prompted_build: Option<String>,
-) -> Result<(), CommandError> {
-    let path = device_settings_path(app)?;
-    let _guard = settings_guard();
-    let mut settings = DeviceSettings::load(&path)?;
-    settings.media_keys_prompted_build = prompted_build;
-    settings.save(&path)?;
-    Ok(())
-}
-
 /// Whether the Close-to-tray notice was shown. Unreadable state gives `false`.
 pub(crate) fn tray_close_notice_shown(app: &AppHandle) -> bool {
     device_settings_path(app)

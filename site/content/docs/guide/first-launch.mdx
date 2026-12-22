@@ -29,7 +29,15 @@ The wizard opens by itself until you finish it or press <Ui>Skip setup</Ui>. Eit
 
 <Step>
 
-**Allow the volume keys (macOS only).** This step appears only on macOS. It explains that the volume keys need Accessibility access, so Neutrafi can change its own volume and show its display. Press <Ui>Allow</Ui> to show macOS's prompt, or <Ui>Not now</Ui> to skip it. If Accessibility is already allowed, the step says so and you press <Ui>Next</Ui>. You can switch the keys off later in Settings.
+**Allow the volume keys (macOS only).** This step appears only on macOS. Neutrafi takes the volume keys, so they change its volume and show its display. macOS allows that with one permission. Apple warns that it lets an app control your whole Mac. Neutrafi uses it only for the volume keys. Without it, the volume keys still work on outputs with their own volume. Press <Ui>Not now</Ui> to skip it. You can switch the keys off later in Settings.
+
+Press <Ui>Allow</Ui> to open the right place in System Settings. The step stays open and shows what to do there:
+
+- macOS 27.3 or newer: the permission is called System & App Protection Override. Press +, then choose Neutrafi under Recently Requested. Press Override System Protections, then press OK on each of the five warnings. Press Allow System & App Protection Override, then use Touch ID or your password.
+- macOS 27.0 to 27.2: switch Neutrafi on under Device Control and Data Access.
+- Before macOS 27: switch Neutrafi on under Accessibility.
+
+Then press <Ui>Next</Ui>.
 
 </Step>
 

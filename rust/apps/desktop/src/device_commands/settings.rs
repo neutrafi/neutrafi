@@ -56,10 +56,6 @@ pub(super) struct DeviceSettings {
     /// Software volume `0.0..=1.0` for outputs without hardware volume.
     #[serde(default = "unity_level")]
     pub(super) software_volume: f32,
-    /// The build the Accessibility prompt was last shown for. A rebuild gets a
-    /// new code signature, which loses the grant, so each build may prompt once.
-    #[serde(default)]
-    pub(super) media_keys_prompted_build: Option<String>,
     /// The login item value Neutrafi last applied. A user switching it off in
     /// the system settings must not get it switched on again at each start.
     #[serde(default)]
@@ -82,7 +78,6 @@ impl Default for DeviceSettings {
             active_route_id: None,
             ab_pair: Vec::new(),
             software_volume: unity_level(),
-            media_keys_prompted_build: None,
             launch_at_login_applied: None,
             tray_close_notice_shown: false,
         }
