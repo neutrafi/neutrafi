@@ -4,7 +4,7 @@
 
 use super::model::{classify, Inputs, LiveState, OutputInfo, SetupState};
 use super::platform::{self, HeldLock, Platform};
-use super::store::{read_state_file, settings_bytes, OutputPaths};
+use super::store::{read_state_file, settings_bytes, settings_stamp, OutputPaths};
 use super::writer::{self, Notify, WriterStatus};
 use nf_audio_windows::state::{EffectState, CORRECTED_RATES};
 use nf_live::LiveParams;
@@ -16,7 +16,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-/// How long sound may play without any effect report before `NotLoaded` shows.
+/// How long sound may play without any effect report before `NotLoaded` shows,
+/// and how long the effect may take to report new settings.
 pub const ACTIVITY_GRACE: Duration = Duration::from_secs(2);
 /// How often the session checks whether sound plays while the effect is silent.
 const ACTIVITY_TICK: Duration = Duration::from_millis(250);
@@ -25,11 +26,17 @@ struct Core {
     active: bool,
     output: Option<OutputInfo>,
     setup: SetupState,
+    /// The effect's last report. A crash can leave one behind, see [`Core::report`].
     effect: Option<EffectState>,
+    /// When the effect last showed that it runs: a report about the settings
+    /// file on disk, or one that changed while this session watched.
+    seen_at: Option<Instant>,
+    /// Whether a locked report still counts.
+    current: bool,
     state_error: Option<String>,
     not_loaded: bool,
     activity_since: Option<Instant>,
-    state_path: Option<PathBuf>,
+    paths: Option<OutputPaths>,
 }
 
 impl Core {
@@ -39,10 +46,48 @@ impl Core {
             output: None,
             setup: SetupState::NoOutput,
             effect: None,
+            seen_at: None,
+            current: false,
             state_error: None,
             not_loaded: false,
             activity_since: None,
-            state_path: None,
+            paths: None,
+        }
+    }
+
+    /// The effect's report, unless it says that sound is processed and nothing
+    /// shows that the effect which wrote it still runs.
+    fn report(&self) -> Option<&EffectState> {
+        self.effect
+            .as_ref()
+            .filter(|effect| !effect.locked || self.current)
+    }
+
+    /// Decides whether the last report still counts. `changed` says that the
+    /// effect just wrote it.
+    fn confirm(&mut self, changed: bool, grace: Duration, now: Instant) {
+        let Some(effect) = self.effect.as_ref().filter(|effect| effect.locked) else {
+            self.seen_at = None;
+            return;
+        };
+        let on_disk = self
+            .paths
+            .as_ref()
+            .map(|paths| settings_stamp(&paths.settings));
+        if changed || on_disk.as_ref() == Some(&effect.settings_stamp) {
+            self.seen_at = Some(now);
+        }
+        self.current = self
+            .seen_at
+            .is_some_and(|seen| now.duration_since(seen) < grace);
+        if !self.current {
+            return;
+        }
+        self.not_loaded = false;
+        self.activity_since = None;
+        if let Some(output) = self.output.as_mut() {
+            output.sample_rate_hz = effect.sample_rate.unwrap_or(output.sample_rate_hz);
+            output.channels = effect.channels.map_or(output.channels, u32::from);
         }
     }
 }
@@ -76,7 +121,7 @@ impl Shared {
             active: core.active,
             output: core.output.as_ref(),
             setup: &core.setup,
-            effect: core.effect.as_ref(),
+            effect: core.report(),
             state_error: core.state_error.as_deref(),
             writer_error: writer_error.as_deref(),
             not_loaded: core.not_loaded,
@@ -185,7 +230,7 @@ impl WindowsLiveSession {
                 active: true,
                 output: Some(output.clone()),
                 setup,
-                state_path: Some(paths.state.clone()),
+                paths: Some(paths.clone()),
                 ..Core::new()
             }),
             writer: writer_status,
@@ -193,7 +238,7 @@ impl WindowsLiveSession {
             notify,
             activity_grace,
         });
-        reload_state(&shared);
+        reload_state(&shared, false);
         let state_dir = paths
             .state_dir()
             .ok_or_else(|| "the effect state path has no folder".to_string())?
@@ -266,10 +311,10 @@ impl WindowsLiveSession {
     pub fn wait_processing(&self, processing: bool, timeout: Duration) {
         let deadline = Instant::now() + timeout;
         loop {
-            let path = self.shared.lock_core().state_path.clone();
-            let confirmed = match path {
+            let paths = self.shared.lock_core().paths.clone();
+            let confirmed = match paths {
                 None => true,
-                Some(path) => match read_state_file(&path) {
+                Some(paths) => match read_state_file(&paths.state) {
                     Ok(Some(state)) => state.locked && state.processing == processing,
                     Ok(None) | Err(_) => !processing,
                 },
@@ -325,7 +370,7 @@ impl WindowsLiveSession {
             stop_active(&mut core);
             core.output = next.clone();
             core.setup = setup.clone();
-            core.state_path = None;
+            core.paths = None;
             core.effect = None;
             core.state_error = None;
         }
@@ -364,7 +409,7 @@ impl WindowsLiveSession {
                                         Some(lock);
                                     let mut core = self.shared.lock_core();
                                     core.active = true;
-                                    core.state_path = Some(paths.state.clone());
+                                    core.paths = Some(paths.clone());
                                     core.effect = None;
                                     core.state_error = None;
                                     core.not_loaded = false;
@@ -393,7 +438,7 @@ impl WindowsLiveSession {
                 }
             }
         }
-        reload_state(&self.shared);
+        reload_state(&self.shared, false);
         self.shared.notify_changed();
         Ok(())
     }
@@ -435,7 +480,7 @@ impl Drop for WindowsLiveSession {
 
 fn stop_active(core: &mut Core) {
     core.active = false;
-    core.state_path = None;
+    core.paths = None;
     core.effect = None;
     core.state_error = None;
     core.not_loaded = false;
@@ -443,26 +488,18 @@ fn stop_active(core: &mut Core) {
 }
 
 /// Re-reads the current output's state file into the core, without notifying.
-fn reload_state(shared: &Shared) {
-    let path = shared.lock_core().state_path.clone();
-    let Some(path) = path else {
+/// `watched` says that this session was already watching the file.
+fn reload_state(shared: &Shared, watched: bool) {
+    let Some(paths) = shared.lock_core().paths.clone() else {
         return;
     };
-    let read = read_state_file(&path);
+    let read = read_state_file(&paths.state);
     let mut core = shared.lock_core();
     match read {
         Ok(state) => {
-            if let Some(effect) = &state {
-                if effect.locked {
-                    core.not_loaded = false;
-                    core.activity_since = None;
-                    if let Some(output) = core.output.as_mut() {
-                        output.sample_rate_hz = effect.sample_rate.unwrap_or(output.sample_rate_hz);
-                        output.channels = effect.channels.map_or(output.channels, u32::from);
-                    }
-                }
-            }
+            let changed = watched && core.effect != state;
             core.effect = state;
+            core.confirm(changed, shared.activity_grace, Instant::now());
             core.state_error = None;
         }
         Err(error) => {
@@ -515,7 +552,7 @@ impl StateWatcher {
                                 break;
                             }
                             let previous = changed_snapshot(&shared);
-                            reload_state(&shared);
+                            reload_state(&shared, true);
                             let after = changed_snapshot(&shared);
                             if previous != after {
                                 shared.notify_changed();
@@ -551,7 +588,7 @@ impl StateWatcher {
 fn changed_snapshot(shared: &Shared) -> (Option<EffectState>, Option<String>, bool) {
     let core = shared.lock_core();
     (
-        core.effect.clone(),
+        core.report().cloned(),
         core.state_error.clone(),
         core.not_loaded,
     )
@@ -560,21 +597,16 @@ fn changed_snapshot(shared: &Shared) -> (Option<EffectState>, Option<String>, bo
 /// One activity check: sound playing with no effect lock for the grace
 /// period becomes `NotLoaded`; silence clears it.
 fn tick_activity(shared: &Shared, now: Instant) -> bool {
-    let (check, reported) = {
-        let core = shared.lock_core();
-        let check = core.active && core.setup.is_set_up() && core.output.is_some();
-        let reported = core.effect.as_ref().is_some_and(|effect| effect.locked);
-        (check, reported)
-    };
-    if !check {
-        return false;
-    }
-    if reported {
+    let (check, reported, changed) = {
         let mut core = shared.lock_core();
-        let changed = core.not_loaded || core.activity_since.is_some();
-        core.not_loaded = false;
-        core.activity_since = None;
-        return changed;
+        let check = core.active && core.setup.is_set_up() && core.output.is_some();
+        let before = core.report().is_some_and(|effect| effect.locked);
+        core.confirm(false, shared.activity_grace, now);
+        let reported = core.report().is_some_and(|effect| effect.locked);
+        (check, reported, before != reported)
+    };
+    if !check || reported || changed {
+        return check && changed;
     }
     let playing = shared.platform.audio_activity();
     let mut core = shared.lock_core();

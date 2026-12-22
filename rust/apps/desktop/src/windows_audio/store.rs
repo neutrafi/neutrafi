@@ -3,7 +3,7 @@
 //! DLL's size bounds because another process can write the state file.
 
 use nf_audio_windows::ids::{effect_state_path, live_lock_path, live_settings_path};
-use nf_audio_windows::state::{parse_state, EffectState, MAX_STATE_BYTES};
+use nf_audio_windows::state::{parse_state, settings_tag, EffectState, MAX_STATE_BYTES};
 use nf_live::LiveParams;
 use std::fs;
 use std::io::{self, Read};
@@ -57,6 +57,12 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
         nf_audio_windows::atomic::write_atomic(path, bytes)
     };
     write().map_err(|error| error.to_string())
+}
+
+/// The tag of the settings file on disk, as the effect reports the file it read.
+pub fn settings_stamp(path: &Path) -> Option<String> {
+    let meta = fs::symlink_metadata(path).ok()?;
+    Some(settings_tag(meta.len(), meta.modified().ok()))
 }
 
 /// Reads and validates the state file. `Ok(None)` when it does not exist.

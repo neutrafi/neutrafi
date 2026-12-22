@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::ops::RangeInclusive;
+use std::time::SystemTime;
 
 /// Format version of [`EffectState`]. A reader refuses any other version.
 pub const STATE_VERSION: u32 = 1;
@@ -20,6 +21,16 @@ pub const MAX_STAMP_LEN: usize = 48;
 pub const MAX_ERROR_LEN: usize = 64;
 /// Longest fault text.
 pub const MAX_FAULT_LEN: usize = 128;
+
+/// Short tag of a settings file: its length and modified time in milliseconds
+/// since the Unix epoch, hexadecimal. The effect reports the file it read with
+/// it, and the app compares it with the file on disk.
+pub fn settings_tag(len: u64, modified: Option<SystemTime>) -> String {
+    let millis = modified
+        .and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok())
+        .map_or(0, |elapsed| elapsed.as_millis());
+    format!("{len:x}:{millis:x}")
+}
 
 /// Whether the DLL accepted the settings file it last read.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

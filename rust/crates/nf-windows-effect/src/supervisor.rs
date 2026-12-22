@@ -77,6 +77,8 @@ pub struct Supervisor<S, P, K, L> {
     usable: bool,
     /// The file last read. Not set for one that could not be opened.
     stamp: Option<Stamp>,
+    /// The file the report is about: the one last read or refused.
+    reported_stamp: Option<Stamp>,
     /// Whether the last read could not open the file.
     unreadable: bool,
     /// Kind of the last refusal, when the file on disk is not usable.
@@ -141,6 +143,7 @@ where
             good: accepted,
             generation,
             stamp,
+            reported_stamp: stamp,
             unreadable: false,
             refusal,
             alive: None,
@@ -202,6 +205,7 @@ where
             self.stamp = stamp;
             self.unreadable = false;
         }
+        self.reported_stamp = stamp;
         match loaded {
             Ok(params) => {
                 self.good = Some(params);
@@ -288,7 +292,7 @@ where
             channels: Some(self.channels),
             block_frames: Some(self.block_frames),
             settings,
-            settings_stamp: self.stamp.map(Stamp::tag),
+            settings_stamp: self.reported_stamp.map(Stamp::tag),
             settings_error: self.refusal.clone(),
             fault: faulted.then(|| FAULT_TEXT.to_string()),
             clips: self.reported_clips,

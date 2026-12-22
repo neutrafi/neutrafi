@@ -233,6 +233,11 @@ fn a_file_another_program_holds_is_read_again_without_a_change_on_disk() {
     tick_at(&mut test, base, 400);
     let state = fakes.last_state().expect("state");
     assert_eq!(state.settings_error.as_deref(), Some("unreadable"));
+    assert_eq!(
+        state.settings_stamp.as_deref(),
+        Some("c:0"),
+        "the app must see that the refusal is about its new file"
+    );
     assert!(!state.processing);
     fakes.set_file(Ok(good()), 12);
     tick_at(&mut test, base, 500);

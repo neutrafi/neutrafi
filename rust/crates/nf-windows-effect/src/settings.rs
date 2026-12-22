@@ -8,6 +8,7 @@ mod validate;
 pub use validate::{validate, validate_for_rate};
 
 use crate::fsx::{is_plain_file, open_read};
+use nf_audio_windows::state::settings_tag;
 use nf_correction::CorrectionSettings;
 use nf_eq::GlobalEq;
 use nf_live::{check_version, LiveParams, DEFAULT_LIMITER_CEILING_DBFS, LIVE_PARAMS_VERSION};
@@ -105,15 +106,10 @@ pub struct Stamp {
 }
 
 impl Stamp {
-    /// Short tag of the file this stamp describes: its length and modified
-    /// time in milliseconds since the Unix epoch, hexadecimal. Nothing from
-    /// the file's content enters the state file.
+    /// The tag the state file names this file with. Nothing from the file's
+    /// content enters the state file.
     pub fn tag(self) -> String {
-        let millis = self
-            .modified
-            .and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok())
-            .map_or(0, |elapsed| elapsed.as_millis());
-        format!("{:x}:{millis:x}", self.len)
+        settings_tag(self.len, self.modified)
     }
 }
 

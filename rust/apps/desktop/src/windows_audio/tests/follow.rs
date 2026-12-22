@@ -81,3 +81,56 @@ fn a_failed_setup_check_does_not_stop_a_running_session() {
     session.stop();
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn a_report_left_behind_by_the_last_run_is_not_live() {
+    let _guard = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+    let dir = temp("stale");
+    // The computer lost power while sound played, so the effect never reported the end.
+    let left = state(true, true, SettingsStatus::Accepted);
+    let path = paths_for(&dir, OUT_A).state;
+    fs::write(&path, left.to_bytes().unwrap()).expect("state");
+    let platform = Arc::new(FakePlatform::new(&dir));
+    let session = WindowsLiveSession::start_on(
+        platform.clone(),
+        params(-3.0),
+        platform.notify(),
+        Duration::from_millis(80),
+    )
+    .expect("start");
+    assert_eq!(session.info().state, LiveState::Ready);
+    platform.activity.store(true, Ordering::SeqCst);
+    assert!(wait_for(1800, || session.info().state == LiveState::NotLoaded));
+    session.stop();
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn an_effect_that_ignores_new_settings_is_no_longer_live() {
+    let _guard = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+    let dir = temp("ignored");
+    let platform = Arc::new(FakePlatform::new(&dir));
+    let session = WindowsLiveSession::start_on(
+        platform.clone(),
+        params(-3.0),
+        platform.notify(),
+        Duration::from_millis(80),
+    )
+    .expect("start");
+    let paths = paths_for(&dir, OUT_A);
+    let mut live = state(true, true, SettingsStatus::Accepted);
+    live.settings_stamp = crate::windows_audio::store::settings_stamp(&paths.settings);
+    fs::write(&paths.state, live.to_bytes().unwrap()).expect("state");
+    assert!(wait_for(1500, || session.info().state.is_live()));
+    std::thread::sleep(Duration::from_millis(600));
+    assert!(
+        session.info().state.is_live(),
+        "a report about the current file counts for as long as it is current"
+    );
+
+    // Windows ended its sound process: the new settings get no answer.
+    super::super::writer::publish_live(params(-9.0));
+    assert!(wait_for(1500, || session.info().state == LiveState::Ready));
+    session.stop();
+    let _ = fs::remove_dir_all(dir);
+}
