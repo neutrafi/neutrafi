@@ -408,7 +408,8 @@ Neutrafi's software mute.
 { "enabled": true }
 ```
 
-Enables or disables the Correction stage. It never changes bypass: disabling
+Turns the desktop's main switch on or off. Off takes the correction and the
+user's EQ out of the sound. It never changes bypass: disabling
 Correction while bypassed leaves `bypassed` true until release, and the UI
 shows both. A command to disable while a bypass hold is active is rejected with
 `not_available` and `retryable: true` if the desktop enforces hold-to-bypass
@@ -420,7 +421,7 @@ exclusivity; otherwise it succeeds and release restores enabled state.
 {}
 ```
 
-Momentary A/B. Bypasses Correction while held; it MUST NOT set
+Momentary A/B. Bypasses Correction and the user's EQ while held; it MUST NOT set
 `correctionEnabled` to false. Idempotent: a second hold while already held is
 `ack`ed and does not extend beyond the release.
 
@@ -459,9 +460,9 @@ disconnect.
 ```
 
 Activates an existing profile. Unknown ids are `not_available` and do not
-change the active profile. Switching profiles may change `output`,
-`correctionEnabled` and the active correction as a side effect; the resulting
-`state` shows all of it.
+change the active profile. Switching profiles may change `output`
+and the active correction as a side effect; the resulting `state` shows all of
+it. It never changes `correctionEnabled`.
 
 #### `switch_output`
 
@@ -673,7 +674,7 @@ intermediate values are coalesced. `seq` increases by one per emitted snapshot.
 | `seq` | integer | yes | ≥ 0, monotonic per authenticated session. |
 | `volume` | number | yes | 0–100. |
 | `mute` | boolean | yes | |
-| `correctionEnabled` | boolean | yes | User's Correction switch. |
+| `correctionEnabled` | boolean | yes | The main switch: correction and EQ are out of the sound while it is false. No profile changes it. |
 | `bypassed` | boolean | yes | True only while a hold is active. |
 | `activeProfileId` | string \| absent | no | `null`/absent means no profile. |
 | `profiles` | array | yes | At least 0; entries `{id, name, kind, correctionEnabled}`. `kind` is `"speaker"`, `"headphone"` or `"none"`. |

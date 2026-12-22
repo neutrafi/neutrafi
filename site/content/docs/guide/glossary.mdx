@@ -9,13 +9,13 @@ Neutrafi uses one word for each concept in every label, message and guide. Use t
 
 | Term | What it means | Where you see it |
 |---|---|---|
-| Correction | The filter stage that fixes the room, speakers or headphones. One switch turns it on or off. | The Correction control on Home, the plugin editor and the phone app. |
-| Bypass | Hear the original sound for comparison while Correction stays on. Hold to bypass; hold longer than 600 ms to latch. | The <Ui>Hold to bypass</Ui> control and the `B` key hint. |
+| Correction | The filter stage that fixes the room, speakers or headphones. Its switch is the main switch of the desktop app: with it off, Correction, Target and EQ are all out of the sound. Only you change it, never a Profile. | The Correction control on Home, the plugin editor and the phone app. |
+| Bypass | Hear the original sound for comparison while the Correction switch stays on. In the desktop app the EQ goes out together with Correction. Hold to bypass; hold longer than 600 ms to latch. | The <Ui>Hold to bypass</Ui> control and the `B` key hint. |
 | Measure | Capture the speaker, room or headphone response with a microphone or a file. | The Calibrate speakers card and the Measure step. |
 | Verify | Measure again after Correction is applied, to confirm it worked. Verify has a Setup step and a Check step at the seat. | The Apply step, the Calibrate speakers hub, the Home room strip and the tray popover, with <Ui>Verify</Ui> and <Ui>Re-verify</Ui>. |
 | Compare | Put two versions side by side and switch between them, without changing the saved Profile. On the Check tab: the reference level, mono, one channel alone and Correction A/B, all temporary. On the EQ page: A · saved and B · edits. On Calibrate: Before and After in Listen, and Compare with when you pick a Target. | The Compare screen on the Check tab, the Compare version switch on the EQ page, the Compare group in Listen and the Compare with picker in the Target library. |
 | Target | The curve Correction aims for: Preference, Flat or Bass-forward for headphones, or a room card such as Living-room warm. | Target cards and Target settings. You see <Ui>Auditioning</Ui> for an unsaved Target and <Ui>Saved</Ui> for a saved one. |
-| EQ | Your own tone shaping on top of Correction: graphic bands, parametric bands and preamp. | The EQ controls and response graph. |
+| EQ | Your own tone shaping on top of Correction: graphic bands, parametric bands and preamp. You hear it while the Correction switch is on and Bypass is not. | The EQ controls and response graph. |
 | Profile | A saved bundle of Correction, Target and EQ for one setup, such as a speaker and room or a headphone. | The Profile picker, the Profile chip and the plugin profile selector. |
 | Output | The device or group that receives the sound. | Output settings and each Profile's Output binding. |
 
@@ -27,7 +27,7 @@ The Correction state has six words:
 |---|---|
 | Correction switch on, system audio running, not bypassed | Correction on |
 | Correction switch on, system audio idle, starting or failed | Not running |
-| Correction switch off | Correction off |
+| Correction switch off: Correction, Target and EQ are out of the sound | Correction off |
 | Correction on, Bypass held or latched | Bypassed |
 | Correction on, but a processing step hit an internal error; audio plays uncorrected until Restart correction | Stopped |
 | Correction off, with Bit-perfect when Correction is off on macOS or Linux: Neutrafi is out of the audio path | Direct to device |

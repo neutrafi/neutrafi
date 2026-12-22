@@ -39,11 +39,11 @@ The card at the top of Devices describes the output in use. It has five steps, f
 
 - **Source** shows <Ui>Unknown</Ui>. Neutrafi does not read an app's own sample rate, so it never guesses it.
 - **System mixer** shows the rate the system mixes at. Every app is mixed here, and apps at another rate are converted.
-- **Correction** shows <Ui>Off</Ui>, <Ui>On</Ui> or <Ui>Bypassed</Ui>, with the number of filters and the headroom when it is on.
+- **Correction** shows <Ui>Off</Ui>, <Ui>On</Ui>, <Ui>Bypassed</Ui> or <Ui>Not running</Ui>. When it is on, the line under it lists the number of filters, your EQ and the headroom, or says that there is nothing to apply.
 - **Volume** shows the level and whether it is set on the device, by the system mixer, or by Neutrafi.
 - **Output** shows the rate and bit depth the device receives, with the buffer size.
 
-A step with a warning edge changes the samples. The card's status reads <Ui>Corrected</Ui> while Correction is on. With Correction off it reads <Ui>Correction off</Ui>, because Neutrafi is still in the audio path. It reads <Ui>Direct to device</Ui> only when the Bit-perfect switch below takes Neutrafi out of the path.
+A step with a warning edge changes the samples. The card's status uses the same words as Home, such as <Ui>Correction on</Ui>, <Ui>Bypassed</Ui> and <Ui>Not running</Ui>. With Correction off it reads <Ui>Correction off</Ui>, because Neutrafi is still in the audio path. The sound then passes with no filter, no EQ and no headroom cut. It reads <Ui>Direct to device</Ui> only when the Bit-perfect switch below takes Neutrafi out of the path.
 
 <Clip name="outputs-path" caption="The signal path card lists each step from the app to the device. The Bit-perfect when Correction is off switch sits below it; the clip turns it on and off." />
 
@@ -68,7 +68,7 @@ The <Ui>Bit-perfect when Correction is off</Ui> switch works on macOS and Linux.
 
 On Linux with PipeWire, turning Correction on adds an output named Neutrafi, makes it the default output and moves playing apps into it. Neutrafi plays the corrected sound on the output chosen in Outputs. When you pick another output in Neutrafi or in the system settings, the sound moves there and Neutrafi stays the default output.
 
-Turning Correction off keeps the Neutrafi output in place and plays the sound through unchanged, unless <Ui>Bit-perfect when Correction is off</Ui> is on.
+Turning Correction off keeps the Neutrafi output in place and plays the sound through without Correction or EQ, unless <Ui>Bit-perfect when Correction is off</Ui> is on.
 
 Quitting Neutrafi removes the Neutrafi output, gives the default output back and moves the apps back. After a crash, the sound keeps playing on the real output. The next start restores the saved default output.
 

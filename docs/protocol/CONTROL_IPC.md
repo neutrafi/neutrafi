@@ -159,6 +159,9 @@ and mute changes emit `volume://changed` and poke the volume display;
 Correction changes emit `correction://changed`; Profile activation emits
 `correction://changed` and `profile://changed` and refreshes the tray.
 
+The Correction switch is the main switch: off also takes the EQ out of the
+sound, and `profile.use` never changes it.
+
 On macOS, turning Correction on also starts system audio when it is idle, as
 the tray item does. A refused start replies with `audio.start`.
 

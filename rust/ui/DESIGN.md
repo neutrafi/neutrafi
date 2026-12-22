@@ -72,16 +72,20 @@ danger. Status badges always include text.
 - `StatusBadge`, `VolumeKnob`, `CorrectionControls`, `Meters`, `ResponseCurve`
   and `EqGraph` — status text, the master volume arc, persistent Correction
   with hold-to-bypass, input/output/headroom meters, and token-aware response
-  charts. Bypass never turns Correction off; a 600 ms hold latches it and
-  `Space` is the global bypass key.
+  charts. Correction is the main switch: off, or bypassed, the EQ is out of the
+  sound too, and no profile changes the switch. Bypass never turns Correction
+  off; a 600 ms hold latches it and `Space` is the global bypass key. Every
+  status word comes from `lib/correctionStatus.ts` and every lit signal stage
+  from `lib/signalStages.ts`, so all views agree.
 - `HomePage` — current output and volume, correction controls, active profile,
   setup checklist, room measurement summary, re-measure reminder and recent
   profile cards.
-- `SoundPage` — the `User EQ` / `Target` views. User EQ hosts the interactive
-  graph, band inspector, graphic and parametric controls, preamp, APO import /
-  export and the EQ library. Target hosts the room target cards, compare
-  overlay, fine-tune controls, custom target editor with REW/CSV import and
-  export, and saved targets.
+- `SoundPage` — the `User EQ` / `Target` views. `NotHeardNotice` says why the EQ
+  or target is not heard, with the one button that brings it back. User EQ hosts
+  the interactive graph, band inspector, graphic and parametric controls,
+  preamp, APO import / export and the EQ library. Target hosts the room target
+  cards, compare overlay, fine-tune controls, custom target editor with REW/CSV
+  import and export, and saved targets.
 - `CalibrateHub` + `CalibratePage` — hub with done, partly, empty, stale and
   draft states; full-window adaptive room survey (`RoomSurvey` and
   `pages/calibrate/steps/*`): Setup, Speakers, Levels, Area, Measure, Results,

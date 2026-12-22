@@ -103,7 +103,7 @@ Reply:
 
 | Field | Type | Meaning |
 |---|---|---|
-| `systemwideCorrectionActive` | boolean | The desktop Correction switch is on, no A/B hold is active, and the store has an active profile. `true` means the desktop is applying correction to system output. |
+| `systemwideCorrectionActive` | boolean | The desktop Correction switch is on, no A/B hold is active, the store has an active profile, and the correction in use has at least one filter. A flat profile with only an EQ reports `false`. |
 | `activeProfileId` | string \| null | The active profile id, or `null` when none is selected. |
 
 The plugin treats this as authoritative while connected. The desktop never
@@ -144,7 +144,8 @@ Success reply:
 }
 ```
 
-The action keeps the correction bands but disables the stage, releases any A/B
+The action turns the desktop's main switch off. The correction and the EQ keep
+their settings and are out of the sound. It also releases any A/B
 bypass, and emits the existing `correction://changed` Tauri event so the UI
 re-renders. On failure the reply is an `error` with code `disable_failed` and
 the stage keeps its previous state.
