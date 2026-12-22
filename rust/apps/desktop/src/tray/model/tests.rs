@@ -104,15 +104,12 @@ fn menu_order_starts_with_open_and_ends_with_quit() {
 fn toggles_mirror_state() {
     let mut state = live_state();
     let entries = menu_entries(&state);
-    assert!(checked(&entries, ids::PROCESSING));
     assert!(!checked(&entries, ids::BYPASS));
     assert!(enabled(&entries, ids::BYPASS));
 
     state.bypassed = true;
-    state.processing = false;
     let entries = menu_entries(&state);
     assert!(checked(&entries, ids::BYPASS));
-    assert!(!checked(&entries, ids::PROCESSING));
 
     // Neutrafi off: bypass is unticked and disabled.
     state.enabled = false;
@@ -185,7 +182,6 @@ fn disabled_items_say_why_in_their_label() {
     let mut state = live_state();
     state.profiles.clear();
     state.mute = Mute::Unavailable;
-    state.processing_supported = false;
     state.enabled = false;
     let entries = menu_entries(&state);
     assert!(entries.iter().any(|entry| matches!(
@@ -196,14 +192,7 @@ fn disabled_items_say_why_in_their_label() {
         label_of(&entries, ids::MUTE),
         "Mute — not supported by this output"
     );
-    assert_eq!(
-        label_of(&entries, ids::PROCESSING),
-        "Processing — not supported here"
-    );
-    assert_eq!(
-        label_of(&entries, ids::BYPASS),
-        "Bypass (latched) — turn Neutrafi on"
-    );
+    assert_eq!(label_of(&entries, ids::BYPASS), "Bypass — turn Neutrafi on");
     state.outputs.clear();
     assert_eq!(
         label_of(&menu_entries(&state), ids::MUTE),
@@ -213,16 +202,35 @@ fn disabled_items_say_why_in_their_label() {
     let mut live_keys = live_state();
     live_keys.volume_keys = Some(true);
     let live = menu_entries(&live_keys);
-    assert_eq!(label_of(&live, ids::BYPASS), "Bypass (latched)");
+    assert_eq!(label_of(&live, ids::BYPASS), "Bypass");
     assert_eq!(label_of(&live, ids::VOLUME_KEYS), "Volume keys");
 }
 
 #[test]
-fn processing_is_disabled_where_it_is_not_supported() {
-    let mut state = live_state();
-    state.processing_supported = false;
-    state.processing = false;
-    assert!(!enabled(&menu_entries(&state), ids::PROCESSING));
+fn start_shows_only_while_neutrafi_is_on_and_silent() {
+    let start = |change: &dyn Fn(&mut TrayState)| {
+        let mut state = live_state();
+        change(&mut state);
+        find(&menu_entries(&state), ids::START).is_some()
+    };
+    assert!(!start(&|_| {}));
+    assert!(start(&|state| state.processing = false));
+    assert!(!start(&|state| {
+        state.processing = false;
+        state.enabled = false;
+    }));
+    assert!(!start(&|state| {
+        state.processing = false;
+        state.switch_status = MEASURING.to_string();
+    }));
+    assert!(!start(&|state| {
+        state.processing = false;
+        state.processing_supported = false;
+    }));
+    assert!(!start(&|state| {
+        state.processing = false;
+        state.effect_setup_message = Some("Neutrafi is not set up on DAC.".to_string());
+    }));
 }
 
 #[test]

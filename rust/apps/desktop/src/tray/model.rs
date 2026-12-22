@@ -13,7 +13,7 @@ pub mod ids {
     pub const OPEN: &str = "open";
     pub const MUTE: &str = "mute";
     pub const SWITCH: &str = "switch";
-    pub const PROCESSING: &str = "processing";
+    pub const START: &str = "start";
     pub const BYPASS: &str = "bypass";
     pub const COMPARE_PAIR: &str = "compare_pair";
     pub const SETTINGS: &str = "settings";
@@ -66,7 +66,7 @@ pub struct TrayState {
     pub switch_status: String,
     /// The live system-audio tap runs.
     pub processing: bool,
-    /// Live processing exists on this platform (macOS and Linux).
+    /// Live processing exists on this platform.
     pub processing_supported: bool,
     /// Name of the route the compare pair would switch to, when both are set.
     pub compare_target: Option<String>,
@@ -309,28 +309,23 @@ pub fn menu_entries(state: &TrayState) -> Vec<Entry> {
     entries.push(check(ids::MUTE, mute_label, muted, mute_enabled));
     entries.push(Entry::Separator);
 
-    let processing_label = if state.processing_supported {
-        "Processing"
-    } else {
-        "Processing — not supported here"
-    };
-    entries.push(check(
-        ids::PROCESSING,
-        processing_label,
-        state.processing,
-        state.processing_supported,
-    ));
     let turn = if state.enabled { "off" } else { "on" };
     entries.push(item(
         ids::SWITCH,
         &format!("Turn {SWITCH_NAME} {turn}"),
         true,
     ));
+    // Turning Neutrafi on starts the audio; this is for when it stopped since.
+    // Where the effect is missing, "Set up" above is the way.
+    let idle = state.enabled && !state.processing && state.switch_status != MEASURING;
+    if idle && state.processing_supported && state.effect_setup_message.is_none() {
+        entries.push(item(ids::START, "Start system audio", true));
+    }
     // Comparing only means something while Neutrafi is on (HOM-11).
     let bypass_label = if state.enabled {
-        "Bypass (latched)".to_string()
+        "Bypass".to_string()
     } else {
-        format!("Bypass (latched) — turn {SWITCH_NAME} on")
+        format!("Bypass — turn {SWITCH_NAME} on")
     };
     entries.push(check(
         ids::BYPASS,
@@ -369,7 +364,7 @@ pub enum Action<'a> {
     Output(&'a str),
     Mute,
     Switch,
-    Processing,
+    Start,
     Bypass,
     SwitchPair,
     VolumeKeys,
@@ -393,7 +388,7 @@ pub fn parse_action(id: &str) -> Option<Action<'_>> {
         ids::OPEN => Action::Open,
         ids::MUTE => Action::Mute,
         ids::SWITCH => Action::Switch,
-        ids::PROCESSING => Action::Processing,
+        ids::START => Action::Start,
         ids::BYPASS => Action::Bypass,
         ids::COMPARE_PAIR => Action::SwitchPair,
         ids::VOLUME_KEYS => Action::VolumeKeys,

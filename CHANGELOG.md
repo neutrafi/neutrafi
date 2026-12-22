@@ -172,6 +172,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The Advanced part of the strength step no longer shows a latency choice: only one option ever worked.
 - Calibrate and Listen no longer show a filter latency, which was always empty.
 - The survey says "Both together" instead of "Summed", says why the correction stops at 10 kHz, and says "None found" when a room has no modes to correct.
+- The tray menu has one switch, Turn Neutrafi on or off. "Processing" is gone; Start system audio appears only when that audio stopped while Neutrafi is on. "Bypass (latched)" is now Bypass.
 
 ### Fixed
 

@@ -85,10 +85,7 @@ pub(super) fn on_menu(app: &AppHandle, id: &str) {
         Action::Quit => request_quit(app),
         Action::Bypass => toggle_bypass(app),
         Action::Switch => toggle_switch(app),
-        Action::Processing => {
-            let on = !crate::live_tap_running(&app.state::<AppState>());
-            spawn_processing(app, on);
-        }
+        Action::Start => start_audio(app),
         Action::Profile(id) => {
             let (app, id) = (app.clone(), id.to_string());
             tauri::async_runtime::spawn(async move {
@@ -200,7 +197,7 @@ pub(super) fn toggle_switch(app: &AppHandle) {
                 && crate::host_commands::live_correction_supported()
                 && !crate::live_tap_running(&state)
             {
-                spawn_processing(app, true);
+                start_audio(app);
             }
         }
         Err(message) => report(
@@ -225,31 +222,22 @@ pub(super) fn processing_failure(message: &str, macos: bool) -> (String, bool) {
     }
 }
 
-/// GLB-16 through the same `start_audio`/`stop_audio` commands the UI uses.
-/// A refused start (for example System Audio Recording denied) stays off and
-/// offers the Permissions page; any other error shows its own text.
-pub(super) fn spawn_processing(app: &AppHandle, on: bool) {
+/// Start system audio through the same command the windows use. A refused
+/// start (for example System Audio Recording denied) stays off and offers the
+/// Permissions page; any other error shows its own text.
+pub(super) fn start_audio(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let result = if on {
-            crate::start_audio(app.clone(), app.state()).await
-        } else {
-            crate::stop_audio(app.clone(), app.state())
-        };
-        let Err(error) = result else {
+        let Err(error) = crate::start_audio(app.clone(), app.state()).await else {
             return;
         };
         let message = error.message;
-        if !on {
-            report(&app, "Couldn't stop processing.", &message);
-            return;
-        }
         let (text, offer_permissions) = processing_failure(&message, cfg!(target_os = "macos"));
         let handle = app.clone();
         if offer_permissions {
             app.dialog()
                 .message(text)
-                .title("Couldn't start processing")
+                .title("Couldn't start system audio")
                 .kind(MessageDialogKind::Warning)
                 .buttons(MessageDialogButtons::OkCancelCustom(
                     "Open Permissions".to_string(),
@@ -263,7 +251,7 @@ pub(super) fn spawn_processing(app: &AppHandle, on: bool) {
         } else {
             app.dialog()
                 .message(text)
-                .title("Couldn't start processing")
+                .title("Couldn't start system audio")
                 .kind(MessageDialogKind::Warning)
                 .buttons(MessageDialogButtons::Ok)
                 .show(|_| {});
