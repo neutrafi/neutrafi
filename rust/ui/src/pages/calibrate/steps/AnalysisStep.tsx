@@ -61,6 +61,25 @@ export function AnalysisStep({ state, engine }: StepProps) {
     micName === '—'
       ? '—'
       : `${micName} · ${state.draft.importedMic ? 'calibrated' : 'uncalibrated'}`
+  if (!analysis && state.busy === null && state.error) {
+    return (
+      <Panel title="The spots are not analysed" right={`${captured.length} captured`}>
+        <p className="text-[11px] text-[var(--nf-color-text-secondary)]">
+          Your recordings are kept. Go back to measure a spot again, or try once more.
+        </p>
+        <Button
+          size="sm"
+          className="mt-3"
+          onClick={() => {
+            engine.dismissError()
+            void engine.analyze()
+          }}
+        >
+          Try again
+        </Button>
+      </Panel>
+    )
+  }
   if (!analysis) {
     return (
       <Panel title="Analysing points" right={`${captured.length} captured`}>

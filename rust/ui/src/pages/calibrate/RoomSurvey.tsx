@@ -204,10 +204,16 @@ export function RoomSurvey({
   }, [onComplete, state.status])
 
   useEffect(() => {
-    if (state.stepIndex === STEP_INDEX.results && !state.analysis && state.busy === null) {
+    // A failed analysis waits for the person; it would only fail again.
+    if (
+      state.stepIndex === STEP_INDEX.results &&
+      !state.analysis &&
+      state.busy === null &&
+      state.error === null
+    ) {
       void engine.analyze()
     }
-  }, [engine, state.analysis, state.busy, state.stepIndex])
+  }, [engine, state.analysis, state.busy, state.error, state.stepIndex])
 
   // Phone microphone: the phone survey runs from Setup, so a paired phone can
   // confirm it, until the wizard is finished or left. Its joined state drives

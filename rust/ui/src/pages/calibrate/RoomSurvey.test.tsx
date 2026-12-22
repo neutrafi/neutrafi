@@ -1,7 +1,15 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import type { SurveyEngine } from '@/lib/survey'
+import { saveMockCapture } from '@/lib/mock/capture'
+import {
+  MIN_SPOTS,
+  STEP_INDEX,
+  createDraft,
+  type SurveyCapture,
+  type SurveyChannel,
+  type SurveyEngine,
+} from '@/lib/survey'
 import { RoomSurvey } from './RoomSurvey'
 
 // The engine is the real mock survey; the test keeps a handle on it and adds a
@@ -19,6 +27,14 @@ vi.mock('@/lib/roomApi', async (importOriginal) => {
     },
   }
 })
+
+vi.mock('@/lib/roomApiRoom', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/roomApiRoom')>()),
+  roomAnalyzeCaptures: async () => {
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    throw new Error('The analysis failed.')
+  },
+}))
 
 vi.mock('@/pages/calibrate/SurveySteps', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/pages/calibrate/SurveySteps')>()
@@ -121,5 +137,65 @@ describe('RoomSurvey leaving Setup', () => {
     await user.click(screen.getByTestId('survey-primary'))
     await user.click(await screen.findByRole('button', { name: 'Leave without saving' }))
     expect(engine.getState().stepIndex).toBe(1)
+  })
+})
+
+function recording(surveyId: string, pointId: string, channel: SurveyChannel): SurveyCapture {
+  return {
+    handle: `${surveyId}/${pointId}/${channel}`,
+    pointId,
+    label: pointId,
+    channel,
+    sampleRate: 48_000,
+    preview: [],
+    peakDb: null,
+    levelDb: null,
+    directDelayMs: null,
+    snrDb: null,
+    rt60S: null,
+    driftPpm: null,
+    driftWarning: null,
+    clipped: false,
+  }
+}
+
+describe('RoomSurvey results', () => {
+  it('stops after a failed analysis and tries again only when asked', async () => {
+    const user = userEvent.setup()
+    const base = createDraft({ step: 'results' })
+    const points = base.points.map((point, index) =>
+      index < MIN_SPOTS
+        ? { ...point, captured: true, channels: { left: true, right: true } }
+        : point,
+    )
+    for (const point of points.slice(0, MIN_SPOTS)) {
+      for (const channel of ['left', 'right'] as const) {
+        saveMockCapture(base.id, recording(base.id, point.id, channel))
+      }
+    }
+    render(
+      <RoomSurvey
+        mode="refine"
+        refine={{ profileId: 'room-1' }}
+        initialDraft={{ ...base, points }}
+        onExit={vi.fn()}
+        onComplete={vi.fn()}
+      />,
+    )
+    const engine = made.engines[made.engines.length - 1]
+    await waitFor(() => expect(engine.getState().draft.points[0].restored).toBe(true))
+    const analyze = vi.spyOn(engine, 'analyze')
+    act(() => engine.finishEarly())
+    expect(engine.getState().stepIndex).toBe(STEP_INDEX.results)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('The analysis failed.')
+    const runs = analyze.mock.calls.length
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)))
+    expect(analyze.mock.calls.length).toBe(runs)
+    expect(screen.queryByText('Analysing the spots…')).toBeNull()
+
+    const again = screen.getByRole('button', { name: 'Try again' })
+    await user.click(again)
+    await waitFor(() => expect(analyze.mock.calls.length).toBe(runs + 1))
   })
 })
