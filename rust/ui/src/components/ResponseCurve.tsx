@@ -19,7 +19,8 @@ export interface ResponseCurveProps {
   headroomLabel?: string
   height?: number
   compact?: boolean
-  bypassed?: boolean
+  /** Why the curve is not in the sound now, laid over it. */
+  overlay?: string
   ariaLabel?: string
   showLegend?: boolean
   /** Short words for screen readers: the key values of this chart. */
@@ -82,7 +83,7 @@ export function ResponseCurve({
   headroomLabel,
   height = 250,
   compact = false,
-  bypassed = false,
+  overlay,
   ariaLabel = 'Frequency response',
   showLegend = false,
   summary,
@@ -311,24 +312,14 @@ export function ResponseCurve({
         }
       }
 
-      if (bypassed) {
+      if (overlay) {
         ctx.fillStyle = withAlpha(surface, 0.72)
         ctx.fillRect(0, 0, width, canvasHeight)
         ctx.fillStyle = cssVar('--nf-color-text-primary', '#FFFFFF')
         ctx.font = `600 ${compact ? 10 : 12}px ui-sans-serif, system-ui`
         ctx.textAlign = 'center'
         ctx.textBaseline = 'middle'
-        ctx.fillText('Correction bypassed', width / 2, canvasHeight / 2)
-      }
-
-      if (settings && !settings.enabled) {
-        ctx.fillStyle = withAlpha(surface, 0.72)
-        ctx.fillRect(0, 0, width, canvasHeight)
-        ctx.fillStyle = cssVar('--nf-color-text-primary', '#FFFFFF')
-        ctx.font = `600 ${compact ? 10 : 12}px ui-sans-serif, system-ui`
-        ctx.textAlign = 'center'
-        ctx.textBaseline = 'middle'
-        ctx.fillText('Correction off', width / 2, canvasHeight / 2)
+        ctx.fillText(overlay, width / 2, canvasHeight / 2)
       }
     }
 
@@ -349,7 +340,7 @@ export function ResponseCurve({
     spots,
     band,
     compact,
-    bypassed,
+    overlay,
     mode,
     accent,
     contrast,
@@ -369,7 +360,12 @@ export function ResponseCurve({
         </figcaption>
       )}
       <div className="relative overflow-hidden" style={{ height }}>
-        <canvas ref={canvasRef} aria-label={ariaLabel} className="block h-full w-full" role="img" />
+        <canvas
+          ref={canvasRef}
+          aria-label={overlay ? `${ariaLabel}. ${overlay}.` : ariaLabel}
+          className="block h-full w-full"
+          role="img"
+        />
         {showLegend && (
           <div className="pointer-events-none absolute right-2 top-2 flex flex-wrap justify-end gap-x-3 gap-y-1">
             {measured.length > 0 && (

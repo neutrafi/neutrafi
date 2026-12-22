@@ -3,7 +3,7 @@ import { Switch } from '@/components/ui/switch'
 import { useCorrection } from '@/hooks/useCorrection'
 import { useMainSwitch } from '@/hooks/useMainSwitch'
 import { useSystemAudio } from '@/hooks/useSystemAudio'
-import { correctionStatusWord } from '@/lib/correctionStatus'
+import { correctionStatus } from '@/lib/correctionStatus'
 import { LIVE_CORRECTION_UNAVAILABLE } from '@/lib/hostApi'
 import { cn } from '@/lib/utils'
 
@@ -54,7 +54,13 @@ export function CorrectionControls({
     endBypass()
   }
 
-  const status = correctionStatusWord(enabled, bypassed, audio.running, faulted, steppedAside)
+  const status = correctionStatus({
+    enabled,
+    bypassed,
+    running: audio.running,
+    faulted,
+    steppedAside,
+  })
   const pathIdle = enabled && !audio.running
 
   const statusLine = compact ? (
@@ -71,7 +77,7 @@ export function CorrectionControls({
       )}
       data-testid="correction-status"
     >
-      {status}
+      {status.label}
     </p>
   ) : (
     // Design 28 master card: "On · Studio room" under the Correction label.
@@ -88,7 +94,7 @@ export function CorrectionControls({
       )}
       data-testid="correction-status"
     >
-      {status === 'Correction on' ? `Correction on · ${profileLabel}` : status}
+      {status.tone === 'live' ? `${status.label} · ${profileLabel}` : status.label}
     </p>
   )
 

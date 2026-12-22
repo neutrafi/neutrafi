@@ -2,6 +2,7 @@ import { VolumeX } from 'lucide-react'
 import { useCorrection } from '@/hooks/useCorrection'
 import { useMainSwitch } from '@/hooks/useMainSwitch'
 import { useSystemAudio } from '@/hooks/useSystemAudio'
+import { SWITCH_IS_OFF, TURN_SWITCH_ON } from '@/lib/correctionStatus'
 import { LIVE_CORRECTION_UNAVAILABLE } from '@/lib/hostApi'
 
 /**
@@ -19,8 +20,8 @@ export function NotHeardNotice({ effect }: { effect: string }) {
   let fix: { label: string; run: () => void }
   if (perms === null) return null
   if (!enabled) {
-    reason = 'Correction is off'
-    fix = { label: 'Turn Correction on', run: () => void turn(true) }
+    reason = SWITCH_IS_OFF
+    fix = { label: TURN_SWITCH_ON, run: () => void turn(true) }
   } else if (!audio.running) {
     reason = error ? 'System audio did not start' : 'System audio is not running'
     fix = { label: error ? 'Retry' : 'Start', run: () => void start() }

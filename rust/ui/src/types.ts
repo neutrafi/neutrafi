@@ -175,6 +175,8 @@ export interface CorrectionSnapshot {
   bypassed: boolean
   /** False while Correction is off or bypassed, so the user's EQ is not in the sound. */
   eqHeard: boolean
+  /** The EQ has a filter or a preamp to apply; a flat one changes nothing. */
+  eqActive: boolean
   /** Listen-step loudness offset in dB matching the two Compare branches; 0 when closed. */
   compareOffsetDb: number
   /** Automatic attenuation (<= 0 dB) of the sound heard now; 0 while Correction is off. */

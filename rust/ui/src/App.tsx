@@ -6,6 +6,7 @@ import { ProfileSwitchDialog } from '@/components/ProfileSwitchDialog'
 import { Button } from '@/components/ui/button'
 import type { DockMessage } from '@/components/ToastDock'
 import { APP_TABS, type AppTabId } from '@/components/TabBar'
+import { useAppsState } from '@/hooks/useAppsState'
 import { useCheck } from '@/hooks/useCheck'
 import { CorrectionProvider, useCorrection, useCorrectionStage } from '@/hooks/useCorrection'
 import { useEq } from '@/hooks/useEq'
@@ -15,7 +16,8 @@ import * as api from '@/lib/api'
 import { syncExclusions } from '@/lib/appsApi'
 import { checkSummary } from '@/lib/check'
 import { subscribeOutputNotices } from '@/lib/outputsApi'
-import { correctionStatusWord } from '@/lib/correctionStatus'
+import { correctionStatus } from '@/lib/correctionStatus'
+import { litStages } from '@/lib/signalStages'
 import {
   applyTargetValues,
   FALLBACK_PROFILE_SUMMARIES,
@@ -430,23 +432,14 @@ function MainShell({
   }, [onTabChange])
   const { snapshot } = eq
   const running = audio.audio.running
-  const faulted = audio.audio.correctionFaulted === true
-  const statusLabel = correctionStatusWord(
+  const apps = useAppsState()
+  const status = correctionStatus({
     enabled,
     bypassed,
     running,
-    faulted,
-    audio.audio.steppedAside === true,
-  )
-  const statusTone = !enabled
-    ? 'danger'
-    : !running
-      ? 'warning'
-      : faulted
-        ? 'danger'
-        : bypassed
-          ? 'bypassed'
-          : 'live'
+    faulted: audio.audio.correctionFaulted === true,
+    steppedAside: audio.audio.steppedAside === true,
+  })
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -467,9 +460,9 @@ function MainShell({
       profile={profile}
       profiles={profiles}
       onProfileSelect={onProfileSelect}
-      statusLabel={statusLabel}
-      statusTone={statusTone}
-      signalActive={enabled && running}
+      statusLabel={status.label}
+      statusTone={status.tone}
+      litStages={litStages(running, correction, apps.state)}
       sampleRate={snapshot.sampleRate}
       hideTabs={activeTab === 'calibrate' && calibrateImmersive}
       notice={notice}

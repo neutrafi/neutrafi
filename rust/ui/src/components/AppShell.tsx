@@ -7,7 +7,7 @@ import { ProfileChip } from '@/components/ProfileChip'
 import { StatusBadge, type StatusTone } from '@/components/StatusBadge'
 import { useClipped } from '@/hooks/useClip'
 import type { ProfileSummary } from '@/types'
-import { correctionOffWord } from '@/lib/correctionStatus'
+import { SIGNAL_STAGES, type SignalStage } from '@/lib/signalStages'
 import { cn } from '@/lib/utils'
 
 interface AppShellProps {
@@ -18,7 +18,8 @@ interface AppShellProps {
   onProfileSelect: (profile: ProfileSummary) => void
   statusLabel: string
   statusTone: StatusTone
-  signalActive?: boolean
+  /** Stages that change the sound now (`lib/signalStages.ts`). */
+  litStages?: ReadonlySet<SignalStage>
   sampleRate?: number
   hideTabs?: boolean
   children: ReactNode
@@ -28,21 +29,12 @@ interface AppShellProps {
   checkLabel?: string | null
 }
 
-const SIGNAL_STAGES = ['Apps', 'Correction', 'EQ', 'Safety', 'Output']
-
-/** Map legacy status words onto the shared status vocabulary. */
-function normalizeStatus(label: string): string {
-  if (label === 'Corrected' || label === 'Live' || label === 'Processing') return 'Correction on'
-  if (label === 'Preview') return correctionOffWord(false)
-  return label
-}
-
 function SignalStrip({
-  active = true,
+  lit: litStages,
   sampleRate = 48000,
   notice,
 }: {
-  active?: boolean
+  lit?: ReadonlySet<SignalStage>
   sampleRate?: number
   notice?: DockMessage
 }) {
@@ -55,7 +47,7 @@ function SignalStrip({
       <ol className="flex items-center gap-2">
         {SIGNAL_STAGES.map((stage, index) => {
           const isCorrection = stage === 'Correction'
-          const lit = active
+          const lit = litStages?.has(stage) ?? false
           return (
             <li key={stage} className="flex items-center gap-2">
               <span
@@ -76,6 +68,7 @@ function SignalStrip({
                 )}
               >
                 {stage}
+                <span className="sr-only">{lit ? ' on' : ' off'}</span>
               </span>
               {index < SIGNAL_STAGES.length - 1 && (
                 <span
@@ -105,14 +98,13 @@ export function AppShell({
   onProfileSelect,
   statusLabel,
   statusTone,
-  signalActive,
+  litStages,
   sampleRate = 48000,
   hideTabs = false,
   children,
   notice,
   checkLabel,
 }: AppShellProps) {
-  const status = normalizeStatus(statusLabel)
   // A latched output clip outranks the correction state (design 28 status pills).
   const clipped = useClipped()
   const activeIndex = Math.max(
@@ -171,7 +163,7 @@ export function AppShell({
               </span>
             )}
             <StatusBadge
-              label={clipped ? 'Clip' : status}
+              label={clipped ? 'Clip' : statusLabel}
               tone={clipped ? 'danger' : statusTone}
               className="h-8"
             />
@@ -188,13 +180,7 @@ export function AppShell({
           </div>
         </div>
 
-        {!hideTabs && (
-          <SignalStrip
-            active={signalActive ?? status !== correctionOffWord(false)}
-            sampleRate={sampleRate}
-            notice={notice}
-          />
-        )}
+        {!hideTabs && <SignalStrip lit={litStages} sampleRate={sampleRate} notice={notice} />}
       </header>
 
       <main

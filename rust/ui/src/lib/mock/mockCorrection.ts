@@ -1,5 +1,5 @@
 import { mockState } from './mockState'
-import { defaultSettings } from '../eq'
+import { defaultSettings, usesGain } from '../eq'
 import { DEFAULT_PROFILE_ID, seedProfiles } from '../profiles'
 import { IDLE_CHECK, MAX_CHECK_OFFSET_DB, MIN_CHECK_OFFSET_DB, TRANSLATION_DEVICES } from '../check'
 import type {
@@ -16,6 +16,15 @@ import { mockError } from './index'
 import { resetMockEvents } from './mockEvents'
 import { clone, parseMockApo } from './mockParse'
 import { MOCK_CONFIG_KEY, seedRemoteDevices } from './mockFixtures'
+
+/** As the desktop's EQ engine: a filter or a preamp to apply. */
+function eqActive(eq: GlobalEq): boolean {
+  const graphic = eq.graphic.enabled && eq.graphic.bandsDb.some((gain) => gain !== 0)
+  const parametric =
+    eq.parametric.enabled &&
+    eq.parametric.bands.some((band) => band.enabled && (!usesGain(band.kind) || band.gainDb !== 0))
+  return eq.enabled && (graphic || parametric || eq.preampDb !== 0)
+}
 
 /** The snapshot the desktop would report for the mock's correction state. */
 export function correctionSnapshot(): CorrectionSnapshot {
@@ -43,6 +52,7 @@ export function correctionSnapshot(): CorrectionSnapshot {
     settings,
     bypassed,
     eqHeard: on && (!bypassed || keepEq),
+    eqActive: eqActive(mockState.eqAudition ?? mockState.settings),
     compareOffsetDb,
     headroomDb,
     preampDb,

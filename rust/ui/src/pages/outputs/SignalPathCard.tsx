@@ -1,11 +1,12 @@
 import { StatusBadge } from '@/components/StatusBadge'
-import { BitPerfectToggle } from '@/components/outputs/BitPerfectToggle'
 import { useSystemAudio } from '@/hooks/useSystemAudio'
+import { BitPerfectToggle } from '@/components/outputs/BitPerfectToggle'
 import type { AudioDevice, OutputsState } from '@/lib/outputsApi'
 import type { Platform } from '@/lib/platform'
+import { correctionStatus } from '@/lib/correctionStatus'
 import { cn } from '@/lib/utils'
 import { FormatControls } from './FormatControls'
-import { pathStatus, correctionOn, signalSteps } from './signalPath'
+import { signalSteps } from './signalPath'
 import { useOutputFormat } from './useOutputFormat'
 import { useBitPerfectSetting, useCorrectionStatus, useVolumeStatus } from './useSignalInputs'
 
@@ -29,13 +30,23 @@ export function SignalPathCard({
   const model = useOutputFormat(device.id, device.sampleRate)
   const correction = useCorrectionStatus()
   const volume = useVolumeStatus()
-  const { audio: status } = useSystemAudio()
-  const audio = { running: status.running, faulted: status.correctionFaulted === true }
-  const steps = signalSteps({ audio, device, format: model.format, correction, volume })
-  const corrected = correctionOn(correction)
+  const { audio } = useSystemAudio()
+  const running = audio.running
+  const faulted = audio.correctionFaulted === true
+  const steps = signalSteps({ device, format: model.format, correction, running, faulted, volume })
   const bitPerfect = useBitPerfectSetting()
   // The same rule as the desktop's step-aside: macOS and Linux, setting on, Correction off.
-  const steppedAside = corrected === false && bitPerfect && platform !== 'win'
+  const steppedAside = correction?.settings.enabled === false && bitPerfect && platform !== 'win'
+  const status = correction
+    ? correctionStatus({
+        enabled: correction.settings.enabled,
+        bypassed: correction.bypassed,
+        running,
+        faulted,
+        steppedAside,
+      }).label
+    : 'Status unknown'
+  const changed = steps.some((step) => step.id === 'correction' && step.changesSamples)
 
   return (
     <section
@@ -51,8 +62,9 @@ export function SignalPathCard({
           <p className="nf-meta mt-0.5">In use</p>
         </div>
         <StatusBadge
-          label={pathStatus(correction, audio, steppedAside)}
-          tone={corrected ? 'warning' : steppedAside ? 'live' : 'bypassed'}
+          label={status}
+          // Here green means untouched samples, as on the steps below.
+          tone={changed ? 'warning' : steppedAside ? 'live' : 'bypassed'}
         />
       </div>
 

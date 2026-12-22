@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { getCorrection, startAudio, stopAudio, subscribe } from '@/lib/api'
+import { audioStatus, getCorrection, subscribe } from '@/lib/api'
 import type { AudioDevice, OutputFormat } from '@/lib/outputsApi'
 import { getOutputFormat, setBitPerfectWhenOff } from '@/lib/outputsApi'
 import { getVolume, subscribeVolumeChanges } from '@/lib/volumeApi'
@@ -9,6 +9,7 @@ import { SignalPathCard } from './SignalPathCard'
 
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
+  audioStatus: vi.fn(),
   getCorrection: vi.fn(),
   subscribe: vi.fn(),
 }))
@@ -53,7 +54,8 @@ function snapshot(enabled: boolean): CorrectionSnapshot {
     bypassed: false,
     compareOffsetDb: 0,
     headroomDb: -4,
-    eqHeard: true,
+    eqHeard: enabled,
+    eqActive: false,
     preampDb: 0,
     peakGainDb: 3,
     peakFrequencyHz: 80,
@@ -67,7 +69,14 @@ function renderCard(
   correctionEnabled: boolean | null,
   volumeKnown = true,
   platform: 'mac' | 'linux' | 'win' = 'mac',
+  running = true,
 ) {
+  vi.mocked(audioStatus).mockResolvedValue({
+    running,
+    sampleRate: 48_000,
+    bufferFrames: 256,
+    message: '',
+  })
   vi.mocked(getCorrection).mockResolvedValue(
     correctionEnabled === null
       ? (undefined as unknown as CorrectionSnapshot)
@@ -106,26 +115,24 @@ function step(id: string): HTMLElement {
 }
 
 describe('SignalPathCard', () => {
-  beforeEach(async () => {
+  beforeEach(() => {
     vi.clearAllMocks()
-    await stopAudio()
   })
 
-  it('says Correction is not running while it is on but no audio passes through', async () => {
+  it('shows Correction on with the filter count and headroom', async () => {
     renderCard(true)
-    expect(await screen.findAllByText('Not running')).toHaveLength(2)
-    expect(step('correction')).toHaveAttribute('data-changes', 'false')
-    expect(screen.queryByText('Corrected')).not.toBeInTheDocument()
-  })
-
-  it('shows Corrected with the filter count and headroom when Correction is on', async () => {
-    await startAudio()
-    renderCard(true)
-    expect(await screen.findByText('Corrected')).toBeInTheDocument()
+    expect(await screen.findByText('Correction on')).toBeInTheDocument()
     const correction = await within(step('correction')).findByText('9 filters · −4.0 dB headroom')
     expect(correction).toBeInTheDocument()
     expect(step('correction')).toHaveAttribute('data-changes', 'true')
     expect(within(step('correction')).getByText('On')).toBeInTheDocument()
+  })
+
+  it('does not claim to correct while system audio is not running', async () => {
+    renderCard(true, true, 'mac', false)
+    expect(await screen.findAllByText('Not running')).toHaveLength(2)
+    expect(step('correction')).toHaveAttribute('data-changes', 'false')
+    expect(screen.queryByText('Correction on')).not.toBeInTheDocument()
   })
 
   it('shows Correction off and untouched sound when Correction is off', async () => {
@@ -134,7 +141,7 @@ describe('SignalPathCard', () => {
     expect(screen.queryByText('Direct to device')).not.toBeInTheDocument()
     expect(await within(step('correction')).findByText('Sound is not changed.')).toBeInTheDocument()
     expect(step('correction')).toHaveAttribute('data-changes', 'false')
-    expect(screen.queryByText('Corrected')).not.toBeInTheDocument()
+    expect(screen.queryByText('Correction on')).not.toBeInTheDocument()
   })
 
   it('shows Direct to device only when bit-perfect takes Neutrafi out of the path', async () => {

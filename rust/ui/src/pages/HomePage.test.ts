@@ -10,22 +10,19 @@ const flatEq: GlobalEq = {
   parametric: { enabled: false, bands: [] },
 }
 
-function profile(enabled: boolean): CorrectionSettings {
-  return {
-    enabled,
-    source: 'room',
-    preampDb: -6,
-    bands: [{ ...defaultBand(), frequencyHz: 52, gainDb: -6, q: 4 }],
-  }
+const profile: CorrectionSettings = {
+  enabled: true,
+  source: 'room',
+  preampDb: -6,
+  bands: [{ ...defaultBand(), frequencyHz: 52, gainDb: -6, q: 4 }],
 }
 
 describe('Home correction curve', () => {
-  it('draws the correction profile while Correction is on, and only the EQ when it is off', () => {
-    const on = largestCorrection(appliedResponse(flatEq, profile(true)))
+  it('draws the filters of the profile', () => {
+    const on = largestCorrection(appliedResponse(flatEq, profile))
     expect(on?.db).toBeLessThan(-5)
     expect(on?.hz).toBeGreaterThan(45)
     expect(on?.hz).toBeLessThan(60)
-    expect(largestCorrection(appliedResponse(flatEq, profile(false)))).toBeNull()
     expect(largestCorrection(appliedResponse(flatEq, null))).toBeNull()
   })
 

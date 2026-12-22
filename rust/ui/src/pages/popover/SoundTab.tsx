@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from 'react'
 import { CORRECTION_FAULT_MESSAGE } from '@/components/CorrectionControls'
-import { correctionStatusWord } from '@/lib/correctionStatus'
+import { correctionStatus } from '@/lib/correctionStatus'
 import { HeadroomMeter } from '@/components/Meters'
 import { ProfileChip } from '@/components/ProfileChip'
 import { VolumeKnob } from '@/components/VolumeKnob'
@@ -222,13 +222,13 @@ function PopoverCorrection() {
   const running = audio.running
   const faulted = audio.correctionFaulted === true
   // The same words as the glossary and the spoken status.
-  const shown = correctionStatusWord(
+  const shown = correctionStatus({
     enabled,
     bypassed,
     running,
     faulted,
-    audio.steppedAside === true,
-  )
+    steppedAside: audio.steppedAside === true,
+  }).label
 
   return (
     <>

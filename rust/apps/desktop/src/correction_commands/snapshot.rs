@@ -26,6 +26,9 @@ pub struct CorrectionSnapshot {
     /// Whether the user's EQ is in the sound: not while Correction is off, and
     /// not during a bypass. Compare keeps it on both sides.
     pub eq_heard: bool,
+    /// Whether the EQ that plays has a filter or a preamp to apply. A flat EQ
+    /// changes nothing, heard or not.
+    pub eq_active: bool,
     /// Listen-step loudness offset in dB, folded into one branch gain so both
     /// Compare branches play at matched loudness. 0 when the step is closed.
     pub compare_offset_db: f32,

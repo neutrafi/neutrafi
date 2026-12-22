@@ -361,6 +361,29 @@ pub(super) fn the_eq_is_heard_only_while_correction_is_on_and_not_bypassed() {
 }
 
 #[test]
+pub(super) fn an_eq_counts_as_active_only_with_something_to_apply() {
+    let mut control = CorrectionControl::default();
+    control.set_eq(GlobalEq::default());
+    assert!(!control.snapshot().eq_active, "flat");
+    control.set_eq(GlobalEq {
+        preamp_db: -3.0,
+        ..GlobalEq::default()
+    });
+    assert!(control.snapshot().eq_active, "a preamp alone");
+    let mut high_pass = GlobalEq::default();
+    high_pass.parametric.bands = vec![ParametricBand {
+        kind: FilterKind::HighPass,
+        gain_db: 0.0,
+        ..ParametricBand::default()
+    }];
+    control.set_eq(high_pass);
+    assert!(control.snapshot().eq_active, "a filter without a gain");
+    // Active, but silent.
+    let off = control.set_enabled(false).expect("off");
+    assert!(off.eq_active && !off.eq_heard);
+}
+
+#[test]
 pub(super) fn session_start_publishes_the_headroom_for_the_audio_thread() {
     let mut control = CorrectionControl::default();
     let mut eq = GlobalEq::default();

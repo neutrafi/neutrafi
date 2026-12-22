@@ -24,6 +24,8 @@ pub struct CorrectionControl {
     pub(super) eq_entry: Option<String>,
     /// Another EQ the editor's A/B plays in place of the user's, never saved.
     pub(super) audition: Option<GlobalEq>,
+    /// Whether the EQ that plays has a filter or a preamp to apply.
+    pub(super) eq_active: bool,
     /// Where the switch and the EQ are kept over restarts.
     pub(super) store: Option<SoundStore>,
     /// `safety.autoGain` of the active profile. On by default, as in the profile.
@@ -96,6 +98,7 @@ impl Default for CorrectionControl {
             eq: GlobalEq::default(),
             eq_entry: None,
             audition: None,
+            eq_active: false,
             store: None,
             auto_headroom: true,
             applied_headroom: ChainHeadroom::default(),
@@ -218,6 +221,7 @@ impl CorrectionControl {
             settings: played.settings,
             bypassed: self.is_bypassed(),
             eq_heard: self.eq_heard(),
+            eq_active: self.eq_active,
             compare_offset_db: self.compare_offset_db,
             headroom_db: self.heard_headroom_db(),
             preamp_db: self.bank.preamp_db(),
@@ -349,6 +353,9 @@ impl CorrectionControl {
     /// `safety.autoGain` is off. Control thread only.
     pub(super) fn refresh_headroom(&mut self) {
         let engine = EqEngine::new(self.sample_rate, 2, self.played_eq().clone()).ok();
+        self.eq_active = engine
+            .as_ref()
+            .is_some_and(|engine| !engine.is_transparent());
         let applied = nf_live::applied_headroom(
             &self.bank,
             engine.as_ref(),

@@ -1,19 +1,18 @@
 import { useEffect, useState } from 'react'
 import { AppMark } from '@/components/AppMark'
 import { StatusBadge, type StatusTone } from '@/components/StatusBadge'
+import { useAppsState } from '@/hooks/useAppsState'
 import { useClipped } from '@/hooks/useClip'
 import { CorrectionProvider, useCorrection, useCorrectionStage } from '@/hooks/useCorrection'
 import { useMasterVolume } from '@/hooks/useMasterVolume'
 import { useSystemAudio } from '@/hooks/useSystemAudio'
-import * as api from '@/lib/api'
 import { isTauri } from '@/lib/api'
-import { getAppsState, subscribeAppsChanges, type AppsState } from '@/lib/appsApi'
-import { usesGain } from '@/lib/eq'
-import { correctionOffWord } from '@/lib/correctionStatus'
+import { correctionStatus } from '@/lib/correctionStatus'
+import { litStages, SIGNAL_STAGES } from '@/lib/signalStages'
 import { cn } from '@/lib/utils'
 import { AppWindowIcon, CloseIcon, SettingsIcon } from '@/popover/icons'
 import { hidePopover, onTrayEvent, openMain, TRAY_EVENTS } from '@/popover/trayApi'
-import type { CorrectionSnapshot, GlobalEq } from '@/types'
+import type { CorrectionSnapshot } from '@/types'
 import { AppsTab } from './popover/AppsTab'
 import { DeviceTab } from './popover/DeviceTab'
 import { PopoverTabs, type PopoverTab } from './popover/PopoverTabs'
@@ -24,138 +23,14 @@ import { SoundTab } from './popover/SoundTab'
  * Clip (the output reached 0 dBFS in the last ~2 s) outranks bypass and live.
  */
 export function popoverStatus(
-  outputMissing: boolean,
-  running: boolean,
-  starting: boolean,
-  bypassed = false,
-  clipped = false,
-  enabled = true,
-  steppedAside = false,
+  state: Parameters<typeof correctionStatus>[0],
+  { outputMissing = false, starting = false, clipped = false } = {},
 ): { label: string; tone: StatusTone } {
   if (outputMissing) return { label: 'Output missing', tone: 'danger' }
-  if (!running) {
-    return enabled
-      ? { label: 'Not running', tone: 'warning' }
-      : { label: correctionOffWord(steppedAside), tone: 'danger' }
-  }
-  if (starting) return { label: 'Starting…', tone: 'measuring' }
-  if (running && clipped) return { label: 'Clip', tone: 'danger' }
-  if (running && bypassed) return { label: 'Bypassed', tone: 'bypassed' }
-  return { label: 'Live', tone: 'live' }
-}
-
-const SIGNAL_STAGES = ['Apps', 'Correction', 'EQ', 'Safety', 'Output'] as const
-
-/** Which stages change the sound right now, apart from the output itself. */
-export interface StageActivity {
-  apps: boolean
-  correction: boolean
-  eq: boolean
-  safety: boolean
-}
-
-/**
- * Lit stages of the footer signal path. Nothing lights unless audio flows to
- * an output; then Output lights and each other stage lights while it acts.
- */
-export function litStages(live: boolean, active: StageActivity): ReadonlySet<string> {
-  const lit = new Set<string>()
-  if (!live) return lit
-  lit.add('Output')
-  if (active.apps) lit.add('Apps')
-  if (active.correction) lit.add('Correction')
-  if (active.eq) lit.add('EQ')
-  if (active.safety) lit.add('Safety')
-  return lit
-}
-
-/** Apps: a per-app level, mute or ducking the engine can apply is set. */
-export function appsActive(state: AppsState | null): boolean {
-  if (!state) return false
-  const caps = state.capabilities
-  const apps = state.apps.filter((app) => app.status !== 'excluded')
-  const level = caps?.perAppVolume !== false && apps.some((app) => app.level < 100)
-  const mute = caps?.perAppMute !== false && apps.some((app) => app.muted)
-  const ducking = caps?.ducking !== false && state.duckingEnabled && state.duckLevel < 100
-  return level || mute || ducking
-}
-
-/**
- * EQ: the user EQ is on with at least one band that changes the sound. The
- * desktop live chain plays the profile target only inside a room correction
- * (Correction), so the target alone does not light EQ.
- */
-export function eqActive(eq: GlobalEq | null): boolean {
-  if (!eq?.enabled) return false
-  const graphic = eq.graphic.enabled && eq.graphic.bandsDb.some((gain) => Math.abs(gain) >= 0.05)
-  const parametric =
-    eq.parametric.enabled &&
-    eq.parametric.bands.some(
-      (band) => band.enabled && (!usesGain(band.kind) || Math.abs(band.gainDb) >= 0.05),
-    )
-  return graphic || parametric
-}
-
-/** Safety: the automatic headroom pulls the level down (the meter's non-zero reading). */
-export function safeActive(headroomDb: number | null): boolean {
-  return typeof headroomDb === 'number' && headroomDb <= -0.05
-}
-
-/**
- * The app list for the Apps tab and the footer's Apps stage. Read on mount and
- * again on every apps change, so a level set in the tray lights the stage.
- */
-function useAppsState() {
-  const [state, setState] = useState<AppsState | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  useEffect(() => {
-    let cancelled = false
-    let unlisten: (() => void) | undefined
-    const refresh = () => {
-      // A failed read keeps the last list; the Apps tab shows the error.
-      getAppsState().then(
-        (next) => {
-          if (cancelled) return
-          setState(next)
-          setError(null)
-        },
-        (caught: unknown) => {
-          if (!cancelled) setError(caught instanceof Error ? caught.message : String(caught))
-        },
-      )
-    }
-    refresh()
-    void subscribeAppsChanges(refresh).then((off) => {
-      if (cancelled) off()
-      else unlisten = off
-    })
-    return () => {
-      cancelled = true
-      unlisten?.()
-    }
-  }, [])
-  return { state, error, update: setState }
-}
-
-/**
- * The user EQ for the footer's EQ stage; a failed read leaves the stage dim.
- * Read again with every correction snapshot, which an EQ change also sends.
- */
-function useEqSettings(correction: CorrectionSnapshot | null): GlobalEq | null {
-  const [eq, setEq] = useState<GlobalEq | null>(null)
-  useEffect(() => {
-    let cancelled = false
-    api.getState().then(
-      (state) => {
-        if (!cancelled) setEq(state.settings)
-      },
-      () => {},
-    )
-    return () => {
-      cancelled = true
-    }
-  }, [correction])
-  return eq
+  if (state.running && starting) return { label: 'Starting…', tone: 'measuring' }
+  if (state.running && clipped) return { label: 'Clip', tone: 'danger' }
+  const status = correctionStatus(state)
+  return status.tone === 'live' ? { label: 'Live', tone: 'live' } : status
 }
 
 /**
@@ -219,31 +94,26 @@ const ICON_BUTTON =
  * tab, and the signal-path footer. The footer and header stay on every tab.
  */
 function PopoverPanel({ correction }: { correction: CorrectionSnapshot | null }) {
-  const { enabled, bypassed, eqHeard } = useCorrection()
+  const { enabled, bypassed } = useCorrection()
   const master = useMasterVolume()
   const audio = useSystemAudio()
   const apps = useAppsState()
-  const eq = useEqSettings(correction)
   const clipped = useClipped()
   const [tab, setTab] = useState<PopoverTab>('sound')
   // Loaded without an active output (none connected, or no device backend).
   const outputMissing = master.loaded && master.device === null
   const running = audio.audio.running
   const status = popoverStatus(
-    outputMissing,
-    running,
-    audio.busy,
-    bypassed,
-    clipped,
-    enabled,
-    audio.audio.steppedAside === true,
+    {
+      enabled,
+      bypassed,
+      running,
+      faulted: audio.audio.correctionFaulted === true,
+      steppedAside: audio.audio.steppedAside === true,
+    },
+    { outputMissing, starting: audio.busy, clipped },
   )
-  const lit = litStages(running && !outputMissing, {
-    apps: appsActive(apps.state),
-    correction: enabled && !bypassed && (correction?.stageCount ?? 0) > 0,
-    eq: eqHeard && eqActive(eq),
-    safety: safeActive(correction?.headroomDb ?? null),
-  })
+  const lit = litStages(running && !outputMissing, correction, apps.state)
 
   return (
     <div

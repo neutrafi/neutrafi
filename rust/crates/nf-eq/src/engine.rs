@@ -84,6 +84,12 @@ impl EqEngine {
         self.stages.len()
     }
 
+    /// Whether the engine has nothing to apply: the samples pass through
+    /// bit-identical.
+    pub fn is_transparent(&self) -> bool {
+        self.stages.is_empty() && self.preamp_linear == 1.0
+    }
+
     pub fn set_settings(&mut self, settings: GlobalEq) -> Result<(), EqError> {
         settings.validate()?;
         self.settings = settings;
@@ -193,8 +199,7 @@ impl EqEngine {
                 channels: self.channels,
             });
         }
-        // Nothing to apply: the samples stay bit-identical.
-        if !self.settings.enabled || (self.stages.is_empty() && self.preamp_linear == 1.0) {
+        if self.is_transparent() {
             return Ok(());
         }
 

@@ -1,7 +1,6 @@
 import type { AudioDevice, OutputFormat } from '@/lib/outputsApi'
 import type { VolumeChange } from '@/lib/volumeApi'
 import type { CorrectionSnapshot } from '@/types'
-import { correctionStatusWord } from '@/lib/correctionStatus'
 import { formatDb, kHz } from './formatModel'
 
 export interface SignalStep {
@@ -14,40 +13,49 @@ export interface SignalStep {
   changesSamples: boolean
 }
 
-/** The live path: whether it processes audio, and whether Correction stopped on an error. */
-interface LivePath {
-  running: boolean
-  faulted: boolean
-}
-
 export interface SignalInputs {
-  audio: LivePath
   device: AudioDevice
   format: OutputFormat | null
   correction: CorrectionSnapshot | null
+  /** System audio runs, so the sound goes through Neutrafi. */
+  running: boolean
+  /** Correction stopped on an error; audio passes through uncorrected. */
+  faulted: boolean
   volume: VolumeChange | null
 }
 
-/** Whether Correction is on, or null while its status is not loaded. */
-export function correctionOn(snapshot: CorrectionSnapshot | null): boolean | null {
-  return snapshot ? snapshot.settings.enabled : null
-}
+/** What Correction and the EQ do to the samples, from the backend's own numbers. */
+function correctionStep({
+  correction,
+  running,
+  faulted,
+}: Pick<SignalInputs, 'correction' | 'running' | 'faulted'>): SignalStep {
+  const step = (value: string, line: string, changesSamples = false): SignalStep => ({
+    id: 'correction',
+    label: 'Correction',
+    value,
+    line,
+    changesSamples,
+  })
+  if (!correction) return step('Unknown', 'Correction status is not loaded yet.')
+  if (!correction.settings.enabled) return step('Off', 'Sound is not changed.')
+  if (!running) return step('Not running', 'Sound is not changed.')
+  if (faulted) return step('Stopped', 'Correction hit an error. Sound is not changed.')
 
-/** The card's status line: the app's status words, with Corrected for "Correction on". */
-export function pathStatus(
-  correction: CorrectionSnapshot | null,
-  audio: LivePath,
-  steppedAside: boolean,
-): string {
-  if (!correction) return 'Status unknown'
-  const word = correctionStatusWord(
-    correction.settings.enabled,
-    correction.bypassed,
-    audio.running,
-    audio.faulted,
-    steppedAside,
+  const { bypassed, stageCount, eqHeard, eqActive, headroomDb } = correction
+  const parts: string[] = []
+  if (!bypassed && stageCount > 0) {
+    parts.push(stageCount === 1 ? '1 filter' : `${stageCount} filters`)
+  }
+  if (eqHeard && eqActive) parts.push('your EQ')
+  if (headroomDb <= -0.05) {
+    parts.push(bypassed ? `level ${formatDb(headroomDb)}` : `${formatDb(headroomDb)} headroom`)
+  }
+  return step(
+    bypassed ? 'Bypassed' : 'On',
+    parts.length > 0 ? parts.join(' · ') : 'Nothing to apply. Sound is not changed.',
+    parts.length > 0,
   )
-  return word === 'Correction on' ? 'Corrected' : word
 }
 
 /**
@@ -55,56 +63,16 @@ export function pathStatus(
  * knows. A fact it cannot read is shown as "Unknown", never guessed.
  */
 export function signalSteps({
-  audio,
   device,
   format,
   correction,
+  running,
+  faulted,
   volume,
 }: SignalInputs): SignalStep[] {
   const rate = kHz(device.sampleRate)
   const bits = format?.bitDepth ?? null
   const buffer = format?.bufferFrames ?? null
-
-  let correctionStep: SignalStep
-  if (!correction) {
-    correctionStep = {
-      id: 'correction',
-      label: 'Correction',
-      value: 'Unknown',
-      line: 'Correction status is not loaded yet.',
-      changesSamples: false,
-    }
-  } else if (!correction.settings.enabled) {
-    correctionStep = {
-      id: 'correction',
-      label: 'Correction',
-      value: 'Off',
-      line: 'Sound is not changed.',
-      changesSamples: false,
-    }
-  } else if (!audio.running || audio.faulted) {
-    correctionStep = {
-      id: 'correction',
-      label: 'Correction',
-      value: audio.running ? 'Stopped' : 'Not running',
-      line: audio.running
-        ? 'Correction hit an error. Sound is not changed.'
-        : 'Neutrafi is not processing audio. Sound is not changed.',
-      changesSamples: false,
-    }
-  } else {
-    const filters = correction.stageCount
-    const count = filters === 1 ? '1 filter' : `${filters} filters`
-    correctionStep = {
-      id: 'correction',
-      label: 'Correction',
-      value: correction.bypassed ? 'Bypassed' : 'On',
-      line: correction.bypassed
-        ? 'Held off while you listen. Sound is not changed.'
-        : `${filters === 0 ? 'No filters' : count} · ${formatDb(correction.headroomDb)} headroom`,
-      changesSamples: !correction.bypassed,
-    }
-  }
 
   let volumeStep: SignalStep
   if (!volume) {
@@ -154,7 +122,7 @@ export function signalSteps({
       line: 'Mixes every app. Apps at another rate are converted.',
       changesSamples: true,
     },
-    correctionStep,
+    correctionStep({ correction, running, faulted }),
     volumeStep,
     {
       id: 'output',

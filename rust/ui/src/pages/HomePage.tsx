@@ -10,7 +10,9 @@ import { VolumeKnob } from '@/components/VolumeKnob'
 import { useCorrection } from '@/hooks/useCorrection'
 import { useHostPermissions } from '@/hooks/useHostPermissions'
 import { useMasterVolume } from '@/hooks/useMasterVolume'
+import { useSystemAudio } from '@/hooks/useSystemAudio'
 import * as api from '@/lib/api'
+import { NOT_APPLIED } from '@/lib/correctionStatus'
 import { ROOM_MEASUREMENT_UNAVAILABLE } from '@/lib/measureApi'
 import { formatAge, loadRoomProfile } from '@/lib/survey'
 import { HomeSetupChecklist } from '@/onboarding/HomeSetupChecklist'
@@ -63,9 +65,9 @@ function formatFrequency(hz: number): string {
 }
 
 /**
- * What the chain applies, drawn against the target: the correction profile's
- * filters (while Correction is on) plus the EQ tab's. A filter response, not a
- * room measurement; Home has none to show.
+ * What the chain plays while Correction is on, drawn against the target: the
+ * correction profile's filters plus the EQ tab's. A filter response, not a room
+ * measurement; Home has none to show.
  */
 export function appliedResponse(
   settings: GlobalEq,
@@ -75,7 +77,7 @@ export function appliedResponse(
     enabled: true,
     preampDb: 0,
     graphic: { ...settings.graphic, enabled: false },
-    parametric: { enabled: true, bands: correction?.enabled ? correction.bands : [] },
+    parametric: { enabled: true, bands: correction?.bands ?? [] },
   }
   return responsePoints(settings).map((point) => ({
     hz: point.hz,
@@ -119,14 +121,16 @@ export function HomePage({
   profileId,
   onTabChange,
 }: HomePageProps) {
-  const { bypassed } = useCorrection()
+  const { enabled, bypassed } = useCorrection()
+  const { audio } = useSystemAudio()
+  const notApplied = !enabled ? NOT_APPLIED.off : bypassed ? NOT_APPLIED.bypassed : undefined
   const canMeasure = useHostPermissions()?.roomMeasurement !== false
 
   const correctedPoints = useMemo(
     () => appliedResponse(settings, correction?.settings ?? null),
     [settings, correction],
   )
-  const marker = bypassed ? null : largestCorrection(correctedPoints)
+  const marker = notApplied ? null : largestCorrection(correctedPoints)
   const master = useMasterVolume()
   const room = useMemo(() => loadRoomProfile(), [])
   const roomOk = room !== null && !room.stale
@@ -190,7 +194,9 @@ export function HomePage({
                   {profileName}
                 </h2>
                 <p className="mt-1 text-[12.5px] leading-4 text-[var(--nf-color-text-secondary)]">
-                  {profileMeta} · applied filters, not a room measurement
+                  {profileMeta} ·{' '}
+                  {audio.running && !notApplied ? 'applied filters' : 'filters, not applied now'},
+                  not a room measurement
                 </p>
                 {/* The dashed curve's values; opens EQ to fine tune them. */}
                 <button
@@ -225,14 +231,13 @@ export function HomePage({
 
             <div ref={chartBox} className="relative -mr-3 ml-1 mt-3 min-h-[160px] flex-1">
               <div className="absolute inset-0">
-                {/* No `settings`: its "Correction off" overlay follows the EQ tab, not Correction. */}
                 <ResponseCurve
                   response={correctedPoints}
                   target={targetPoints}
                   height={chartHeight}
-                  bypassed={bypassed}
+                  overlay={notApplied}
                   showNodes={false}
-                  ariaLabel="Applied filter response against the target"
+                  ariaLabel="Filter response against the target"
                 >
                   {marker && <CurveMarker point={marker} />}
                 </ResponseCurve>

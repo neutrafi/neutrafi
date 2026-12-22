@@ -17,7 +17,6 @@
     "allow-correction-apply-profile",
     "allow-correction-set-bypass",
     "allow-get-correction",
-    "allow-get-state",
     "allow-host-permissions",
     "allow-log-ui-error",
     "allow-outputs-device-format",
