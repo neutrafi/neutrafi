@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent } from 'react'
+import { useEffect, useRef, type KeyboardEvent } from 'react'
 import { osFromUserAgent } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 
@@ -28,6 +28,11 @@ interface TabBarProps {
 
 export function TabBar({ active, onChange, className, idPrefix = 'app' }: TabBarProps) {
   const refs = useRef<Array<HTMLButtonElement | null>>([])
+  // With large text the tabs scroll; the gear, a link or a phone can open one out of sight.
+  useEffect(() => {
+    const index = APP_TABS.findIndex((tab) => tab.id === active)
+    refs.current[index]?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }, [active])
   const move = (index: number) => {
     const next = (index + APP_TABS.length) % APP_TABS.length
     const tab = APP_TABS[next]
