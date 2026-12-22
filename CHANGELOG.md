@@ -420,3 +420,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The spacing between the speakers no longer depends on how long you take to walk from one to the other.
 - The phone says when left and right are swapped. It said that both speakers were found, while the desktop waited for you to swap the channels.
 - Find your speakers draws the microphone at the right speaker in one piece, and Retry stays in view after a failed check.
+- Change setup and Hardware check name each connection as the Outputs page does, such as "Virtual" and "Built-in".

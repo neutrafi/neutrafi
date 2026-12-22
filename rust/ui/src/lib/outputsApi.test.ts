@@ -3,6 +3,7 @@ import { mockInvoke, mockListen, resetMockBackend, resetOutputsMock } from './mo
 import type { VolumeChange } from './volumeApi'
 import {
   changeSampleRate,
+  connectionPrefix,
   createGroup,
   deleteGroup,
   deleteRoute,
@@ -261,5 +262,12 @@ describe('outputs mock', () => {
     resetOutputsMock('mac', 'error')
     await expect(getOutputsState()).rejects.toThrow(/Couldn’t enumerate audio devices/)
     await expect(getOutputsState()).resolves.toBeTruthy()
+  })
+
+  it('names connections alike for outputs and microphones', () => {
+    expect(connectionPrefix({ transport: 'builtin' })).toBe('Built-in · ')
+    expect(connectionPrefix({ transport: 'builtIn' })).toBe('Built-in · ')
+    expect(connectionPrefix({ transport: 'fireWire' })).toBe('FireWire · ')
+    expect(connectionPrefix({ transport: 'unknown' })).toBe('')
   })
 })

@@ -20,6 +20,7 @@ import type {
   SweepRoute,
 } from '@/lib/diagnosticsApi'
 import { ROOM_MEASUREMENT_UNAVAILABLE, releaseMeasureDevices } from '@/lib/measureApi'
+import { connectionPrefix } from '@/lib/outputsApi'
 import type { CheckId, Result, Results } from './hardwareCheckModel'
 import { AUDIO_CHECK_IDS, CHANNEL_CHOICES, ORDER, errorText } from './hardwareCheckModel'
 import { CheckCard, LevelSlider, SelectField } from './HardwareCheckParts'
@@ -299,7 +300,7 @@ export function HardwareCheck() {
               <li key={device.uid} className="flex flex-wrap gap-x-3">
                 <span className="font-medium">{device.name}</span>
                 <span className="text-[var(--nf-color-text-secondary)]">
-                  {device.kind} · {device.transport} ·{' '}
+                  {device.kind === 'output' ? 'Output' : 'Input'} · {connectionPrefix(device)}
                   {device.kind === 'output' ? device.outputChannels : device.inputChannels} ch ·{' '}
                   {(device.nominalSampleRate / 1000).toFixed(1)} kHz
                   {device.volume ? ` · volume ${device.volume.levelPercent}%` : ''}

@@ -8,6 +8,7 @@ import type { MicImport } from './MicStep'
 import { calibrationFileFor, rememberMicForDevice } from '@/lib/deviceHints'
 import { savedMicFor, type MicLibrary, type SavedMic } from '@/lib/micLibrary'
 import type { MeasureInputDevice } from '@/lib/measureApi'
+import { connectionPrefix } from '@/lib/outputsApi'
 import {
   MIC_FILES,
   type MicSource,
@@ -31,22 +32,10 @@ interface ChangeSetupSheetProps {
 /** `null` keeps the file in use; 'native' drops it; a saved mic is imported. */
 type MicChoice = null | 'native' | { saved: SavedMic }
 
-const TRANSPORT_LABELS: Record<string, string> = {
-  usb: 'USB',
-  builtIn: 'Built in',
-  thunderbolt: 'Thunderbolt',
-  fireWire: 'FireWire',
-}
-
-function transportLabel(transport: string): string {
-  return TRANSPORT_LABELS[transport] ?? transport
-}
-
 function deviceSub(device: MeasureInputDevice, library: MicLibrary): string {
-  const origin = transportLabel(device.transport)
-  if (device.transport === 'builtIn') return origin
+  if (device.transport === 'builtIn') return 'Built-in'
   const file = calibrationFileFor(device, library)
-  return `${origin} · ${file ? 'calibration file found' : 'flat mic assumed'}`
+  return `${connectionPrefix(device)}${file ? 'calibration file found' : 'flat mic assumed'}`
 }
 
 /**

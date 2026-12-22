@@ -72,9 +72,14 @@ const TRANSPORTS: Record<Transport, string | null> = {
   unknown: null,
 }
 
+/** Names by lower-case id: the measurement devices say "builtIn", the outputs "builtin". */
+const CONNECTION_NAMES = new Map(
+  Object.entries(TRANSPORTS).map(([id, name]) => [id.toLowerCase(), name]),
+)
+
 /** "USB · " to start a device's detail line, or nothing when the system does not name the connection. */
-export function connectionPrefix(device: Pick<AudioDevice, 'transport'>): string {
-  const name = TRANSPORTS[device.transport]
+export function connectionPrefix(device: { transport: string }): string {
+  const name = CONNECTION_NAMES.get(device.transport.toLowerCase())
   return name ? `${name} · ` : ''
 }
 

@@ -96,7 +96,7 @@ describe('Change setup', () => {
     expect(mics).toHaveTextContent('UMIK-1')
     expect(mics).toHaveTextContent('USB · flat mic assumed')
     expect(mics).toHaveTextContent('Built-in microphone')
-    expect(mics).toHaveTextContent('Built in')
+    expect(mics).toHaveTextContent('Built-in')
     expect(mics).toHaveTextContent('Studio iPhone')
     expect(mics).toHaveTextContent('Neutrafi Remote · uncalibrated phone')
 
