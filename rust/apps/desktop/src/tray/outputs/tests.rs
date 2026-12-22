@@ -132,3 +132,31 @@ fn outputs_view_reads_the_camel_case_page_json() {
     assert_eq!(parsed.ab_pair, vec!["r-a".to_string()]);
     assert!(serde_json::from_str::<OutputsView>(r#"{"devices":[]}"#).is_err());
 }
+
+#[test]
+fn mute_is_off_when_nothing_can_apply_it() {
+    use crate::correction_commands::CorrectionControl;
+    use nf_devices::{sample_output, DeviceMute, FakeBackend};
+
+    let software = std::sync::Mutex::new(CorrectionControl::default());
+    let mute = |backend: &FakeBackend, processing| {
+        mute_of(&crate::volume_control::current(
+            backend, &software, processing,
+        ))
+    };
+    let mut plain = sample_output("hdmi", "Monitor");
+    plain.is_default_output = true;
+    plain.mute = None;
+    let mut own_mute = plain.clone();
+    own_mute.mute = Some(DeviceMute {
+        muted: true,
+        writable: true,
+    });
+    let plain = FakeBackend::with_devices(vec![plain]);
+
+    assert_eq!(mute(&plain, false), Mute::Unavailable);
+    assert_eq!(mute(&plain, true), Mute::Available { muted: false });
+    let own_mute = FakeBackend::with_devices(vec![own_mute]);
+    assert_eq!(mute(&own_mute, false), Mute::Available { muted: true });
+    assert_eq!(mute(&FakeBackend::default(), false), Mute::Unavailable);
+}

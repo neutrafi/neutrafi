@@ -72,9 +72,7 @@ pub(super) async fn gather(app: &AppHandle) -> TrayState {
         })
         .await
         {
-            state.mute = Mute::Available {
-                muted: change.muted,
-            };
+            state.mute = mute_of(&change);
         }
     }
     let keys = crate::media_keys::media_keys_status();
@@ -85,6 +83,17 @@ pub(super) async fn gather(app: &AppHandle) -> TrayState {
         apply_outputs(&mut state, outputs);
     }
     state
+}
+
+/// The Mute item: on only when something can apply a mute.
+fn mute_of(change: &crate::volume_control::VolumeChange) -> Mute {
+    if change.mutable {
+        Mute::Available {
+            muted: change.muted,
+        }
+    } else {
+        Mute::Unavailable
+    }
 }
 
 pub(super) async fn read_outputs(app: &AppHandle) -> Option<OutputsView> {

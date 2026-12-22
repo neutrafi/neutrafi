@@ -62,6 +62,10 @@ pub struct VolumeChange {
     /// Whether a level change can be heard: the output has its own volume, or
     /// Neutrafi processes audio.
     pub adjustable: bool,
+    /// Whether mute can act: the output has its own mute, or Neutrafi
+    /// processes audio. For the tray's Mute item only.
+    #[serde(skip)]
+    pub mutable: bool,
 }
 
 /// The active (default) output and its controls, read once per action.
@@ -134,6 +138,7 @@ impl Active {
             device_name: self.name.clone(),
             device_id: self.uid.clone(),
             adjustable: !refuses_volume_change(self.hardware_volume().is_some(), self.processing),
+            mutable: !refuses_mute_change(self.hardware_mute().is_some(), self.processing),
         }
     }
 }

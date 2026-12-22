@@ -32,8 +32,9 @@ pub struct Choice {
 /// Mute state of the active output.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mute {
-    /// The active output could not be read; the item stays visible but
-    /// disabled (HOM-09).
+    /// Nothing can apply a mute (no output, or one without a mute while
+    /// Neutrafi is not processing); the item stays visible but disabled
+    /// (HOM-09).
     #[default]
     Unavailable,
     /// Hardware mute when the output has one, else Neutrafi's software mute.
@@ -269,8 +270,10 @@ pub fn menu_entries(state: &TrayState) -> Vec<Entry> {
     };
     let mute_label = if mute_enabled {
         "Mute"
-    } else {
+    } else if state.outputs.is_empty() || state.output_missing() {
         "Mute — no output"
+    } else {
+        "Mute — not supported by this output"
     };
     entries.push(check(ids::MUTE, mute_label, muted, mute_enabled));
     entries.push(Entry::Separator);
@@ -521,7 +524,7 @@ mod tests {
     }
 
     #[test]
-    fn mute_is_disabled_only_when_the_output_is_unknown() {
+    fn mute_is_disabled_only_when_nothing_can_apply_it() {
         let mut state = live_state();
         state.mute = Mute::Available { muted: true };
         assert!(checked(&menu_entries(&state), ids::MUTE));
@@ -549,7 +552,10 @@ mod tests {
             entry,
             Entry::Submenu { label, enabled: false, .. } if label == "Profile — none saved"
         )));
-        assert_eq!(label_of(&entries, ids::MUTE), "Mute — no output");
+        assert_eq!(
+            label_of(&entries, ids::MUTE),
+            "Mute — not supported by this output"
+        );
         assert_eq!(
             label_of(&entries, ids::PROCESSING),
             "Processing — not supported here"
@@ -557,6 +563,11 @@ mod tests {
         assert_eq!(
             label_of(&entries, ids::BYPASS),
             "Bypass (latched) — turn Correction on"
+        );
+        state.outputs.clear();
+        assert_eq!(
+            label_of(&menu_entries(&state), ids::MUTE),
+            "Mute — no output"
         );
         // Enabled items keep their plain names.
         let mut live_keys = live_state();
