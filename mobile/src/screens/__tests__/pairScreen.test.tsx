@@ -79,7 +79,6 @@ function sessionThatFails(error: Error): RemoteSession {
     forget: async () => undefined,
     send: () => undefined,
     sendPhoneLog: async () => undefined,
-    captureReady: () => undefined,
     requestCapture: () => undefined,
     nextPoint: () => undefined,
     redoPoint: () => undefined,

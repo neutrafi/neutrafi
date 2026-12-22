@@ -1,7 +1,7 @@
 import { NetworkSession, SwitchableSession } from '../session'
 import type { ClientTransport } from '../client'
 import { isPairingRefused, RemoteProtocolError } from '../client'
-import { encodeMessage, makeMessage, parseMessage } from '../messages'
+import { captureReadyMessage, encodeMessage, makeMessage, parseMessage } from '../messages'
 import type { Message } from '../types'
 
 class FakeTransport implements ClientTransport {
@@ -211,15 +211,7 @@ describe('NetworkSession', () => {
       host: '192.168.1.24',
       fingerprint: VALID_PIN,
     })
-    session.captureReady({
-      surveyId: 'srv_room01',
-      pointId: 'pt_003',
-      durationMs: 7000,
-      sampleRateHz: 48000,
-      channels: 1,
-      encoding: 'f32le',
-      maxChunkBytes: 65536,
-    })
+    session.send(captureReadyMessage('m-1', { surveyId: 'srv_room01', pointId: 'pt_003' }))
     const sent = transport.sent.at(-1)
     expect(sent).toMatchObject({
       type: 'capture_ready',

@@ -133,7 +133,8 @@ export function AppStateProvider({
   const captureTimer = useRef<ReturnType<typeof setInterval> | null>(null)
   const uploadedPoint = useRef<string | null>(null)
   const messageSeq = useRef(0)
-  const captureCancelled = useRef(false)
+  /** Ids of the messages sent for the current capture, to know which refusals are about it. */
+  const captureMessages = useRef(new Set<string>())
   const autoStarted = useRef<CaptureRequest | null>(null)
 
   const nextId = useCallback((prefix: string) => `${prefix}-${(messageSeq.current += 1)}`, [])
@@ -145,14 +146,29 @@ export function AppStateProvider({
     }
   }, [])
 
-  useEffect(
-    () => () => {
-      clearCaptureTimer()
-      captureBackendRef.current?.cancel()
-      captureBackendRef.current = null
-    },
-    [clearCaptureTimer],
-  )
+  /** Stop the microphone. Whatever it still returns belongs to no capture. */
+  const stopRecording = useCallback(() => {
+    clearCaptureTimer()
+    captureBackendRef.current?.cancel()
+    captureBackendRef.current = null
+    captureMessages.current.clear()
+    setCaptureProgress(0)
+  }, [clearCaptureTimer])
+
+  /** Stop the microphone and leave the survey step on this phone. */
+  const resetSurvey = useCallback(() => {
+    stopRecording()
+    setSurveyView('idle')
+    setGuidance(null)
+    setCaptureRequest(null)
+    setCaptureResult(null)
+    autoStarted.current = null
+    uploadedPoint.current = null
+    requestViewRef.current = null
+    applyRemote({ type: 'leave' })
+  }, [applyRemote, stopRecording])
+
+  useEffect(() => stopRecording, [stopRecording])
 
   const clearPairing = useCallback(
     async (reason: string | null) => {
@@ -161,10 +177,6 @@ export function AppStateProvider({
       reconnector.stop()
       setReconnecting(false)
       markOnline(false)
-      captureCancelled.current = true
-      clearCaptureTimer()
-      captureBackendRef.current?.cancel()
-      captureBackendRef.current = null
       session.disconnect()
       setSnapshot(null)
       setDesktopName('')
@@ -174,16 +186,8 @@ export function AppStateProvider({
       setPhase('pair')
       setPairingError(reason)
       setNotice(null)
-      setSurveyView('idle')
-      setGuidance(null)
-      setCaptureRequest(null)
-      setCaptureResult(null)
-      setCaptureProgress(0)
+      resetSurvey()
       setResume(null)
-      autoStarted.current = null
-      uploadedPoint.current = null
-      requestViewRef.current = null
-      applyRemote({ type: 'leave' })
       try {
         await Promise.all([
           SecureStore.deleteItemAsync(TOKEN_KEY),
@@ -198,7 +202,7 @@ export function AppStateProvider({
         // Best effort.
       }
     },
-    [applyRemote, clearCaptureTimer, markOnline, reconnector, session, setResume],
+    [markOnline, reconnector, resetSurvey, session, setResume],
   )
 
   const handleDisconnect = useCallback(() => {
@@ -206,26 +210,14 @@ export function AppStateProvider({
     markOnline(false)
     droppedRef.current = true
     void logEvent('warn', 'connection.dropped')
-    captureCancelled.current = true
-    clearCaptureTimer()
-    captureBackendRef.current?.cancel()
-    captureBackendRef.current = null
-    setCaptureProgress(0)
-    setCaptureRequest(null)
-    setCaptureResult(null)
-    setGuidance(null)
+    resetSurvey()
     setResume(null)
-    setSurveyView('idle')
-    autoStarted.current = null
-    uploadedPoint.current = null
-    requestViewRef.current = null
-    applyRemote({ type: 'leave' })
     // A hold-to-bypass on the phone is never left shown as active offline.
     setSnapshot((current) => (current ? { ...current, bypassed: false } : current))
     // Keep the desktop's own removal reason if it arrived just before the socket closed.
     setNotice((current) => current ?? 'Desktop disconnected')
     if (session.mode === 'network' && pairedRef.current) reconnector.start()
-  }, [applyRemote, clearCaptureTimer, markOnline, reconnector, session, setResume])
+  }, [markOnline, reconnector, resetSurvey, session, setResume])
 
   useEffect(() => {
     return session.onMessage((event: ServerEvent) => {
@@ -261,11 +253,9 @@ export function AppStateProvider({
           setCaptureProgress(0)
           return
         case 'survey_ended':
+          resetSurvey()
           setSurveyView('ended')
-          setCaptureRequest(null)
-          setGuidance(null)
           setResume(null)
-          applyRemote({ type: 'leave' })
           return
         case 'remote_view':
           applyRemote({ type: 'view', view: event.payload })
@@ -283,8 +273,16 @@ export function AppStateProvider({
           // A stale `remote_action` just waits for the next `remote_view`.
           if (event.payload.code === 'stale_view') return
           setNotice(event.payload.message)
-          if (event.payload.code === 'survey_not_active') {
-            setSurveyView('idle')
+          if (event.payload.code === 'survey_not_active') resetSurvey()
+          // The desktop cancelled the capture or refused a part of it.
+          else if (
+            event.payload.replyTo
+              ? captureMessages.current.has(event.payload.replyTo)
+              : event.payload.code === 'capture_rejected'
+          ) {
+            stopRecording()
+            setCaptureRequest(null)
+            setSurveyView('position')
           }
           return
         case 'ack':
@@ -294,7 +292,7 @@ export function AppStateProvider({
           return
       }
     })
-  }, [applyRemote, clearPairing, markOnline, session, setResume])
+  }, [applyRemote, clearPairing, markOnline, resetSurvey, session, setResume, stopRecording])
 
   useEffect(() => session.onClose(() => handleDisconnect()), [handleDisconnect, session])
 
@@ -602,11 +600,13 @@ export function AppStateProvider({
     session,
     nextId,
     setSurveyView,
-    captureCancelledRef: captureCancelled,
     setNotice,
     captureBackendRef,
+    captureMessagesRef: captureMessages,
     setCaptureProgress,
     clearCaptureTimer,
+    stopRecording,
+    resetSurvey,
     captureTimerRef: captureTimer,
     captureRequest,
     surveyView,
@@ -614,10 +614,7 @@ export function AppStateProvider({
     autoStartedRef: autoStarted,
     uploadedPointRef: uploadedPoint,
     captureProgress,
-    setGuidance,
     setCaptureResult,
-    setCaptureRequest,
-    applyRemote,
     setTabState,
     guidance,
   })

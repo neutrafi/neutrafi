@@ -10,7 +10,7 @@ import { Platform } from 'react-native'
 
 import { REAL_TRANSPORT_AVAILABLE, websocketUrl } from '../config'
 import { ProtocolClient, type ClientTransport } from './client'
-import { captureReadyMessage, makeMessage } from './messages'
+import { makeMessage } from './messages'
 import { MOCK_DESKTOP_NAME, MOCK_PAIRING_TOKEN, MOCK_SESSION_TOKEN, MockServer } from './mockServer'
 import { PinnedWebSocketTransport } from './pinnedTransport'
 import { phoneName } from './deviceName'
@@ -18,7 +18,6 @@ import { assertLocalHost } from './pairing'
 import type {
   AckMessage,
   Capability,
-  CaptureRequest,
   ClientMessage,
   ErrorMessage,
   Hello,
@@ -57,7 +56,6 @@ export interface RemoteSession {
   send(message: ClientMessage): void
   /** Send the redacted phone log; resolves once the desktop acknowledges it (v1.6). */
   sendPhoneLog(text: string): Promise<void>
-  captureReady(request: CaptureRequest): void
   requestCapture(): void
   nextPoint(): void
   redoPoint(): void
@@ -69,7 +67,6 @@ export interface RemoteSession {
 export class MockSession implements RemoteSession {
   readonly mode = 'mock' as const
   private readonly server = new MockServer()
-  private readySeq = 0
 
   onMessage(handler: (event: ServerEvent) => void): () => void {
     return this.server.onMessage(handler)
@@ -102,11 +99,6 @@ export class MockSession implements RemoteSession {
 
   async sendPhoneLog(): Promise<void> {
     throw new Error('The demo desktop does not keep phone logs.')
-  }
-
-  captureReady(request: CaptureRequest): void {
-    this.readySeq += 1
-    this.server.send(captureReadyMessage(`m-ready-${this.readySeq}`, request))
   }
 
   requestCapture(): void {
@@ -145,7 +137,6 @@ export class NetworkSession implements RemoteSession {
   private pairingToken: string | undefined
   private sessionToken: string | undefined
   private desktopName = ''
-  private readySeq = 0
   private transport: ClientTransport | null = null
   private stream: { surveyId: string; streamNo: number } | null = null
   private streamSeq = 0
@@ -320,11 +311,6 @@ export class NetworkSession implements RemoteSession {
   async sendPhoneLog(text: string): Promise<void> {
     if (!this.client) throw new Error('Connect to your desktop to send the log.')
     await this.client.sendCommand('phone_log', { text }, 10_000)
-  }
-
-  captureReady(request: CaptureRequest): void {
-    this.readySeq += 1
-    this.sendNow(captureReadyMessage(`m-ready-${this.readySeq}`, request))
   }
 
   requestCapture(): void {
@@ -512,10 +498,6 @@ export class SwitchableSession implements RemoteSession {
 
   sendPhoneLog(text: string): Promise<void> {
     return this.current.sendPhoneLog(text)
-  }
-
-  captureReady(request: CaptureRequest): void {
-    this.current.captureReady(request)
   }
 
   requestCapture(): void {

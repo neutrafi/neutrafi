@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { makeMessage } from '../protocol/messages'
+import { captureReadyMessage, makeMessage } from '../protocol/messages'
 import { logError, logEvent } from '../log/eventLog'
 import { ensureMicPermission } from '../protocol/audio'
 import { buildUploadChunks, createCaptureBackend, type CaptureBackend } from '../protocol/capture'
@@ -10,9 +10,14 @@ import { shouldAutoCapture } from './remoteSurvey'
 import { MOCK_SURVEY_ID } from './appStateTypes'
 import type { Dispatch, SetStateAction } from 'react'
 import type { Phase, SurveyView, Tab } from './appStateTypes'
-import type { RemoteSurveyEvent } from './remoteSurvey'
 import type { RemoteSession } from '../protocol/session'
-import type { CaptureRequest, CaptureResult, PositionGuidance, RemoteView } from '../protocol/types'
+import type {
+  CaptureRequest,
+  CaptureResult,
+  ClientMessage,
+  PositionGuidance,
+  RemoteView,
+} from '../protocol/types'
 
 /** Engine and state values the survey capture flow reads or changes. */
 export interface SurveyCaptureDeps {
@@ -21,11 +26,14 @@ export interface SurveyCaptureDeps {
   session: RemoteSession
   nextId: (prefix: string) => string
   setSurveyView: Dispatch<SetStateAction<SurveyView>>
-  captureCancelledRef: { current: boolean }
   setNotice: Dispatch<SetStateAction<string | null>>
+  /** The running recording; another value means the one that finishes was cancelled. */
   captureBackendRef: { current: CaptureBackend | null }
+  captureMessagesRef: { current: Set<string> }
   setCaptureProgress: Dispatch<SetStateAction<number>>
   clearCaptureTimer: () => void
+  stopRecording: () => void
+  resetSurvey: () => void
   captureTimerRef: { current: ReturnType<typeof setInterval> | null }
   captureRequest: CaptureRequest | null
   surveyView: SurveyView
@@ -33,10 +41,7 @@ export interface SurveyCaptureDeps {
   autoStartedRef: { current: CaptureRequest | null }
   uploadedPointRef: { current: string | null }
   captureProgress: number
-  setGuidance: Dispatch<SetStateAction<PositionGuidance | null>>
   setCaptureResult: Dispatch<SetStateAction<CaptureResult | null>>
-  setCaptureRequest: Dispatch<SetStateAction<CaptureRequest | null>>
-  applyRemote: (event: RemoteSurveyEvent) => void
   setTabState: Dispatch<SetStateAction<Tab>>
   guidance: PositionGuidance | null
 }
@@ -49,6 +54,7 @@ const MIC_NEEDED_TO_CAPTURE =
 const DESKTOP_WAIT_MS = 30_000
 const DESKTOP_WAIT_TIMEOUT =
   'The desktop did not start the survey in 30 seconds. Join again when it is ready.'
+const CAPTURE_CANCELLED = 'You cancelled this measurement. Join the survey again to continue.'
 const CAPTURE_STOPPED_IN_BACKGROUND =
   'The capture stopped because Neutrafi Remote went to the background. Join the survey again to continue.'
 
@@ -59,11 +65,13 @@ export function useSurveyCapture({
   session,
   nextId,
   setSurveyView,
-  captureCancelledRef,
   setNotice,
   captureBackendRef,
+  captureMessagesRef,
   setCaptureProgress,
   clearCaptureTimer,
+  stopRecording,
+  resetSurvey,
   captureTimerRef,
   captureRequest,
   surveyView,
@@ -71,10 +79,7 @@ export function useSurveyCapture({
   autoStartedRef,
   uploadedPointRef,
   captureProgress,
-  setGuidance,
   setCaptureResult,
-  setCaptureRequest,
-  applyRemote,
   setTabState,
   guidance,
 }: SurveyCaptureDeps) {
@@ -87,6 +92,8 @@ export function useSurveyCapture({
     const sendJoin = () => {
       if (phase !== 'ready' || !onlineRef.current) return
       void logEvent('info', 'survey.join.finished')
+      // A late message of the survey this phone left must not hide the new one.
+      resetSurvey()
       session.send(
         makeMessage(
           nextId('m'),
@@ -112,47 +119,48 @@ export function useSurveyCapture({
       setMicBlocked(true)
       setNotice(MIC_NEEDED_TO_JOIN)
     })
-  }, [nextId, phase, session, onlineRef, setNotice, setSurveyView])
+  }, [nextId, phase, session, onlineRef, resetSurvey, setNotice, setSurveyView])
 
   const uploadNetworkCapture = useCallback(
     async (request: CaptureRequest) => {
-      captureCancelledRef.current = false
-      if (!(await ensureMicPermission())) {
+      // In place before the permission prompt, so a cancel during it counts.
+      const backend = createCaptureBackend()
+      captureBackendRef.current = backend
+      const running = () => captureBackendRef.current === backend && onlineRef.current
+      const granted = await ensureMicPermission()
+      if (!running()) return
+      if (!granted) {
+        stopRecording()
         setMicBlocked(true)
         setNotice(MIC_NEEDED_TO_CAPTURE)
         setSurveyView('position')
         return
       }
       setMicBlocked(false)
-      if (captureCancelledRef.current || !onlineRef.current) return
-      const backend = createCaptureBackend()
-      captureBackendRef.current = backend
-      setCaptureProgress(0)
       setSurveyView('capturing')
-      clearCaptureTimer()
       const started = Date.now()
       void logEvent('info', 'survey.capture.started', `point=${request.pointId}`)
       captureTimerRef.current = setInterval(() => {
         const elapsed = Date.now() - started
         setCaptureProgress(Math.min(99, (elapsed / request.durationMs) * 100))
       }, 100)
+      const send = (message: ClientMessage) => {
+        captureMessagesRef.current.add(message.id)
+        session.send(message)
+      }
       try {
         // Start the microphone first, then tell the desktop it may play. The
         // request duration already includes a margin for this round trip.
         const recording = backend.record(request.durationMs)
-        session.captureReady(request)
-        if (captureCancelledRef.current) {
-          backend.cancel()
-        }
+        send(captureReadyMessage(nextId('m'), request))
         const samples = await recording
+        if (!running()) return
         clearCaptureTimer()
-        captureBackendRef.current = null
-        if (captureCancelledRef.current) return
         if (samples.length === 0) throw new Error('The microphone returned no audio.')
         const chunks = buildUploadChunks(samples, request.maxChunkBytes)
         for (const chunk of chunks) {
-          if (captureCancelledRef.current || !onlineRef.current) return
-          session.send(
+          if (!running()) return
+          send(
             makeMessage(nextId('m'), 'capture_upload', {
               surveyId: request.surveyId,
               pointId: request.pointId,
@@ -165,38 +173,39 @@ export function useSurveyCapture({
             }),
           )
         }
+        captureBackendRef.current = null
         setCaptureProgress(100)
         void logEvent('info', 'survey.capture.finished', `point=${request.pointId}`)
       } catch (error) {
-        if (!captureCancelledRef.current) void logError('survey.capture.failed', error)
-        clearCaptureTimer()
-        captureBackendRef.current = null
-        if (captureCancelledRef.current) return
-        setSurveyView('position')
-        setCaptureProgress(0)
+        if (!running()) return
+        void logError('survey.capture.failed', error)
+        // The desktop's sweep is lost, so it must not wait for this recording.
+        session.endSurvey('desktop_ended')
+        resetSurvey()
         setNotice(error instanceof Error ? error.message : 'The capture could not be recorded.')
       }
     },
     [
       captureBackendRef,
-      captureCancelledRef,
+      captureMessagesRef,
       captureTimerRef,
       clearCaptureTimer,
       nextId,
       onlineRef,
+      resetSurvey,
       session,
       setCaptureProgress,
       setNotice,
       setSurveyView,
+      stopRecording,
     ],
   )
 
   const startCapture = useCallback(
     (request: CaptureRequest) => {
-      setCaptureProgress(0)
-      clearCaptureTimer()
+      stopRecording()
       if (session.mode === 'mock') {
-        session.captureReady(request)
+        session.send(captureReadyMessage(nextId('m'), request))
         setSurveyView('capturing')
         captureTimerRef.current = setInterval(
           () => {
@@ -210,10 +219,11 @@ export function useSurveyCapture({
     },
     [
       captureTimerRef,
-      clearCaptureTimer,
+      nextId,
       session,
       setCaptureProgress,
       setSurveyView,
+      stopRecording,
       uploadNetworkCapture,
     ],
   )
@@ -269,39 +279,22 @@ export function useSurveyCapture({
   }, [captureProgress, session.mode, surveyView, clearCaptureTimer, uploadMockCapture])
 
   const cancelCapture = useCallback(() => {
-    clearCaptureTimer()
-    captureCancelledRef.current = true
-    captureBackendRef.current?.cancel()
-    captureBackendRef.current = null
-    setCaptureProgress(0)
-    setSurveyView('position')
-    if (session.mode === 'mock') session.requestCapture()
-  }, [
-    clearCaptureTimer,
-    session,
-    captureBackendRef,
-    captureCancelledRef,
-    setCaptureProgress,
-    setSurveyView,
-  ])
+    if (session.mode === 'mock') {
+      stopRecording()
+      setSurveyView('position')
+      session.requestCapture()
+      return
+    }
+    // The desktop is playing this sweep and waits for it, so it must know.
+    session.endSurvey('desktop_ended')
+    resetSurvey()
+    setNotice(CAPTURE_CANCELLED)
+  }, [resetSurvey, session, setNotice, setSurveyView, stopRecording])
 
   const dismissSurvey = useCallback(() => {
-    clearCaptureTimer()
-    setSurveyView('idle')
-    setGuidance(null)
-    setCaptureResult(null)
-    setCaptureRequest(null)
-    applyRemote({ type: 'leave' })
+    resetSurvey()
     setTabState('home')
-  }, [
-    applyRemote,
-    clearCaptureTimer,
-    setCaptureRequest,
-    setCaptureResult,
-    setGuidance,
-    setSurveyView,
-    setTabState,
-  ])
+  }, [resetSurvey, setTabState])
 
   const nextPoint = useCallback(() => {
     setCaptureResult(null)
@@ -316,26 +309,9 @@ export function useSurveyCapture({
   }, [session, setCaptureProgress, setCaptureResult])
 
   const leaveSurvey = useCallback(() => {
-    clearCaptureTimer()
     session.endSurvey('desktop_ended')
-    setSurveyView('idle')
-    setGuidance(null)
-    setCaptureRequest(null)
-    setCaptureResult(null)
-    setCaptureProgress(0)
-    applyRemote({ type: 'leave' })
-    setTabState('home')
-  }, [
-    applyRemote,
-    clearCaptureTimer,
-    session,
-    setCaptureProgress,
-    setCaptureRequest,
-    setCaptureResult,
-    setGuidance,
-    setSurveyView,
-    setTabState,
-  ])
+    dismissSurvey()
+  }, [dismissSurvey, session])
 
   // Waiting for the desktop's guidance is not endless: after 30 s the phone
   // leaves the survey on the desktop and returns to the join screen with a reason.
@@ -343,14 +319,12 @@ export function useSurveyCapture({
   useEffect(() => {
     if (!waitingForDesktop) return
     const timer = setTimeout(() => {
-      clearCaptureTimer()
       session.endSurvey('desktop_ended')
-      setSurveyView('idle')
-      setCaptureRequest(null)
+      resetSurvey()
       setNotice(DESKTOP_WAIT_TIMEOUT)
     }, DESKTOP_WAIT_MS)
     return () => clearTimeout(timer)
-  }, [waitingForDesktop, clearCaptureTimer, session, setCaptureRequest, setNotice, setSurveyView])
+  }, [waitingForDesktop, resetSurvey, session, setNotice])
 
   // The screen stays awake while a sweep is recorded (D22); leaving the app turns it off.
   useEffect(() => {
@@ -363,13 +337,10 @@ export function useSurveyCapture({
   useEffect(() => {
     if (surveyView !== 'capturing') return
     return onAppBackground(() => {
-      captureCancelledRef.current = true
-      captureBackendRef.current?.cancel()
-      captureBackendRef.current = null
       leaveSurvey()
       setNotice(CAPTURE_STOPPED_IN_BACKGROUND)
     })
-  }, [surveyView, captureBackendRef, captureCancelledRef, leaveSurvey, setNotice])
+  }, [surveyView, leaveSurvey, setNotice])
 
   return {
     joinSurvey,
