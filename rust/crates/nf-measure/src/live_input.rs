@@ -1,7 +1,7 @@
 //! A wired mic streamed continuously for live locating.
 //!
-//! The measurement engine records until it is stopped, so a short silent
-//! timeline starts it and a worker thread drains the capture ring every
+//! A short silent timeline starts the measurement engine, which then records
+//! until it is stopped. A worker thread drains the capture ring every
 //! [`DRAIN_INTERVAL`]. Nothing here runs on the audio thread.
 
 use super::{
@@ -95,6 +95,7 @@ pub fn start_live_input(
         sample_rate,
         record_channels: 1,
         total_frames: SILENT_FRAMES,
+        until_stopped: true,
         pre_roll_frames: 0,
         sweep_frames: 0,
         gap_frames: 0,

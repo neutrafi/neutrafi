@@ -56,6 +56,7 @@ struct Job {
     mask: Vec<u8>,
     rate: u32,
     total: usize,
+    record_limit: usize,
     timeline: Vec<f32>,
     sink: Arc<CaptureSink>,
 }
@@ -81,7 +82,7 @@ struct CaptureState {
     sink: Arc<CaptureSink>,
     /// The sweep stream, triggered once per captured block.
     playback: StreamRc,
-    total: usize,
+    record_limit: usize,
     stride: usize,
     mic: usize,
     loopback: Option<usize>,
@@ -117,6 +118,7 @@ impl MeasurementBackend for PipeWireCapture {
             mask,
             rate: plan.sample_rate,
             total: plan.total_frames,
+            record_limit: plan.record_limit(),
             timeline: plan.playback.clone(),
             sink: sink.clone(),
         };
@@ -225,7 +227,7 @@ fn build(core: &CoreRc, status: &Arc<Status>, job: Job) -> Result<Keep, MeasureE
     let capture_state = CaptureState {
         sink: job.sink,
         playback: playback.clone(),
-        total: job.total,
+        record_limit: job.record_limit,
         stride: job.input_channels as usize,
         mic: job.mic,
         loopback: job.loopback,
@@ -256,8 +258,8 @@ fn build(core: &CoreRc, status: &Arc<Status>, job: Job) -> Result<Keep, MeasureE
 }
 
 /// Capture callback: triggers the sweep for this cycle, then copies the
-/// selected channels of the device frame into the sink, up to the planned
-/// length. A block whose trigger fails is dropped, so the recording starts
+/// selected channels of the device frame into the sink, up to the record
+/// limit. A block whose trigger fails is dropped, so the recording starts
 /// exactly when the sweep does. Realtime path.
 fn capture_process(stream: &Stream, state: &mut CaptureState) {
     let _guard = CallbackGuard::enter();
@@ -280,7 +282,7 @@ fn capture_process(stream: &Stream, state: &mut CaptureState) {
     };
     let frame_bytes = state.stride * SAMPLE_BYTES;
     let frames = bytes.len() / frame_bytes;
-    let room = state.total.saturating_sub(state.sink.frames());
+    let room = state.record_limit.saturating_sub(state.sink.frames());
     let take = frames.min(room);
     let record = state.sink.channels();
     let mut done = 0;

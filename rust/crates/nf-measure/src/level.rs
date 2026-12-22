@@ -153,6 +153,7 @@ pub(super) fn run_level_check(
         sample_rate: config.sample_rate,
         record_channels: 1,
         total_frames,
+        until_stopped: false,
         pre_roll_frames: pre_roll,
         sweep_frames: burst_frames,
         gap_frames: 0,

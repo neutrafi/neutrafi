@@ -29,7 +29,7 @@ pub(super) struct CaptureJob {
     pub(super) sample_rate: u32,
     pub(super) input_channel: u32,
     pub(super) loopback_channel: Option<u32>,
-    pub(super) total_frames: usize,
+    pub(super) record_limit: usize,
     pub(super) sink: Arc<CaptureSink>,
 }
 
@@ -102,7 +102,7 @@ fn prepare(job: &CaptureJob) -> Result<Setup, MeasureError> {
     })
 }
 
-/// Reads buffers until `total_frames` are recorded or the stop flag is set.
+/// Reads buffers until `record_limit` frames are recorded or the stop flag is set.
 /// `render_start` is the QPC time (100 ns units) of the render's frame 0. Each
 /// buffer is copied into `scratch` (no allocation) and pushed to the sink. The
 /// first packet fixes the shift: zeros go in front when capture began after the
@@ -120,7 +120,7 @@ fn record(
     let width = selected.len();
     let channels = stream.channels;
     let scratch_frames = stream.buffer_frames as usize;
-    let total = job.total_frames;
+    let total = job.record_limit;
     let mut recorded = 0_usize;
     let (mut pad, mut skip, mut aligned) = (0_usize, 0_usize, false);
     while recorded < total && !shared.stopped() {

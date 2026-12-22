@@ -130,6 +130,8 @@ pub struct CapturePlan {
     pub sample_rate: u32,
     pub record_channels: usize,
     pub total_frames: usize,
+    /// Record until the backend is stopped, past the end of the timeline.
+    pub until_stopped: bool,
     pub pre_roll_frames: usize,
     pub sweep_frames: usize,
     pub gap_frames: usize,
@@ -189,12 +191,22 @@ impl CapturePlan {
                 1
             },
             total_frames,
+            until_stopped: false,
             pre_roll_frames,
             sweep_frames,
             gap_frames,
             sweep_starts,
             playback,
         })
+    }
+
+    /// Most frames the backend records.
+    pub fn record_limit(&self) -> usize {
+        if self.until_stopped {
+            usize::MAX
+        } else {
+            self.total_frames
+        }
     }
 }
 

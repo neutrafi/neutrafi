@@ -53,7 +53,7 @@ impl MeasurementBackend for WasapiMeasurementBackend {
             sample_rate: plan.sample_rate,
             input_channel: plan.input_channel,
             loopback_channel: plan.loopback_channel,
-            total_frames: plan.total_frames,
+            record_limit: plan.record_limit(),
             sink: Arc::clone(&sink),
         };
         let render_job = RenderJob {
