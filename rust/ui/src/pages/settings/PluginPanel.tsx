@@ -79,7 +79,7 @@ export function PluginPanel() {
 
       <SettingsCard title="Installed formats">
         {isHostSimulated() && (
-          <p className="nf-meta mb-2" data-testid="plugin-simulated">
+          <p className="nf-mock-only nf-meta mb-2" data-testid="plugin-simulated">
             Browser preview: the install scan is simulated.
           </p>
         )}

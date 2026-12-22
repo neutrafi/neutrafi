@@ -99,7 +99,7 @@ export function PermissionsPanel() {
       intro="What Neutrafi may use on this computer. Change them in your system settings at any time."
     >
       {isHostSimulated() && (
-        <p className="nf-meta" data-testid="permissions-simulated">
+        <p className="nf-mock-only nf-meta" data-testid="permissions-simulated">
           Browser preview: these statuses are simulated.
         </p>
       )}

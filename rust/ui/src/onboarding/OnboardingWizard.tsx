@@ -306,7 +306,7 @@ function PermissionsStep() {
           : 'The microphone is only used when you measure your room. System audio access lets Neutrafi correct what other apps play. Neither is recorded or uploaded.'}
       </p>
       {isHostSimulated() && (
-        <p className="nf-meta">Browser preview: these statuses are simulated.</p>
+        <p className="nf-mock-only nf-meta">Browser preview: these statuses are simulated.</p>
       )}
       {error && (
         <p role="alert" className="nf-notice px-3 py-2 text-[12px]" data-tone="danger">

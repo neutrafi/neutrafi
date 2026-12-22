@@ -11,7 +11,7 @@ test('home-bypass', async ({ page }) => {
   await page.clock.install()
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible()
-  await page.clock.pauseAt(new Date(Date.now() + 1_000))
+  await page.clock.pauseAt(new Date(Date.now() + 6_000))
   await page.getByTestId('audio-start').click()
   await expect(page.getByTestId('audio-start')).toHaveCount(0)
 

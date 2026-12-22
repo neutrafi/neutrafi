@@ -3,7 +3,7 @@ import { access, mkdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { type Locator, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 
 const execFileAsync = promisify(execFile)
 
@@ -36,7 +36,9 @@ export async function installCursor(page: Page): Promise<void> {
       if (document.getElementById(STYLE_ID)) return
       const style = document.createElement('style')
       style.id = STYLE_ID
+      // Notes about the browser preview are not part of the app.
       style.textContent = `
+      .nf-mock-only { display: none !important; }
       #${CURSOR_ID} {
         position: fixed;
         left: 0;
@@ -239,6 +241,10 @@ function escapeConcatPath(file: string): string {
 }
 
 export async function record(page: Page, name: string, body: () => Promise<void>): Promise<void> {
+  // The start message of the browser preview goes away by itself.
+  await expect(page.getByTestId('toast').filter({ hasText: 'Preview mode' })).toHaveCount(0, {
+    timeout: 8_000,
+  })
   await page.evaluate(() => {
     const cameraWindow = window as Window & { __nfCam?: CameraState }
     document.body.style.transition = 'none'

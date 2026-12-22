@@ -419,7 +419,7 @@ export function LevelStep({ state, engine }: StepProps) {
       </div>
 
       {!isTauri && (
-        <Panel title="Browser preview" className="mt-4">
+        <Panel title="Browser preview" className="nf-mock-only mt-4">
           <p className="text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
             Pick the level state the mock burst should report. The desktop app reads the real input
             instead.

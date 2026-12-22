@@ -91,7 +91,7 @@ export function browserAnalysis(
         : kind === 'simulated'
           ? ['Browser mock of the synthetic shoebox simulation.']
           : kind === 'measured'
-            ? ['Browser mock of the live capture average; the desktop app analyses the real IRs.']
+            ? []
             : ['Browser mock analysis; the desktop app uses nf-room for real files.'],
   }
   browserAnalyses.set(analysis.analysisId, analysis)
