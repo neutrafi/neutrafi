@@ -39,6 +39,7 @@ test('graphic band, preamp auto and reset round-trip through the backend', async
   await page.keyboard.press('End')
   for (let index = 0; index < 6; index += 1) await page.keyboard.press('PageDown')
   await expect(page.getByTestId('graphic-value-5')).toHaveText('6.0')
+  await expect(page.getByText('Suggested −6.0 dB')).toBeVisible()
   await page.getByRole('button', { name: 'Auto' }).click()
   await expect(page.getByLabel('Preamp dB')).toHaveValue('-6.0')
   await page.getByRole('button', { name: 'Reset', exact: true }).click()

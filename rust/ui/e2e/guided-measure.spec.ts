@@ -65,7 +65,7 @@ test('guides a live measurement from permission to a measured verification', asy
   await expect(page.getByTestId('verification-measured')).toBeVisible()
   await expect(page.getByTestId('verification-channels')).toBeVisible()
   await expect(page.getByTestId('verification-measured')).toContainText(
-    'Measured at the seat with the new filter on.',
+    'Both were measured at the seat just now.',
   )
   await expect(page.getByTestId('verification-outcome')).toContainText(/Verified|Marginal/)
   await continueTo(page, 'All set')

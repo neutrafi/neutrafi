@@ -13,19 +13,19 @@ test('walks the speakers step as a manual check without live locating', async ({
   await continueTo(page, 'Find your speakers')
 
   // Without live locating the check is driven by the person.
-  await expect(page.getByText('Did that come from the left or right speaker?')).toBeVisible()
+  await expect(page.getByText('Locating is not running, so no clicks play')).toBeVisible()
 
   // Reference points and distances stay available under the disclosure.
   await page.getByText('Enter speaker distances').click()
   await expect(page.getByRole('group', { name: 'Reference speakers' })).toBeVisible()
   await expect(page.getByLabel('Distance L')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Left', exact: true })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Left found' })).toBeDisabled()
   await page.getByLabel('Distance L').fill('2.10')
   await page.getByLabel('Distance R').fill('2.05')
   await page.getByLabel('Mic height').fill('1.20')
-  await page.getByRole('button', { name: 'Left', exact: true }).click()
+  await page.getByRole('button', { name: 'Left found' }).click()
   await expect(page.getByText('1 of 2 found')).toBeVisible()
-  await page.getByRole('button', { name: 'Right', exact: true }).click()
+  await page.getByRole('button', { name: 'Right found' }).click()
   await expect(page.getByText('2 of 2 found')).toBeVisible()
 
   await continueTo(page, 'Set your levels')
