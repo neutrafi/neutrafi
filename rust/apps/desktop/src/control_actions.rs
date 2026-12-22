@@ -88,6 +88,11 @@ impl Action {
         }
     }
 
+    /// Whether the action reads or changes a device on its way.
+    fn needs_devices(&self) -> bool {
+        !matches!(self, Self::WindowShow | Self::AppQuit)
+    }
+
     /// Validate parameters at the control-socket boundary.
     pub fn validate(&self) -> Result<(), String> {
         let check_target = |label: &str, value: &str| -> Result<(), String> {
@@ -194,13 +199,63 @@ pub struct CorrectionStatus {
     pub bypassed: bool,
 }
 
+/// The part of the status that comes from the sound system, which can be
+/// unable to answer while the rest is known.
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutputsStatus {
+    pub output: Option<NamedRef>,
+    pub volume: Option<VolumeStatus>,
+    pub mute: Option<bool>,
+    /// Why the three above are missing, in plain words.
+    pub outputs_error: Option<String>,
+}
+
+impl OutputsStatus {
+    fn new(output: Option<(String, String)>, change: volume_control::VolumeChange) -> Self {
+        let level = change.level.clamp(0.0, 1.0);
+        Self {
+            output: output.map(|(id, name)| NamedRef { id, name }),
+            volume: Some(VolumeStatus {
+                level,
+                percent: (level * 100.0).round() as u32,
+                path: change.path,
+            }),
+            mute: Some(change.muted),
+            outputs_error: None,
+        }
+    }
+
+    fn unknown(reason: impl Into<String>) -> Self {
+        Self {
+            outputs_error: Some(reason.into()),
+            ..Self::default()
+        }
+    }
+}
+
+async fn outputs_status(app: &AppHandle) -> OutputsStatus {
+    if let Err(waiting) = crate::audio_start::devices_ready() {
+        return OutputsStatus::unknown(waiting.message);
+    }
+    match device_commands::outputs_state_for(app.clone(), app_store(app)).await {
+        Ok(outputs) => OutputsStatus::new(
+            outputs.active_output(),
+            volume_control::current_in(&app.state::<AppState>()),
+        ),
+        Err(error) => {
+            tracing::warn!("Could not read the outputs: {}", error.message);
+            OutputsStatus::unknown("The outputs cannot be read now. Try again in a moment.")
+        }
+    }
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StatusReport {
     pub version: String,
-    pub output: Option<NamedRef>,
-    pub volume: VolumeStatus,
-    pub mute: bool,
+    #[serde(flatten)]
+    pub outputs: OutputsStatus,
     pub correction: CorrectionStatus,
     pub active_profile: Option<NamedRef>,
     pub engine: crate::AudioStatus,
@@ -304,17 +359,7 @@ fn app_change_result(
 async fn status_report(app: &AppHandle) -> Result<StatusReport, CommandError> {
     let state = app.state::<AppState>();
     let store = app_store(app);
-    let outputs = device_commands::outputs_state_for(app.clone(), store.clone()).await?;
-    let output = outputs
-        .active_output()
-        .map(|(id, name)| NamedRef { id, name });
-
-    let change = volume_control::current_in(&state);
-    let volume = VolumeStatus {
-        level: change.level.clamp(0.0, 1.0),
-        percent: (change.level.clamp(0.0, 1.0) * 100.0).round() as u32,
-        path: change.path,
-    };
+    let outputs = outputs_status(app).await;
     let snapshot = {
         let control = state
             .correction
@@ -335,9 +380,7 @@ async fn status_report(app: &AppHandle) -> Result<StatusReport, CommandError> {
     let engine = crate::audio_status_for(&state)?;
     Ok(StatusReport {
         version: env!("CARGO_PKG_VERSION").to_string(),
-        output,
-        volume,
-        mute: change.muted,
+        outputs,
         correction: CorrectionStatus {
             enabled: snapshot.settings.enabled,
             bypassed: snapshot.bypassed,
@@ -349,6 +392,9 @@ async fn status_report(app: &AppHandle) -> Result<StatusReport, CommandError> {
 
 /// Run one read-only query against the running desktop.
 pub async fn execute_query(app: &AppHandle, query: Query) -> Result<Value, CommandError> {
+    if matches!(query, Query::OutputList | Query::AppList) {
+        crate::audio_start::devices_ready()?;
+    }
     match query {
         Query::Status => to_value(&status_report(app).await?),
         Query::OutputList => {
@@ -439,6 +485,9 @@ pub async fn execute_action(app: &AppHandle, action: Action) -> Result<Value, Co
     action
         .validate()
         .map_err(|message| CommandError::new("invalid_params", message))?;
+    if action.needs_devices() {
+        crate::audio_start::devices_ready()?;
+    }
     match action {
         Action::OutputSet { target } => output_action(app, OutputAction::Set(target)).await,
         Action::OutputNext => output_action(app, OutputAction::Next).await,

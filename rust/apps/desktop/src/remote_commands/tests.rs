@@ -452,3 +452,40 @@ pub(super) fn survey_join_reports_not_active_without_an_active_survey() {
     assert_eq!(error.code, nf_remote_proto::ErrorCode::SurveyNotActive);
     let _ = fs::remove_dir_all(root);
 }
+
+#[test]
+fn a_phone_gets_an_answer_while_macos_waits_for_the_user() {
+    let (root, store) = temp_store();
+    let devices = usb_output();
+    let (mut backend, control, _, volume) = backend_with_devices(&root, store, devices.clone());
+    let waiting = || {
+        Err(crate::CommandError::new(
+            "audio.permission",
+            crate::audio_start::WAITING,
+        ))
+    };
+    backend.devices_ready = waiting;
+    let unknown = backend.state();
+    assert!(unknown.output.is_none(), "no device answered yet");
+
+    backend.devices_ready = || Ok(());
+    assert_eq!(backend.state().volume, 50.0);
+    backend.devices_ready = waiting;
+    devices.set_volume("dac", 0.9).unwrap();
+    let last_known = backend.state();
+    assert_eq!(last_known.volume, 50.0, "no device was read");
+    assert_eq!(
+        last_known.output.expect("last known output").device_id,
+        "dac"
+    );
+    assert!(last_known.correction_enabled);
+    control.lock().unwrap().set_bypass(true);
+    assert!(backend.state().bypassed, "our own state is always current");
+
+    let refused = backend.set_volume(10.0).expect_err("refused at once");
+    assert_eq!(refused.message, crate::audio_start::WAITING);
+    assert!(backend.set_mute(true).is_err());
+    assert_eq!(devices.get_volume("dac").unwrap().unwrap().level, 0.9);
+    assert!(volume.lock().unwrap().is_empty());
+    let _ = fs::remove_dir_all(root);
+}

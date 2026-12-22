@@ -5,6 +5,8 @@ use super::{
     RemoteActionNotice, RemoteBackend, RemoteProfileSummary, RemoteState, StoreError, SurveyHub,
     SurveyRole, SurveySession, Value, VolumeChange, MANAGER, MAX_STATE_OUTPUTS,
 };
+use crate::CommandError;
+use std::sync::PoisonError;
 
 /// Sink used to forward a live Correction snapshot to the desktop UI.
 pub(super) type CorrectionEventSink = Arc<dyn Fn(&CorrectionSnapshot) + Send + Sync>;
@@ -18,6 +20,14 @@ pub(super) type ProfileEventSink = Arc<dyn Fn() + Send + Sync>;
 /// Sink notified when Remote's pairing, device, connection or survey status
 /// changes, so the desktop UI can re-read it once.
 pub(super) type StatusEventSink = Arc<dyn Fn() + Send + Sync>;
+
+/// What the devices said when they last answered.
+#[derive(Clone)]
+pub(super) struct Heard {
+    volume: VolumeChange,
+    output: Option<OutputInfo>,
+    outputs: Vec<OutputInfo>,
+}
 
 /// Backend implementation over the profile store and the live desktop
 /// controls.
@@ -37,6 +47,10 @@ pub(super) struct DesktopRemoteBackend {
     pub(super) correction: Arc<Mutex<CorrectionControl>>,
     pub(super) events: Option<CorrectionEventSink>,
     pub(super) devices: &'static dyn DeviceBackend,
+    /// Whether the devices can answer now. A phone must not wait until someone
+    /// at the desktop answers macOS.
+    pub(super) devices_ready: fn() -> Result<(), CommandError>,
+    pub(super) heard: Arc<Mutex<Option<Heard>>>,
     pub(super) volume_events: Option<VolumeEventSink>,
     pub(super) profile_events: Option<ProfileEventSink>,
     pub(super) status_events: Option<StatusEventSink>,
@@ -59,6 +73,8 @@ impl DesktopRemoteBackend {
             correction,
             events,
             devices,
+            devices_ready: crate::audio_start::devices_ready,
+            heard: Arc::default(),
             volume_events,
             profile_events: None,
             status_events: None,
@@ -78,6 +94,25 @@ impl DesktopRemoteBackend {
     /// Whether the software level and mute reach the output.
     fn processing(&self) -> bool {
         self.app.as_ref().is_some_and(volume_control::volume_active)
+    }
+
+    fn wait_for_devices(&self) -> Result<(), BackendError> {
+        (self.devices_ready)().map_err(|error| BackendError::not_available(error.message))
+    }
+
+    /// The volume and outputs, or the last known ones while the devices cannot
+    /// answer. None when they never did.
+    fn heard(&self) -> Option<Heard> {
+        let now = (self.devices_ready)().is_ok().then(|| Heard {
+            volume: volume_control::current(self.devices, &self.correction, self.processing()),
+            output: self.output(),
+            outputs: self.outputs(),
+        });
+        let mut heard = self.heard.lock().unwrap_or_else(PoisonError::into_inner);
+        if now.is_some() {
+            *heard = now;
+        }
+        heard.clone()
     }
 
     pub(super) fn volume_changed(
@@ -177,10 +212,10 @@ impl RemoteBackend for DesktopRemoteBackend {
             profiles: Vec::new(),
             active_id: None,
         });
-        let volume = volume_control::current(self.devices, &self.correction, self.processing());
+        let heard = self.heard();
         // The live Correction stage is the source of truth, so the phone sees
         // the same switch and A/B state as the desktop UI.
-        let (correction_enabled, bypassed, headroom_db) = self
+        let (correction_enabled, bypassed, headroom_db, software_volume) = self
             .correction
             .lock()
             .ok()
@@ -190,9 +225,19 @@ impl RemoteBackend for DesktopRemoteBackend {
                     snapshot.settings.enabled,
                     snapshot.bypassed,
                     f64::from(snapshot.headroom_db),
+                    control.software_volume(),
                 )
             })
-            .unwrap_or((false, false, 0.0));
+            .unwrap_or((false, false, 0.0, 1.0));
+        let (level, mute, output, outputs) = match heard {
+            Some(heard) => (
+                heard.volume.level,
+                heard.volume.muted,
+                heard.output,
+                heard.outputs,
+            ),
+            None => (software_volume, false, None, Vec::new()),
+        };
         let (effect_state, effect_message) = self
             .app
             .as_ref()
@@ -208,8 +253,8 @@ impl RemoteBackend for DesktopRemoteBackend {
         RemoteState {
             seq: 0,
             // 0–100 on the wire, rounded to 0.01 so a phone value echoes back.
-            volume: (f64::from(volume.level) * 10_000.0).round() / 100.0,
-            mute: volume.muted,
+            volume: (f64::from(level) * 10_000.0).round() / 100.0,
+            mute,
             correction_enabled,
             bypassed,
             active_profile_id: list.active_id.clone(),
@@ -223,8 +268,8 @@ impl RemoteBackend for DesktopRemoteBackend {
                     correction_enabled: profile.kind != "flat",
                 })
                 .collect(),
-            output: self.output(),
-            outputs: Some(self.outputs()),
+            output,
+            outputs: Some(outputs),
             headroom_db,
             survey: None,
             updated_at: None,
@@ -234,6 +279,7 @@ impl RemoteBackend for DesktopRemoteBackend {
     }
 
     fn set_volume(&self, volume: f64) -> Result<(), BackendError> {
+        self.wait_for_devices()?;
         let level = (volume / 100.0).clamp(0.0, 1.0) as f32;
         self.volume_changed(volume_control::set_level(
             self.devices,
@@ -244,6 +290,7 @@ impl RemoteBackend for DesktopRemoteBackend {
     }
 
     fn set_mute(&self, mute: bool) -> Result<(), BackendError> {
+        self.wait_for_devices()?;
         self.volume_changed(volume_control::set_muted(
             self.devices,
             &self.correction,
@@ -307,6 +354,7 @@ impl RemoteBackend for DesktopRemoteBackend {
         let app = self.app.as_ref().ok_or_else(|| {
             BackendError::not_available("This desktop cannot switch outputs in this session.")
         })?;
+        self.wait_for_devices()?;
         // Same path as picking an output in the Outputs page: the profile
         // bound to the device, saved last choice and fallback rules apply.
         crate::device_commands::select_output_blocking(

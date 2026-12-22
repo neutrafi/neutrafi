@@ -51,11 +51,19 @@ pub(super) fn volume_line(value: &Value) -> String {
 
 pub(super) fn plain_status(value: &Value) -> Result<Vec<String>, String> {
     let version = value_str(value, "version").unwrap_or("unknown");
-    let volume = value.get("volume").map(volume_line).unwrap_or_default();
-    let mute = if value.get("mute").and_then(Value::as_bool).unwrap_or(false) {
-        "on"
-    } else {
-        "off"
+    let unread = value_str(value, "outputsError");
+    let output = match unread {
+        Some(reason) => format!("Output: unknown - {reason}"),
+        None => named_line("Output", value.get("output"), "none"),
+    };
+    let volume = match unread {
+        Some(_) => "Volume: unknown".to_string(),
+        None => value.get("volume").map(volume_line).unwrap_or_default(),
+    };
+    let mute = match value.get("mute").and_then(Value::as_bool) {
+        _ if unread.is_some() => "unknown",
+        Some(true) => "on",
+        _ => "off",
     };
     let engine_object = value.get("engine").and_then(Value::as_object);
     let engine_running = engine_object
@@ -74,6 +82,9 @@ pub(super) fn plain_status(value: &Value) -> Result<Vec<String>, String> {
                 .and_then(Value::as_u64)
                 .unwrap_or(0);
             let message = engine.get("message").and_then(Value::as_str).unwrap_or("");
+            if engine.get("starting").and_then(Value::as_bool) == Some(true) {
+                return format!("starting - {message}");
+            }
             let latency_ms = engine
                 .get("latencyMs")
                 .and_then(Value::as_f64)
@@ -91,7 +102,7 @@ pub(super) fn plain_status(value: &Value) -> Result<Vec<String>, String> {
         .unwrap_or_else(|| "unknown".to_string());
     Ok(vec![
         format!("Neutrafi {version}"),
-        named_line("Output", value.get("output"), "none"),
+        output,
         volume,
         format!("Mute: {mute}"),
         correction_line(correction, engine_running),

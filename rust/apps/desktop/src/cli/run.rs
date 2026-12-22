@@ -54,10 +54,8 @@ impl From<ClientError> for CliError {
             {
                 Self::new(
                     "timeout",
-                    format!(
-                        "Neutrafi did not answer in time ({error}). If the computer shows a \
-                         permission or confirmation dialog, answer it and try again."
-                    ),
+                    "Neutrafi did not answer in time. If the computer shows a permission or \
+                     confirmation dialog, answer it and try again.",
                 )
             }
             other => Self::new("control_error", other.to_string()),
@@ -405,15 +403,22 @@ pub(super) fn emit_action(
 }
 
 pub(crate) fn volume_get(json: bool) -> i32 {
-    let result = send_request(Request::Query(Query::Status), true).map(|value| {
-        let mut volume = value.get("volume").cloned().unwrap_or(Value::Null);
-        if let Some(object) = volume.as_object_mut() {
-            object.insert(
-                "muted".to_string(),
-                value.get("mute").cloned().unwrap_or(Value::Bool(false)),
-            );
-        }
-        volume
-    });
+    let result =
+        send_request(Request::Query(Query::Status), true).and_then(|value| volume_of(&value));
     emit(result, json, |volume| Ok(vec![volume_line(volume)]))
+}
+
+/// The volume and mute of a status report, or why they are not known.
+pub(super) fn volume_of(status: &Value) -> Result<Value, CliError> {
+    if let Some(reason) = status.get("outputsError").and_then(Value::as_str) {
+        return Err(CliError::new("outputs.unavailable", reason));
+    }
+    let mut volume = status.get("volume").cloned().unwrap_or(Value::Null);
+    if let Some(object) = volume.as_object_mut() {
+        object.insert(
+            "muted".to_string(),
+            status.get("mute").cloned().unwrap_or(Value::Bool(false)),
+        );
+    }
+    Ok(volume)
 }

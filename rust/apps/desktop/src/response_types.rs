@@ -43,6 +43,8 @@ pub(crate) struct AudioStatus {
     pub(super) setup_output_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) setup_output_name: Option<String>,
+    /// The engine starts now; `message` says whether macOS waits for an answer.
+    pub(super) starting: bool,
     /// Why the last start failed, while the switch is on and nothing runs. A
     /// start by itself has no window that waits for its answer.
     pub(super) start_error: Option<String>,

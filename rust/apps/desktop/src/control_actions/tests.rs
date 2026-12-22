@@ -100,3 +100,51 @@ fn query_ids_match_wire_names() {
         assert_eq!(parsed, query);
     }
 }
+
+#[test]
+fn only_the_window_and_quit_work_without_a_device() {
+    let free: Vec<_> = all_actions()
+        .into_iter()
+        .filter(|action| !action.needs_devices())
+        .collect();
+    assert_eq!(free, [Action::WindowShow, Action::AppQuit]);
+}
+
+#[test]
+fn a_status_without_the_outputs_still_says_the_rest() {
+    let report = |outputs| {
+        serde_json::to_value(StatusReport {
+            version: "1.0".to_string(),
+            outputs,
+            correction: CorrectionStatus {
+                enabled: true,
+                bypassed: false,
+            },
+            active_profile: None,
+            engine: crate::audio_status_for(&AppState::default()).unwrap(),
+        })
+        .unwrap()
+    };
+    let unread = report(OutputsStatus::unknown("Not now."));
+    assert_eq!(unread["outputsError"], "Not now.");
+    assert!(unread["output"].is_null() && unread["volume"].is_null() && unread["mute"].is_null());
+    assert_eq!(unread["correction"]["enabled"], true);
+    assert_eq!(unread["engine"]["running"], false);
+
+    let read = report(OutputsStatus::new(
+        Some(("dac".to_string(), "Desk DAC".to_string())),
+        volume_control::VolumeChange {
+            level: 0.425,
+            muted: true,
+            path: "usb".to_string(),
+            device_name: None,
+            device_id: None,
+            adjustable: true,
+            mutable: true,
+        },
+    ));
+    assert_eq!(read["output"], json!({"id": "dac", "name": "Desk DAC"}));
+    assert_eq!(read["volume"]["percent"], 43);
+    assert_eq!(read["mute"], true);
+    assert!(read["outputsError"].is_null());
+}

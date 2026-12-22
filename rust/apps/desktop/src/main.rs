@@ -85,6 +85,7 @@ pub(crate) use eq_commands::{
 };
 
 mod audio_commands;
+mod audio_start;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) use audio_commands::stop_on_exit;
 pub(crate) use audio_commands::{

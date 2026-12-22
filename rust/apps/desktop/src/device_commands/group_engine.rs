@@ -86,7 +86,11 @@ pub(super) fn start_group_engine(
             muted: target.muted,
         })
         .collect();
-    match GroupSession::start(destinations, Box::new(crate::LiveEqProcessor::new(runtime))) {
+    let started = {
+        let _starting = crate::audio_start::begin(app);
+        GroupSession::start(destinations, Box::new(crate::LiveEqProcessor::new(runtime)))
+    };
+    match started {
         Ok(session) => {
             if let Ok(mut control) = state.correction.lock() {
                 control.refresh_after_start();

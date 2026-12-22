@@ -103,7 +103,7 @@ omit `id`.
 
 | Query | `data` shape |
 |---|---|
-| `status` | `{ "version": string, "output": { "id": string, "name": string } \| null, "volume": { "level": number (0..1), "percent": number (0..100), "path": string }, "mute": boolean, "correction": { "enabled": boolean, "bypassed": boolean }, "activeProfile": { "id": string, "name": string } \| null, "engine": { "running": boolean, "sampleRate": number, "bufferFrames": number, "message": string } }` |
+| `status` | `{ "version": string, "output": { "id": string, "name": string } \| null, "volume": { "level": number (0..1), "percent": number (0..100), "path": string }, "mute": boolean, "outputsError": string \| null, "correction": { "enabled": boolean, "bypassed": boolean }, "activeProfile": { "id": string, "name": string } \| null, "engine": { "running": boolean, "sampleRate": number, "bufferFrames": number, "starting": boolean, "startError": string \| null, "message": string } }`. When the outputs cannot be read, `outputsError` says why and `output`, `volume` and `mute` are `null` |
 | `output.list` | `{ "activeId": string \| null, "outputs": [{ "id": string, "name": string, "active": boolean }] }` — connected output devices in backend listing order |
 | `profile.list` | `{ "profiles": [{ "id": string, "name": string, "kind": string, "meta": string }], "activeId": string \| null }` |
 | `app.list` | `{ "apps": [{ "id": string, "name": string, "level": number (0..maxLevel), "muted": boolean, "status": string }], "perAppVolume": boolean, "perAppMute": boolean, "detail": string \| null }` |

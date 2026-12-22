@@ -214,6 +214,7 @@ pub(super) fn live_audio_status(state: &AppState) -> Result<AudioStatus, Command
         .lock()
         .map(|control| (control.latency_samples(), control.is_enabled()))
         .unwrap_or((0, false));
+    let starting = crate::audio_start::message();
     let live = state
         .live
         .lock()
@@ -252,6 +253,7 @@ pub(super) fn live_audio_status(state: &AppState) -> Result<AudioStatus, Command
                 effect_state,
                 setup_output_id,
                 setup_output_name,
+                starting: false,
                 start_error: None,
             })
         }
@@ -270,12 +272,13 @@ pub(super) fn live_audio_status(state: &AppState) -> Result<AudioStatus, Command
                     buffer_frames: 0,
                     latency_samples: 0,
                     latency_ms: 0.0,
-                    message: idle.message(),
+                    message: starting.map_or_else(|| idle.message(), str::to_string),
                     correction_faulted: false,
                     stepped_aside: crate::bit_perfect::stepped_aside(),
                     effect_state: Some(idle.code().to_string()),
                     setup_output_id: id,
                     setup_output_name: name,
+                    starting: starting.is_some(),
                     start_error: failed,
                 })
             }
@@ -286,12 +289,15 @@ pub(super) fn live_audio_status(state: &AppState) -> Result<AudioStatus, Command
                 buffer_frames: 0,
                 latency_samples: 0,
                 latency_ms: 0.0,
-                message: "Preview only — start system audio to apply EQ to playback.".to_string(),
+                message: starting
+                    .unwrap_or("Preview only — start system audio to apply EQ to playback.")
+                    .to_string(),
                 correction_faulted: false,
                 stepped_aside: crate::bit_perfect::stepped_aside(),
                 effect_state: None,
                 setup_output_id: None,
                 setup_output_name: None,
+                starting: starting.is_some(),
                 start_error: failed,
             })
         }
@@ -349,9 +355,12 @@ async fn start_live(
     })
     .await;
     let start_app = app.clone();
-    let started = tauri::async_runtime::spawn_blocking(move || start_session(&start_app, runtime))
-        .await
-        .map_err(|error| CommandError::internal(format!("audio worker failed: {error}")))?;
+    let started = tauri::async_runtime::spawn_blocking(move || {
+        let _starting = crate::audio_start::begin(&start_app);
+        start_session(&start_app, runtime)
+    })
+    .await
+    .map_err(|error| CommandError::internal(format!("audio worker failed: {error}")))?;
     let session = match started {
         Ok(session) => session,
         Err(message) => {

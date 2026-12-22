@@ -40,7 +40,9 @@ export function GeneralPanel() {
               ? LIVE_CORRECTION_UNAVAILABLE
               : systemAudio.audio.running
                 ? "Neutrafi is applying Correction to your computer's sound. Stop it to hear the original sound."
-                : 'System audio is idle. Start it from Correction on Home.'}
+                : systemAudio.audio.starting
+                  ? systemAudio.audio.message
+                  : 'System audio is idle. Start it from Correction on Home.'}
         </Row>
         <Row
           label="Setup guide"

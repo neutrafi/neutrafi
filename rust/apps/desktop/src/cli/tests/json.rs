@@ -82,7 +82,11 @@ fn a_quit_still_waiting_for_the_dialog_says_so() {
         std::io::ErrorKind::TimedOut,
     )));
     assert_eq!(timeout.code, "timeout");
-    assert!(timeout.message.contains("answer it and try again"));
+    assert_eq!(
+        timeout.message,
+        "Neutrafi did not answer in time. If the computer shows a permission or \
+         confirmation dialog, answer it and try again."
+    );
     let pending = quit_failure(timeout);
     assert_eq!(pending.code, "quit_pending");
     assert_eq!(pending.exit_code(), 1);

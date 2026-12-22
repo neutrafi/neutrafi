@@ -230,7 +230,11 @@ export function CorrectionControls({
             !compact && 'mt-1 text-[11px]',
           )}
         >
-          {error ? 'Audio failed · ' : 'System audio idle · '}
+          {audio.starting
+            ? `${audio.message} `
+            : error
+              ? 'Audio failed · '
+              : 'System audio idle · '}
           <button
             type="button"
             disabled={busy}

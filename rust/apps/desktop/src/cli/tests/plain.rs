@@ -158,6 +158,33 @@ fn plain_status_marks_a_stopped_engine_and_missing_sections() {
 }
 
 #[test]
+fn plain_status_says_what_it_knows_while_the_outputs_cannot_be_read() {
+    let waiting = json!({
+        "version": "1.2.3",
+        "output": null, "volume": null, "mute": null,
+        "outputsError": "Not now.",
+        "correction": {"enabled": true, "bypassed": false},
+        "activeProfile": {"name": "Night", "id": "p1"},
+        "engine": {"running": false, "starting": true, "sampleRate": 0.0, "bufferFrames": 0,
+                   "latencyMs": 0.0, "message": "Waiting for permission."}
+    });
+    assert_eq!(
+        plain_status(&waiting).unwrap(),
+        vec![
+            "Neutrafi 1.2.3",
+            "Output: unknown - Not now.",
+            "Volume: unknown",
+            "Mute: unknown",
+            "Correction: not running",
+            "Active profile: Night (p1)",
+            "Engine: starting - Waiting for permission.",
+        ]
+    );
+    let error = crate::cli::run::volume_of(&waiting).expect_err("no volume");
+    assert_eq!(error.message, "Not now.");
+}
+
+#[test]
 fn plain_output_list_marks_the_active_output_and_handles_empty() {
     let value = json!({"outputs": [
         {"active": true, "name": "Speakers", "id": "s1"},

@@ -323,8 +323,8 @@ function PopoverCorrection() {
               LIVE_CORRECTION_UNAVAILABLE
             ) : (
               <>
-                {error ? 'Audio failed · ' : 'Audio idle · '}
-                {error && <span className="block">{error}</span>}
+                {audio.starting ? `${audio.message} ` : error ? 'Audio failed · ' : 'Audio idle · '}
+                {error && !audio.starting && <span className="block">{error}</span>}
                 <button
                   type="button"
                   disabled={busy}

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { correctionStatus } from '@/lib/correctionStatus'
 import { CorrectionControls } from './CorrectionControls'
 import { CorrectionProvider } from '@/hooks/useCorrection'
+import * as api from '@/lib/api'
 import { mockSetCorrectionFault, resetMockBackend } from '@/lib/mock'
 
 function Harness({ initial = true, error = null }: { initial?: boolean; error?: string | null }) {
@@ -176,6 +177,20 @@ describe('CorrectionControls', () => {
     expect(screen.getByTestId('bypass-button')).toBeDisabled()
     expect(screen.getByTestId('correction-status')).toHaveTextContent('Correction off')
     expect(screen.getByText('Turn Correction on to bypass.')).toBeInTheDocument()
+  })
+
+  it('says what macOS waits for while a start is under way', async () => {
+    const read = vi.spyOn(api, 'audioStatus').mockResolvedValue({
+      running: false,
+      starting: true,
+      sampleRate: 0,
+      bufferFrames: 0,
+      message: 'Waiting for permission: answer macOS.',
+    })
+    render(<Harness />)
+    expect(await screen.findByText(/Waiting for permission: answer macOS\./)).toBeInTheDocument()
+    expect(screen.getByTestId('audio-start')).toBeDisabled()
+    read.mockRestore()
   })
 
   it('holds bypass with the B key and releases on key up', async () => {

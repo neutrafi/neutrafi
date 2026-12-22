@@ -77,10 +77,10 @@ export function useSystemAudio() {
         // Browser preview and the mock backend have no Tauri event bridge.
       }
     })()
-    // A callback fault sets a flag without emitting an event, so re-read the
-    // status while the path runs.
+    // A callback fault sets a flag without emitting an event, and a start can
+    // turn into waiting for macOS, so re-read the status meanwhile.
     window.setInterval(() => {
-      if (snapshot.audio.running) void refreshStatus()
+      if (snapshot.audio.running || snapshot.audio.starting) void refreshStatus()
     }, FAULT_POLL_MS)
   }, [])
 
@@ -90,5 +90,6 @@ export function useSystemAudio() {
     if (snapshot.audio.running) await run(api.restartAudio)
   }, [])
 
-  return { ...current, start, stop, restart }
+  const busy = current.busy || current.audio.starting === true
+  return { ...current, busy, start, stop, restart }
 }

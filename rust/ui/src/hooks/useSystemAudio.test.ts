@@ -26,4 +26,12 @@ describe('useSystemAudio', () => {
     const second = renderHook(() => useSystemAudio())
     await waitFor(() => expect(second.result.current.error).toBeNull())
   })
+
+  it('is busy while a start that no window asked for is under way', async () => {
+    const waiting = status({ starting: true, message: 'Waiting for permission.' })
+    vi.spyOn(api, 'audioStatus').mockResolvedValue(waiting)
+    const { result } = renderHook(() => useSystemAudio())
+    await waitFor(() => expect(result.current.busy).toBe(true))
+    expect(result.current.audio.message).toBe('Waiting for permission.')
+  })
 })
