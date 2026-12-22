@@ -414,3 +414,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A long output or room name in the top bar is cut before the tabs are. Settings was cut off at the default window size.
 - Verify names its own two steps in the setup, not those of a new measurement, and no longer says "Nothing saved" after it saved the result.
 - On macOS, a group plays at every sample rate its devices share. It refused all but the rate of the system mixer, often 48 kHz.
+- A group shows the sample rate its devices have now, not the one it was made at, and no longer says "level matched", which Neutrafi does not check.

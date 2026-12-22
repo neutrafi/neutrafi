@@ -49,8 +49,8 @@ export function GroupCard({
             />
           </div>
           <p className="nf-meta mt-0.5">
-            {group.destinations.length} destinations · {(group.sampleRate / 1000).toFixed(1)} kHz ·{' '}
-            {blocked ? 'clock mismatch' : 'level matched'}
+            {group.destinations.length} destinations ·{' '}
+            {blocked ? 'different sample rates' : `${(group.sampleRate / 1000).toFixed(1)} kHz`}
           </p>
           {sound}
         </div>

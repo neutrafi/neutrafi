@@ -120,7 +120,8 @@ pub(super) fn build_outputs_state(
             UiGroup {
                 id: group.id.clone(),
                 name: group.name.clone(),
-                sample_rate: group.sample_rate,
+                // The rate of its devices now; the saved one while none is connected.
+                sample_rate: rates.first().copied().unwrap_or(group.sample_rate),
                 destinations: group
                     .destinations
                     .iter()

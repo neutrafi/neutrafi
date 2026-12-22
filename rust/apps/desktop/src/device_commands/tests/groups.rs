@@ -177,11 +177,12 @@ fn group_trims_only_attenuate() {
 }
 
 #[test]
-fn group_state_shows_trims_at_most_unity_and_the_notice() {
-    let service = service_with(
-        vec![sample_output("dev-a", "A"), sample_output("dev-b", "B")],
-        Vec::new(),
-    );
+fn group_state_shows_trims_at_most_unity_the_rate_now_and_the_notice() {
+    let mut outputs = vec![sample_output("dev-a", "A"), sample_output("dev-b", "B")];
+    for output in &mut outputs {
+        output.nominal_sample_rate = 96_000.0;
+    }
+    let service = service_with(outputs, Vec::new());
     let mut settings = group_settings(vec![
         route("main", "dev-a", 1, 2),
         route("near", "dev-b", 1, 2),
@@ -198,6 +199,10 @@ fn group_state_shows_trims_at_most_unity_and_the_notice() {
         .destinations
         .iter()
         .all(|destination| destination.trim_db == 0.0));
+    assert_eq!(
+        group.sample_rate, 96_000.0,
+        "not the rate it was saved with"
+    );
     assert_eq!(group.notice.as_deref(), Some("B went away."));
     assert!(!group.playing);
 }
