@@ -136,10 +136,10 @@ impl DesktopRemoteBackend {
             sample_rate_hz: device.nominal_sample_rate.round() as u32,
             channels: u16::try_from(device.output_channels).ok()?,
             device_id: device.uid.clone(),
-            name: device.name.clone(),
+            name: fit(device.name.clone(), 128),
         };
         let fits = (1..=256).contains(&output.device_id.chars().count())
-            && (1..=128).contains(&output.name.chars().count())
+            && !output.name.is_empty()
             && (8_000..=384_000).contains(&output.sample_rate_hz)
             && (1..=32).contains(&output.channels);
         fits.then_some(output)

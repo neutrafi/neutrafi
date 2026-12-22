@@ -234,9 +234,9 @@ pub(super) fn state_lists_switchable_outputs_in_device_order() {
     mono.output_channels = 1;
     let mut gone = sample_output("gone", "Gone");
     gone.alive = false;
-    let mut long_name = sample_output("long", "Long");
-    long_name.name = "x".repeat(129);
-    let devices = FakeBackend::with_devices(vec![main, phones, input, mono, gone, long_name]);
+    let mut long_id = sample_output("long", "Long");
+    long_id.uid = "x".repeat(257);
+    let devices = FakeBackend::with_devices(vec![main, phones, input, mono, gone, long_id]);
     let (backend, _, _, _) = backend_with_devices(&root, store, devices);
 
     let state = backend.state();

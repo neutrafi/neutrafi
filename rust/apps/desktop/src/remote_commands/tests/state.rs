@@ -63,6 +63,23 @@ fn a_non_latin_output_name_reaches_the_phone() {
 }
 
 #[test]
+fn an_output_with_a_long_name_is_shown_with_a_shorter_one() {
+    let (root, store) = temp_store();
+    let mut device = sample_output("group", &"Living Room Speakers + ".repeat(8));
+    device.is_default_output = true;
+    let devices = FakeBackend::with_devices(vec![device]);
+    let (backend, _, _, _) = backend_with_devices(&root, store, devices);
+
+    let state = backend.state();
+    assert_sendable(&state);
+    let output = state.output.expect("the output that plays");
+    assert_eq!(output.name.chars().count(), 128);
+    assert!(output.name.ends_with('…'));
+    assert_eq!(state.outputs.unwrap(), vec![output]);
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
 fn headroom_beyond_the_wire_range_is_clamped() {
     let (root, store) = temp_store();
     let (backend, control, _) = backend_with_correction(&root, store);
