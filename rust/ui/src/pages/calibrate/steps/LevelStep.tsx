@@ -123,7 +123,7 @@ const AFTER: Record<
   },
   noisy: {
     title: 'The room is noisy',
-    body: 'Something is noisy (fan, AC, traffic?). Quiet it or keep going with longer sweeps.',
+    body: 'Something is noisy (fan, AC, traffic?). Quiet it, or keep going. A sweep the noise spoils is refused.',
     Icon: TriangleAlert,
     tone: 'warning',
   },

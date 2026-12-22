@@ -346,7 +346,7 @@ describe('LevelStep result cards', () => {
     expect(screen.getByText('The room is noisy')).toBeInTheDocument()
     expect(
       screen.getByText(
-        'Something is noisy (fan, AC, traffic?). Quiet it or keep going with longer sweeps.',
+        'Something is noisy (fan, AC, traffic?). Quiet it, or keep going. A sweep the noise spoils is refused.',
       ),
     ).toBeInTheDocument()
 
