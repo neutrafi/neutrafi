@@ -67,7 +67,7 @@ export function outputEntries(
   const listed = new Set([...devices, ...groups].map(({ id }) => id))
   const gone = Object.entries(sounds)
     .filter(([id]) => id !== '' && !listed.has(id))
-    .map(([id, sound]) => entry(id, sound.name || id, 'device', false))
+    .map(([id, sound]) => entry(id, sound.name || 'Unknown output', 'device', false))
     .toSorted((left, right) => left.name.localeCompare(right.name))
   return numberSharedNames([
     ...devices.filter(({ connected }) => connected),

@@ -47,6 +47,12 @@ describe('the outputs the window can show', () => {
     expect(entries[3].name).toBe('Old DAC')
   })
 
+  it('never shows the id of an output whose name is unknown', () => {
+    const sounds = { 'usb:0x1234': sound(), 'usb:0x5678': sound() }
+    const entries = outputEntries(state([]), { playing: 'usb:0x1234', sounds })
+    expect(entries.map(({ name }) => name)).toEqual(['Unknown output (1)', 'Unknown output (2)'])
+  })
+
   it('hides groups where they cannot play', () => {
     const entries = outputEntries(
       state([device('main', 'Main')], {
