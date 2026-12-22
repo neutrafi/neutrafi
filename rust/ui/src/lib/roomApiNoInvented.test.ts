@@ -83,8 +83,10 @@ describe('no invented room numbers', () => {
       } as RoomSaveResult,
       draft,
       analysis,
-      { ...design, room: undefined },
+      design,
     )
+    // The design predicts a deviation; nothing has measured it yet.
+    expect(design.room?.deviationAfter.rms100To300Db).toEqual(expect.any(Number))
     expect(saved.rmsDb).toBeNull()
     expect(saved.rt60S).toBeNull()
     expect(saved.latencyMs).toBeNull()

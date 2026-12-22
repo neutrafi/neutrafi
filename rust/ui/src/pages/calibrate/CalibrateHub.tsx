@@ -118,15 +118,17 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
     ? canMeasure
       ? 'Measure your speakers and room. Correction then aims for a target you choose.'
       : 'Try the demo room, or import a headphone profile.'
-    : stale
-      ? 'The last check didn’t pass. Re-verify, or measure again.'
-      : 'Your room is measured and verified. Measure again after you move speakers or furniture.'
+    : !showMeasuredResult
+      ? 'Your room is measured, but not checked at your seat yet.'
+      : stale
+        ? 'The last check didn’t pass. Re-verify, or measure again.'
+        : 'Your room is measured and verified. Measure again after you move speakers or furniture.'
 
   const roomTone: HubStateTone = !measured ? 'stale' : stale ? 'stale' : 'done'
   const roomLabel = !measured
     ? 'Not measured'
     : profile.rmsDb === null
-      ? 'Not measured'
+      ? 'Not verified'
       : stale
         ? 'Check failed'
         : 'Verified'
@@ -385,7 +387,8 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
                 <div className="min-w-0 flex-1">
                   <p className="text-[13px] font-semibold">Measured</p>
                   <p className="text-[11.5px] text-[var(--nf-color-text-tertiary)] tabular-nums">
-                    {profile.points} points · {room.ageLabel}
+                    {profile.activePoints} {profile.activePoints === 1 ? 'spot' : 'spots'} ·{' '}
+                    {room.ageLabel}
                   </p>
                 </div>
                 {refinable && (
@@ -424,7 +427,7 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
                       ? profile.rmsDb === null
                         ? 'No seat check is recorded yet.'
                         : `Last check didn’t pass · ${dbValue(profile.rmsDb)} RMS`
-                      : `${dbValue(profile.rmsDb)} RMS from a new seat`}
+                      : `${dbValue(profile.rmsDb)} from target at your seat`}
                   </p>
                   {verifyBlocked && (
                     <p

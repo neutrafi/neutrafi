@@ -211,10 +211,11 @@ export function savedFromResult(
     version: 1,
     // A refine keeps the name the profile already has.
     name: result.profile.name || draft.name.trim() || 'Room',
-    points: analysis.room?.magnitude.length ?? analysis.captured,
+    points: analysis.captured,
     activePoints: analysis.active,
     verifiedAt: Date.now(),
-    rmsDb: design.room?.deviationAfter.rms100To300Db ?? null,
+    // Null until a check at the seat measured it: the design only predicts it.
+    rmsDb: null,
     rt60S: analysis.rt60S,
     safetyGainDb: design.safetyGainDb,
     latencyMs: design.latencyMs,

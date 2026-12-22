@@ -280,7 +280,7 @@ export function HomePage({
                   ? 'No room measured yet'
                   : room.stale
                     ? `Room check failed ${formatAge(room.verifiedAt)}`
-                    : `Room verified ${formatAge(room.verifiedAt)}`}
+                    : `Room ${room.rmsDb === null ? 'measured' : 'verified'} ${formatAge(room.verifiedAt)}`}
               </p>
               <Button
                 className="shrink-0"
