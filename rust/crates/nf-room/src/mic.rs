@@ -351,6 +351,20 @@ mod tests {
     }
 
     #[test]
+    fn reads_decimal_commas_and_semicolons_as_spreadsheets_write_them() {
+        let expected = MicCalibration::parse("20.5 -1.25\n1000 0.5\n20000 3\n").unwrap();
+        for text in [
+            "20,5\t-1,25\n1000\t0,5\n20000\t3\n",
+            "20,5;-1,25;12,0\n1000;0,5;0\n20000;3;0\n",
+            "20.5;-1.25\n1000;0.5\n20000;3\n",
+            "20.5, -1.25\n1000, 0.5\n20000, 3\n",
+        ] {
+            let found = MicCalibration::parse(text).unwrap();
+            assert_eq!(found.points(), expected.points(), "{text}");
+        }
+    }
+
+    #[test]
     fn rejects_non_monotonic_duplicate_nan_and_short_files() {
         assert!(MicCalibration::parse("20 0\n10 0\n").is_err());
         assert!(MicCalibration::parse("20 0\n20 1\n").is_err());

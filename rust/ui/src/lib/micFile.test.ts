@@ -33,6 +33,20 @@ describe('parseMicCalibration', () => {
     expect(result.calibration.model).toBe('mic')
   })
 
+  it.each([
+    '20,5\t-1,25\n1000\t0,5\n20000\t3',
+    '20,5;-1,25;12,0\n1000;0,5;0\n20000;3;0',
+    '20.5;-1.25\n1000;0.5\n20000;3',
+    '20.5, -1.25\n1000, 0.5\n20000, 3',
+  ])('reads decimal commas and semicolons as spreadsheets write them: %j', (text) => {
+    const result = parseMicCalibration(text, 'mic.csv')
+    expect(result.ok && result.calibration.points).toEqual([
+      { hz: 20.5, db: -1.25 },
+      { hz: 1000, db: 0.5 },
+      { hz: 20_000, db: 3 },
+    ])
+  })
+
   it('reports a duplicate frequency with its line number', () => {
     const result = parseMicCalibration('20 -0.5\n100 0.2\n100 0.1\n200 -1', 'mic.txt')
     expect(result.ok).toBe(false)

@@ -1,10 +1,30 @@
 //! Shared small text helpers for the REW and microphone-calibration parsers.
 
-/// Split a line on commas and/or ASCII whitespace, dropping empty fields.
-pub(crate) fn split_columns(line: &str) -> Vec<&str> {
-    line.split(|character: char| character == ',' || character.is_ascii_whitespace())
+/// Split a line on commas, semicolons and ASCII whitespace, dropping empty
+/// fields. Where something else separates the columns, a comma between two
+/// digits is a decimal comma: `20,5;-1,2` is 20.5 and -1.2.
+pub(crate) fn split_columns(line: &str) -> Vec<String> {
+    let split = |commas: bool| {
+        line.split(move |character: char| {
+            character == ';' || character.is_ascii_whitespace() || (commas && character == ',')
+        })
         .filter(|field| !field.is_empty())
+    };
+    let decimal_commas =
+        !line.contains('.') && split(false).count() > 1 && split(false).any(has_decimal_comma);
+    split(!decimal_commas)
+        .map(|field| match decimal_commas {
+            true => field.replace(',', "."),
+            false => field.to_string(),
+        })
         .collect()
+}
+
+fn has_decimal_comma(field: &str) -> bool {
+    let is_digit = |character: char| character.is_ascii_digit();
+    field
+        .split_once(',')
+        .is_some_and(|(whole, part)| whole.ends_with(is_digit) && part.starts_with(is_digit))
 }
 
 /// True for a comment/blank line the text formats allow.
@@ -55,6 +75,9 @@ mod tests {
     fn columns_split_on_commas_and_whitespace() {
         assert_eq!(split_columns(" 20, -1.5 ,0.0 "), vec!["20", "-1.5", "0.0"]);
         assert_eq!(split_columns("20\t-1.5"), vec!["20", "-1.5"]);
+        assert_eq!(split_columns("20;-1.5"), vec!["20", "-1.5"]);
+        assert_eq!(split_columns("20,5\t-1,5"), vec!["20.5", "-1.5"]);
+        assert_eq!(split_columns("20,-1"), vec!["20", "-1"]);
         assert!(split_columns("  , ").is_empty());
     }
 

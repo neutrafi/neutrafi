@@ -56,11 +56,17 @@ function stripComment(line: string): string {
   return (hash >= 0 ? line.slice(0, hash) : line).trim()
 }
 
+/**
+ * Where something else separates the columns, a comma between two digits is a
+ * decimal comma: `20,5;-1,2` is 20.5 and -1.2.
+ */
 function splitColumns(line: string): string[] {
-  return line
-    .trim()
-    .split(/[\s,;\t]+/)
-    .filter(Boolean)
+  const fields = line.split(/[\s;]+/).filter(Boolean)
+  const decimalCommas =
+    !line.includes('.') && fields.length > 1 && fields.some((field) => /\d,\d/.test(field))
+  return decimalCommas
+    ? fields.map((field) => field.replace(',', '.'))
+    : line.split(/[\s,;]+/).filter(Boolean)
 }
 
 function formatHz(hz: number): string {
