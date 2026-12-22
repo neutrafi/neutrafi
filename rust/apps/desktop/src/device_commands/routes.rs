@@ -127,25 +127,16 @@ pub(super) fn seed_routes(settings: &mut DeviceSettings, devices: &[AudioDevice]
     }
 }
 
-pub(super) fn seed_route_for_device(
-    settings: &mut DeviceSettings,
-    device: &AudioDevice,
-) -> Result<String, CommandError> {
-    if device.output_channels < 2 {
-        return Err(CommandError::new(
-            "outputs.route_unavailable",
-            format!(
-                "{} exposes {} output channel(s); a stereo route needs two.",
-                device.name, device.output_channels
-            ),
-        ));
-    }
-    if let Some(route) = settings
-        .routes
-        .iter()
-        .find(|route| route.device_id == device.uid)
+/// Give an output its first route. One with a single channel, such as a headset
+/// during a call, plays without a route.
+pub(super) fn seed_route_for_device(settings: &mut DeviceSettings, device: &AudioDevice) {
+    if device.output_channels < 2
+        || settings
+            .routes
+            .iter()
+            .any(|route| route.device_id == device.uid)
     {
-        return Ok(route.id.clone());
+        return;
     }
     let id = unique_id(
         "route",
@@ -153,7 +144,7 @@ pub(super) fn seed_route_for_device(
         settings.routes.iter().map(|r| r.id.clone()),
     );
     settings.routes.push(StoredRoute {
-        id: id.clone(),
+        id,
         name: format!("{} 1-2", device.name),
         device_id: device.uid.clone(),
         left_channel: 1,
@@ -163,7 +154,6 @@ pub(super) fn seed_route_for_device(
         balance: 0,
         extra: BTreeMap::new(),
     });
-    Ok(id)
 }
 
 pub(super) fn apply_route_id(

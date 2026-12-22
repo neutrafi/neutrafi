@@ -145,23 +145,30 @@ fn seeding_adds_one_stereo_route_per_live_stereo_output() {
 fn seeding_one_route_reuses_an_existing_route_for_the_device() {
     let mut settings = DeviceSettings::default();
     let main = sample_output("dev-a", "Main");
-    let first = seed_route_for_device(&mut settings, &main).expect("first route");
-    let again = seed_route_for_device(&mut settings, &main).expect("same route");
-    assert_eq!(first, again);
+    seed_route_for_device(&mut settings, &main);
+    seed_route_for_device(&mut settings, &main);
     assert_eq!(settings.routes.len(), 1);
     assert_eq!(settings.routes[0].name, "Main 1-2");
 }
 
 #[test]
-fn seeding_refuses_an_output_with_fewer_than_two_channels() {
-    let mut mono = sample_output("dev-mono", "Mono Mic");
-    mono.output_channels = 1;
+fn an_output_with_one_channel_can_be_chosen_and_plays_without_a_route() {
+    let service = service_with(
+        vec![interface("speakers", 2), interface("headset", 1)],
+        Vec::new(),
+    );
     let mut settings = DeviceSettings::default();
-    let error = seed_route_for_device(&mut settings, &mono).expect_err("mono");
-    assert_eq!(error.code, "outputs.route_unavailable");
-    assert!(error.message.contains("Mono Mic"), "{}", error.message);
-    assert!(error.message.contains('1'), "{}", error.message);
-    assert!(settings.routes.is_empty());
+    for (output, route) in [
+        ("speakers", Some("route-speakers")),
+        ("headset", None),
+        ("speakers", Some("route-speakers")),
+    ] {
+        select_output_in_change(&service, &mut settings, output).expect(output);
+        assert_eq!(settings.active_route_id.as_deref(), route, "{output}");
+        let playing = service.backend().default_output_uid().expect("output");
+        assert_eq!(playing.as_deref(), Some(output));
+    }
+    assert_eq!(settings.routes.len(), 1);
 }
 
 #[test]

@@ -8,7 +8,7 @@ pub async fn outputs_state(app: AppHandle) -> Result<OutputsState, CommandError>
     outputs_state_for(app).await
 }
 
-fn select_output_in_change(
+pub(super) fn select_output_in_change(
     service: &DeviceService,
     settings: &mut DeviceSettings,
     id: &str,
@@ -26,8 +26,9 @@ fn select_output_in_change(
         ));
     }
     service.backend().set_default_output(&device.uid)?;
-    let route_id = seed_route_for_device(settings, &device)?;
-    settings.active_route_id = Some(route_id);
+    seed_route_for_device(settings, &device);
+    settings.active_route_id =
+        default_route_for(&settings.routes, &devices, &device.uid).map(|route| route.id.clone());
     Ok(())
 }
 

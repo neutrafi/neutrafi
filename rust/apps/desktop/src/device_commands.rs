@@ -195,6 +195,8 @@ pub use output_commands::outputs_state;
 pub(crate) use output_commands::select_output;
 pub(crate) use output_commands::select_output_automatic;
 pub(crate) use output_commands::select_output_blocking;
+#[cfg(test)]
+use output_commands::select_output_in_change;
 pub(crate) use output_commands::step_output;
 #[cfg(test)]
 use outputs::build_outputs_state;
