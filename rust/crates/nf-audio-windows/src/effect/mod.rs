@@ -1,5 +1,6 @@
 //! The effect's three operations on a `Host`: setup, remove and status.
 
+mod folders;
 mod journal;
 mod register;
 mod remove;

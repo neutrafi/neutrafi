@@ -3,7 +3,7 @@
 //! can be tested at every step.
 
 use crate::error::{EffectError, Result};
-use crate::host::{Audio, DeviceState, Files, Output, Registry};
+use crate::host::{Audio, DeviceState, Files, FolderKind, Output, Registry};
 use crate::value::RegValue;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -14,8 +14,8 @@ pub const DEFAULT_SDDL: &str = "O:BAG:SYD:PAI(A;CI;KA;;;BA)(A;CI;KR;;;BU)";
 /// Every key with its values (sorted by name) and SDDL.
 pub type Snapshot = BTreeMap<String, (Vec<RegValue>, String)>;
 
-/// BUILTIN\Users, as `set_acl` grants name it.
-const USERS_SID: &str = "*S-1-5-32-545:";
+/// How an access entry for BUILTIN\Users ends in SDDL.
+const USERS_ACE: &str = ";;;BU)";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FakeKey {
@@ -27,14 +27,16 @@ pub struct FakeKey {
 #[derive(Debug, Default)]
 pub struct FakeHost {
     /// False models a caller without administrator rights: it reads only what
-    /// the `set_acl` grants leave open to Users.
+    /// the folder access leaves open to Users.
     pub elevated: bool,
     pub outputs: Vec<Output>,
     keys: BTreeMap<String, FakeKey>,
     files: BTreeMap<PathBuf, String>,
     dirs: BTreeSet<PathBuf>,
-    /// Calls to `set_acl`, for assertions: folder, inherit-dropped flag, grants.
-    pub acl_calls: Vec<(PathBuf, bool, Vec<String>)>,
+    /// SDDL set with `protect_folder`.
+    pub folder_access: BTreeMap<PathBuf, String>,
+    /// Folders that are not `Trusted`: what another local user put at a path.
+    pub planted: BTreeMap<PathBuf, FolderKind>,
     pub services_running: bool,
     /// Service calls in order: `stop` and `start`.
     pub service_events: Vec<&'static str>,
@@ -149,7 +151,7 @@ impl FakeHost {
         Ok(())
     }
 
-    /// Refuses a file that the folder access set with `set_acl` keeps from a caller
+    /// Refuses a file that the access of its folder keeps from a caller
     /// without administrator rights. An elevated caller reads everything.
     fn check_read_access(&self, path: &Path, op: &'static str) -> Result<()> {
         if self.elevated || self.users_may_read(path) {
@@ -162,21 +164,12 @@ impl FakeHost {
         })
     }
 
-    /// The nearest folder that grants Users access or drops inherited access decides.
+    /// The nearest folder with its own access decides: none of them inherits.
     fn users_may_read(&self, path: &Path) -> bool {
-        for folder in path.ancestors().skip(1) {
-            let mut inherits = true;
-            for (_, dropped, grants) in self.acl_calls.iter().filter(|call| call.0 == folder) {
-                if grants.iter().any(|grant| grant.starts_with(USERS_SID)) {
-                    return true;
-                }
-                inherits &= !dropped;
-            }
-            if !inherits {
-                return false;
-            }
-        }
-        true
+        path.ancestors()
+            .skip(1)
+            .find_map(|folder| self.folder_access.get(folder))
+            .is_none_or(|sddl| sddl.contains(USERS_ACE))
     }
 
     fn key_mut(&mut self, key: &str, op: &'static str) -> Result<&mut FakeKey> {
@@ -355,10 +348,42 @@ impl Files for FakeHost {
         Ok(())
     }
 
-    fn set_acl(&mut self, path: &Path, drop_inherited: bool, grants: &[String]) -> Result<()> {
-        self.check("set_acl")?;
-        self.acl_calls
-            .push((path.to_path_buf(), drop_inherited, grants.to_vec()));
+    fn folder_kind(&self, path: &Path) -> Result<FolderKind> {
+        Ok(match self.planted.get(path) {
+            Some(kind) => *kind,
+            None if self.dirs.contains(path) => FolderKind::Trusted,
+            None => FolderKind::Missing,
+        })
+    }
+
+    fn rename(&mut self, from: &Path, to: &Path) -> Result<()> {
+        self.check("rename")?;
+        let moved = |path: &PathBuf| match path.strip_prefix(from) {
+            Ok(rest) if rest.as_os_str().is_empty() => to.to_path_buf(),
+            Ok(rest) => to.join(rest),
+            Err(_) => path.clone(),
+        };
+        self.dirs = self.dirs.iter().map(moved).collect();
+        self.files = std::mem::take(&mut self.files)
+            .into_iter()
+            .map(|(path, text)| (moved(&path), text))
+            .collect();
+        self.planted.remove(from);
+        Ok(())
+    }
+
+    fn protect_folder(&mut self, path: &Path, sddl: &str) -> Result<()> {
+        self.check("protect_folder")?;
+        if self.folder_kind(path)? == FolderKind::Link {
+            return Err(EffectError::File {
+                op: "protect",
+                path: path.to_path_buf(),
+                message: "it is a link".to_string(),
+            });
+        }
+        self.planted.remove(path);
+        self.folder_access
+            .insert(path.to_path_buf(), sddl.to_string());
         Ok(())
     }
 }

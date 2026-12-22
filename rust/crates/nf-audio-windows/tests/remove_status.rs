@@ -2,7 +2,7 @@
 
 mod support;
 
-use nf_audio_windows::host::Registry;
+use nf_audio_windows::host::{Files, FolderKind, Registry};
 use nf_audio_windows::ids;
 use nf_audio_windows::value::RegValue;
 use nf_audio_windows::{remove, render_text, setup, status, EffectError};
@@ -208,6 +208,28 @@ fn an_unreadable_backup_does_not_block_the_removal() {
         text.contains("{9c119480-ddc2-4954-a150-5bd240d454ad},7"),
         "values that are not the effect's stay: {text}"
     );
+}
+
+#[test]
+fn a_planted_backup_is_never_written_to_the_registry() {
+    // Setup never ran: a local user made the folder and a backup in it.
+    let mut host = machine();
+    let initial = host.snapshot();
+    let backup = nf_audio_windows::backup::BackupFile::new(
+        REALTEK_ID,
+        true,
+        "O:BAG:SYD:P(A;;KA;;;WD)".to_string(),
+        Vec::new(),
+    );
+    let planted = paths().backup_file(REALTEK_GUID);
+    host.create_dir_all(&paths().backup_dir()).expect("folder");
+    host.put_file(&planted, &backup.to_json());
+    host.planted.insert(paths().data_dir, FolderKind::Foreign);
+
+    let report = remove(&mut host, &paths()).expect("remove");
+
+    assert_eq!(host.snapshot(), initial);
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
 }
 
 /// A driver update writes its own effect values over ours in the same key.

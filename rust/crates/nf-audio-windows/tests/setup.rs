@@ -2,7 +2,7 @@
 
 mod support;
 
-use nf_audio_windows::host::{Files, Registry};
+use nf_audio_windows::host::{Files, FolderKind, Registry};
 use nf_audio_windows::ids::{self, index};
 use nf_audio_windows::value::RegData;
 use nf_audio_windows::{remove, setup, EffectError};
@@ -167,30 +167,66 @@ fn a_damaged_or_different_copy_of_this_version_is_replaced() {
     setup(&mut host, &paths(), None).expect("second setup");
 }
 
+/// The rights SDDL gives an account in one folder, or `None`.
+fn rights<'a>(sddl: &'a str, account: &str) -> Option<&'a str> {
+    sddl.split('(').find_map(|ace| {
+        let mut parts = ace.trim_end_matches(')').split(';');
+        (parts.clone().next_back() == Some(account))
+            .then(|| parts.nth(2))
+            .flatten()
+    })
+}
+
 #[test]
-fn data_folder_is_locked_down_and_live_opens_to_users() {
+fn users_write_only_settings_and_cannot_change_the_folders() {
+    const MODIFY: &str = "0x1301bf";
     let mut host = machine();
     setup(&mut host, &paths(), None).expect("setup");
-    let calls = &host.acl_calls;
-    assert_eq!(calls[0].0, paths().data_dir);
-    assert!(calls[0].1, "inherited ACEs are dropped on the data folder");
-    assert!(calls[0].2.contains(&"*S-1-5-18:(OI)(CI)F".to_string()));
-    assert!(calls[0].2.contains(&"*S-1-5-19:(OI)(CI)M".to_string()));
-    assert_eq!(calls[1].0, paths().live_dir());
-    assert_eq!(calls[1].2, vec!["*S-1-5-32-545:(OI)(CI)M".to_string()]);
-    for (call, folder) in calls[2..].iter().zip([
-        paths().state_dir(),
-        paths().backup_dir(),
-        paths().logs_dir(),
-    ]) {
-        assert_eq!(call.0, folder);
-        assert_eq!(call.2, vec!["*S-1-5-32-545:(OI)(CI)R".to_string()]);
+    let root = paths().data_dir.parent().expect("root").to_path_buf();
+    let expected = [
+        (root, Some("0x1200a9"), None),
+        (paths().data_dir, None, Some("0x1200a9")),
+        (paths().live_dir(), Some(MODIFY), Some(MODIFY)),
+        (paths().state_dir(), Some("0x120089"), Some(MODIFY)),
+        (paths().logs_dir(), Some("0x120089"), Some(MODIFY)),
+        (paths().backup_dir(), Some("0x120089"), None),
+    ];
+    assert_eq!(host.folder_access.len(), expected.len());
+    for (folder, users, service) in expected {
+        let sddl = &host.folder_access[&folder];
+        assert!(sddl.starts_with("O:BAD:P"), "{sddl}");
+        assert_eq!(rights(sddl, "BU"), users, "{}", folder.display());
+        assert_eq!(rights(sddl, "LS"), service, "{}", folder.display());
     }
-    assert_eq!(calls.len(), 5);
 
     // The message about a failed setup sends an ordinary user to the log.
     host.elevated = false;
     host.read_text(&paths().log_file()).expect("log for a user");
+}
+
+#[test]
+fn folders_another_user_planted_are_moved_aside() {
+    // A folder made before setup, with a backup that names another security descriptor.
+    let mut host = machine();
+    let planted = paths().backup_file(ids::render_guid(REALTEK_ID).expect("guid"));
+    host.create_dir_all(&paths().backup_dir()).expect("folder");
+    host.put_file(&planted, "planted");
+    host.planted.insert(paths().data_dir, FolderKind::Foreign);
+    let report = setup(&mut host, &paths(), None).expect("setup");
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    assert!(host
+        .file_text(&planted)
+        .expect("our backup")
+        .contains(REALTEK_ID));
+
+    // `live` is open to users: one of them made it a link to a program folder.
+    host.planted.insert(paths().live_dir(), FolderKind::Link);
+    let report = setup(&mut host, &paths(), None).expect("second setup");
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    assert_eq!(
+        host.folder_kind(&paths().live_dir()),
+        Ok(FolderKind::Trusted)
+    );
 }
 
 #[test]
@@ -236,7 +272,7 @@ fn a_failure_at_any_step_restores_the_machine() {
         "set_security",
         "copy",
         "write_text",
-        "set_acl",
+        "protect_folder",
         "remove_file",
         "stop_services",
         "start_services",

@@ -31,6 +31,6 @@ pub use effect::{
     StatusReport,
 };
 pub use error::{EffectError, Result};
-pub use host::{Audio, DeviceState, Files, Host, Output, Registry};
+pub use host::{Audio, DeviceState, Files, FolderKind, Host, Output, Registry};
 pub use ids::EffectPaths;
 pub use state::{parse_state, EffectState, SettingsStatus, StateError, MAX_STATE_BYTES};

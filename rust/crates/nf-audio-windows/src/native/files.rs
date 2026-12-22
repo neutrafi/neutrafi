@@ -1,17 +1,12 @@
-//! Files and folders of the effect. Folder ACLs are set with `icacls.exe`, as the lab did.
+//! Files of the effect.
 
 use crate::atomic::write_atomic;
 use crate::error::{EffectError, Result};
 use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind, Write};
-use std::os::windows::process::CommandExt;
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::Path;
 
-/// Keeps `icacls.exe` from opening a console window when the installer runs the setup.
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
-fn file_error(op: &'static str, path: &Path, error: impl std::fmt::Display) -> EffectError {
+pub fn file_error(op: &'static str, path: &Path, error: impl std::fmt::Display) -> EffectError {
     EffectError::File {
         op,
         path: path.to_path_buf(),
@@ -98,35 +93,8 @@ pub fn remove_dir_all(path: &Path) -> Result<()> {
     }
 }
 
-/// Runs `icacls` on the folder: optionally drops inherited ACEs, then grants each entry.
-pub fn set_acl(path: &Path, drop_inherited: bool, grants: &[String]) -> Result<()> {
-    let icacls = system_root().join("System32").join("icacls.exe");
-    let mut command = Command::new(&icacls);
-    command.arg(path);
-    if drop_inherited {
-        command.arg("/inheritance:r");
-    }
-    command
-        .arg("/grant")
-        .args(grants)
-        .arg("/Q")
-        .creation_flags(CREATE_NO_WINDOW);
-    let output = command
-        .output()
-        .map_err(|error| file_error("set access", path, error))?;
-    if output.status.success() {
-        return Ok(());
-    }
-    let message = String::from_utf8_lossy(&output.stderr).trim().to_string();
-    Err(file_error(
-        "set access",
-        path,
-        format!("icacls exited with {}: {message}", output.status),
-    ))
-}
-
-fn system_root() -> PathBuf {
-    std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from)
+pub fn rename(from: &Path, to: &Path) -> Result<()> {
+    fs::rename(from, to).map_err(|error| file_error("rename", from, error))
 }
 
 #[cfg(test)]

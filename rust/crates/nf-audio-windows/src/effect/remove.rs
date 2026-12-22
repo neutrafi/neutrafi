@@ -1,6 +1,7 @@
 //! `remove`: restore every backed-up output, delete the registrations, the DLL
 //! copies and the data folder, then restart the audio services.
 
+use super::folders::is_safe;
 use super::journal::Log;
 use super::register::registration_roots;
 use super::restore::{apply_plan, restore_output};
@@ -49,7 +50,17 @@ fn restore_and_delete<H: Host>(
 ) -> Result<RemoveReport> {
     let mut report = RemoveReport::default();
     let mut failure = None;
-    for path in backup_files(host, paths)? {
+    let backups = if is_safe(host, &paths.data_dir)? && is_safe(host, &paths.backup_dir())? {
+        backup_files(host, paths)?
+    } else {
+        // Its files would be written to the registry with administrator rights.
+        report.warnings.push(format!(
+            "{} was not made by an administrator; its backups are not used",
+            paths.data_dir.display()
+        ));
+        Vec::new()
+    };
+    for path in backups {
         if let Err(error) = restore_from(host, &path, log, &mut report) {
             note(host, log, &format!("not restored: {error}"));
             failure.get_or_insert(error);

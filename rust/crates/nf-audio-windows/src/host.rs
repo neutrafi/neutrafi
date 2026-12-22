@@ -22,6 +22,19 @@ impl DeviceState {
     }
 }
 
+/// What is at the path of one of the effect's folders. Every local user can create a
+/// folder in ProgramData, and can turn the `live` folder into a link while it is empty.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FolderKind {
+    Missing,
+    /// A folder that Administrators or SYSTEM own.
+    Trusted,
+    /// A folder of another account, which can change its access at any time.
+    Foreign,
+    /// A link, a junction or a file.
+    Link,
+}
+
 /// One render output from MMDevice enumeration.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Output {
@@ -87,9 +100,15 @@ pub trait Files {
     /// Deletes a folder with everything in it. Does nothing when it is absent.
     fn remove_dir_all(&mut self, path: &Path) -> Result<()>;
 
-    /// Sets a folder's ACL with `icacls`: optionally drops inherited ACEs, then grants each
-    /// `*SID:(OI)(CI)M`-style entry.
-    fn set_acl(&mut self, path: &Path, drop_inherited: bool, grants: &[String]) -> Result<()>;
+    /// What is at a folder's path. A link there is never followed.
+    fn folder_kind(&self, path: &Path) -> Result<FolderKind>;
+
+    /// Moves a folder to another name beside it. A link is moved, not its target.
+    fn rename(&mut self, from: &Path, to: &Path) -> Result<()>;
+
+    /// Sets a folder's owner and its whole DACL from SDDL, dropping what it inherited.
+    /// Refuses a link, so a link never gives its target this access.
+    fn protect_folder(&mut self, path: &Path, sddl: &str) -> Result<()>;
 }
 
 /// Audio services and the process rights the effect needs.

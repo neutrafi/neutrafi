@@ -1,6 +1,7 @@
 //! `setup`: back up each output, plan and write its effect lists, register the
 //! CLSIDs and restart the audio services. Any failure rolls back what was changed.
 
+use super::folders::prepare;
 use super::journal::{Journal, Log, Undo};
 use super::register::register;
 use super::restore::apply_plan;
@@ -9,18 +10,6 @@ use crate::error::{EffectError, Result};
 use crate::host::{Audio, Host, Output};
 use crate::ids::{self, EffectPaths};
 use crate::plan::{plan_setup, replaced_since, stripped, MakerEffects};
-
-/// Data folder: Administrators and SYSTEM full control, LOCAL SERVICE modify. Inherited ACEs dropped.
-const DATA_FOLDER_GRANTS: [&str; 3] = [
-    "*S-1-5-18:(OI)(CI)F",
-    "*S-1-5-32-544:(OI)(CI)F",
-    "*S-1-5-19:(OI)(CI)M",
-];
-/// The `live` folder adds BUILTIN\Users modify, so per-output settings can be written from the app.
-const LIVE_FOLDER_GRANTS: [&str; 1] = ["*S-1-5-32-545:(OI)(CI)M"];
-/// BUILTIN\Users read what the effect reports in `state`, what `effect status` shows from
-/// `backup` and what `logs` says about a failed setup: the app runs without administrator rights.
-const READ_FOLDER_GRANTS: [&str; 1] = ["*S-1-5-32-545:(OI)(CI)R"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SetupReport {
@@ -100,31 +89,14 @@ fn run<H: Host>(
     log: &Log,
 ) -> Result<SetupReport> {
     journal.step("create the data folder");
-    for dir in [
-        paths.live_dir(),
-        paths.state_dir(),
-        paths.backup_dir(),
-        paths.logs_dir(),
-    ] {
-        host.create_dir_all(&dir)?;
-    }
+    let mut warnings = prepare(host, paths)?;
     log.line(
         host,
         &format!("setup {} for {} output(s)", paths.version, targets.len()),
     )?;
-
-    journal.step("set the data folder access");
-    let grants = |list: &[&str]| {
-        list.iter()
-            .map(|grant| grant.to_string())
-            .collect::<Vec<String>>()
-    };
-    host.set_acl(&paths.data_dir, true, &grants(&DATA_FOLDER_GRANTS))?;
-    host.set_acl(&paths.live_dir(), false, &grants(&LIVE_FOLDER_GRANTS))?;
-    for dir in [paths.state_dir(), paths.backup_dir(), paths.logs_dir()] {
-        host.set_acl(&dir, false, &grants(&READ_FOLDER_GRANTS))?;
+    for warning in &warnings {
+        log.line(host, warning)?;
     }
-    log.line(host, "data folder access set")?;
 
     // First, so a rollback starts the services last, when everything they load is back.
     journal.step("stop the audio services");
@@ -160,7 +132,7 @@ fn run<H: Host>(
     host.start_services()?;
 
     // The services have loaded the new setup: nothing from here on may undo it.
-    let warnings = delete_older_copies(host, paths, log);
+    warnings.extend(delete_older_copies(host, paths, log));
     let _ = log.line(host, "audio services started, setup done");
     Ok(SetupReport { outputs, warnings })
 }

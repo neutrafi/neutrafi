@@ -3,13 +3,14 @@
 
 mod audio;
 mod files;
+mod folder;
 mod privilege;
 mod registry;
 mod security;
 mod wide;
 
 use crate::error::Result;
-use crate::host::{Audio, Files, Output, Registry};
+use crate::host::{Audio, Files, FolderKind, Output, Registry};
 use crate::ids::EffectPaths;
 use crate::value::RegValue;
 use std::path::{Path, PathBuf};
@@ -103,8 +104,16 @@ impl Files for WindowsHost {
         files::remove_dir_all(path)
     }
 
-    fn set_acl(&mut self, path: &Path, drop_inherited: bool, grants: &[String]) -> Result<()> {
-        files::set_acl(path, drop_inherited, grants)
+    fn folder_kind(&self, path: &Path) -> Result<FolderKind> {
+        folder::kind(path)
+    }
+
+    fn rename(&mut self, from: &Path, to: &Path) -> Result<()> {
+        files::rename(from, to)
+    }
+
+    fn protect_folder(&mut self, path: &Path, sddl: &str) -> Result<()> {
+        folder::protect(path, sddl)
     }
 }
 

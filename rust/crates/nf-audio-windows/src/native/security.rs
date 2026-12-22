@@ -4,7 +4,7 @@
 use super::privilege;
 use super::registry::open_existing;
 use super::wide::{check_registry, registry_error, to_wide};
-use crate::error::Result;
+use crate::error::{EffectError, Result};
 use windows::core::{PCWSTR, PWSTR};
 use windows::Win32::Foundation::LocalFree;
 use windows::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, HLOCAL};
@@ -115,10 +115,11 @@ pub fn set_sddl(key: &str, sddl: &str, auto_inherit: bool) -> Result<()> {
 }
 
 /// A security descriptor made from SDDL, freed when dropped.
-struct Descriptor(PSECURITY_DESCRIPTOR);
+pub struct Descriptor(PSECURITY_DESCRIPTOR);
 
 impl Descriptor {
-    fn from_sddl(sddl: &str, key: &str) -> Result<Self> {
+    /// `target` names what the descriptor is for, in an error.
+    pub fn from_sddl(sddl: &str, target: &str) -> Result<Self> {
         let wide = to_wide(sddl);
         let mut descriptor = PSECURITY_DESCRIPTOR(std::ptr::null_mut());
         // SAFETY: `wide` is NUL-terminated and lives for the call. On success the conversion allocates
@@ -131,11 +132,11 @@ impl Descriptor {
                 None,
             )
         }
-        .map_err(|error| registry_error("security write", key, error))?;
+        .map_err(|error| EffectError::Sddl(format!("{target}: {error}")))?;
         Ok(Self(descriptor))
     }
 
-    fn raw(&self) -> PSECURITY_DESCRIPTOR {
+    pub fn raw(&self) -> PSECURITY_DESCRIPTOR {
         self.0
     }
 }
