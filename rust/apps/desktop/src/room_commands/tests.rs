@@ -138,6 +138,8 @@ fn insert_capture(
             channel,
             sample_rate: DEFAULT_SAMPLE_RATE,
             samples: synthetic_ir(offset, gain),
+            // A loopback cable was plugged in; the mic moves with `offset`.
+            arrival_ms: Some(5.0 + 5.0 * offset),
             clipped: false,
             drift_ppm: Some(1.5),
             drift_warning: None,
@@ -195,6 +197,7 @@ fn insert_impulse_capture(
             channel,
             sample_rate: 48_000,
             samples,
+            arrival_ms: None,
             clipped: false,
             drift_ppm: Some(1.5),
             drift_warning: None,

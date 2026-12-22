@@ -73,7 +73,6 @@ fn no_measurement_nodes_left() {
 #[test]
 fn a_session_finds_the_loopback_delay_and_the_played_level() {
     let Some((pipe, mic)) = setup() else { return };
-    let pre_roll = config("fake-mic").pre_roll_s * SAMPLE_RATE;
     let mut delays = Vec::new();
     for _ in 0..5 {
         let result = MeasurementSession::start(config("fake-mic"))
@@ -81,7 +80,7 @@ fn a_session_finds_the_loopback_delay_and_the_played_level() {
             .wait()
             .expect("the measurement finishes");
         let take = &result.takes[0];
-        let latency_ms = (take.direct_delay_samples - pre_roll) * 1000.0 / SAMPLE_RATE;
+        let latency_ms = take.direct_delay_samples * 1000.0 / SAMPLE_RATE;
         let peak = result
             .recorded_input
             .iter()

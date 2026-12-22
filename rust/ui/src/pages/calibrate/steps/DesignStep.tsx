@@ -289,7 +289,9 @@ export function DesignStep({ state, engine }: StepProps) {
                 <p className="text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
                   {canAlign
                     ? `Measured L−R ${arrivalDifference.toFixed(2)} ms`
-                    : 'Requires a measured L/R difference of at most 20 ms.'}
+                    : arrivalDifference == null
+                      ? 'Needs a wired microphone and the loopback cable as timing.'
+                      : 'The measured difference is over 20 ms.'}
                 </p>
                 {canAlign && (
                   <p className="text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">{`Left ${alignment.left.toFixed(2)} ms · Right ${alignment.right.toFixed(2)} ms`}</p>

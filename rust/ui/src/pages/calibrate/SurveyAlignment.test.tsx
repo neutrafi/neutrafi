@@ -26,4 +26,23 @@ describe('arrival alignment control', () => {
     fireEvent.click(toggle)
     expect(setCorrection).toHaveBeenCalledWith({ alignArrival: false })
   })
+
+  it.each([
+    [null, 'Needs a wired microphone and the loopback cable as timing.'],
+    [25, 'The measured difference is over 20 ms.'],
+  ])('says why it is off for a difference of %s ms', (delayMatchMs, reason) => {
+    const draft = createDraft()
+    const state = {
+      ...createInitialState(draft),
+      stepIndex: STEP_INDEX.strength,
+      analysis: { ...buildAnalysis(draft), delayMatchMs },
+    }
+    render(
+      <AppearanceProvider>
+        <SurveyStepBody state={state} engine={createMockSurveyEngine()} onCancel={vi.fn()} />
+      </AppearanceProvider>,
+    )
+    expect(screen.getByRole('checkbox', { name: 'Align arrival times' })).toBeDisabled()
+    expect(screen.getByText(reason)).toBeInTheDocument()
+  })
 })

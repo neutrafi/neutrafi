@@ -88,6 +88,7 @@ pub fn store_phone_capture(
                 channel: capture.channel,
                 sample_rate: capture.sweep.sample_rate_hz,
                 samples: capture.samples.to_vec(),
+                arrival_ms: None,
                 clipped: capture.clipped,
                 drift_ppm: capture.drift_ppm,
                 drift_warning: capture.warning,

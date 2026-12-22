@@ -92,6 +92,7 @@ fn a_capture_shorter_than_the_analysis_minimum_is_refused_by_handle() {
         channel: CaptureChannel::Left,
         sample_rate: DEFAULT_SAMPLE_RATE,
         samples: synthetic_ir(0.0, 1.0),
+        arrival_ms: None,
         clipped: false,
         drift_ppm: None,
         drift_warning: None,

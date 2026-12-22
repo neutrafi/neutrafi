@@ -117,9 +117,7 @@ impl CaptureStore {
             level_db,
             snr_db: analysis.snr_db,
             rt60_s: analysis.rt60.and_then(|rt60| rt60.rt60_s),
-            direct_delay_ms: Some(
-                analysis.direct.delay_samples / f64::from(capture.sample_rate) * 1_000.0,
-            ),
+            direct_delay_ms: capture.arrival_ms,
             clipped: capture.clipped,
             drift_ppm: capture.drift_ppm,
             drift_warning: capture.drift_warning,

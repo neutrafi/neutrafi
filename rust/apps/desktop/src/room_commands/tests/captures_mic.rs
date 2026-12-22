@@ -28,6 +28,7 @@ fn insert(store: &CaptureStore, point: &str, samples: Vec<f64>) -> String {
             channel: CaptureChannel::Left,
             sample_rate: DEFAULT_SAMPLE_RATE,
             samples,
+            arrival_ms: None,
             clipped: false,
             drift_ppm: None,
             drift_warning: None,

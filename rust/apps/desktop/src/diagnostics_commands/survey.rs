@@ -56,6 +56,7 @@ pub(crate) fn survey_roundtrip(root: &Path, survey_id: &str) -> Result<SurveyChe
                 channel,
                 sample_rate: CHECK_SAMPLE_RATE,
                 samples,
+                arrival_ms: None,
                 clipped: false,
                 drift_ppm: None,
                 drift_warning: None,

@@ -1,5 +1,7 @@
 use super::hook::band_snr_dto;
 use super::*;
+use nf_measure::MeasureError;
+use std::sync::Arc;
 
 pub(crate) fn request() -> StartRequest {
     StartRequest {
@@ -69,4 +71,91 @@ pub(super) fn band_snr_dto_reports_a_clean_take() {
     let dto = band_snr_dto(&ir, 48_000).expect("band snr");
     assert!(dto.passes && !dto.bass_fails);
     assert!(band_snr_dto(&ir[..2_000], 48_000).is_none());
+}
+
+/// Speakers and a loopback cable on one interface. Each stream starts with its
+/// own latency; the sound then travels `acoustic` more samples to the mic.
+struct Interface {
+    latency: usize,
+    acoustic: usize,
+    plan: Option<nf_measure::CapturePlan>,
+    sink: Option<Arc<nf_measure::CaptureSink>>,
+}
+
+impl nf_measure::MeasurementBackend for Interface {
+    fn start(
+        &mut self,
+        plan: &nf_measure::CapturePlan,
+        sink: Arc<nf_measure::CaptureSink>,
+    ) -> Result<(), MeasureError> {
+        self.plan = Some(plan.clone());
+        self.sink = Some(sink);
+        Ok(())
+    }
+
+    fn wait(
+        &mut self,
+        _cancel: &nf_measure::CancelToken,
+        _monitor: &mut dyn FnMut(&nf_measure::CaptureSink),
+    ) -> Result<(), MeasureError> {
+        let (plan, sink) = (self.plan.as_ref().unwrap(), self.sink.as_ref().unwrap());
+        let played = |frame: usize, delay: usize| {
+            let index = frame.checked_sub(delay);
+            index
+                .and_then(|index| plan.playback.get(index))
+                .copied()
+                .unwrap_or(0.0)
+        };
+        for frame in 0..plan.total_frames {
+            let mic = 0.5 * played(frame, self.latency + self.acoustic);
+            let loopback = played(frame, self.latency);
+            sink.push_interleaved(&[mic, loopback][..plan.record_channels]);
+        }
+        Ok(())
+    }
+
+    fn stop(&mut self) {}
+}
+
+/// Measure one speaker through `Interface` and return the stored arrival.
+fn stored_arrival_ms(channel: &str, latency: usize, acoustic: usize, cable: bool) -> Option<f64> {
+    let config = StartRequest {
+        loopback_channel: cable.then_some(1),
+        ..request()
+    }
+    .into_config()
+    .expect("config");
+    let backend = Interface {
+        latency,
+        acoustic,
+        plan: None,
+        sink: None,
+    };
+    let options = nf_measure::SessionOptions::new().with_backend(Box::new(backend));
+    let result = nf_measure::MeasurementSession::start_with(config, options)
+        .expect("start")
+        .wait()
+        .expect("measurement");
+    let target = CaptureTargetRequest {
+        survey_id: "survey".to_string(),
+        point_id: "p0".to_string(),
+        label: None,
+        channel: channel.to_string(),
+    };
+    let store = crate::capture_store::CaptureStore::new();
+    hook::store_capture(&result, Some(&target), &store, Default::default())
+        .expect("store")
+        .expect("capture")
+        .direct_delay_ms
+}
+
+#[test]
+fn the_loopback_cable_gives_the_arrival_time_of_each_speaker() {
+    // 3 ms and 5 ms of travel, whatever latency each stream started with.
+    let left = stored_arrival_ms("left", 700, 144, true).expect("left arrival");
+    let right = stored_arrival_ms("right", 2_300, 240, true).expect("right arrival");
+    assert!((left - 3.0).abs() < 0.03, "{left}");
+    assert!((right - 5.0).abs() < 0.03, "{right}");
+    // Without the cable the latency is unknown, so there is no arrival to report.
+    assert_eq!(stored_arrival_ms("left", 700, 144, false), None);
 }

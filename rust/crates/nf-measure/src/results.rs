@@ -11,7 +11,8 @@ pub struct TakeResult {
     pub index: u16,
     /// Extracted IR, f32, starting `IR_PRE_ROLL_S` before the direct sound.
     pub ir: Vec<f32>,
-    /// Absolute delay from the sweep start to the direct sound, in samples.
+    /// Delay from the sweep start to the direct sound, in samples. It includes
+    /// the latency of the devices, which `loopback_delay_samples` measures.
     pub direct_delay_samples: f64,
     /// Index where the extracted IR starts in the full deconvolved buffer.
     pub ir_offset_samples: usize,

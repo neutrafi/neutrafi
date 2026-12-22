@@ -140,7 +140,7 @@ function mockCapture(request: MeasureStartRequest): MeasureCapture | null {
     levelDb,
     snrDb: 44,
     rt60S: 0.32,
-    directDelayMs: target.channel === 'right' ? 3.4 : 3.2,
+    directDelayMs: request.loopbackChannel ? (target.channel === 'right' ? 3.4 : 3.2) : null,
     clipped: false,
     driftPpm: request.loopbackChannel ? 2.4 : null,
     driftWarning: request.loopbackChannel

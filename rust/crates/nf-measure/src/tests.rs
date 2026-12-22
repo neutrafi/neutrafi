@@ -81,7 +81,7 @@ fn successful_session_returns_ir_and_zero_drift() {
     assert!(result.recorded_loopback.is_some());
     let first = &result.takes[0];
     assert!(
-        (first.direct_delay_samples - 5_280.0).abs() < 8.0,
+        (first.direct_delay_samples - 480.0).abs() < 8.0,
         "delay {}",
         first.direct_delay_samples
     );

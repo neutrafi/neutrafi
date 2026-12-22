@@ -61,6 +61,9 @@ pub struct NewCapture {
     pub sample_rate: u32,
     /// Extracted impulse response.
     pub samples: Vec<f64>,
+    /// Travel time of the direct sound, when a loopback reference exists. The
+    /// impulse response alone cannot tell: it starts a fixed time before it.
+    pub arrival_ms: Option<f64>,
     /// Whether the raw capture clipped.
     pub clipped: bool,
     /// Clock drift between input and output, when a loopback reference exists.
@@ -95,7 +98,8 @@ pub struct CaptureSummary {
     pub snr_db: Option<f64>,
     /// RT60 estimate in seconds.
     pub rt60_s: Option<f64>,
-    /// Direct-arrival delay in milliseconds.
+    /// Travel time of the direct sound in milliseconds, when a loopback
+    /// reference exists.
     pub direct_delay_ms: Option<f64>,
     /// Whether the raw capture clipped.
     pub clipped: bool,

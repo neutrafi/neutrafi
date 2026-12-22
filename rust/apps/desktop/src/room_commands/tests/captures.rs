@@ -307,6 +307,7 @@ fn rejects_empty_or_mixed_rate_capture_handles() {
         channel: CaptureChannel::Left,
         sample_rate: 44_100,
         samples: synthetic_ir(0.0, 1.0),
+        arrival_ms: None,
         clipped: false,
         drift_ppm: None,
         drift_warning: None,
@@ -382,4 +383,24 @@ fn both_channel_captures_apply_to_both_sides() {
         "one both-channel sweep should design a shared filter"
     );
     assert!(design.bands.iter().all(|band| band.channel == "both"));
+}
+
+#[test]
+fn level_and_arrival_compare_only_spots_measured_on_both_speakers() {
+    let store = CaptureStore::new();
+    let mut handles = Vec::new();
+    for (point, channel, offset, gain) in [
+        ("p0", CaptureChannel::Left, 0.0, 1.0),
+        ("p0", CaptureChannel::Right, 0.0, 1.0),
+        // The right sweep of this louder, later spot is missing.
+        ("p1", CaptureChannel::Left, 1.0, 4.0),
+    ] {
+        handles.push(insert_capture(
+            &store, "survey-a", point, point, channel, offset, gain,
+        ));
+    }
+    let analysis = analyze_captures_blocking(&store, "survey-a", &handles, None).expect("analysis");
+    let channels = analysis.channels.expect("channels");
+    assert!(channels.level_match_db.expect("level").abs() < 1e-9);
+    assert!(channels.delay_match_ms.expect("delay").abs() < 1e-9);
 }

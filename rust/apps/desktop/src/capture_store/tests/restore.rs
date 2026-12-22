@@ -225,6 +225,7 @@ fn upload_hash_and_capture_time_survive_a_restart_and_old_sidecars_still_load() 
             channel: CaptureChannel::Left,
             sample_rate: SAMPLE_RATE,
             samples: impulse(0.0, 2_048),
+            arrival_ms: None,
             clipped: false,
             drift_ppm: None,
             drift_warning: None,

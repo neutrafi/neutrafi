@@ -223,7 +223,7 @@ pub(super) fn capture_and_analyze(
         takes.push(TakeResult {
             index: index as u16,
             ir,
-            direct_delay_samples: direct_delay,
+            direct_delay_samples: direct_delay - *start as f64,
             ir_offset_samples: ir_start,
             analysis,
             loopback_delay_samples,

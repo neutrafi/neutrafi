@@ -173,7 +173,8 @@ export async function phoneCapture(request: PhoneCaptureRequest): Promise<Measur
     levelDb,
     snrDb: 38,
     rt60S: 0.34,
-    directDelayMs: request.channel === 'right' ? 3.6 : 3.3,
+    // A phone has its own clock, so it cannot time the sound.
+    directDelayMs: null,
     clipped: false,
     driftPpm: 12,
     driftWarning: null,

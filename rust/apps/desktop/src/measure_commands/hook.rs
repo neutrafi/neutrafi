@@ -313,6 +313,9 @@ pub(super) fn store_capture(
                 channel: target.channel(),
                 sample_rate: result.sample_rate,
                 samples: take.ir.iter().map(|sample| f64::from(*sample)).collect(),
+                arrival_ms: take.loopback_delay_samples.map(|latency| {
+                    (take.direct_delay_samples - latency) * 1_000.0 / f64::from(result.sample_rate)
+                }),
                 clipped: result.diagnostics.clipped,
                 drift_ppm: result.drift.map(|drift| drift.ppm),
                 drift_warning,

@@ -34,6 +34,7 @@ fn capture(survey: &str, point: &str, channel: CaptureChannel) -> NewCapture {
         channel,
         sample_rate: SAMPLE_RATE,
         samples: impulse(0.0, 2_048),
+        arrival_ms: None,
         clipped: false,
         drift_ppm: Some(1.5),
         drift_warning: None,
@@ -126,7 +127,10 @@ fn inserts_summarises_and_carries_a_small_preview() {
     assert!(summary.level_db.is_finite() && summary.level_db <= summary.peak_db);
     assert!(summary.snr_db.is_none_or(f64::is_finite));
     assert!(summary.rt60_s.is_some());
-    assert!(summary.direct_delay_ms.unwrap() > 0.0);
+    assert_eq!(
+        summary.direct_delay_ms, None,
+        "no loopback, no arrival time"
+    );
     assert!(summary.drift_warning.is_none());
     assert!((summary.preview.first().unwrap().hz - 20.0).abs() < 1e-9);
     assert!(summary.preview.last().unwrap().hz >= 19_000.0);
@@ -438,6 +442,7 @@ fn store_at(
                 channel,
                 sample_rate: SAMPLE_RATE,
                 samples,
+                arrival_ms: None,
                 clipped: false,
                 drift_ppm: None,
                 drift_warning: None,

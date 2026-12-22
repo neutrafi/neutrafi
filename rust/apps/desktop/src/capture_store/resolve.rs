@@ -114,6 +114,7 @@ impl CaptureStore {
                             channel: CaptureChannel::Both,
                             sample_rate,
                             samples,
+                            arrival_ms: None,
                             clipped: false,
                             drift_ppm: None,
                             drift_warning: None,
