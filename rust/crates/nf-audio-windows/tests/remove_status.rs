@@ -95,6 +95,50 @@ fn remove_deletes_a_key_that_setup_created() {
 }
 
 #[test]
+fn remove_keeps_the_audio_enhancements_choice_the_user_has_now() {
+    let switch = |off: Option<u32>| off.map(|off| RegValue::dword(ids::DISABLE_EFFECTS, off));
+    let set = |host: &mut nf_audio_windows::fake::FakeHost, off: Option<u32>| match switch(off) {
+        Some(value) => host.set_value(&fx(REALTEK_GUID), &value).expect("set"),
+        None => host
+            .delete_value(&fx(REALTEK_GUID), ids::DISABLE_EFFECTS)
+            .expect("delete"),
+    };
+    for (before, now) in [
+        (Some(1), Some(0)),
+        (Some(0), Some(1)),
+        (None, Some(1)),
+        (Some(1), None),
+    ] {
+        let mut host = machine();
+        set(&mut host, now);
+        let wanted = host.snapshot();
+        set(&mut host, before);
+        setup(&mut host, &paths(), None).expect("setup");
+        set(&mut host, now);
+        remove(&mut host, &paths()).expect("remove");
+        assert_eq!(host.snapshot(), wanted, "{before:?} then {now:?}");
+    }
+}
+
+#[test]
+fn a_key_that_setup_created_stays_for_an_audio_enhancements_choice() {
+    const NEW: &str = "{99999999-8888-7777-6666-555555555555}";
+    let id = format!("{{0.0.0.00000000}}.{NEW}");
+    let mut host = machine();
+    host.add_output(
+        &id,
+        "New",
+        nf_audio_windows::host::DeviceState::Active,
+        None,
+    );
+    setup(&mut host, &paths(), Some(&id)).expect("setup");
+    let off = RegValue::dword(ids::DISABLE_EFFECTS, 1);
+    host.set_value(&fx(NEW), &off).expect("switch");
+    remove(&mut host, &paths()).expect("remove");
+    assert_eq!(host.read_values(&fx(NEW)).expect("read"), Some(vec![off]));
+}
+
+#[test]
 fn remove_on_a_machine_never_set_up_is_a_quiet_no_op() {
     let mut host = machine();
     let initial = host.snapshot();

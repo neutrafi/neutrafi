@@ -10,7 +10,7 @@ use crate::error::{EffectError, Result};
 use crate::host::Host;
 use crate::ids::{self, EffectPaths};
 use crate::plan::{plan_strip, replaced_since};
-use crate::value::RegValue;
+use crate::value::{find, RegValue};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -136,8 +136,15 @@ fn restore_from<H: Host>(
         report.skipped.push(backup.endpoint_id);
         return Ok(());
     }
-    restore_output(host, &key, &backup.values, &backup.security)?;
-    if !backup.key_existed {
+    // Setup never writes this switch, so its value is the user's, also when the backup is older.
+    let switch = live
+        .as_deref()
+        .and_then(|live| find(live, ids::DISABLE_EFFECTS));
+    let mut values = backup.values;
+    values.retain(|value| !value.name.eq_ignore_ascii_case(ids::DISABLE_EFFECTS));
+    values.extend(switch.cloned());
+    restore_output(host, &key, &values, &backup.security)?;
+    if !backup.key_existed && switch.is_none() {
         host.delete_key_tree(&key)?;
     }
     host.remove_file(path)?;

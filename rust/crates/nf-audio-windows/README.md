@@ -8,7 +8,9 @@ setup, and the WASAPI backend for room measurement.
 `src/effect` and `src/native` install, remove and report Neutrafi's unsigned COM
 effect. For each render output it backs up the FxProperties values, writes the
 composite effect lists that point at Neutrafi, and restores the backup on
-removal. The setup runs as an administrator and restarts the audio services.
+removal. Only the audio enhancements switch keeps the value it has then, because
+it is the user's and setup never writes it. The setup runs as an administrator
+and restarts the audio services.
 
 ## Measurement
 
