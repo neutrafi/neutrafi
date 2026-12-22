@@ -36,6 +36,7 @@ backend (WASAPI) in `nf-audio-windows`.
 | --- | --- | --- |
 | macOS 14.2+ | `nf-audio-macos::PLATFORM` (Core Audio) | Shipping in the desktop. |
 | Linux | `nf-audio-linux::measurement::PLATFORM` (PipeWire) | In the desktop. Tested on a private PipeWire; not verified on hardware. |
+| Windows | `nf-audio-windows::measurement` (WASAPI) | In the desktop. Aligned to the render clock within a frame plus clock-read jitter; the latency inside the device is not corrected. Microphone status comes from the privacy switches. Not verified on hardware. |
 | Other | none | Every query answers `Unsupported`, and `permission_status` answers `Unknown`. |
 
 ## Platform hooks
@@ -51,18 +52,6 @@ With nothing installed, every query gives the answer a platform without a
 backend gives: `Unsupported` errors for devices, capture and playback, and
 `PermissionStatus::Unknown` for permission. `tests/platform_install.rs` checks
 both states.
-
-## Platforms
-
-- macOS 14.2 and later: Core Audio, in `nf-audio-macos`. Device listing,
-  measurement, sweep and click-train playback, and microphone TCC.
-- Windows: WASAPI, in `nf-audio-windows` (`measurement`). Device listing,
-  measurement, sweep and noise playback, and click-train playback. Measurements
-  are aligned to the render clock to within a frame plus clock-read jitter; the
-  device-internal latency is not corrected. The microphone status comes from the
-  privacy switches. The WASAPI code has been compiled for Windows but not yet
-  run on Windows hardware.
-- Other systems: no backend, so each query gives its Unsupported error.
 
 ## Realtime rules
 
