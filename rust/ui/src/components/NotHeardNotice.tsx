@@ -1,15 +1,22 @@
 import { VolumeX } from 'lucide-react'
+import { EffectSetupNotice } from '@/components/EffectSetupNotice'
 import { useCorrection } from '@/hooks/useCorrection'
 import { useMainSwitch } from '@/hooks/useMainSwitch'
 import { useSystemAudio } from '@/hooks/useSystemAudio'
-import { SWITCH_IS_OFF, TURN_SWITCH_ON } from '@/lib/correctionStatus'
+import {
+  SWITCH_IS_OFF,
+  TURN_SWITCH_ON,
+  blockedByOutput,
+  needsOutputChange,
+} from '@/lib/correctionStatus'
 import { LIVE_CORRECTION_UNAVAILABLE } from '@/lib/hostApi'
 
 /**
  * Says why the sound does not follow this page right now, with the one button
  * that brings it back. `effect` ends the sentence, as in "your EQ is not heard".
  * A short hold of the bypass shows nothing, so the page does not jump. Neither
- * does a comparison, which leaves the EQ on.
+ * does a comparison, which leaves the EQ on. A Windows output that keeps
+ * correction from running gets its own reason, and a button only if one helps.
  */
 export function NotHeardNotice({ effect }: { effect: string }) {
   const { enabled, latched, eqHeard, releaseBypass } = useCorrection()
@@ -19,6 +26,20 @@ export function NotHeardNotice({ effect }: { effect: string }) {
   let reason: string
   let fix: { label: string; run: () => void }
   if (perms === null) return null
+  if (canRun && enabled && !audio.running && blockedByOutput(audio.effectState)) {
+    // The message about the output is a sentence of its own, so what is missed comes first.
+    const missed = `${effect[0].toUpperCase()}${effect.slice(1)}.`
+    return needsOutputChange(audio.effectState) ? (
+      <div className="mt-3">
+        <EffectSetupNotice missed={missed} />
+      </div>
+    ) : (
+      <p role="status" className="nf-note mt-3" data-tone="warning" data-testid="not-heard-notice">
+        <VolumeX aria-hidden="true" />
+        <span>{`${missed} ${audio.message}`}</span>
+      </p>
+    )
+  }
   if (!enabled) {
     reason = SWITCH_IS_OFF
     fix = { label: TURN_SWITCH_ON, run: () => void turn(true) }

@@ -3,7 +3,7 @@ import { Switch } from '@/components/ui/switch'
 import { useCorrection } from '@/hooks/useCorrection'
 import { useMainSwitch } from '@/hooks/useMainSwitch'
 import { useSystemAudio } from '@/hooks/useSystemAudio'
-import { correctionStatus } from '@/lib/correctionStatus'
+import { blockedByOutput, correctionStatus } from '@/lib/correctionStatus'
 import { LIVE_CORRECTION_UNAVAILABLE } from '@/lib/hostApi'
 import { cn } from '@/lib/utils'
 
@@ -45,8 +45,6 @@ export function CorrectionControls({
   const effectState = audio.effectState ?? ''
   const effectFault =
     effectState === 'refused' || effectState === 'fault' || effectState === 'not_loaded'
-  const needsSetup = effectState === 'not_set_up' || effectState === 'not_installed'
-  const unsupportedFormat = effectState === 'unsupported_format'
   const faultText = effectFault ? audio.message : CORRECTION_FAULT_MESSAGE
 
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -67,7 +65,7 @@ export function CorrectionControls({
     faulted,
     steppedAside,
   })
-  const pathIdle = enabled && !audio.running && !needsSetup && !unsupportedFormat
+  const pathIdle = enabled && !audio.running && !blockedByOutput(effectState)
 
   const statusLine = compact ? (
     <p
@@ -200,7 +198,7 @@ export function CorrectionControls({
         </p>
       )}
 
-      {(effectState === 'ready' || unsupportedFormat) && (
+      {(effectState === 'ready' || effectState === 'unsupported_format') && (
         <p
           role="status"
           className={cn(

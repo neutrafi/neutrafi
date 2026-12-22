@@ -99,6 +99,17 @@ describe('Sound tab', () => {
     window.history.replaceState({}, '', '/')
   })
 
+  it('says that Windows audio enhancements are off, with the way to turn them on', async () => {
+    window.history.replaceState({}, '', '/?platform=win&mockEffect=enhancements_off')
+    render(<PopoverPage />)
+    expect(await screen.findByTestId('effect-setup-notice')).toHaveTextContent(
+      'Audio enhancements are off for Speakers.',
+    )
+    expect(screen.getByRole('button', { name: 'Open Sound settings' })).toBeInTheDocument()
+    expect(screen.queryByTestId('audio-start')).not.toBeInTheDocument()
+    window.history.replaceState({}, '', '/')
+  })
+
   it('says why Bypass is unavailable while Correction is off', async () => {
     render(<PopoverPage />)
     const toggle = await screen.findByRole('switch', { name: 'Correction' })

@@ -21,6 +21,16 @@ export const NOT_APPLIED = { off: STATUS.off.label, bypassed: STATUS.bypassed.la
 export const SWITCH_IS_OFF = 'Correction is off'
 export const TURN_SWITCH_ON = 'Turn Correction on'
 
+/** Windows: the user has to change the output first; `EffectSetupNotice` says how. */
+export function needsOutputChange(effectState?: string): boolean {
+  return ['not_set_up', 'not_installed', 'enhancements_off'].includes(effectState ?? '')
+}
+
+/** Windows: the output keeps correction from running, so a Start button cannot help. */
+export function blockedByOutput(effectState?: string): boolean {
+  return needsOutputChange(effectState) || effectState === 'unsupported_format'
+}
+
 /** The one status of the correction; "on" needs audio really running. */
 export function correctionStatus({
   enabled,

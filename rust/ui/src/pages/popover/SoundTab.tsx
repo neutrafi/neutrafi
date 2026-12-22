@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from 'react'
 import { CORRECTION_FAULT_MESSAGE } from '@/components/CorrectionControls'
 import { EffectSetupNotice } from '@/components/EffectSetupNotice'
-import { correctionStatus } from '@/lib/correctionStatus'
+import { blockedByOutput, correctionStatus } from '@/lib/correctionStatus'
 import { HeadroomMeter } from '@/components/Meters'
 import { ProfileChip } from '@/components/ProfileChip'
 import { VolumeKnob } from '@/components/VolumeKnob'
@@ -226,8 +226,6 @@ function PopoverCorrection() {
   const effectState = audio.effectState ?? ''
   const effectFault =
     effectState === 'refused' || effectState === 'fault' || effectState === 'not_loaded'
-  const needsSetup = effectState === 'not_set_up' || effectState === 'not_installed'
-  const unsupportedFormat = effectState === 'unsupported_format'
   const faultText = effectFault ? audio.message : CORRECTION_FAULT_MESSAGE
   // The same words as the glossary and the spoken status.
   const shown = correctionStatus({
@@ -293,7 +291,7 @@ function PopoverCorrection() {
         </p>
       )}
 
-      {(effectState === 'ready' || unsupportedFormat) && (
+      {(effectState === 'ready' || effectState === 'unsupported_format') && (
         <p
           role="status"
           className="mt-1 text-[11px] leading-[14px] text-[var(--nf-color-text-tertiary)]"
@@ -304,7 +302,7 @@ function PopoverCorrection() {
       )}
 
       {perms !== null &&
-        (!canRun || (enabled && !audio.running && !needsSetup && !unsupportedFormat)) && (
+        (!canRun || (enabled && !audio.running && !blockedByOutput(effectState))) && (
           <p className="mt-1 text-[11px] leading-[14px] text-[var(--nf-color-text-tertiary)]">
             {!canRun ? (
               LIVE_CORRECTION_UNAVAILABLE
