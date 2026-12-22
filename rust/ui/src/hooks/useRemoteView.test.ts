@@ -43,6 +43,17 @@ describe('usePublishRemoteView', () => {
     expect(remote.remoteViewPublish).toHaveBeenCalledTimes(2)
   })
 
+  it('sends the same view again after a step that published its own', () => {
+    const { rerender } = renderHook(({ spec }) => usePublishRemoteView(spec, true), {
+      initialProps: { spec: view('a') as RemoteViewSpec | null },
+    })
+    act(() => void vi.advanceTimersByTime(0))
+    rerender({ spec: null })
+    rerender({ spec: view('a') })
+    act(() => void vi.advanceTimersByTime(300))
+    expect(remote.remoteViewPublish).toHaveBeenCalledTimes(2)
+  })
+
   it('sends nothing while off', () => {
     renderHook(() => usePublishRemoteView(view('a'), false))
     act(() => void vi.advanceTimersByTime(300))

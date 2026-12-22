@@ -10,7 +10,10 @@ import {
 /** The protocol allows 4 views a second; changes in between coalesce. */
 const MIN_GAP_MS = 250
 
-/** Keep the phone showing `spec`; identical views are not sent again. */
+/**
+ * Keep the phone showing `spec`; identical views are not sent again. A pause
+ * (off, or a step that publishes its own view) forgets what was sent.
+ */
 export function usePublishRemoteView(spec: RemoteViewSpec | null, enabled: boolean): void {
   const key = enabled && spec ? JSON.stringify(spec) : null
   const latest = useRef<string | null>(null)
@@ -20,6 +23,7 @@ export function usePublishRemoteView(spec: RemoteViewSpec | null, enabled: boole
 
   useEffect(() => {
     latest.current = key
+    if (!key) sent.current = null
     if (!key || key === sent.current || timer.current !== null) return
     const wait = Math.max(0, sentAt.current + MIN_GAP_MS - Date.now())
     timer.current = window.setTimeout(() => {

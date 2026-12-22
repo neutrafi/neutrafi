@@ -1,0 +1,55 @@
+import { act, render, waitFor } from '@testing-library/react'
+import { expect, it, vi } from 'vitest'
+import { CorrectionProvider } from '@/hooks/useCorrection'
+import * as api from '@/lib/api'
+import * as remote from '@/lib/remoteViewApi'
+import { resetMockBackend } from '@/lib/mock'
+import { createDraft } from '@/lib/survey'
+import { RoomSurvey } from './RoomSurvey'
+
+vi.mock('@/lib/remoteViewApi', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/remoteViewApi')>()),
+  remoteViewPublish: vi.fn().mockResolvedValue(undefined),
+}))
+// The browser preview has no phone to follow, so the desktop's side is played here.
+vi.mock('@/lib/remoteView', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/remoteView')>()),
+  remoteFollows: () => true,
+}))
+
+it('sends the Setup step to the phone once its survey is open', async () => {
+  resetMockBackend()
+  const start = api.remoteSurveyStart
+  let open = () => {}
+  const opened = new Promise<void>((resolve) => {
+    open = resolve
+  })
+  vi.spyOn(api, 'remoteSurveyStart').mockImplementation(async (...args) => {
+    await opened
+    return start(...args)
+  })
+  const draft = createDraft({ step: 'setup' })
+  render(
+    <CorrectionProvider enabled onEnabledChange={() => {}}>
+      <RoomSurvey
+        mode="resume"
+        initialDraft={{ ...draft, setup: { ...draft.setup, micSource: 'phone' } }}
+        onExit={vi.fn()}
+        onComplete={vi.fn()}
+      />
+    </CorrectionProvider>,
+  )
+  await waitFor(() => expect(api.remoteSurveyStart).toHaveBeenCalled())
+  await act(async () => {})
+  // The desktop would drop it now, and it is not sent twice.
+  expect(remote.remoteViewPublish).not.toHaveBeenCalled()
+
+  open()
+  await waitFor(() =>
+    expect(remote.remoteViewPublish).toHaveBeenCalledWith(
+      'setup_confirm',
+      ['confirm_setup'],
+      expect.objectContaining({ title: 'Confirm your setup' }),
+    ),
+  )
+})

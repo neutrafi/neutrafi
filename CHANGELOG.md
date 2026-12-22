@@ -428,3 +428,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - On macOS, phones see the computer's own name from System Settings instead of the network name.
 - The pairing sheet puts a used code away and offers Pair another phone, and an already connected phone no longer counts as the new one.
 - A survey calls the places you measure spots everywhere, also in messages, for screen readers and on the phone.
+- The phone shows the Setup step when it joins there, and the right step after going back from Listen.

@@ -129,7 +129,12 @@ export function RoomSurvey({
   const remoteOn = remoteFollows(state) && !verifyMode
   const { catalog } = useRoomTargetCatalog()
   const savedTargets = useSurveySavedTargets(state)
-  usePublishRemoteView(surveyRemoteView(state, tracking, catalog, savedTargets), remoteOn)
+  // The desktop drops a view sent before its phone survey is open.
+  const [phoneSurveyOpen, setPhoneSurveyOpen] = useState(false)
+  usePublishRemoteView(
+    surveyRemoteView(state, tracking, catalog, savedTargets),
+    remoteOn && phoneSurveyOpen,
+  )
   useRemoteActions(
     (notice) => void runRemoteAction(notice, state, engine, tracking, savedTargets),
     remoteOn,
@@ -271,6 +276,7 @@ export function RoomSurvey({
       outputRoute: [pair, pair + 1],
     },
     (status) => {
+      setPhoneSurveyOpen(status.active)
       const phone = followPhone(engine, status)
       const pastSetup = verifyMode
         ? verifyStep === 'check'
