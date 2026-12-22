@@ -1,6 +1,7 @@
 //! The session survives a WirePlumber restart: Neutrafi is the default again,
 //! audio flows again, the moved streams are pinned again, and the restore file
-//! still names the output the user had before.
+//! still names the output the user had before. A restart of PipeWire itself ends
+//! the session, and what was changed is undone at the next start.
 #![allow(clippy::panic)] // harness helpers panic with the graph on failure
 #![cfg(target_os = "linux")]
 
@@ -234,4 +235,35 @@ fn restore_after_crash_keeps_an_output_the_user_chose_since() {
         "the newer choice of the user wins"
     );
     assert!(!path.exists(), "the old file is not needed any more");
+}
+
+#[test]
+fn a_pipewire_restart_ends_the_session_and_a_new_one_can_start() {
+    let Some(mut pipe) = pipe::start() else {
+        return;
+    };
+    // A thread of its own: the metadata handle of the thread dies with PipeWire.
+    std::thread::spawn(wait_for_sinks).join().expect("sinks");
+    let session = LinuxAudioSession::start(Box::new(common::session::Gain(1.0)), options(&pipe))
+        .expect("start the session");
+
+    pipe.kill_pipewire();
+    pipe::wait_for(WAIT, || !session.is_running()).expect("the session reports that it ended");
+    let (done, stopped) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        session.stop();
+        let _ = done.send(());
+    });
+    stopped
+        .recv_timeout(WAIT)
+        .expect("stop returns although PipeWire is gone");
+
+    pipe.start_pipewire();
+    pipe.start_wireplumber("wireplumber-2");
+    std::thread::spawn(wait_for_sinks).join().expect("sinks");
+    let session = LinuxAudioSession::start(Box::new(common::session::Gain(1.0)), options(&pipe))
+        .expect("start a new session");
+    assert!(session.is_running());
+    assert_eq!(session.info().target, "fake-speakers");
+    session.stop();
 }

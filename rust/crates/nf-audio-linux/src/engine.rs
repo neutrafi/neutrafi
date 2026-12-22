@@ -139,6 +139,7 @@ pub fn run(
     conn.set_observer(Rc::new(move |change| on_change(&observed, change)));
     let watch = Rc::new(RefCell::new(Watch::default()));
     let stopped = state.borrow().stopped.clone();
+    let lost = recover::end_when_lost(&conn, &state.borrow(), &watch);
 
     let outcome = start(&conn, &state, &watch).and_then(|listeners| {
         // Only now does the sink exist for the graph to pick as default;
@@ -153,6 +154,7 @@ pub fn run(
             state.borrow_mut().shutdown();
             run_until(&conn, &stopped);
             let _ = ready.send(Err(err));
+            drop(lost);
             conn.clear_observer();
             return;
         }
@@ -168,7 +170,11 @@ pub fn run(
         })
     };
     run_until(&conn, &stopped);
+    if !state.borrow().stopping {
+        state.borrow().publish(None, "");
+    }
     drop(attached);
+    drop(lost);
     drop(listeners);
     conn.clear_observer();
     drop(state);
@@ -543,7 +549,8 @@ impl State {
         for id in ids {
             self.restore_stream(id);
         }
-        if self.taken {
+        // Already stopped: PipeWire is gone, and the next start restores.
+        if self.taken && !self.stopped.get() {
             self.give_default_back();
         }
         self.recover_sync = None;

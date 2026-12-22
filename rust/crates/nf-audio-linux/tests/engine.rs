@@ -136,6 +136,7 @@ fn a_runtime_target_that_goes_away_moves_the_output_to_the_next_sink() {
     await_graph("output moved to fake-speakers", |snap| {
         snap.linked("neutrafi-output", "fake-speakers")
     });
+    assert!(session.is_running(), "the session goes on after the move");
     session.stop();
 }
 
@@ -158,6 +159,7 @@ fn an_output_that_appears_after_every_output_left_is_used() {
     await_graph("the output links to the new sink", |snap| {
         snap.linked("neutrafi-output", "runtime-sink")
     });
+    assert!(session.is_running(), "the session goes on after the gap");
     session.stop();
     client.destroy(runtime);
 }

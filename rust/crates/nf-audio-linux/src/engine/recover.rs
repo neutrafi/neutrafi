@@ -4,13 +4,55 @@
 //! activation, so the engine reconnects its own streams to get fresh nodes.
 //! App streams keep their nodes; their pins are written to the new metadata
 //! once the new Neutrafi sink exists.
+//!
+//! When PipeWire itself goes away the session ends: its connection is gone.
 
-use super::State;
+use super::{State, Watch};
+use crate::conn::Conn;
 use crate::graph::choose_target;
 use crate::streams::{capture_flags, connect_with_format};
-use crate::SINK_NODE_NAME;
+use crate::{LinuxAudioError, SINK_NODE_NAME};
+use pipewire::core::{Listener as CoreListener, PW_ID_CORE};
 use pipewire::spa::utils::Direction;
 use pipewire::stream::{Stream, StreamState};
+use std::cell::RefCell;
+use std::io;
+use std::rc::Rc;
+use std::sync::atomic::Ordering;
+
+/// Ends the session when the connection to PipeWire breaks, as it does when
+/// the sound server restarts. No answer ever comes after that, so a loop that
+/// waits for one would never end. The restore file stays for the next start.
+pub(super) fn end_when_lost(
+    conn: &Conn,
+    state: &State,
+    watch: &Rc<RefCell<Watch>>,
+) -> CoreListener {
+    let (ml, running, stopped) = (
+        conn.ml.clone(),
+        state.running.clone(),
+        state.stopped.clone(),
+    );
+    let watch = watch.clone();
+    conn.core
+        .add_listener_local()
+        .error(move |id, _seq, res, message| {
+            let broken = io::Error::from_raw_os_error(-res).kind() == io::ErrorKind::BrokenPipe;
+            if id != PW_ID_CORE || !broken {
+                return;
+            }
+            tracing::warn!("PipeWire went away: {message}");
+            running.store(false, Ordering::Release);
+            stopped.set(true);
+            let mut watch = watch.borrow_mut();
+            if !watch.done {
+                watch.error = Some(LinuxAudioError::Unavailable("PipeWire stopped".into()));
+                watch.done = true;
+            }
+            ml.quit();
+        })
+        .register()
+}
 
 impl State {
     /// After a restart of the session manager: reconnect the engine's own
