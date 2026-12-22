@@ -302,6 +302,8 @@ export class NetworkSession implements RemoteSession {
   }
 
   async forget(): Promise<void> {
+    this.pairingToken = undefined
+    this.sessionToken = undefined
     if (!this.client) return
     try {
       await this.client.sendCommand('forget_device', {}, 3_000)

@@ -305,6 +305,15 @@ describe('NetworkSession stored tokens', () => {
     })
     session.disconnect()
   })
+
+  test('forget drops the tokens this phone held for the desktop', async () => {
+    const session = new NetworkSession(() => new FakeTransport())
+    await session.connect(pair)
+    await session.forget()
+    await expect(session.connect({ host: '192.168.1.24', fingerprint: VALID_PIN })).rejects.toThrow(
+      /six-digit pairing code/,
+    )
+  })
 })
 
 describe('SwitchableSession', () => {
