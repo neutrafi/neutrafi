@@ -278,7 +278,7 @@ export function AppsPage() {
                 state={state}
                 disabled={levelsDisabled || duckingUnsupported}
                 onDuckingChange={(enabled) => void run(() => setDuckingEnabled(enabled))}
-                onDuckLevelChange={(level) => void run(() => setDuckLevel(level))}
+                onDuckLevelChange={(level) => run(() => setDuckLevel(level))}
               />
             ) : (
               <div className="flex h-[72px] items-center gap-3">

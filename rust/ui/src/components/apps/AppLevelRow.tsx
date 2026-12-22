@@ -8,12 +8,12 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react'
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
 import { AppIcon } from '@/components/apps/AppIcon'
 import { Button } from '@/components/ui/button'
 import type { AppLevel } from '@/lib/appsApi'
 import { cn } from '@/lib/utils'
-import { VolumeThrottle } from '@/lib/volumeThrottle'
+import { useLevelDrag } from '@/hooks/useLevelDrag'
 
 const STATUS: Record<AppLevel['status'], { label: string; dot: string }> = {
   active: { label: 'Active', dot: 'var(--nf-color-feedback-live)' },
@@ -62,27 +62,7 @@ export function AppLevelRow({
   const status = STATUS[app.status]
   const effectiveDisabled = disabled || excluded
 
-  // While dragging, show the thumb where the pointer is and send at most one
-  // level per 50 ms; replies that arrive mid-drag cannot pull it back.
-  const [draft, setDraft] = useState<number | null>(null)
-  const changeRef = useRef(onLevelChange)
-  useLayoutEffect(() => {
-    changeRef.current = onLevelChange
-  })
-  const throttleRef = useRef<VolumeThrottle | null>(null)
-  const throttle = () =>
-    (throttleRef.current ??= new VolumeThrottle({
-      intervalMs: 50,
-      commit: (level) => changeRef.current(level),
-    }))
-  useEffect(() => () => throttleRef.current?.cancel(), [])
-  const level = draft ?? app.level
-  const settle = () => {
-    if (draft === null) return
-    void throttle()
-      .flush()
-      .finally(() => setDraft(null))
-  }
+  const { level, drag } = useLevelDrag(app.level, onLevelChange)
 
   useEffect(() => {
     if (!menuOpen) return
@@ -197,14 +177,7 @@ export function AppLevelRow({
                 '--range-progress': `${maxLevel > 0 ? Math.min(100, (level / maxLevel) * 100) : 0}%`,
               } as CSSProperties
             }
-            onChange={(event) => {
-              const next = Number(event.target.value)
-              setDraft(next)
-              throttle().push(next)
-            }}
-            onPointerUp={settle}
-            onKeyUp={settle}
-            onBlur={settle}
+            {...drag}
           />
           {app.muted ? (
             <span className="w-12 text-right text-[13px] font-semibold text-[var(--nf-color-feedback-danger)]">

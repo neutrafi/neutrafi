@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react'
 import { Switch } from '@/components/ui/switch'
+import { useLevelDrag } from '@/hooks/useLevelDrag'
 import type { AppsState } from '@/lib/appsApi'
 
 export function DuckingControls({
@@ -11,8 +12,10 @@ export function DuckingControls({
   state: AppsState
   disabled: boolean
   onDuckingChange: (enabled: boolean) => void
-  onDuckLevelChange: (level: number) => void
+  /** Resolves once the level is applied, so the slider can drop its draft. */
+  onDuckLevelChange: (level: number) => Promise<void>
 }) {
+  const { level, drag } = useLevelDrag(state.duckLevel, onDuckLevelChange)
   return (
     <div>
       <div className="flex items-start justify-between gap-3">
@@ -47,16 +50,14 @@ export function DuckingControls({
             min={0}
             max={100}
             step={1}
-            value={state.duckLevel}
+            value={level}
             disabled={disabled || !state.duckingEnabled}
             aria-label="Duck level"
-            aria-valuetext={`${state.duckLevel} percent of their own saved level`}
-            style={{ '--range-progress': `${state.duckLevel}%` } as CSSProperties}
-            onChange={(event) => onDuckLevelChange(Number(event.target.value))}
+            aria-valuetext={`${level} percent of their own saved level`}
+            style={{ '--range-progress': `${level}%` } as CSSProperties}
+            {...drag}
           />
-          <span className="w-10 text-right text-[13px] font-semibold tabular-nums">
-            {state.duckLevel}%
-          </span>
+          <span className="w-10 text-right text-[13px] font-semibold tabular-nums">{level}%</span>
         </div>
         <p className="nf-meta">
           {(state.capabilities?.maxLevel ?? 100) > 100

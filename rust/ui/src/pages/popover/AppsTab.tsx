@@ -1,11 +1,11 @@
 import { Volume2 } from 'lucide-react'
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { useId, useState, type CSSProperties } from 'react'
 import { AppIcon } from '@/components/apps/AppIcon'
 import { EmptyState } from '@/components/EmptyState'
 import type { MasterVolume } from '@/hooks/useMasterVolume'
 import { perAppAccess } from '@/lib/appsAccess'
 import { setAppLevel, setAppMuted, type AppLevel, type AppsState } from '@/lib/appsApi'
-import { VolumeThrottle } from '@/lib/volumeThrottle'
+import { useLevelDrag } from '@/hooks/useLevelDrag'
 
 const NO_OUTPUT = 'No output · choose one in Outputs'
 const HELP_NOTE =
@@ -181,27 +181,7 @@ function AppMixRow({
   const noteId = useId()
   const excluded = app.status === 'excluded'
   const controlDisabled = levelsDisabled || notPlaying || excluded
-  // While dragging, show the thumb where the pointer is and send at most one
-  // level per 50 ms; a reply that arrives mid-drag cannot pull it back.
-  const [draft, setDraft] = useState<number | null>(null)
-  const onLevelRef = useRef(onLevel)
-  useLayoutEffect(() => {
-    onLevelRef.current = onLevel
-  })
-  const throttleRef = useRef<VolumeThrottle | null>(null)
-  const throttle = () =>
-    (throttleRef.current ??= new VolumeThrottle({
-      intervalMs: 50,
-      commit: (value) => onLevelRef.current(value),
-    }))
-  useEffect(() => () => throttleRef.current?.cancel(), [])
-  const level = draft ?? app.level
-  const settle = () => {
-    if (draft === null) return
-    void throttle()
-      .flush()
-      .finally(() => setDraft(null))
-  }
+  const { level, drag } = useLevelDrag(app.level, onLevel)
   // Every disabled control names its reason: the shared one above, or the row's own note.
   const describedBy = levelsDisabled ? reasonId : notPlaying ? noteId : undefined
 
@@ -269,14 +249,7 @@ function AppMixRow({
                 '--range-progress': `${maxLevel > 0 ? Math.min(100, (level / maxLevel) * 100) : 0}%`,
               } as CSSProperties
             }
-            onChange={(event) => {
-              const next = Number(event.target.value)
-              setDraft(next)
-              throttle().push(next)
-            }}
-            onPointerUp={settle}
-            onKeyUp={settle}
-            onBlur={settle}
+            {...drag}
           />
           <span
             className={
