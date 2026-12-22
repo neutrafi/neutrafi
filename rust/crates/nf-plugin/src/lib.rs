@@ -37,6 +37,7 @@ mod test_support;
 mod theme;
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use nice_plug::editor::dpi::LogicalSize;
 use nice_plug::prelude::*;
@@ -54,6 +55,9 @@ use snapshot::EditorSnapshot;
 pub use profile::{
     ProfileLoadError, ProfileMode, ProfileRuntimeState, ProfileSelection, ProfileStatus,
 };
+
+/// How long an activation waits for the first correction.
+const FIRST_LOAD_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// The nice-plug plugin instance.
 ///
@@ -142,6 +146,17 @@ impl MonitorCorrection {
             .latency_mode
             .value()
             .latency_samples(self.processor.latency_samples())
+    }
+
+    /// Adopt the banks the worker published last, if they are new, and return
+    /// the latency to report. Two atomic operations plus a fixed-size copy,
+    /// never a lock, so the audio thread may call it.
+    fn adopt_published_banks(&mut self) -> u32 {
+        let published = *self.consumer.read();
+        if published.build_id() != self.processor.banks_build_id() {
+            self.processor.set_banks(published);
+        }
+        self.current_latency_samples()
     }
 
     fn profile_request(&self) -> WorkerRequest {
@@ -251,6 +266,15 @@ impl Plugin for MonitorCorrection {
         self.sample_rate =
             (buffer_config.sample_rate.round() as u32).clamp(MIN_SAMPLE_RATE, MAX_SAMPLE_RATE);
         self.refresh_profile();
+        // The first block must already sound right and the latency must be known
+        // before it: a bounce starts at once and a host may ask only here. A
+        // load takes milliseconds; a stuck disk must not hang the host.
+        if !self.profile_control.wait_until_loaded(FIRST_LOAD_TIMEOUT) {
+            nice_plug::nice_warn!(
+                "Neutrafi Monitor Correction: the profile is still loading; \
+                 it fades in when it is ready"
+            );
+        }
 
         // Only the zero-latency mode is implemented; `LatencyMode` reserves
         // the other choices and still maps to this path. The reported latency
@@ -261,7 +285,7 @@ impl Plugin for MonitorCorrection {
                 "Neutrafi Monitor Correction: {latency_mode:?} is reserved; using the zero-latency engine"
             );
         }
-        let latency_samples = self.current_latency_samples();
+        let latency_samples = self.adopt_published_banks();
         context.set_latency_samples(latency_samples);
         self.reported_latency_samples = latency_samples;
         true
@@ -281,16 +305,10 @@ impl Plugin for MonitorCorrection {
     ) -> ProcessStatus {
         let settings = self.params.monitor_settings();
 
-        // Adopt a bank set published by the control thread, if any. This is
-        // two atomic operations plus a fixed-size copy, never a lock.
-        let published = *self.consumer.read();
-        if published.build_id() != self.processor.banks_build_id() {
-            self.processor.set_banks(published);
-            let latency_samples = self.current_latency_samples();
-            if latency_samples != self.reported_latency_samples {
-                context.set_latency_samples(latency_samples);
-                self.reported_latency_samples = latency_samples;
-            }
+        let latency_samples = self.adopt_published_banks();
+        if latency_samples != self.reported_latency_samples {
+            context.set_latency_samples(latency_samples);
+            self.reported_latency_samples = latency_samples;
         }
 
         let slices = buffer.as_slice();

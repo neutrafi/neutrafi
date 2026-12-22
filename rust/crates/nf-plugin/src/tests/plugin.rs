@@ -201,3 +201,68 @@ fn empty_block_is_a_no_op() {
     assert_eq!(status, ProcessStatus::Normal);
     assert!(left.is_empty() && right.is_empty());
 }
+
+/// Activation context that records the reported latency.
+struct FakeActivate {
+    latency: Cell<Option<u32>>,
+}
+
+impl ActivateContext<MonitorCorrection> for FakeActivate {
+    fn plugin_api(&self) -> PluginApi {
+        PluginApi::Clap
+    }
+
+    fn execute(&self, _task: ()) {}
+
+    fn set_latency_samples(&self, samples: u32) {
+        self.latency.set(Some(samples));
+    }
+
+    fn set_current_voice_capacity(&self, _capacity: u32) {}
+}
+
+/// Activate the plug-in as a host does before playback or a bounce, and
+/// return the latency it reported.
+fn activate(plugin: &mut MonitorCorrection, sample_rate: f32) -> Option<u32> {
+    let mut context = FakeActivate {
+        latency: Cell::new(None),
+    };
+    assert!(plugin.activate(
+        &MonitorCorrection::AUDIO_IO_LAYOUTS[0],
+        &BufferConfig {
+            sample_rate,
+            min_buffer_size: None,
+            max_buffer_size: 512,
+            process_mode: ProcessMode::Offline,
+        },
+        &mut context,
+    ));
+    plugin.reset();
+    context.latency.get()
+}
+
+#[test]
+fn the_first_block_after_activation_is_already_corrected() {
+    let mut plugin = MonitorCorrection::default();
+    let stored = nf_eq::GlobalEq {
+        preamp_db: -6.0,
+        ..nf_eq::GlobalEq::default()
+    };
+    plugin.params.set_loaded_correction(
+        &serde_json::to_string(&stored).expect("stored correction"),
+        "studio.json",
+    );
+
+    for sample_rate in [48_000.0, 96_000.0] {
+        assert_eq!(activate(&mut plugin, sample_rate), Some(0));
+        let mut left = vec![0.5_f32; 64];
+        let mut right = left.clone();
+        process_stereo(&mut plugin, &mut left, &mut right);
+        assert!(
+            (left[0] - 0.2506).abs() < 1e-3,
+            "{sample_rate} Hz: the bounce starts at {} instead of 0.25",
+            left[0]
+        );
+        assert_eq!(plugin.processor.sample_rate(), sample_rate as u32);
+    }
+}

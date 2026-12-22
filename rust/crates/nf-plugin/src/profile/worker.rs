@@ -9,6 +9,8 @@ pub(super) enum WorkerCommand {
     LoadFile(PathBuf),
     /// Rebuild from `PluginParams` on the worker thread.
     Reload,
+    /// Answer once every command sent before this one is done.
+    Ready(Sender<()>),
     Shutdown,
 }
 
@@ -35,6 +37,14 @@ impl ProfileUpdateHandle {
     /// target changes; no request JSON is built on the GUI thread.
     pub fn reload(&self) -> bool {
         self.command_tx.send(WorkerCommand::Reload).is_ok()
+    }
+
+    /// Wait until the worker has published everything it was asked for before
+    /// this call, for at most `timeout`. Control thread only.
+    pub fn wait_until_loaded(&self, timeout: Duration) -> bool {
+        let (ready_tx, ready_rx) = mpsc::channel();
+        self.command_tx.send(WorkerCommand::Ready(ready_tx)).is_ok()
+            && ready_rx.recv_timeout(timeout).is_ok()
     }
 
     /// Ask the worker to read and validate a correction file picked in the
@@ -192,6 +202,10 @@ pub(super) fn worker_loop(
             Ok(WorkerCommand::Reload) => {
                 runtime.clear_file_error();
                 current = current.with_params(params);
+            }
+            Ok(WorkerCommand::Ready(ready_tx)) => {
+                let _ = ready_tx.send(());
+                continue;
             }
             Ok(WorkerCommand::Shutdown) | Err(RecvTimeoutError::Disconnected) => break,
             Err(RecvTimeoutError::Timeout) => {
