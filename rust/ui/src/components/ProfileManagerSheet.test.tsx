@@ -143,7 +143,32 @@ describe('ProfileManagerSheet import and export', () => {
   })
 })
 
+describe('profile manager with the keyboard', () => {
+  beforeEach(() => resetMockBackend())
+
+  it('keeps the focus on the row when its buttons change', async () => {
+    const user = userEvent.setup()
+    await renderSheet()
+    const rename = () => screen.getByRole('button', { name: 'Rename Studio room' })
+
+    rename().focus()
+    await user.keyboard('{Enter}')
+    expect(screen.getByLabelText('Name for Studio room')).toHaveFocus()
+    await user.keyboard('{Escape}')
+    expect(rename()).toHaveFocus()
+
+    screen.getByRole('button', { name: 'Delete Studio room' }).focus()
+    await user.keyboard('{Enter}')
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus()
+    screen.getByRole('button', { name: 'Delete profile' }).focus()
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(screen.queryByTestId('manage-row-studio-room')).toBeNull())
+    expect(screen.getByRole('dialog', { name: 'Manage profiles' })).toHaveFocus()
+  })
+})
+
 describe('profile manager in the popover', () => {
+  beforeEach(() => resetMockBackend())
   afterEach(() => window.history.pushState({}, '', '/'))
 
   it('hands an import to the main window instead of opening the file panel', async () => {

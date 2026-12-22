@@ -56,6 +56,8 @@ export function ProfileManagerSheet({
   const [editing, setEditing] = useState<{ id: string; name: string } | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<{ id: string; usedOn: string } | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  // The row that was used last gets the focus back when its buttons change.
+  const [lastRow, setLastRow] = useState<string | null>(null)
   const handled = useRef<ProfileRequest | null>(null)
   const inPopover = isPopoverRoute()
 
@@ -241,6 +243,7 @@ export function ProfileManagerSheet({
           const isActive = profile.id === list?.activeId
           const blocked = deleteBlockedReason(profile.id)
           const isEditing = editing?.id === profile.id
+          const autofocus = lastRow === profile.id || undefined
           return (
             <li key={profile.id} data-testid={`manage-row-${profile.id}`} className="px-4 py-3">
               <div className="flex flex-wrap items-center gap-2">
@@ -258,7 +261,7 @@ export function ProfileManagerSheet({
                       </label>
                       <input
                         id={`rename-${profile.id}`}
-                        data-autofocus
+                        data-autofocus={autofocus}
                         value={editing.name}
                         maxLength={80}
                         onChange={(event) =>
@@ -317,7 +320,11 @@ export function ProfileManagerSheet({
                       size="sm"
                       variant="secondary"
                       aria-label={`Rename ${profile.name}`}
-                      onClick={() => setEditing({ id: profile.id, name: profile.name })}
+                      data-autofocus={autofocus}
+                      onClick={() => {
+                        setLastRow(profile.id)
+                        setEditing({ id: profile.id, name: profile.name })
+                      }}
                     >
                       Rename
                     </Button>
@@ -343,7 +350,10 @@ export function ProfileManagerSheet({
                       aria-label={`Delete ${profile.name}`}
                       disabled={blocked !== null}
                       title={blocked ?? undefined}
-                      onClick={() => void askDelete(profile.id)}
+                      onClick={() => {
+                        setLastRow(profile.id)
+                        void askDelete(profile.id)
+                      }}
                     >
                       Delete
                     </Button>
@@ -375,7 +385,12 @@ export function ProfileManagerSheet({
                   >
                     Delete profile
                   </Button>
-                  <Button size="sm" variant="ghost" onClick={() => setConfirmDelete(null)}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    data-autofocus={autofocus}
+                    onClick={() => setConfirmDelete(null)}
+                  >
                     Cancel
                   </Button>
                 </div>

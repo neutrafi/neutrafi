@@ -101,6 +101,18 @@ export function AccessibleDialog({
     }
   }, [])
 
+  // A control that goes away when it is pressed, such as Rename, takes the focus with it.
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+    const observer = new MutationObserver(() => {
+      if (openDialogs.at(-1) !== dialog || document.activeElement !== document.body) return
+      ;(dialog.querySelector<HTMLElement>('[data-autofocus]') ?? dialog).focus()
+    })
+    observer.observe(dialog, { childList: true, subtree: true })
+    return () => observer.disconnect()
+  }, [])
+
   return (
     <div
       className="fixed inset-0 z-[var(--nf-z-dialog)] flex items-center justify-center p-4"
