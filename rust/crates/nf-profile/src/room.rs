@@ -14,9 +14,8 @@ use std::path::{Component, Path};
 /// `path`/`sha256` still point at the authoritative `nf-room` document (which
 /// owns measurements, target and verification). The `bands`/`preamp_db` fields
 /// are the compiled design carried by the profile so the live processing path
-/// does not need to parse the room document on the audio thread. Older profiles
-/// without these fields load as a reference-only room correction; legacy
-/// mirrors are migrated out of `eq.userEq` when they are tagged as room data.
+/// does not need to parse the room document on the audio thread. A profile
+/// without these fields loads as a reference-only room correction.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RoomRef {
@@ -35,9 +34,8 @@ pub struct RoomRef {
     /// Designed attenuation (≤ 0) applied by the Correction stage.
     #[serde(default)]
     pub preamp_db: f32,
-    /// Room target the bands were designed toward. `None` for corrections
-    /// designed before room targets existed; those used the legacy Preference
-    /// parameters kept in `eq.target`.
+    /// Room target the bands were designed toward. `None` for a finished
+    /// correction that was imported.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<RoomTarget>,
     /// Targets the user saved by name for this room, to switch without

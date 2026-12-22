@@ -49,41 +49,39 @@ fn room_reference_must_be_relative_and_safe() {
     assert!(profile.validate().is_ok());
 }
 
-fn legacy_room_profile(tagged: bool) -> Profile {
+#[test]
+fn a_room_without_bands_loads_as_a_reference() {
     let mut value: Value = serde_json::from_str(EXAMPLE).expect("fixture");
     value["correction"] = json!({
         "mode": "room",
-        "profileId": "rm_legacy",
-        "path": "room/rm_legacy/profile.json",
+        "profileId": "rm_1",
+        "path": "room/rm_1/profile.json",
         "sha256": "a".repeat(64)
     });
-    value["eq"]["userEq"]["preampDb"] = json!(-4.0);
-    let mut band = json!({
-        "enabled": true,
-        "kind": "peaking",
-        "frequencyHz": 80.0,
-        "gainDb": -3.0,
-        "q": 2.0,
-        "channel": "both"
-    });
-    if tagged {
-        band["source"] = json!("room");
-    }
-    value["eq"]["userEq"]["parametric"]["bands"] = json!([band]);
-    Profile::from_value(value).expect("legacy room profile")
+    let profile = Profile::from_value(value).expect("room profile");
+    let Correction::Room(room) = &profile.correction else {
+        panic!("expected room correction");
+    };
+    assert!(room.bands.is_empty());
+    assert_eq!(room.channel_delay_ms, ChannelDelayMs::default());
 }
 
 #[test]
-fn room_delay_round_trips_and_legacy_defaults_to_zero() {
-    let mut profile = legacy_room_profile(false);
-    let Correction::Room(room) = &mut profile.correction else {
-        panic!("room")
-    };
-    assert_eq!(room.channel_delay_ms, ChannelDelayMs::default());
-    room.channel_delay_ms = ChannelDelayMs {
-        left: 1.25,
-        right: 0.0,
-    };
+fn room_delay_round_trips() {
+    let mut profile = example_profile();
+    profile.correction = Correction::Room(RoomRef {
+        channel_delay_ms: ChannelDelayMs {
+            left: 1.25,
+            right: 0.0,
+        },
+        profile_id: "rm_1".to_string(),
+        path: "room/profile.json".to_string(),
+        sha256: "a".repeat(64),
+        bands: Vec::new(),
+        preamp_db: 0.0,
+        target: None,
+        saved_targets: Vec::new(),
+    });
     let loaded = Profile::from_json(&profile.to_json().unwrap()).unwrap();
     assert_eq!(loaded.correction, profile.correction);
     let Correction::Room(room) = &mut profile.correction else {
@@ -94,28 +92,6 @@ fn room_delay_round_trips_and_legacy_defaults_to_zero() {
         profile.validate(),
         Err(ProfileError::InvalidChannelDelay)
     ));
-}
-
-#[test]
-fn tagged_room_bands_migrate_out_of_user_eq() {
-    let profile = legacy_room_profile(true);
-    let Correction::Room(room) = &profile.correction else {
-        panic!("expected room correction");
-    };
-    assert_eq!(room.bands.len(), 1);
-    assert_eq!(room.bands[0].frequency_hz, 80.0);
-    assert!((room.preamp_db + 4.0).abs() < 1e-6);
-    profile.validate().expect("migrated profile validates");
-}
-
-#[test]
-fn an_untagged_user_eq_in_an_old_profile_is_ignored() {
-    let profile = legacy_room_profile(false);
-    let Correction::Room(room) = &profile.correction else {
-        panic!("expected room correction");
-    };
-    assert!(room.bands.is_empty());
-    assert!(!profile.to_json().expect("saves").contains("userEq"));
 }
 
 #[test]

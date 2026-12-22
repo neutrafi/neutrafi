@@ -56,7 +56,6 @@ fn json_key() -> impl Strategy<Value = String> {
             "target",
             "savedTargets",
             "custom",
-            "userEq",
             "mode",
         ])
         .prop_map(str::to_string),

@@ -85,10 +85,7 @@
 //! }
 //! ```
 //!
-//! A profile holds no user EQ. Legacy profiles that mirrored room bands into
-//! `eq.userEq` are migrated only when those bands are explicitly tagged
-//! (`source`/`origin`/`tag` = `room`, `headphone` or `correction`); the rest of
-//! `eq.userEq` is ignored.
+//! A profile holds no user EQ.
 //!
 //! ## Validation rules
 //!
