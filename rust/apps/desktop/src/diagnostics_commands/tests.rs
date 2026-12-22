@@ -532,7 +532,7 @@ fn phone_verdict_explains_each_remote_state_without_secrets() {
     assert_eq!(verdict.certificate_pin.as_deref(), Some("sha256:abcd"));
     assert_eq!(verdict.connected_phones, 1);
     assert!(verdict.summary.contains("port 8443"));
-    assert!(verdict.summary.contains("1 phone connection"));
+    assert!(verdict.summary.contains("1 phone is connected"));
     assert!(!verdict.summary.contains("10 minutes"));
     assert!(!verdict.summary.to_lowercase().contains("token"));
 

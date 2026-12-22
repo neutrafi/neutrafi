@@ -44,6 +44,13 @@ const MOCK_DEVICES = [
 const MOCK_CHECK_LEVEL_MIN = -60
 const MOCK_CHECK_LEVEL_MAX = -12
 
+function phonesNow(count: number): string {
+  if (count === 0) return 'No paired phone is connected right now.'
+  return count === 1
+    ? '1 phone is connected right now.'
+    : `${count} phones are connected right now.`
+}
+
 function mockRejectLevel(level: unknown): void {
   if (typeof level !== 'number' || level < MOCK_CHECK_LEVEL_MIN || level > MOCK_CHECK_LEVEL_MAX) {
     throw {
@@ -177,7 +184,7 @@ export function mockDiagnostics<T>(command: string, args?: Record<string, unknow
         mockState.remoteOn
           ? {
               status: 'pass',
-              summary: `Remote is listening on port 8443 with a pinned certificate. ${liveDeviceIds().length} phone connection(s) open right now.`,
+              summary: `Remote is listening on port 8443 with a pinned certificate. ${phonesNow(liveDeviceIds().length)}`,
               enabled: true,
               running: true,
               port: 8443,

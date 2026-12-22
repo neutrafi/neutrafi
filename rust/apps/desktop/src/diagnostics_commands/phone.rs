@@ -37,10 +37,10 @@ pub(crate) fn phone_verdict(status: &RemoteStatus, paired_devices: usize) -> Pho
             .port
             .map(|port| port.to_string())
             .unwrap_or_else(|| "unknown".to_string());
-        let phones = if connected > 0 {
-            format!("{connected} phone connection(s) open right now.")
-        } else {
-            "No paired phone is connected right now.".to_string()
+        let phones = match connected {
+            0 => "No paired phone is connected right now.".to_string(),
+            1 => "1 phone is connected right now.".to_string(),
+            more => format!("{more} phones are connected right now."),
         };
         (
             "pass",
