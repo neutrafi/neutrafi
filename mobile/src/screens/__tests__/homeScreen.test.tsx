@@ -296,10 +296,10 @@ describe('HomeScreen', () => {
     expect(waiting).toContain('On · Room')
     expect(waiting).toContain(ready)
 
-    const preview = 'Preview only — start system audio to apply EQ to playback.'
-    const stopped = shown({ processing: false, effectState: 'stopped', effectMessage: preview })
+    const idle = 'System audio is not running.'
+    const stopped = shown({ processing: false, effectState: 'stopped', effectMessage: idle })
     expect(stopped).toContain('Not running · press Start on the desktop')
-    expect(stopped).not.toContain(preview)
+    expect(stopped).not.toContain(idle)
   })
 
   it('starts a new bypass after the desktop ended a latched one', () => {

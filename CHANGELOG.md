@@ -207,7 +207,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - On macOS, a spot can be measured with a wired microphone while live locating runs. Locating kept the microphone, so the sweep was refused as already running.
 - On Linux and Windows, live locating with a wired microphone hears the clicks for as long as you hold it. It recorded only the first tenth of a second, so the speakers were never found.
 - Remote shows an output with a very long name. It was missing on the phone.
-- Before audio starts on Windows, Home on the phone says "Not running · press Start on the desktop" instead of the desktop's text about a preview.
+- Before audio starts on Windows, Home on the phone says "Not running · press Start on the desktop" instead of the desktop's own text.
 - A long turn of the phone's volume knob sets the volume you stop at. After about a second it said "Too many requests" and lost the last value.
 - Leaving a measurement on the phone stays left. A message still on its way could open the measurement screen, or the microphone, again.
 - Live locating stops with a reason when the phone app goes to the background, instead of listening to silence.
@@ -234,6 +234,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - On macOS, a measurement gives the output and the microphone their own sample rate back when the survey or the check closes.
 - The hardware check's loopback measurement no longer reports a left/right arrival difference that came from two separate runs.
 - On macOS, live audio starts while nothing is playing.
+- `neutrafi status` says "System audio is not running" before audio starts, instead of a text about a preview.
 - `neutrafi status` answers while macOS waits for a permission or the outputs cannot be read, and says so. The output and app commands then say why they cannot work.
 - `neutrafi app volume` and `app mute` say when the change is saved but not heard.
 - Live audio no longer starts in the middle of a sweep, a level check or the locating clicks. It starts when they end.

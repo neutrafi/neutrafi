@@ -322,7 +322,7 @@ pub(super) fn live_audio_status(state: &AppState) -> Result<AudioStatus, Command
                 latency_samples: 0,
                 latency_ms: 0.0,
                 message: starting
-                    .unwrap_or("Preview only — start system audio to apply EQ to playback.")
+                    .unwrap_or(crate::audio_start::NOT_RUNNING)
                     .to_string(),
                 correction_faulted: false,
                 stepped_aside: crate::bit_perfect::stepped_aside(),

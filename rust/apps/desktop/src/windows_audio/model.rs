@@ -100,9 +100,7 @@ impl LiveState {
                 format!("Neutrafi is not set up on {output_name}.")
             }
             Self::NoOutput => "No output device is connected.".to_string(),
-            Self::Stopped => {
-                "Preview only — start system audio to apply EQ to playback.".to_string()
-            }
+            Self::Stopped => crate::audio_start::NOT_RUNNING.to_string(),
             Self::Ready => "Ready. Neutrafi starts with the next sound.".to_string(),
             Self::Live { .. } => "System audio is routed through Neutrafi.".to_string(),
             Self::Refused { kind } if kind == "wrong_version" => {

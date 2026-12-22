@@ -19,6 +19,8 @@ const QUICK: Duration = Duration::from_secs(2);
 
 pub(crate) const WAITING: &str = "Waiting for permission: macOS asks if Neutrafi may record system audio. Answer it on the screen.";
 
+pub(crate) const NOT_RUNNING: &str = "System audio is not running.";
+
 static STARTS: Starts = Starts {
     since: Mutex::new(None),
     ended: Condvar::new(),
