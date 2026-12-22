@@ -170,6 +170,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The plugin warns about two corrections only while system audio runs.
 - The header shows the sample rate audio really runs at, and none while it is stopped.
 - Shortcuts record the letter your keyboard types on Windows and Linux, and show the key names of your system.
+- Duplicating a profile never replaces another profile that was made while the list was open.
+- Audio no longer starts when the main switch could not turn on.
 - Escape closes only the front dialog, and the shortcuts for tabs work on every keyboard and never behind a dialog.
 - Setup notices a permission you changed in System Settings, and its last step works with the arrow keys.
 - Tabs and Settings sections open at their top.
