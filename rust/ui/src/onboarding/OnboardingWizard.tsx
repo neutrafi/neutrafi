@@ -205,7 +205,6 @@ function OutputStep() {
       await selectOutput(id)
       setActiveId(id)
       setError(null)
-      updateOnboarding({ outputConfirmed: true })
     } catch (e: unknown) {
       setError(messageOf(e))
     }

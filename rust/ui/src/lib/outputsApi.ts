@@ -1,3 +1,4 @@
+import { updateOnboarding } from '@/onboarding/onboardingStore'
 import { call, subscribe } from './api'
 import type { PriorityOutput } from './configTypes'
 import type { Platform } from './platform'
@@ -154,7 +155,10 @@ export async function getOutputsState(): Promise<OutputsState> {
 }
 
 export async function selectOutput(id: string): Promise<OutputsState> {
-  return call<OutputsState>('outputs_select_device', { id })
+  const state = await call<OutputsState>('outputs_select_device', { id })
+  // Any choice completes "Choose your output" on Home, not only the wizard's.
+  updateOnboarding({ outputConfirmed: true })
+  return state
 }
 
 export async function setFollowSystemOutput(enabled: boolean): Promise<OutputsState> {

@@ -421,3 +421,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The phone says when left and right are swapped. It said that both speakers were found, while the desktop waited for you to swap the channels.
 - Find your speakers draws the microphone at the right speaker in one piece, and Retry stays in view after a failed check.
 - Change setup and Hardware check name each connection as the Outputs page does, such as "Virtual" and "Built-in".
+- An output chosen on the Outputs page or in the tray completes "Choose your output" on Home. Only the setup wizard did.

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { mockInvoke, mockListen, resetMockBackend, resetOutputsMock } from './mock'
 import type { VolumeChange } from './volumeApi'
+import { getOnboarding, resetOnboarding } from '@/onboarding/onboardingStore'
 import {
   changeSampleRate,
   connectionPrefix,
@@ -262,6 +263,14 @@ describe('outputs mock', () => {
     resetOutputsMock('mac', 'error')
     await expect(getOutputsState()).rejects.toThrow(/Couldn’t enumerate audio devices/)
     await expect(getOutputsState()).resolves.toBeTruthy()
+  })
+
+  it('counts any chosen output as the setup step "Choose your output"', async () => {
+    resetOnboarding()
+    await getOutputsState()
+    expect(getOnboarding().outputConfirmed).toBe(false)
+    await selectOutput('out-builtin')
+    expect(getOnboarding().outputConfirmed).toBe(true)
   })
 
   it('names connections alike for outputs and microphones', () => {
