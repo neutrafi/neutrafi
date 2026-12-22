@@ -113,6 +113,28 @@ describe('DesignStep', () => {
 })
 
 describe('DesignStep range', () => {
+  it('takes no limit in Advanced that the designer would not use', async () => {
+    const user = userEvent.setup()
+    const { engine } = renderStep()
+    await user.click(screen.getByText('Advanced'))
+    const enter = (field: HTMLElement, value: string) => {
+      fireEvent.change(field, { target: { value } })
+      fireEvent.blur(field)
+    }
+
+    enter(screen.getByLabelText('Boost'), '5')
+    expect(engine.getState().draft.correction).toMatchObject({ boostLfDb: 5, boostHfDb: 5 })
+    enter(screen.getByLabelText('Boost'), '12')
+    enter(screen.getByLabelText('Cut'), '-18')
+    expect(engine.getState().draft.correction).toMatchObject({
+      boostLfDb: 6,
+      boostHfDb: 6,
+      cutDb: -12,
+    })
+    // The designer goes at least a tenth of the way, so 0% cannot be chosen.
+    expect(screen.getByRole('slider')).toHaveAttribute('aria-valuemin', '10')
+  })
+
   it('commits a valid custom range, validates errors and resets to automatic', async () => {
     const user = userEvent.setup()
     const engine = createMockSurveyEngine({ persist: false })

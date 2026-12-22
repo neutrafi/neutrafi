@@ -4,7 +4,7 @@ import * as api from './api'
 import type { MicCalibration, MicOrientation } from './micFile'
 import { roomTargetValues, targetResponseDb } from './target'
 import { saveRoomTargetAs } from './roomTargets'
-import { STRENGTH_PRESETS, correctionRange } from './strength'
+import { MIN_AMOUNT, STRENGTH_PRESETS, correctionRange } from './strength'
 import type {
   AnalysisResult,
   CorrectionDesign,
@@ -75,8 +75,7 @@ function capsFor(draft: SurveyDraft): RoomCaps {
     maxBoostDb: Math.max(0, Math.min(6, Math.min(settings.boostLfDb, settings.boostHfDb))),
     maxCutDb: Math.max(0, Math.min(12, Math.abs(settings.cutDb))),
     maxBands: STRENGTH_PRESETS[settings.strength].maxBands,
-    // The designer takes a share of 0.1–1; 0% plays as bypass at the stage.
-    amount: Math.max(0.1, Math.min(1, settings.amount / 100)),
+    amount: Math.max(MIN_AMOUNT, Math.min(100, settings.amount)) / 100,
     minHz: range.minHz,
     maxHz: range.maxHz,
     nullDepthDb: 6,

@@ -10,6 +10,7 @@ import { ResponseCurve } from '@/components/ResponseCurve'
 import { channelDelayFor, curveSummary, strengthCorrection } from '@/lib/survey'
 import {
   MIC_RANGE_HZ,
+  MIN_AMOUNT,
   STRENGTH_PRESETS,
   automaticRange,
   correctionRange,
@@ -31,6 +32,9 @@ export function DesignStep({ state, engine }: StepProps) {
   const busy = state.busy === 'design'
   const correction = state.draft.correction
   const setCorrection = (patch: Partial<typeof correction>) => engine.setCorrection(patch)
+  // Strong uses the most the designer allows.
+  const strong = STRENGTH_PRESETS.strong
+  const amount = Math.max(MIN_AMOUNT, correction.amount)
   const arrivalDifference = state.analysis?.delayMatchMs
   const alignment = channelDelayFor(arrivalDifference, correction.alignArrival)
   const canAlign =
@@ -214,22 +218,36 @@ export function DesignStep({ state, engine }: StepProps) {
             }}
           />
           <Details summary="Advanced" testId="strength-advanced">
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 gap-2">
               {[
-                ['boostLfDb', 'Boost < 200 Hz', 0, 12],
-                ['boostHfDb', 'Boost > 200 Hz', 0, 9],
-                ['cutDb', 'Cut', -18, 0],
-              ].map(([key, label, min, max]) => (
-                <div key={String(key)}>
-                  <FieldLabel htmlFor={`design-${String(key)}`}>{String(label)}</FieldLabel>
+                {
+                  id: 'design-boost',
+                  label: 'Boost',
+                  min: 0,
+                  max: strong.maxBoostDb,
+                  // The designer has one boost limit for the whole range.
+                  value: Math.min(correction.boostLfDb, correction.boostHfDb),
+                  set: (db: number) => setCorrection({ boostLfDb: db, boostHfDb: db }),
+                },
+                {
+                  id: 'design-cut',
+                  label: 'Cut',
+                  min: -strong.maxCutDb,
+                  max: 0,
+                  value: correction.cutDb,
+                  set: (db: number) => setCorrection({ cutDb: db }),
+                },
+              ].map(({ id, label, min, max, value, set }) => (
+                <div key={id}>
+                  <FieldLabel htmlFor={id}>{label}</FieldLabel>
                   <div className="mt-1 flex items-center gap-1">
                     <NumberInput
-                      id={`design-${String(key)}`}
-                      min={Number(min)}
-                      max={Number(max)}
+                      id={id}
+                      min={min}
+                      max={max}
                       step={0.5}
-                      value={correction[key as 'boostLfDb' | 'boostHfDb' | 'cutDb']}
-                      onCommit={(value) => setCorrection({ [key as string]: value })}
+                      value={Math.min(max, Math.max(min, value))}
+                      onCommit={set}
                       className="h-8 font-mono text-[11px]"
                     />
                     <span className="font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
@@ -244,20 +262,20 @@ export function DesignStep({ state, engine }: StepProps) {
                 <label className="text-[11px] font-medium" htmlFor="design-amount">
                   Amount
                 </label>
-                <span className="font-mono text-[11px]">{correction.amount}%</span>
+                <span className="font-mono text-[11px]">{amount}%</span>
               </div>
               <Slider
                 id="design-amount"
                 className="mt-2"
-                min={0}
+                min={MIN_AMOUNT}
                 max={100}
                 step={5}
-                value={[correction.amount]}
-                onValueChange={([amount]) => setCorrection({ amount })}
+                value={[amount]}
+                onValueChange={([value]) => setCorrection({ amount: value })}
                 thumbLabel="Correction amount"
               />
               <p className="mt-1 font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
-                0% equals bypass but keeps the filter. 100 / 75 / 50 snap.
+                How far the filter moves the sound toward the target.
               </p>
             </div>
             <div className="mt-3 flex items-start gap-2">

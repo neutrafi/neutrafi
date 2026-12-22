@@ -45,6 +45,9 @@ export const STRENGTH_PRESETS: Record<StrengthPreset, StrengthValues> = {
   },
 }
 
+/** The designer takes no smaller share of the way to the target, in percent. */
+export const MIN_AMOUNT = 10
+
 /** Design range per mic kind. */
 export const MIC_RANGE_HZ: Record<MicRange, { minHz: number; maxHz: number }> = {
   calibrated: { minHz: 20, maxHz: 10_000 },
