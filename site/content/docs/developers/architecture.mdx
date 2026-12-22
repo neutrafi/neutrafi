@@ -16,6 +16,7 @@ React UI (rust/ui)  ⇄  Tauri commands (rust/apps/desktop)
    nf-devices                                          (device and per-app audio service)
    nf-audio-macos                                      (Core Audio tap and measurement)
    nf-audio-linux                                      (PipeWire live engine and measurement)
+   nf-audio-windows · nf-windows-effect                (Windows effect setup, measurement and the effect itself)
    nf-remote-server ⇄ nf-remote-proto ⇄ mobile/        (phone companion, local network)
    nf-plugin → plugin-wrapper (VST3, AUv2)             (DAW monitor correction)
 ```
@@ -31,6 +32,8 @@ Each crate has a one-line purpose in [rust/README.md](https://github.com/neutraf
 - `nf-devices` is the platform-neutral device service. macOS has a real backend, Windows uses the MMDevice and endpoint-volume APIs, and Linux uses PipeWire or PulseAudio through `pactl`. Per-app level and mute use private process taps on macOS 14.4 and newer (up to 200 %), the per-stream volume of the sound server on Linux (up to 150 %) and the volume mixer on Windows (up to 100 %). Ducking and exclusions need the macOS taps, and only macOS and Linux can set the output sample rate. On Linux a change writes a WirePlumber config rule and restarts the sound server. A backend returns an explicit Unsupported error for what it cannot do, so the UI states the limitation instead of pretending a control worked.
 - `nf-audio-macos` creates a private system tap, a private aggregate and one IOProc that calls a Rust stereo processor. It also runs the exclusive room measurement, which suspends the live tap while it runs and restores it afterwards. See [the nf-audio-macos README](https://github.com/neutrafi/neutrafi/blob/main/rust/crates/nf-audio-macos/README.md).
 - `nf-audio-linux` is the Linux PipeWire backend. It takes over the default output through the session manager, runs the live chain between a `neutrafi` Audio/Sink and the real device, and supplies the PipeWire room-measurement backend. It restores the default output and stream pins on stop or after a crash. See [the nf-audio-linux README](https://github.com/neutrafi/neutrafi/blob/main/rust/crates/nf-audio-linux/README.md).
+- `nf-audio-windows` sets up the Windows effect on an output, keeps a backup of the output's settings and restores them exactly on removal. It also supplies the WASAPI room-measurement backend.
+- `nf-windows-effect` builds the effect, `NeutrafiEffect.dll`, which runs the `nf-live` chain for the output that Windows loads it on.
 
 ## Desktop shell
 
@@ -46,7 +49,11 @@ Tauri commands return `{ code, message, line? }` errors. Profiles persist under 
 
 ## Live macOS audio path
 
-One private tap, one private aggregate and one IOProc, so Core Audio keeps capture and render on one clock. Stopping the tap restores unprocessed system playback, which can be louder than the attenuated signal. System Audio Recording permission is required. The Windows graph engine is a planned backend, not implemented.
+One private tap, one private aggregate and one IOProc, so Core Audio keeps capture and render on one clock. Stopping the tap restores unprocessed system playback, which can be louder than the attenuated signal. System Audio Recording permission is required.
+
+## Live Windows audio path
+
+The Windows effect runs inside `audiodg.exe`, the audio service's own process. The installer sets it up on each output, and it runs the same `nf-live` chain there. The desktop app writes the sound of every output that has the effect to a settings file and holds a lock file open while it runs. The effect follows both and never writes to that folder. With no usable settings, or when the app is closed, sound passes through unchanged. If no effect is set up on the default output, Home, Outputs and the tray say so and offer <Ui>Set up</Ui>. Room measurement uses WASAPI and pauses the processing through the settings file.
 
 ## Live Linux audio path
 
