@@ -288,6 +288,25 @@ describe('NetworkSession', () => {
   })
 })
 
+describe('NetworkSession stored tokens', () => {
+  const pair = { code: '428137', host: '192.168.1.24', fingerprint: VALID_PIN }
+
+  test('a typed code is used even when an earlier desktop gave this phone a token', async () => {
+    const transports: FakeTransport[] = []
+    const session = new NetworkSession(() => {
+      const transport = new FakeTransport()
+      transports.push(transport)
+      return transport
+    })
+    await session.connect(pair)
+    await session.connect({ ...pair, code: '901234', host: '192.168.1.60' })
+    expect(transports[1].sent[1]).toMatchObject({
+      payload: { method: 'pairing_code', code: '901234' },
+    })
+    session.disconnect()
+  })
+})
+
 describe('SwitchableSession', () => {
   test('shows the demo and leaves it for a real desktop or Forget', async () => {
     const transport = new FakeTransport()

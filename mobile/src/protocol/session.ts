@@ -180,7 +180,8 @@ export class NetworkSession implements RemoteSession {
     if (!/^sha256:[0-9a-f]{64}$/.test(fingerprint)) {
       throw new Error('Enter the desktop certificate pin (sha256:…) shown with the pairing code.')
     }
-    const token = options.token ?? this.pairingToken
+    // A typed code pairs with the desktop on screen; a kept token may be another desktop's.
+    const token = options.token ?? (options.code ? undefined : this.pairingToken)
     const sessionToken = options.sessionToken ?? this.sessionToken
     const deviceName = (options.deviceName ?? phoneName()).slice(0, 64)
     const auth = token
