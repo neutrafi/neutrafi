@@ -9,10 +9,13 @@ use crate::plan::{maker_effects, MakerEffects};
 use crate::value::{find, RegData, RegValue};
 use serde::Serialize;
 use std::fmt::Write;
+use std::path::Path;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct StatusReport {
     pub outputs: Vec<OutputStatus>,
+    /// Backups that exist but cannot be read; `remove` cannot restore those outputs from them.
+    pub warnings: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -22,7 +25,7 @@ pub struct OutputStatus {
     pub state: &'static str,
     /// True when the output's endpoint list names our endpoint effect.
     pub set_up: bool,
-    /// True when a backup exists, so restore can return the maker's effects.
+    /// True when a readable backup exists, so restore can return the maker's effects.
     pub backup: bool,
     /// The maker's effects, from the backup when there is one, else from the live values.
     pub maker: MakerEffects,
@@ -30,18 +33,17 @@ pub struct OutputStatus {
 
 pub fn status<H: Host>(host: &H, paths: &EffectPaths) -> Result<StatusReport> {
     let mut outputs = Vec::new();
+    let mut warnings = Vec::new();
     for output in host.render_outputs()? {
         let Some(guid) = ids::render_guid(&output.id) else {
             continue;
         };
         let live = host.read_values(&ids::fx_key(guid))?;
-        let backup_path = paths.backup_file(guid);
-        let backup = if host.exists(&backup_path)? {
-            let text = host.read_text(&backup_path)?;
-            Some(BackupFile::parse(&backup_path, &text)?)
-        } else {
+        // Whether the effect is set up does not depend on the backup, so a bad one is no failure.
+        let backup = read_backup(host, &paths.backup_file(guid)).unwrap_or_else(|error| {
+            warnings.push(error.to_string());
             None
-        };
+        });
         let source = match &backup {
             Some(backup) => backup.values.clone(),
             None => live.clone().unwrap_or_default(),
@@ -55,7 +57,15 @@ pub fn status<H: Host>(host: &H, paths: &EffectPaths) -> Result<StatusReport> {
             maker: maker_effects(&source),
         });
     }
-    Ok(StatusReport { outputs })
+    Ok(StatusReport { outputs, warnings })
+}
+
+/// The backup at `path`, or `None` when the output has none.
+fn read_backup<H: Host>(host: &H, path: &Path) -> Result<Option<BackupFile>> {
+    if !host.exists(path)? {
+        return Ok(None);
+    }
+    BackupFile::parse(path, &host.read_text(path)?).map(Some)
 }
 
 fn names_our_endpoint(values: &[RegValue]) -> bool {
@@ -88,6 +98,9 @@ pub fn render_text(report: &StatusReport) -> String {
             yes_no(output.backup),
             maker_text,
         );
+    }
+    for warning in &report.warnings {
+        let _ = writeln!(text, "Warning: {warning}");
     }
     text
 }

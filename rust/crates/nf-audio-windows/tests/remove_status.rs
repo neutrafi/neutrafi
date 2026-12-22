@@ -202,6 +202,26 @@ fn status_after_setup_works_without_administrator_rights() {
 }
 
 #[test]
+fn an_unreadable_backup_is_a_warning_and_the_outputs_are_still_listed() {
+    let mut host = machine();
+    setup(&mut host, &paths(), None).expect("setup");
+    host.put_file(&paths().backup_file(REALTEK_GUID), "{");
+
+    let report = status(&host, &paths()).expect("status");
+
+    let speakers = report
+        .outputs
+        .iter()
+        .find(|output| output.id == REALTEK_ID)
+        .expect("speakers");
+    assert!(speakers.set_up && !speakers.backup);
+    assert_eq!(report.warnings.len(), 1);
+    let text = render_text(&report);
+    assert!(text.contains("Warning: backup"), "{text}");
+    assert!(text.contains("USB DAC"), "{text}");
+}
+
+#[test]
 fn status_text_for_no_outputs_says_so() {
     let host = nf_audio_windows::fake::FakeHost::new();
     let report = status(&host, &paths()).expect("status");
