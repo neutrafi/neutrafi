@@ -26,8 +26,13 @@ struct DesktopLiveTapHook {
 
 impl LiveTapHook for DesktopLiveTapHook {
     fn suspend(&self) -> Result<(), MeasureError> {
+        crate::audio_start::test_sound_begins();
         if self.was_running {
-            self.stop_live()?;
+            if let Err(error) = self.stop_live() {
+                // Without a suspend that worked, no `restore` follows.
+                crate::audio_start::test_sound_ended(false, false);
+                return Err(error);
+            }
             // The software level cannot reach the output until `restore`.
             crate::volume_control::emit_current_from_watcher(&self.app);
         } else if self.checks {
@@ -45,13 +50,21 @@ impl LiveTapHook for DesktopLiveTapHook {
 
     fn restore(&self) {
         self.use_rates(None);
-        if self.was_running {
-            self.restart();
-            crate::tray::audio_changed(&self.app);
-        } else if self.checks {
-            let state = self.app.state::<AppState>();
+        let state = self.app.state::<AppState>();
+        if self.checks {
             let volume = crate::volume_control::current_in(&state).level;
             set_extras(&state.correction, None, volume);
+        }
+        #[cfg(target_os = "windows")]
+        if self.was_running {
+            // Also after a stop meanwhile: the next session must process sound.
+            crate::windows_audio::set_measurement_suspended(false);
+            crate::windows_audio::publish_current(&state.correction);
+        }
+        let switch_on = crate::audio_commands::switch_is_on(&state);
+        if crate::audio_start::test_sound_ended(self.was_running, switch_on) {
+            self.restart();
+            crate::tray::audio_changed(&self.app);
         }
     }
 }
@@ -88,7 +101,8 @@ impl DesktopLiveTapHook {
         Ok(())
     }
 
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    /// Start live audio again. On Windows only a session that ended meanwhile
+    /// needs it.
     fn restart(&self) {
         let state = self.app.state::<AppState>();
         let Ok(mut live) = state.live.lock() else {
@@ -107,6 +121,7 @@ impl DesktopLiveTapHook {
                     .prepare_session(info.sample_rate.round() as u32)?;
                 crate::audio_commands::start_session(&self.app, runtime)
             });
+        crate::audio_commands::note_start(started.as_ref().err().map(String::as_str));
         let started = match started {
             Ok(session) => {
                 *live = Some(session);
@@ -139,13 +154,6 @@ impl DesktopLiveTapHook {
             }
         };
         Ok(())
-    }
-
-    #[cfg(target_os = "windows")]
-    fn restart(&self) {
-        crate::windows_audio::set_measurement_suspended(false);
-        let state = self.app.state::<AppState>();
-        crate::windows_audio::publish_current(&state.correction);
     }
 }
 

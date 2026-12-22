@@ -5,7 +5,8 @@
 //! other call of this app, so everyone who reads or changes a device waits too.
 //! No lock of ours is held then. So the command line and the phone ask here
 //! before they touch a device.
-#![cfg_attr(windows, allow(dead_code))] // No live engine starts there yet.
+//!
+//! A measurement keeps live audio from starting while its sound plays.
 
 use crate::CommandError;
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
@@ -88,9 +89,118 @@ pub(crate) fn devices_ready() -> Result<(), CommandError> {
     }
 }
 
+static TEST_SOUNDS: Mutex<TestSounds> = Mutex::new(TestSounds {
+    playing: 0,
+    asked: None,
+});
+
+/// The sounds a measurement plays: sweeps, level checks and locating clicks,
+/// for a wired mic, the phone and the hardware check.
+struct TestSounds {
+    playing: usize,
+    /// What the user or an output change asked for meanwhile: live audio, or none.
+    asked: Option<bool>,
+}
+
+impl TestSounds {
+    fn ask(&mut self, start: bool) {
+        if self.playing > 0 {
+            self.asked = Some(start);
+        }
+    }
+
+    /// Whether live audio must run now, after the last sound.
+    fn end(&mut self, ran_before: bool, switch_on: bool) -> bool {
+        self.playing = self.playing.saturating_sub(1);
+        let asked = if self.playing == 0 {
+            self.asked.take()
+        } else {
+            None
+        };
+        match asked {
+            None => ran_before,
+            Some(true) => ran_before || switch_on,
+            Some(false) => false,
+        }
+    }
+
+    /// Live audio that runs may start again: a check plays through it.
+    fn refuse_start(&mut self, session_exists: bool) -> Result<(), CommandError> {
+        if self.playing == 0 || session_exists {
+            return Ok(());
+        }
+        self.ask(true);
+        Err(CommandError::new(
+            "audio.measuring",
+            "A measurement is running. System audio stays off until it ends.",
+        ))
+    }
+}
+
+fn test_sounds() -> MutexGuard<'static, TestSounds> {
+    TEST_SOUNDS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Call before a measurement stops live audio and plays. Each call needs one
+/// `test_sound_ended`.
+pub(crate) fn test_sound_begins() {
+    test_sounds().playing += 1;
+}
+
+/// Whether live audio must start now: it ran before the sound, or a start was
+/// refused meanwhile and the main switch is on.
+pub(crate) fn test_sound_ended(ran_before: bool, switch_on: bool) -> bool {
+    test_sounds().end(ran_before, switch_on)
+}
+
+/// Fails while a measurement plays and no session exists. The start is not
+/// lost: `test_sound_ended` asks for it.
+pub(crate) fn refuse_in_a_measurement(session_exists: bool) -> Result<(), CommandError> {
+    test_sounds().refuse_start(session_exists)
+}
+
+/// The user stopped live audio, so a measurement must not bring it back.
+pub(crate) fn stopped() {
+    test_sounds().ask(false);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_start_during_a_measurement_waits_for_its_end() {
+        let quiet = || TestSounds {
+            playing: 1,
+            asked: None,
+        };
+        let mut sounds = quiet();
+        let refused = sounds.refuse_start(false).unwrap_err();
+        assert_eq!(refused.code, "audio.measuring");
+        assert!(sounds.end(false, true), "starts once the sound is over");
+        assert!(sounds.refuse_start(false).is_ok());
+        sounds.playing = 1;
+        assert!(!sounds.end(false, true), "and only once");
+
+        let mut sounds = quiet();
+        assert!(sounds.refuse_start(false).is_err());
+        assert!(!sounds.end(false, false), "the switch went off again");
+
+        assert!(!quiet().end(false, true), "nobody asked for audio");
+        assert!(quiet().end(true, false), "it ran before");
+        assert!(quiet().refuse_start(true).is_ok(), "a check needs it");
+
+        let mut sounds = quiet();
+        assert!(sounds.refuse_start(false).is_err());
+        sounds.ask(false);
+        assert!(!sounds.end(true, true), "the user stopped it");
+
+        let mut sounds = quiet();
+        sounds.playing = 2;
+        assert!(sounds.refuse_start(false).is_err());
+        assert!(!sounds.end(false, true), "another sound still plays");
+        assert!(sounds.end(false, true));
+    }
 
     #[test]
     fn others_wait_for_a_quick_start_only() {

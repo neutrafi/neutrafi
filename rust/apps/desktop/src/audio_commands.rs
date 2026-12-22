@@ -65,8 +65,7 @@ pub(crate) fn follow_output(app: &AppHandle) {
     let Ok(stale) = state.live.lock().map(|live| live.as_ref().map(is_stale)) else {
         return;
     };
-    // A measurement stopped the session itself and starts it again.
-    if stale.is_none() && (crate::measure_commands::measuring() || !switch_is_on(&state)) {
+    if stale.is_none() && !switch_is_on(&state) {
         return;
     }
     let waiting = retry_after().clone();
@@ -95,8 +94,15 @@ fn start_unasked(app: &AppHandle) {
     }
 }
 
+/// A start outside `start_live` ended. Keep why it failed, and try again on
+/// another output.
+pub(crate) fn note_start(error: Option<&str>) {
+    *start_error() = error.map(str::to_string);
+    *retry_after() = error.map(|_| output_in_use());
+}
+
 /// The main switch.
-fn switch_is_on(state: &AppState) -> bool {
+pub(crate) fn switch_is_on(state: &AppState) -> bool {
     state
         .correction
         .lock()
@@ -394,22 +400,32 @@ fn remember_failure(error: Option<&CommandError>) {
         .map(|error| error.message.clone());
 }
 
+/// Start live audio, and keep the reason when it fails.
+async fn start_and_remember(
+    app: &AppHandle,
+    state: &State<'_, AppState>,
+) -> Result<AudioStatus, CommandError> {
+    let started = start_live(app, state).await;
+    remember_failure(started.as_ref().err());
+    if started.is_err() {
+        tray::audio_changed(app);
+    } else if !crate::device_commands::system_audio_explained(app) {
+        // Audio runs, so there is nothing left that macOS could ask.
+        if let Err(error) = crate::device_commands::save_system_audio_explained(app) {
+            tracing::warn!("could not save that audio ran: {}", error.message);
+        }
+    }
+    started
+}
+
 #[tauri::command]
 pub(crate) async fn start_audio(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<AudioStatus, CommandError> {
-    let started = start_live(&app, &state).await;
-    remember_failure(started.as_ref().err());
-    if started.is_err() {
-        tray::audio_changed(&app);
-    } else if !crate::device_commands::system_audio_explained(&app) {
-        // Audio runs, so there is nothing left that macOS could ask.
-        if let Err(error) = crate::device_commands::save_system_audio_explained(&app) {
-            tracing::warn!("could not save that audio ran: {}", error.message);
-        }
-    }
-    started
+    let session_exists = state.live.lock().is_ok_and(|live| live.is_some());
+    crate::audio_start::refuse_in_a_measurement(session_exists)?;
+    start_and_remember(&app, &state).await
 }
 
 #[tauri::command]
@@ -419,6 +435,7 @@ pub(crate) fn stop_audio(
 ) -> Result<AudioStatus, CommandError> {
     *retry_after() = None;
     remember_failure(None);
+    crate::audio_start::stopped();
     if let Some(session) = state
         .live
         .lock()
@@ -459,12 +476,13 @@ pub(super) async fn restart_audio(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<AudioStatus, CommandError> {
-    if let Some(session) = state
+    let session = state
         .live
         .lock()
         .map_err(|_| CommandError::internal("live audio lock poisoned"))?
-        .take()
-    {
+        .take();
+    crate::audio_start::refuse_in_a_measurement(session.is_some())?;
+    if let Some(session) = session {
         session.stop();
         #[cfg(target_os = "linux")]
         crate::linux_audio::session_ended();
@@ -472,7 +490,7 @@ pub(super) async fn restart_audio(
     if let Ok(mut control) = state.correction.lock() {
         control.clear_session();
     }
-    start_audio(app, state).await
+    start_and_remember(&app, &state).await
 }
 
 pub(crate) fn audio_status_for(state: &AppState) -> Result<AudioStatus, CommandError> {
