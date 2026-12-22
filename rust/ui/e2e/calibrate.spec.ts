@@ -44,6 +44,7 @@ test('completes the mock speaker and room survey end to end', async ({ page }) =
   await continueTo(page, 'Apply')
   await expect(page.getByTestId('verification-outcome')).toContainText('Verified')
   await continueTo(page, 'All set')
+  await expect(page.getByText('Draft saved', { exact: true })).toHaveCount(0)
   await page.getByTestId('survey-primary').click()
 
   await expect(page.getByRole('heading', { name: 'Calibrate', exact: true })).toBeVisible()

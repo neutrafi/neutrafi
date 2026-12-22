@@ -434,18 +434,20 @@ export function RoomSurvey({
           </p>
         </div>
         <div className="ml-auto flex items-center gap-2.5">
-          <span
-            className="nf-badge !text-[11px]"
-            data-tone={!verifyMode && state.draftSaveFailed ? 'warning' : undefined}
-            role="status"
-          >
-            <span className="nf-badge-dot" aria-hidden="true" />
-            {verifyMode
-              ? 'Nothing saved'
-              : state.draftSaveFailed
-                ? 'Draft not saved'
-                : 'Draft saved'}
-          </span>
+          {!state.accepted && (
+            <span
+              className="nf-badge !text-[11px]"
+              data-tone={!verifyMode && state.draftSaveFailed ? 'warning' : undefined}
+              role="status"
+            >
+              <span className="nf-badge-dot" aria-hidden="true" />
+              {verifyMode
+                ? 'Nothing saved'
+                : state.draftSaveFailed
+                  ? 'Draft not saved'
+                  : 'Draft saved'}
+            </span>
+          )}
           <span className="nf-meta">
             Step {stepNumber} of {totalSteps}
           </span>

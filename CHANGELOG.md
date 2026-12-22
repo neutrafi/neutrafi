@@ -407,3 +407,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - On Windows our own title bar no longer leaves an 11 px see-through gap around the window: the page runs to the window edge, the drop shadow stays outside it and the Mica backdrop behind the page is unchanged.
 - RT60 in the low bands is right. The band filter rang longer than the room, so a room with 0.3 s read about 2 s at 63 Hz.
 - A resumed survey saves over the room it made before, also when that room has another name. A name that is taken gets the next number, so "Den 2" becomes "Den 3" and not "Den 2 2".
+- The draft pill is gone from the last step of a survey, where nothing is a draft any more.
