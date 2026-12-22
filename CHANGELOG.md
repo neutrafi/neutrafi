@@ -11,7 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - On Windows, Correction runs live through Neutrafi's audio effect on the default output. It follows output changes, and Home, the tray, the CLI and Remote show what the effect is doing.
 - Room measurement works on Windows. A sweep pauses live Correction, and Verify keeps it on.
 - Set up the Windows effect on an output from Home, Outputs, the tray or `neutrafi effect setup --output`. The app explains the administrator prompt first.
-- On Windows, Neutrafi says when the audio enhancements of an output are off, because Windows then runs no effect there. Setup, Home, Outputs, the tray, `neutrafi status` and `neutrafi effect status` name it, and a button opens the Sound settings.
+- On Windows, Neutrafi says when sound plays but Windows has not loaded the effect, and names the output's audio enhancements as a possible reason if they are off. `neutrafi effect remove` and the uninstaller leave that Windows setting as it is.
 - On Windows, Neutrafi says when the output plays a format that Correction cannot handle.
 - On Windows, the tray and the app show Clipping.
 - On Windows, room measurement records the microphone without its noise suppression and gain control, and says when it cannot.
