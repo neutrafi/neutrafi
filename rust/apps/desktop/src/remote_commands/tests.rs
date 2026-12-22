@@ -443,6 +443,19 @@ pub(super) fn backend_switches_profiles_and_applies_their_correction() {
         2,
         "a refused profile change does not announce one"
     );
+
+    // The phone shows the profile of the output that plays, and changes only that one.
+    let playing = |output: &str| {
+        control.lock().unwrap().play_on(output);
+        backend.state().active_profile_id
+    };
+    assert_eq!(playing("speakers").as_deref(), Some("flat"));
+    assert_eq!(playing("dac").as_deref(), Some("headphone-test"));
+    backend.switch_profile("flat").unwrap();
+    playing("speakers");
+    backend.switch_profile("headphone-test").unwrap();
+    assert_eq!(playing("dac").as_deref(), Some("flat"));
+    assert_eq!(playing("speakers").as_deref(), Some("headphone-test"));
     let _ = fs::remove_dir_all(root);
 }
 
