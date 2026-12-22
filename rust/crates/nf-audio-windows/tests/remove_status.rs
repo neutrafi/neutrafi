@@ -95,7 +95,7 @@ fn remove_deletes_a_key_that_setup_created() {
 }
 
 #[test]
-fn remove_keeps_the_audio_enhancements_choice_the_user_has_now() {
+fn remove_keeps_an_audio_enhancements_choice_only_where_there_was_one() {
     let switch = |off: Option<u32>| off.map(|off| RegValue::dword(ids::DISABLE_EFFECTS, off));
     let set = |host: &mut nf_audio_windows::fake::FakeHost, off: Option<u32>| match switch(off) {
         Some(value) => host.set_value(&fx(REALTEK_GUID), &value).expect("set"),
@@ -103,14 +103,15 @@ fn remove_keeps_the_audio_enhancements_choice_the_user_has_now() {
             .delete_value(&fx(REALTEK_GUID), ids::DISABLE_EFFECTS)
             .expect("delete"),
     };
-    for (before, now) in [
-        (Some(1), Some(0)),
-        (Some(0), Some(1)),
-        (None, Some(1)),
-        (Some(1), None),
+    for (before, now, after) in [
+        (Some(1), Some(0), Some(0)),
+        (Some(0), Some(1), Some(1)),
+        (Some(1), None, None),
+        // Windows can hide the switch again with our effect, so it must not stay off.
+        (None, Some(1), None),
     ] {
         let mut host = machine();
-        set(&mut host, now);
+        set(&mut host, after);
         let wanted = host.snapshot();
         set(&mut host, before);
         setup(&mut host, &paths(), None).expect("setup");
@@ -121,7 +122,7 @@ fn remove_keeps_the_audio_enhancements_choice_the_user_has_now() {
 }
 
 #[test]
-fn a_key_that_setup_created_stays_for_an_audio_enhancements_choice() {
+fn a_key_that_setup_created_goes_with_the_audio_enhancements_choice() {
     const NEW: &str = "{99999999-8888-7777-6666-555555555555}";
     let id = format!("{{0.0.0.00000000}}.{NEW}");
     let mut host = machine();
@@ -135,7 +136,7 @@ fn a_key_that_setup_created_stays_for_an_audio_enhancements_choice() {
     let off = RegValue::dword(ids::DISABLE_EFFECTS, 1);
     host.set_value(&fx(NEW), &off).expect("switch");
     remove(&mut host, &paths()).expect("remove");
-    assert_eq!(host.read_values(&fx(NEW)).expect("read"), Some(vec![off]));
+    assert_eq!(host.read_values(&fx(NEW)).expect("read"), None);
 }
 
 #[test]
