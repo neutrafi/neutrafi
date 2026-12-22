@@ -98,7 +98,7 @@ export function ListenStep({ state, engine }: StepProps) {
         // The step opens on After, also when a bypass was still held.
         await playBefore(false)
         if (cancelled) return
-        const grid = compareGrid(room.measured, room.corrected)
+        const grid = compareGrid(room)
         const value = await correctionCompareOffsetDb(
           grid.frequenciesHz,
           grid.beforeDb,

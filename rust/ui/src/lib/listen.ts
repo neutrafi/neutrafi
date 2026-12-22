@@ -1,4 +1,4 @@
-import type { CorrectionSettings, FilterKind, ResponsePoint } from '@/types'
+import type { CorrectionSettings, FilterKind } from '@/types'
 import type { SurveyRoomDesign } from '@/lib/survey/types'
 
 /* ------------------------------------------------------------------ */
@@ -37,23 +37,23 @@ export function previewSettings(design: SurveyRoomDesign): CorrectionSettings {
   }
 }
 
-/** Frequency grid shared by the before and after curves. */
-export function compareGrid(
-  before: ResponsePoint[],
-  after: ResponsePoint[],
-): { frequenciesHz: number[]; beforeDb: number[]; afterDb: number[] } {
-  const afterByHz = new Map(after.map((point) => [point.hz, point.db]))
-  const frequenciesHz: number[] = []
-  const beforeDb: number[] = []
-  const afterDb: number[] = []
-  for (const point of before) {
-    const afterDbAtHz = afterByHz.get(point.hz)
-    if (afterDbAtHz === undefined) continue
-    frequenciesHz.push(point.hz)
-    beforeDb.push(point.db)
-    afterDb.push(afterDbAtHz)
+/**
+ * The two curves whose loudness is matched. The after side is what the filter
+ * plays; the predicted curve is drawn without the level trim.
+ */
+export function compareGrid({
+  measured,
+  correction,
+}: Pick<SurveyRoomDesign, 'measured' | 'correction'>): {
+  frequenciesHz: number[]
+  beforeDb: number[]
+  afterDb: number[]
+} {
+  return {
+    frequenciesHz: measured.map((point) => point.hz),
+    beforeDb: measured.map((point) => point.db),
+    afterDb: measured.map((point, index) => point.db + correction[index].db),
   }
-  return { frequenciesHz, beforeDb, afterDb }
 }
 
 /** 'a' is the original (correction bypassed), 'b' is the corrected side. */

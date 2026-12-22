@@ -127,3 +127,36 @@ fn the_predicted_curve_follows_the_filter_past_the_end_of_the_design_range() {
         assert_correction_is_what_the_bands_play(&design, &channels.right);
     }
 }
+
+#[test]
+fn matching_the_level_turns_the_louder_speaker_down_over_the_whole_range() {
+    let (store, handles) = survey_store();
+    let analysis = analyze_captures_blocking(&store, "survey-a", &handles, None).expect("analysis");
+    let mut request = options(None);
+    request.correct_level = true;
+    let design =
+        design_blocking_with(Some(analysis.analysis_id.clone()), None, request).expect("design");
+    let channels = design.channels.as_ref().expect("per-channel design");
+    let left = &channels.left;
+    assert!(left.gain_trim_db < -3.0, "the louder left is cut");
+    assert_correction_is_what_the_bands_play(&design, left);
+
+    // Each curve is drawn from its own 0 dB, so the trim is not a deviation.
+    assert!(
+        left.deviation_after.rms_200_10k_db < left.deviation_before.rms_200_10k_db,
+        "after {:.2} dB, before {:.2} dB",
+        left.deviation_after.rms_200_10k_db,
+        left.deviation_before.rms_200_10k_db
+    );
+    // Turning a speaker down needs no headroom.
+    let boost = [left, &channels.right]
+        .iter()
+        .flat_map(|channel| &channel.correction)
+        .map(|point| point.db)
+        .fold(0.0_f64, f64::max);
+    assert!(
+        -design.preamp_db < boost + 0.5,
+        "preamp {:.2} dB for a boost of {boost:.2} dB",
+        design.preamp_db
+    );
+}

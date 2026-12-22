@@ -55,19 +55,20 @@ describe('previewSettings', () => {
 })
 
 describe('compareGrid', () => {
-  it('keeps only the frequencies both curves share', () => {
+  it('matches the loudness of what plays, the level trim included', () => {
     expect(
-      compareGrid(
-        [
-          { hz: 100, db: 60 },
-          { hz: 200, db: 58 },
+      compareGrid({
+        measured: [
+          { hz: 100, db: 6 },
+          { hz: 200, db: -2 },
         ],
-        [
-          { hz: 200, db: 57 },
-          { hz: 100, db: 59 },
+        // −3 dB of trim on both, and a bell at 100 Hz.
+        correction: [
+          { hz: 100, db: -8 },
+          { hz: 200, db: -3 },
         ],
-      ),
-    ).toEqual({ frequenciesHz: [100, 200], beforeDb: [60, 58], afterDb: [59, 57] })
+      }),
+    ).toEqual({ frequenciesHz: [100, 200], beforeDb: [6, -2], afterDb: [-2, -5] })
   })
 })
 

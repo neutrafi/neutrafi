@@ -477,28 +477,26 @@ fn channel_design(
     let mut correction_db =
         nf_room::predicted_correction_db(&design.bands, sample_rate, frequencies)
             .map_err(design_error)?;
-    if gain_trim_db.abs() > 1e-9 {
-        for value in &mut correction_db {
-            *value += gain_trim_db;
-        }
-    }
+    // Each curve is drawn from its own 0 dB at 1 kHz, so the prediction leaves
+    // the level trim out: with it, a matched pair would look off target.
     let predicted_db: Vec<f64> = measured_db
         .iter()
         .zip(correction_db.iter())
         .map(|(measured, correction)| measured + correction)
         .collect();
-    let mut preamp_db = design.preamp_db;
     if gain_trim_db.abs() > 1e-9 {
-        // A low shelf at 20 Hz is effectively a broadband gain for the audio
-        // band; it gives the gain-only L/R match a real executable band.
+        // A band has no plain gain, and a high shelf at 5 Hz is one from 20 Hz
+        // up. The trim only cuts, so it needs no headroom.
         bands.push(RoomDesignBand {
-            hz: 20.0,
+            hz: 5.0,
             gain_db: gain_trim_db,
             q: 0.7,
-            kind: "lowShelf".to_string(),
+            kind: "highShelf".to_string(),
             channel: channel.to_string(),
         });
-        preamp_db = (preamp_db + gain_trim_db.min(0.0)).min(0.0);
+        for value in &mut correction_db {
+            *value += gain_trim_db;
+        }
     }
     let after = deviation_metrics(frequencies, &predicted_db, target_db).map_err(design_error)?;
     Ok(ChannelDesignParts {
@@ -531,6 +529,6 @@ fn channel_design(
             level_db: None,
             direct_delay_ms: None,
         },
-        preamp_db,
+        preamp_db: design.preamp_db,
     })
 }

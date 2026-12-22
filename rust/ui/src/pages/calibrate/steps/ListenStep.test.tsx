@@ -25,9 +25,14 @@ const room = {
     { hz: 100, db: 60 },
     { hz: 200, db: 58 },
   ],
+  // Drawn without the 2 dB of level trim that the correction plays.
   corrected: [
-    { hz: 100, db: 59 },
-    { hz: 200, db: 56.5 },
+    { hz: 100, db: 61 },
+    { hz: 200, db: 58.5 },
+  ],
+  correction: [
+    { hz: 100, db: -1 },
+    { hz: 200, db: -1.5 },
   ],
 } as unknown as SurveyRoomDesign
 

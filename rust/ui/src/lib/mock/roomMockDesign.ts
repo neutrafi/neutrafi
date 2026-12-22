@@ -111,7 +111,7 @@ function browserChannelDesign(
     .toSorted((left, right) => left.hz - right.hz)
 
   const correction = points.map((point) => {
-    let value = gainTrimDb
+    let value = 0
     for (const band of candidates) {
       const octaves = Math.log2(point.hz / band.hz)
       const sigma = 0.5 / band.q
@@ -120,12 +120,12 @@ function browserChannelDesign(
     return Math.max(-caps.maxCutDb, Math.min(caps.maxBoostDb, value))
   })
   if (Math.abs(gainTrimDb) > 1e-9) {
-    // A low shelf at 20 Hz is a broadband gain for the audio band.
+    // A high shelf at 5 Hz is a plain gain from 20 Hz up.
     candidates.push({
-      hz: 20,
+      hz: 5,
       gainDb: gainTrimDb,
       q: 0.7,
-      kind: 'lowShelf',
+      kind: 'highShelf',
       channel,
     })
   }
@@ -137,7 +137,10 @@ function browserChannelDesign(
     measured: points.map((point, index) => ({ hz: point.hz, db: measured[index] })),
     target,
     corrected: points.map((point, index) => ({ hz: point.hz, db: corrected[index] })),
-    correction: points.map((point, index) => ({ hz: point.hz, db: correction[index] })),
+    correction: points.map((point, index) => ({
+      hz: point.hz,
+      db: correction[index] + gainTrimDb,
+    })),
     deviationBefore: deviationFor(points, measured, targetValues),
     deviationAfter: deviationFor(points, corrected, targetValues),
     gainTrimDb,

@@ -182,7 +182,7 @@ fn analyses_live_captures_per_channel_and_caches_the_average() {
         .left
         .bands
         .iter()
-        .any(|band| band.kind == "lowShelf"));
+        .any(|band| band.kind == "highShelf"));
     let left_bands: Vec<(i64, i64)> = designs
         .left
         .bands
