@@ -90,7 +90,10 @@ fn analyses_live_captures_per_channel_and_caches_the_average() {
     assert!(analysis.magnitude.len() >= 100);
     assert!(analysis.magnitude.iter().all(|point| point.db.is_finite()));
     assert!(analysis.source.starts_with("Measured: "));
-    assert!(analysis.notes.iter().any(|note| note.contains("3 live")));
+    assert!(analysis
+        .notes
+        .iter()
+        .any(|note| note.contains("average of 3 spots")));
     let channels = analysis.channels.as_ref().expect("per-channel analysis");
     assert_eq!(channels.positions, 3);
     let left = channels.left.as_ref().expect("left");

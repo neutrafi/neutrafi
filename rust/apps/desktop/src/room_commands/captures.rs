@@ -320,35 +320,31 @@ pub(super) fn analyze_captures_blocking(
         }
     }
     let positions = position_ids.len();
-    let mut notes = vec![format!(
-        "Averaged {positions} live measurement position(s) with 1/6-octave smoothing."
-    )];
+    let mut notes = Vec::new();
+    if positions == 1 {
+        notes.push("Only one spot is measured, so the bass is less certain.".to_string());
+    } else {
+        notes.push(format!("The curve is the average of {positions} spots."));
+    }
     if let Some(level_match_db) = level_match_db {
         notes.push(format!(
-            "Inter-channel level match: {level_match_db:+.1} dB (left minus right)."
+            "Level difference: {level_match_db:+.1} dB (left minus right)."
         ));
     }
     if let Some(delay_match_ms) = delay_match_ms {
         notes.push(format!(
-            "Inter-channel delay match: {delay_match_ms:+.2} ms (left minus right)."
+            "Arrival difference: {delay_match_ms:+.2} ms (left minus right)."
         ));
     }
-    notes.push(format!(
-        "Channels: {} left position(s), {} right position(s).",
-        left.as_ref().map(|channel| channel.points).unwrap_or(0),
-        right.as_ref().map(|channel| channel.points).unwrap_or(0)
-    ));
-    if positions == 1 {
-        notes.push(
-            "One position measured: spatial coverage is limited, so low-frequency confidence is lower."
-                .to_string(),
-        );
+    if let (Some(left), Some(right)) = (&left, &right) {
+        if left.points != right.points {
+            notes.push(format!(
+                "Left is measured at {} spots, right at {}.",
+                left.points, right.points
+            ));
+        }
     }
-    notes.push(format!(
-        "Seat reference: {} ({}).",
-        seat.summary.label,
-        seat.summary.channel.as_str()
-    ));
+    notes.push(format!("RT60 is from the spot {}.", seat.summary.label));
     let summary = RoomAnalysis {
         analysis_id: next_id("analysis"),
         survey_id: survey_id.to_string(),

@@ -31,11 +31,7 @@ fn a_single_position_is_called_out_in_the_notes() {
     assert!(analysis
         .notes
         .iter()
-        .any(|note| note.starts_with("One position measured")));
-    assert!(analysis
-        .notes
-        .iter()
-        .any(|note| note == "Channels: 1 left position(s), 1 right position(s)."));
+        .any(|note| note.starts_with("Only one spot is measured")));
 }
 
 #[test]
