@@ -137,7 +137,7 @@ fn plain_status_reports_every_field_of_a_running_engine() {
             "Mute: on",
             "Neutrafi: Bypassed · Original sound",
             "Active profile: Night (p1)",
-            "Engine: running - 48000 Hz, 256 frames - 5.5 ms latency - ok",
+            "Engine: running - 48000 Hz, 256 frames - 5.5 ms processing latency - ok",
         ]
     );
 }

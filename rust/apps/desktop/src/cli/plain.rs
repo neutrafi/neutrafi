@@ -90,7 +90,7 @@ pub(super) fn plain_status(value: &Value) -> Result<Vec<String>, String> {
                 .and_then(Value::as_f64)
                 .unwrap_or(0.0);
             let latency = if latency_ms > 0.0 {
-                format!(" - {latency_ms:.1} ms latency")
+                format!(" - {latency_ms:.1} ms processing latency")
             } else {
                 String::new()
             };
