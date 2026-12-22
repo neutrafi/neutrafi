@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { AudioDevice, OutputFormat } from '@/lib/outputsApi'
 import type { CorrectionSnapshot } from '@/types'
-import { correctionOn, pathStatus, signalSteps } from './signalPath'
+import { correctionOn, pathStatus, signalSteps, type SignalInputs } from './signalPath'
 
 const device = { id: 'out-main', name: 'Main Output', sampleRate: 48_000 } as AudioDevice
 
@@ -34,6 +34,14 @@ function correction(enabled: boolean, extra: Partial<CorrectionSnapshot> = {}): 
   } as CorrectionSnapshot
 }
 
+const running = { running: true, faulted: false }
+const idle = { running: false, faulted: false }
+
+/** The steps while the live path runs. */
+function runningSteps(inputs: Omit<SignalInputs, 'audio'>) {
+  return signalSteps({ ...inputs, audio: running })
+}
+
 function step(steps: ReturnType<typeof signalSteps>, id: string) {
   const found = steps.find((entry) => entry.id === id)
   if (!found) throw new Error(`no step ${id}`)
@@ -42,7 +50,7 @@ function step(steps: ReturnType<typeof signalSteps>, id: string) {
 
 describe('signal path steps', () => {
   it('lists the five steps in order', () => {
-    const steps = signalSteps({ device, format, correction: correction(true), volume: null })
+    const steps = runningSteps({ device, format, correction: correction(true), volume: null })
     expect(steps.map((entry) => entry.id)).toEqual([
       'source',
       'mixer',
@@ -53,7 +61,7 @@ describe('signal path steps', () => {
   })
 
   it('reports Correction on with its filter count and headroom, and flags the edge', () => {
-    const steps = signalSteps({ device, format, correction: correction(true), volume: null })
+    const steps = runningSteps({ device, format, correction: correction(true), volume: null })
     const stage = step(steps, 'correction')
     expect(stage.value).toBe('On')
     expect(stage.line).toBe('9 filters · −4.0 dB headroom')
@@ -61,7 +69,7 @@ describe('signal path steps', () => {
   })
 
   it('reports Correction off as untouched sound', () => {
-    const steps = signalSteps({ device, format, correction: correction(false), volume: null })
+    const steps = runningSteps({ device, format, correction: correction(false), volume: null })
     const stage = step(steps, 'correction')
     expect(stage.value).toBe('Off')
     expect(stage.line).toBe('Sound is not changed.')
@@ -69,7 +77,7 @@ describe('signal path steps', () => {
   })
 
   it('does not flag Correction while it is bypassed', () => {
-    const steps = signalSteps({
+    const steps = runningSteps({
       device,
       format,
       correction: correction(true, { bypassed: true }),
@@ -81,7 +89,7 @@ describe('signal path steps', () => {
   })
 
   it('says Unknown for the source rate and for anything not yet read', () => {
-    const steps = signalSteps({ device, format: null, correction: null, volume: null })
+    const steps = runningSteps({ device, format: null, correction: null, volume: null })
     expect(step(steps, 'source').value).toBe('Unknown')
     expect(step(steps, 'correction').value).toBe('Unknown')
     expect(step(steps, 'volume').value).toBe('Unknown')
@@ -90,7 +98,7 @@ describe('signal path steps', () => {
   })
 
   it('flags software volume as a sample change and hardware volume as not', () => {
-    const hardware = signalSteps({
+    const hardware = runningSteps({
       device,
       format,
       correction: null,
@@ -105,7 +113,7 @@ describe('signal path steps', () => {
     })
     expect(step(hardware, 'volume').value).toBe('68%')
     expect(step(hardware, 'volume').changesSamples).toBe(false)
-    const software = signalSteps({
+    const software = runningSteps({
       device,
       format,
       correction: null,
@@ -120,7 +128,7 @@ describe('signal path steps', () => {
     })
     expect(step(software, 'volume').value).toBe('Muted')
     expect(step(software, 'volume').changesSamples).toBe(true)
-    const system = signalSteps({
+    const system = runningSteps({
       device,
       format,
       correction: null,
@@ -137,19 +145,64 @@ describe('signal path steps', () => {
     expect(step(system, 'volume').line).toContain('system mixer')
   })
 
+  it('does not claim Correction while nothing processes the sound', () => {
+    const off = signalSteps({
+      device,
+      format,
+      correction: correction(true),
+      volume: null,
+      audio: idle,
+    })
+    expect(step(off, 'correction').value).toBe('Not running')
+    expect(step(off, 'correction').line).toContain('Sound is not changed.')
+    expect(step(off, 'correction').changesSamples).toBe(false)
+    const stopped = signalSteps({
+      device,
+      format,
+      correction: correction(true),
+      volume: null,
+      audio: { running: true, faulted: true },
+    })
+    expect(step(stopped, 'correction').value).toBe('Stopped')
+    expect(step(stopped, 'correction').changesSamples).toBe(false)
+  })
+
+  it('does not claim a software volume that nothing applies', () => {
+    const steps = signalSteps({
+      device,
+      format,
+      correction: correction(false),
+      volume: {
+        level: 0.4,
+        muted: false,
+        path: 'software',
+        deviceName: 'Main Output',
+        deviceId: 'out-main',
+        adjustable: false,
+      },
+      audio: idle,
+    })
+    expect(step(steps, 'volume').value).toBe('None')
+    expect(step(steps, 'volume').line).toContain('Samples are not changed.')
+    expect(step(steps, 'volume').changesSamples).toBe(false)
+  })
+
   it('shows the device bit depth and buffer when they are read', () => {
-    const steps = signalSteps({ device, format, correction: null, volume: null })
+    const steps = runningSteps({ device, format, correction: null, volume: null })
     expect(step(steps, 'output').value).toBe('48.0 kHz · 24-bit')
     expect(step(steps, 'output').line).toContain('Buffer: 256 frames.')
   })
 })
 
 describe('status line', () => {
-  it('reads Corrected while Correction is on and Direct to device only when stepped aside', () => {
-    expect(pathStatus(true, false)).toBe('Corrected')
-    expect(pathStatus(false, false)).toBe('Correction off')
-    expect(pathStatus(false, true)).toBe('Direct to device')
-    expect(pathStatus(null, false)).toBe('Status unknown')
+  it('reads Corrected only while Correction really changes the sound', () => {
+    expect(pathStatus(correction(true), running, false)).toBe('Corrected')
+    expect(pathStatus(correction(true), idle, false)).toBe('Not running')
+    expect(pathStatus(correction(true), { running: true, faulted: true }, false)).toBe('Stopped')
+    expect(pathStatus(correction(true, { bypassed: true }), running, false)).toBe('Bypassed')
+    expect(pathStatus(correction(false), running, false)).toBe('Correction off')
+    expect(pathStatus(correction(false), idle, true)).toBe('Direct to device')
+    expect(pathStatus(null, running, false)).toBe('Status unknown')
     expect(correctionOn(null)).toBeNull()
     expect(correctionOn(correction(true))).toBe(true)
   })

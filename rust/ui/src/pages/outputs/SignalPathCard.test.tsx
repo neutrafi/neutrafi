@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { getCorrection, subscribe } from '@/lib/api'
+import { getCorrection, startAudio, stopAudio, subscribe } from '@/lib/api'
 import type { AudioDevice, OutputFormat } from '@/lib/outputsApi'
 import { getOutputFormat, setBitPerfectWhenOff } from '@/lib/outputsApi'
 import { getVolume, subscribeVolumeChanges } from '@/lib/volumeApi'
@@ -107,11 +107,20 @@ function step(id: string): HTMLElement {
 }
 
 describe('SignalPathCard', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks()
+    await stopAudio()
+  })
+
+  it('says Correction is not running while it is on but no audio passes through', async () => {
+    renderCard(true)
+    expect(await screen.findAllByText('Not running')).toHaveLength(2)
+    expect(step('correction')).toHaveAttribute('data-changes', 'false')
+    expect(screen.queryByText('Corrected')).not.toBeInTheDocument()
   })
 
   it('shows Corrected with the filter count and headroom when Correction is on', async () => {
+    await startAudio()
     renderCard(true)
     expect(await screen.findByText('Corrected')).toBeInTheDocument()
     const correction = await within(step('correction')).findByText('9 filters · −4.0 dB headroom')

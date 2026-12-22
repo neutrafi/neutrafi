@@ -1,7 +1,7 @@
 import type { AudioDevice, OutputFormat } from '@/lib/outputsApi'
 import type { VolumeChange } from '@/lib/volumeApi'
 import type { CorrectionSnapshot } from '@/types'
-import { correctionOffWord } from '@/lib/correctionStatus'
+import { correctionStatusWord } from '@/lib/correctionStatus'
 import { formatDb, kHz } from './formatModel'
 
 export interface SignalStep {
@@ -14,7 +14,14 @@ export interface SignalStep {
   changesSamples: boolean
 }
 
+/** The live path: whether it processes audio, and whether Correction stopped on an error. */
+interface LivePath {
+  running: boolean
+  faulted: boolean
+}
+
 export interface SignalInputs {
+  audio: LivePath
   device: AudioDevice
   format: OutputFormat | null
   correction: CorrectionSnapshot | null
@@ -26,21 +33,34 @@ export function correctionOn(snapshot: CorrectionSnapshot | null): boolean | nul
   return snapshot ? snapshot.settings.enabled : null
 }
 
-/**
- * The card's status line. "Direct to device" only while Neutrafi is out of the
- * audio path; with Correction off but the path still running it is "Correction off".
- */
-export function pathStatus(correctionEnabled: boolean | null, steppedAside: boolean): string {
-  if (correctionEnabled === null) return 'Status unknown'
-  if (correctionEnabled) return 'Corrected'
-  return correctionOffWord(steppedAside)
+/** The card's status line: the app's status words, with Corrected for "Correction on". */
+export function pathStatus(
+  correction: CorrectionSnapshot | null,
+  audio: LivePath,
+  steppedAside: boolean,
+): string {
+  if (!correction) return 'Status unknown'
+  const word = correctionStatusWord(
+    correction.settings.enabled,
+    correction.bypassed,
+    audio.running,
+    audio.faulted,
+    steppedAside,
+  )
+  return word === 'Correction on' ? 'Corrected' : word
 }
 
 /**
  * The five steps from the app to the device, with only the facts Neutrafi
  * knows. A fact it cannot read is shown as "Unknown", never guessed.
  */
-export function signalSteps({ device, format, correction, volume }: SignalInputs): SignalStep[] {
+export function signalSteps({
+  audio,
+  device,
+  format,
+  correction,
+  volume,
+}: SignalInputs): SignalStep[] {
   const rate = kHz(device.sampleRate)
   const bits = format?.bitDepth ?? null
   const buffer = format?.bufferFrames ?? null
@@ -60,6 +80,16 @@ export function signalSteps({ device, format, correction, volume }: SignalInputs
       label: 'Correction',
       value: 'Off',
       line: 'Sound is not changed.',
+      changesSamples: false,
+    }
+  } else if (!audio.running || audio.faulted) {
+    correctionStep = {
+      id: 'correction',
+      label: 'Correction',
+      value: audio.running ? 'Stopped' : 'Not running',
+      line: audio.running
+        ? 'Correction hit an error. Sound is not changed.'
+        : 'Neutrafi is not processing audio. Sound is not changed.',
       changesSamples: false,
     }
   } else {
@@ -83,6 +113,14 @@ export function signalSteps({ device, format, correction, volume }: SignalInputs
       label: 'Volume',
       value: 'Unknown',
       line: 'The volume is not read yet.',
+      changesSamples: false,
+    }
+  } else if (!volume.adjustable) {
+    volumeStep = {
+      id: 'volume',
+      label: 'Volume',
+      value: 'None',
+      line: 'This output has no volume of its own. Samples are not changed.',
       changesSamples: false,
     }
   } else {

@@ -1,5 +1,6 @@
 import { StatusBadge } from '@/components/StatusBadge'
 import { BitPerfectToggle } from '@/components/outputs/BitPerfectToggle'
+import { useSystemAudio } from '@/hooks/useSystemAudio'
 import type { AudioDevice, OutputsState } from '@/lib/outputsApi'
 import type { Platform } from '@/lib/platform'
 import { cn } from '@/lib/utils'
@@ -28,7 +29,9 @@ export function SignalPathCard({
   const model = useOutputFormat(device.id, device.sampleRate)
   const correction = useCorrectionStatus()
   const volume = useVolumeStatus()
-  const steps = signalSteps({ device, format: model.format, correction, volume })
+  const { audio: status } = useSystemAudio()
+  const audio = { running: status.running, faulted: status.correctionFaulted === true }
+  const steps = signalSteps({ audio, device, format: model.format, correction, volume })
   const corrected = correctionOn(correction)
   const bitPerfect = useBitPerfectSetting()
   // The same rule as the desktop's step-aside: macOS and Linux, setting on, Correction off.
@@ -48,7 +51,7 @@ export function SignalPathCard({
           <p className="nf-meta mt-0.5">In use</p>
         </div>
         <StatusBadge
-          label={pathStatus(corrected, steppedAside)}
+          label={pathStatus(correction, audio, steppedAside)}
           tone={corrected ? 'warning' : steppedAside ? 'live' : 'bypassed'}
         />
       </div>
