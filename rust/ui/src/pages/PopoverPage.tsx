@@ -109,6 +109,7 @@ function PopoverPanel({ correction }: { correction: CorrectionSnapshot | null })
       ...stage,
       running,
       faulted: audio.audio.correctionFaulted === true,
+      measuring: audio.audio.measuring,
       steppedAside: audio.audio.steppedAside === true,
     },
     { outputMissing, starting: audio.busy, clipped },

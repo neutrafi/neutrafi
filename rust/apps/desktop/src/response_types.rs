@@ -50,6 +50,8 @@ pub(crate) struct AudioStatus {
     pub(super) setup_output_name: Option<String>,
     /// The engine starts now; `message` says whether macOS waits for an answer.
     pub(super) starting: bool,
+    /// Nothing runs because the sound of a measurement plays; it starts again after.
+    pub(super) measuring: bool,
     /// Why the last start failed, while the switch is on and nothing runs. A
     /// start by itself has no window that waits for its answer.
     pub(super) start_error: Option<String>,

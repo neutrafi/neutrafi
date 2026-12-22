@@ -39,7 +39,7 @@ export function GeneralPanel() {
             ? 'Checking system audio…'
             : perms.liveCorrection === false
               ? SOUND_UNAVAILABLE
-              : systemAudio.audio.starting
+              : systemAudio.audio.starting || systemAudio.audio.measuring
                 ? systemAudio.audio.message
                 : (systemAudio.error ??
                   (systemAudio.audio.running

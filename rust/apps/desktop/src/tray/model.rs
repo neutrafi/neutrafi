@@ -5,7 +5,7 @@
 //! running app, and the tray only rebuilds the native menu when the snapshot
 //! changes.
 
-use crate::correction_commands::SWITCH_NAME;
+use crate::correction_commands::{MEASURING, SWITCH_NAME};
 
 /// Menu item ids. Profile, saved target and output items carry their id after
 /// the prefix.
@@ -167,6 +167,7 @@ impl TrayState {
         }
         let fault = match self.status() {
             Status::OutputMissing => "Output missing",
+            Status::NotRunning if self.switch_status == MEASURING => MEASURING,
             Status::NotRunning => "Not running",
             Status::Stopped => "Stopped",
             Status::Clip => "Clipping",

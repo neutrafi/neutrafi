@@ -309,11 +309,13 @@ pub(super) fn live_audio_status(state: &AppState) -> Result<AudioStatus, Command
                 setup_output_id,
                 setup_output_name,
                 starting: false,
+                measuring: false,
                 start_error: None,
             })
         }
         None => {
             let failed = start_error().clone().filter(|_| switch_on);
+            let measuring = crate::audio_start::test_sound_plays();
             #[cfg(target_os = "windows")]
             {
                 let idle = crate::windows_audio::idle_state();
@@ -334,6 +336,7 @@ pub(super) fn live_audio_status(state: &AppState) -> Result<AudioStatus, Command
                     setup_output_id: id,
                     setup_output_name: name,
                     starting: starting.is_some(),
+                    measuring,
                     start_error: failed,
                 })
             }
@@ -345,7 +348,11 @@ pub(super) fn live_audio_status(state: &AppState) -> Result<AudioStatus, Command
                 latency_samples: 0,
                 latency_ms: 0.0,
                 message: starting
-                    .unwrap_or(crate::audio_start::NOT_RUNNING)
+                    .unwrap_or(if measuring {
+                        crate::audio_start::MEASUREMENT_RUNS
+                    } else {
+                        crate::audio_start::NOT_RUNNING
+                    })
                     .to_string(),
                 correction_faulted: false,
                 stepped_aside: crate::bit_perfect::stepped_aside(),
@@ -353,6 +360,7 @@ pub(super) fn live_audio_status(state: &AppState) -> Result<AudioStatus, Command
                 setup_output_id: None,
                 setup_output_name: None,
                 starting: starting.is_some(),
+                measuring,
                 start_error: failed,
             })
         }

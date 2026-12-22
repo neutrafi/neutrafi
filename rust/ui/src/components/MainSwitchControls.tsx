@@ -59,9 +59,10 @@ export function MainSwitchControls({ className, compact = false }: MainSwitchCon
     running: audio.running,
     plays,
     faulted,
+    measuring: audio.measuring,
     steppedAside,
   })
-  const pathIdle = enabled && !audio.running && !blockedByOutput(effectState)
+  const pathIdle = enabled && !audio.running && !audio.measuring && !blockedByOutput(effectState)
 
   const statusLine = compact ? (
     <p

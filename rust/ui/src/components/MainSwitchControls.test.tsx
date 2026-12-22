@@ -51,6 +51,7 @@ describe('switchStatus', () => {
 
   it('says On only while audio runs through Neutrafi', () => {
     expect(label({ running: false })).toBe('Not running')
+    expect(label({ running: false, measuring: true })).toBe('Measuring')
     expect(label({ faulted: true })).toBe('Stopped')
     expect(label({ enabled: false, running: false, steppedAside: true })).toBe('Direct to device')
     expect(label({ steppedAside: true })).toBe('On · Studio room')

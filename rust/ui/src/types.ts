@@ -72,6 +72,8 @@ export interface AudioStatus {
   setupOutputName?: string
   /** The engine starts now; `message` says whether macOS waits for an answer. */
   starting?: boolean
+  /** Nothing runs because the sound of a measurement plays; it starts again after. */
+  measuring?: boolean
   /** Why the last start failed, while the main switch is on and nothing runs. */
   startError?: string | null
 }

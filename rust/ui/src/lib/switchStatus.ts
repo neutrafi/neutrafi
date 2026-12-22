@@ -26,6 +26,7 @@ export function switchStatus({
   running,
   plays,
   faulted = false,
+  measuring = false,
   steppedAside = false,
 }: {
   enabled: boolean
@@ -34,6 +35,8 @@ export function switchStatus({
   /** What is in the sound, from `CorrectionSnapshot.plays`; empty while it is not known. */
   plays: string
   faulted?: boolean
+  /** Not running only because the sound of a measurement plays. */
+  measuring?: boolean
   /** Off, and Neutrafi is out of the audio path. */
   steppedAside?: boolean
 }): { label: string; tone: StatusTone } {
@@ -42,7 +45,11 @@ export function switchStatus({
   if (!enabled) {
     return { label: steppedAside ? 'Direct to device' : naming('Off'), tone: 'danger' }
   }
-  if (!running) return { label: 'Not running', tone: 'warning' }
+  if (!running) {
+    return measuring
+      ? { label: 'Measuring', tone: 'measuring' }
+      : { label: 'Not running', tone: 'warning' }
+  }
   if (faulted) return { label: 'Stopped', tone: 'danger' }
   if (bypassed) return { label: naming('Bypassed'), tone: 'bypassed' }
   return { label: naming('On'), tone: 'live' }

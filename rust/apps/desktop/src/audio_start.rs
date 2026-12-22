@@ -21,6 +21,9 @@ pub(crate) const WAITING: &str = "Waiting for permission: macOS asks if Neutrafi
 
 pub(crate) const NOT_RUNNING: &str = "System audio is not running.";
 
+pub(crate) const MEASUREMENT_RUNS: &str =
+    "A measurement is running. System audio stays off until it ends.";
+
 static STARTS: Starts = Starts {
     since: Mutex::new(None),
     ended: Condvar::new(),
@@ -155,10 +158,7 @@ impl TestSounds {
             return Ok(());
         }
         self.ask(true);
-        Err(CommandError::new(
-            MEASURING,
-            "A measurement is running. System audio stays off until it ends.",
-        ))
+        Err(CommandError::new(MEASURING, MEASUREMENT_RUNS))
     }
 }
 
@@ -186,7 +186,6 @@ pub(crate) fn test_sound_ended(ran_before: bool, switch_on: bool) -> bool {
 }
 
 /// Whether a measurement plays now.
-#[cfg(target_os = "macos")]
 pub(crate) fn test_sound_plays() -> bool {
     GATE.sounds().playing > 0
 }

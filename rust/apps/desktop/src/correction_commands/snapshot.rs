@@ -58,6 +58,9 @@ pub struct CorrectionSnapshot {
     pub correction_error: Option<String>,
 }
 
+/// Status text while the sound of a measurement keeps live audio off.
+pub(crate) const MEASURING: &str = "Measuring";
+
 impl CorrectionSnapshot {
     /// Status text of the main switch for the tray and the command line, in the
     /// words of `switchStatus` in `rust/ui/src/lib/switchStatus.ts`.
@@ -65,6 +68,9 @@ impl CorrectionSnapshot {
         let state = match (self.settings.enabled, running, faulted, self.bypassed) {
             (false, ..) if stepped_aside => return "Direct to device".to_string(),
             (false, ..) => "Off",
+            (true, false, ..) if crate::audio_start::test_sound_plays() => {
+                return MEASURING.to_string()
+            }
             (true, false, ..) => return "Not running".to_string(),
             (true, true, true, _) => return "Stopped".to_string(),
             (true, true, false, true) => "Bypassed",

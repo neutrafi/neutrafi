@@ -260,6 +260,7 @@ function PopoverSwitch() {
     running,
     plays,
     faulted,
+    measuring: audio.measuring,
     steppedAside: audio.steppedAside === true,
   }).label
 
@@ -337,7 +338,8 @@ function PopoverSwitch() {
       )}
 
       {perms !== null &&
-        (!canRun || (enabled && !audio.running && !blockedByOutput(effectState))) && (
+        (!canRun ||
+          (enabled && !audio.running && !audio.measuring && !blockedByOutput(effectState))) && (
           <p className="mt-1 text-[11px] leading-[14px] text-[var(--nf-color-text-tertiary)]">
             {!canRun ? (
               SOUND_UNAVAILABLE

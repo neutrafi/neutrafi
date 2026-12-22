@@ -63,6 +63,7 @@ export function SignalPathCard({
         running,
         plays: correction.plays,
         faulted,
+        measuring: audio.measuring,
         steppedAside,
       }).label
     : 'Status unknown'

@@ -342,6 +342,7 @@ function MainShell({
     ...stage,
     running,
     faulted: audio.audio.correctionFaulted === true,
+    measuring: audio.audio.measuring,
     steppedAside: audio.audio.steppedAside === true,
   })
 
