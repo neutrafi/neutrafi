@@ -33,7 +33,7 @@ mod tests {
     #[test]
     fn defaults_are_a_flat_unity_monitor_path() {
         let params = PluginParams::default();
-        assert!(params.correction_enabled.value());
+        assert!(params.neutrafi_enabled.value());
         assert!(!params.bypass.value());
         // Hosts drive this switch from their own bypass button.
         assert!(params.bypass.flags().contains(ParamFlags::BYPASS));
@@ -52,7 +52,7 @@ mod tests {
         assert_eq!(
             settings,
             MonitorSettings {
-                correction_enabled: true,
+                neutrafi_enabled: true,
                 bypass: false,
                 output_trim_db: 0.0,
                 preamp_db: 0.0,

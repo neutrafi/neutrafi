@@ -138,7 +138,7 @@ pub(super) fn draw_systemwide_help(ctx: &egui::Context, state: &mut EditorState)
             if ipc.connected {
                 ui.label(
                     RichText::new(
-                        "Neutrafi is connected on this machine. Disabling systemwide correction here performs the same action as turning the desktop Correction switch off; the plugin stays active. Correction stays on unless you bypass it.",
+                        "Neutrafi is connected on this machine. Disabling systemwide correction here turns Neutrafi off in the desktop app. This plugin stays on unless you bypass it.",
                     )
                     .size(10.0)
                     .color(theme.text_secondary),
@@ -172,7 +172,7 @@ pub(super) fn draw_systemwide_help(ctx: &egui::Context, state: &mut EditorState)
             } else {
                 ui.label(
                     RichText::new(
-                        "Open Neutrafi → Home and turn off Systemwide correction, or switch the desktop to a profile without it. Correction stays on unless you bypass it.",
+                        "Open the desktop app and turn Neutrafi off on Home, or switch it to a profile without correction. This plugin stays on unless you bypass it.",
                     )
                     .size(10.0)
                     .color(theme.text_secondary),

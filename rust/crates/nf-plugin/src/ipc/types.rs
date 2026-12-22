@@ -7,7 +7,7 @@ use super::*;
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IpcStatus {
-    /// The desktop's systemwide Correction switch is on.
+    /// The desktop plays a correction now, with its main switch on.
     pub systemwide_correction_active: bool,
     /// Active desktop profile, when the store has one.
     pub active_profile_id: Option<String>,

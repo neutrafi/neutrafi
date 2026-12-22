@@ -88,6 +88,11 @@ impl ProfileRuntime {
         snapshot.result_db = self.preview.result_db.clone();
         snapshot.max_boost_db = self.preview.max_boost_db;
         snapshot.latency_samples = self.latency_samples;
+        snapshot.corrects = match &self.last_good {
+            Some(profile) => profile.correction.source != CorrectionSource::None,
+            // The stored document alone, without the selected target.
+            None => snapshot.correction_db.iter().any(|gain| gain.abs() >= 0.1),
+        };
         snapshot
     }
 

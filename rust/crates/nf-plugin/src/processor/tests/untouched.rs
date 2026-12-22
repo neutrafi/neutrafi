@@ -23,7 +23,7 @@ fn untouched_settings() -> [MonitorSettings; 2] {
             ..busy
         },
         MonitorSettings {
-            correction_enabled: false,
+            neutrafi_enabled: false,
             ..busy
         },
     ]
@@ -128,7 +128,7 @@ fn switching_a_profile_off_and_on_never_steps() {
     let on = MonitorSettings::default();
     let bypassed = MonitorSettings { bypass: true, ..on };
     let switched_off = MonitorSettings {
-        correction_enabled: false,
+        neutrafi_enabled: false,
         ..on
     };
     for delay_ms in [[0.0, 0.0], [10.0, 0.0]] {

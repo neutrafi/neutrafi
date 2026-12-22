@@ -14,7 +14,7 @@ fn footer_status_names_the_first_condition_that_applies() {
             false,
             false,
             true,
-            "Bypassed",
+            "Bypassed \u{00B7} Original sound",
             FooterTone::Warning,
         ),
         (
@@ -22,7 +22,7 @@ fn footer_status_names_the_first_condition_that_applies() {
             true,
             true,
             true,
-            "Bypassed",
+            "Bypassed \u{00B7} Original sound",
             FooterTone::Warning,
         ),
         (
@@ -62,7 +62,7 @@ fn footer_status_names_the_first_condition_that_applies() {
             false,
             false,
             false,
-            "Stored correction \u{00B7} local only",
+            "On \u{00B7} Nothing to change",
             FooterTone::Active,
         ),
         (
@@ -70,7 +70,7 @@ fn footer_status_names_the_first_condition_that_applies() {
             false,
             false,
             false,
-            "Correction active \u{00B7} local only",
+            "On \u{00B7} Nothing to change",
             FooterTone::Active,
         ),
         (
@@ -86,13 +86,46 @@ fn footer_status_names_the_first_condition_that_applies() {
         let mut snapshot = EditorSnapshot::default();
         snapshot.status.state = state;
         snapshot.status.sample_rate_mismatch = mismatch;
-        let (actual_text, actual_tone) = footer_status(&snapshot, systemwide, true, bypassed);
+        let (actual_text, actual_tone) =
+            footer_status(&snapshot, "Den", systemwide, true, bypassed);
         assert_eq!(
             actual_text, text,
             "{state:?} systemwide={systemwide} mismatch={mismatch} bypassed={bypassed}"
         );
         assert_eq!(actual_tone, tone, "{state:?}");
     }
+}
+
+#[test]
+fn the_status_names_what_the_plugin_plays() {
+    let mut snapshot = EditorSnapshot::default();
+    snapshot.status.state = ProfileRuntimeState::Loaded;
+    let text = |snapshot: &EditorSnapshot, on| footer_status(snapshot, "Den", false, on, false).0;
+    snapshot.corrects = true;
+    assert_eq!(text(&snapshot, true), "On \u{00B7} Nothing to change");
+    snapshot.result_db.fill(-3.0);
+    assert_eq!(text(&snapshot, true), "On \u{00B7} Den");
+    snapshot.corrects = false;
+    assert_eq!(text(&snapshot, true), "On \u{00B7} EQ only");
+    assert_eq!(text(&snapshot, false), "Off \u{00B7} Original sound");
+}
+
+#[test]
+fn a_long_profile_name_leaves_room_for_the_status_dot() {
+    let (state, _commands) = test_state();
+    let mut snapshot = EditorSnapshot::default();
+    snapshot.status.selection.mode = ProfileMode::Fixed;
+    snapshot.status.state = ProfileRuntimeState::Loaded;
+    snapshot.status.profile_name = Some("Living room ".repeat(6));
+    snapshot.corrects = true;
+    snapshot.result_db.fill(-3.0);
+    let theme = Theme::resolve(state.appearance);
+    let mut used = 0.0;
+    drawn_texts(600.0, 40.0, |ui| {
+        draw_footer(ui, &state, &snapshot, false, &theme);
+        used = ui.min_rect().width();
+    });
+    assert!(used <= 600.0, "the footer is {used} points wide");
 }
 
 #[test]
@@ -155,6 +188,7 @@ fn footer_draws_the_format_line_the_status_and_the_latency() {
     let mut snapshot = EditorSnapshot::for_sample_rate(44_100);
     snapshot.status.state = ProfileRuntimeState::Loaded;
     snapshot.latency_samples = 24;
+    snapshot.corrects = true;
     let theme = Theme::resolve(state.appearance);
 
     let texts = drawn_texts(760.0, 40.0, |ui| {
@@ -168,7 +202,7 @@ fn footer_draws_the_format_line_the_status_and_the_latency() {
         .any(|text| text == "44.1 kHz \u{00B7} AGPL-3.0 \u{00B7} local only"));
     assert!(texts
         .iter()
-        .any(|text| text == "Correction active \u{00B7} local only"));
+        .any(|text| text == "On \u{00B7} Stored correction"));
     assert!(texts.iter().any(|text| text == "0.5 ms \u{00B7} 44.1 k"));
 
     Arc::get_mut(&mut state.params)
@@ -177,7 +211,9 @@ fn footer_draws_the_format_line_the_status_and_the_latency() {
     let texts = drawn_texts(760.0, 40.0, |ui| {
         draw_footer(ui, &state, &snapshot, false, &theme);
     });
-    assert!(texts.iter().any(|text| text == "Bypassed"));
+    assert!(texts
+        .iter()
+        .any(|text| text == "Bypassed \u{00B7} Original sound"));
 }
 
 #[test]
@@ -185,14 +221,14 @@ fn a_profile_error_says_flat_only_when_nothing_plays() {
     let mut snapshot = EditorSnapshot::default();
     snapshot.status.state = ProfileRuntimeState::Error;
     snapshot.status.profile_id = Some("studio".to_string());
-    let (text, tone) = footer_status(&snapshot, false, true, false);
+    let (text, tone) = footer_status(&snapshot, "Den", false, true, false);
     assert_eq!(text, "Profile error \u{00B7} last good kept");
     assert_eq!(tone, FooterTone::Danger);
 
     // A stored correction stays on when a file cannot be loaded.
     snapshot.status.profile_id = None;
     snapshot.result_db.fill(-1.0);
-    let (text, _) = footer_status(&snapshot, false, true, false);
+    let (text, _) = footer_status(&snapshot, "Den", false, true, false);
     assert_eq!(text, "Profile error \u{00B7} last good kept");
 }
 

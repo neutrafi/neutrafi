@@ -91,7 +91,7 @@ impl IpcClient {
         self.snapshot().connected
     }
 
-    /// Ask the desktop to turn its systemwide Correction switch off. Returns
+    /// Ask the desktop to turn its main switch off. Returns
     /// `false` when the endpoint is not connected or the worker thread has
     /// stopped, so the editor can keep the instruction-only fallback.
     pub fn request_disable_systemwide(&self) -> bool {

@@ -7,11 +7,11 @@ use super::*;
 pub struct PluginParams {
     /// The plug-in's own on/off switch. Off, the track sounds untouched: the
     /// input delayed by the reported latency, with no correction, target or EQ.
-    #[id = "corr"]
-    pub correction_enabled: BoolParam,
+    #[id = "neutrafi"]
+    pub neutrafi_enabled: BoolParam,
 
     /// The host's bypass and the editor's Hold to bypass. Sounds the same as
-    /// `correction_enabled` off and never changes that switch.
+    /// `neutrafi_enabled` off and never changes that switch.
     #[id = "bypass"]
     pub bypass: BoolParam,
 
@@ -105,7 +105,7 @@ pub const PROCESSING_TOPOLOGY_VERSION: u32 = 2;
 impl Default for PluginParams {
     fn default() -> Self {
         Self {
-            correction_enabled: BoolParam::new("Correction enabled", true),
+            neutrafi_enabled: BoolParam::new("Neutrafi", true),
             bypass: BoolParam::new("Bypass", false).make_bypass(),
             output_trim_db: FloatParam::new(
                 "Output trim",
@@ -186,7 +186,7 @@ impl PluginParams {
     /// only performs atomic loads (plus a couple of enum conversions).
     pub fn monitor_settings(&self) -> crate::processor::MonitorSettings {
         crate::processor::MonitorSettings {
-            correction_enabled: self.correction_enabled.value(),
+            neutrafi_enabled: self.neutrafi_enabled.value(),
             bypass: self.bypass.value(),
             output_trim_db: self.output_trim_db.value(),
             preamp_db: self.preamp_db.value(),

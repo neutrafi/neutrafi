@@ -96,7 +96,7 @@ fn parameters_are_exposed_to_the_host_by_their_ids() {
         .into_iter()
         .map(|(id, _, _)| id)
         .collect();
-    for expected in ["bypass", "corr", "trim", "target"] {
+    for expected in ["bypass", "neutrafi", "trim", "target"] {
         assert!(
             ids.iter().any(|id| id == expected),
             "{expected} missing from {ids:?}"

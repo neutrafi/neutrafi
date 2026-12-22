@@ -224,7 +224,7 @@ impl MonitorProcessor {
     /// Process one stereo block in place.
     ///
     /// The dedicated correction stage runs first, followed by the target/EQ
-    /// stage and the level controls. With `bypass` on or Correction off the
+    /// stage and the level controls. With `bypass` on or Neutrafi off the
     /// output is the input itself, delayed by the reported latency and nothing
     /// else. The chain keeps running underneath, so its filters and delay lines
     /// hold the current audio when it fades back in, and every change between
@@ -240,7 +240,7 @@ impl MonitorProcessor {
             self.meter.record_silence();
             return;
         }
-        let untouched = settings.bypass || !settings.correction_enabled;
+        let untouched = settings.bypass || !settings.neutrafi_enabled;
         let chain_target = if untouched { 0.0 } else { 1.0 };
         let delay_target = if self.latency_samples() > 0 { 1.0 } else { 0.0 };
         let step = crossfade_step(self.sample_rate);

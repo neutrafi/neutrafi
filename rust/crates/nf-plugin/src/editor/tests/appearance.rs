@@ -103,7 +103,9 @@ fn systemwide_help_explains_the_manual_fix_when_the_desktop_is_not_connected() {
     let (mut state, _commands) = test_state();
     state.show_systemwide_help = true;
     let labels = systemwide_labels(&mut state);
-    assert!(labels.iter().any(|text| text.starts_with("Open Neutrafi")));
+    assert!(labels
+        .iter()
+        .any(|text| text.starts_with("Open the desktop app and turn Neutrafi off")));
     assert!(labels
         .iter()
         .any(|text| text.starts_with("The desktop app does not have the local control endpoint")));

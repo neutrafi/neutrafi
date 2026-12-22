@@ -10,7 +10,7 @@ pub(super) fn draw_footer(
     systemwide_active: bool,
     theme: &Theme,
 ) {
-    let correction_on = state.params.correction_enabled.value();
+    let switch_on = state.params.neutrafi_enabled.value();
     let bypassed = state.params.bypass.value();
     Frame::new()
         .fill(theme.base)
@@ -50,19 +50,24 @@ pub(super) fn draw_footer(
                     Layout::right_to_left(Align::Center),
                     |ui| {
                         ui.spacing_mut().item_spacing.x = FOOTER_GAP;
+                        let name = current_profile_label(state, snapshot);
                         let (status, tone) =
-                            footer_status(snapshot, systemwide_active, correction_on, bypassed);
+                            footer_status(snapshot, &name, systemwide_active, switch_on, bypassed);
                         let latency = latency_text(snapshot.latency_samples, snapshot.sample_rate);
-                        let status_width = footer_text_width(ui, status);
-                        let latency_width = footer_text_width(ui, &latency);
+                        let room = ui.available_width() - FOOTER_DOT - FOOTER_GAP;
+                        let status_text = footer_text(ui, &status, room, status_color(tone, theme));
+                        let status_width = status_text.size().x;
+                        let shortened = status_text.elided;
+                        let latency_width =
+                            footer_text(ui, &latency, f32::INFINITY, theme.text_tertiary)
+                                .size()
+                                .x;
                         let show_latency =
                             footer_fits(ui.available_width(), status_width, latency_width);
-                        let status_label = ui.label(
-                            RichText::new(status)
-                                .monospace()
-                                .size(10.5)
-                                .color(status_color(tone, theme)),
-                        );
+                        let mut status_label = ui.label(status_text);
+                        if shortened {
+                            status_label = status_label.on_hover_text(status);
+                        }
                         let (dot, _) =
                             ui.allocate_exact_size(Vec2::splat(FOOTER_DOT), Sense::hover());
                         ui.painter().circle_filled(
@@ -92,16 +97,12 @@ const FOOTER_GAP: f32 = 6.0;
 /// Diameter of the status dot, in points.
 const FOOTER_DOT: f32 = 7.0;
 
-/// Laid-out width of one footer text, measured with the footer's font.
-fn footer_text_width(ui: &egui::Ui, text: &str) -> f32 {
-    ui.painter()
-        .layout_no_wrap(
-            text.to_owned(),
-            FontId::monospace(10.5),
-            Color32::PLACEHOLDER,
-        )
-        .size()
-        .x
+/// One footer text on one line, cut with "…" at `width` points.
+fn footer_text(ui: &egui::Ui, text: &str, width: f32, color: Color32) -> Arc<egui::Galley> {
+    let font = FontId::monospace(10.5);
+    let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, color);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(width);
+    ui.painter().layout_job(job)
 }
 
 /// Whether the status text, its dot and the latency text fit side by side in
@@ -118,16 +119,18 @@ pub(super) enum FooterTone {
     Idle,
 }
 
+/// `name` is the profile or stored correction that the picker shows.
 pub(super) fn footer_status(
     snapshot: &EditorSnapshot,
+    name: &str,
     systemwide_active: bool,
-    correction_on: bool,
+    switch_on: bool,
     bypassed: bool,
-) -> (&'static str, FooterTone) {
-    if !correction_on {
-        ("Correction off", FooterTone::Idle)
+) -> (String, FooterTone) {
+    let (text, tone) = if !switch_on {
+        ("Off · Original sound", FooterTone::Idle)
     } else if bypassed {
-        ("Bypassed", FooterTone::Warning)
+        ("Bypassed · Original sound", FooterTone::Warning)
     } else if systemwide_active {
         ("Double correction · warning", FooterTone::Warning)
     } else if snapshot.status.sample_rate_mismatch {
@@ -135,7 +138,7 @@ pub(super) fn footer_status(
     } else if snapshot.status.state == ProfileRuntimeState::Error {
         // `profile_id` is only set when a last good profile is still in use; a
         // stored correction has none and stays on as well.
-        if snapshot.status.profile_id.is_some() || snapshot.plays_a_correction() {
+        if snapshot.status.profile_id.is_some() || snapshot.changes_the_sound() {
             ("Profile error · last good kept", FooterTone::Danger)
         } else {
             ("Profile error · staying flat", FooterTone::Danger)
@@ -144,11 +147,17 @@ pub(super) fn footer_status(
         ("No desktop profile", FooterTone::Idle)
     } else if snapshot.status.state == ProfileRuntimeState::Loading {
         ("Loading profile…", FooterTone::Idle)
-    } else if snapshot.status.state == ProfileRuntimeState::StoredCorrection {
-        ("Stored correction · local only", FooterTone::Active)
     } else {
-        ("Correction active · local only", FooterTone::Active)
-    }
+        let plays = if !snapshot.changes_the_sound() {
+            "Nothing to change"
+        } else if snapshot.corrects {
+            name
+        } else {
+            "EQ only"
+        };
+        return (format!("On · {plays}"), FooterTone::Active);
+    };
+    (text.to_string(), tone)
 }
 
 pub(super) fn status_color(tone: FooterTone, theme: &Theme) -> Color32 {

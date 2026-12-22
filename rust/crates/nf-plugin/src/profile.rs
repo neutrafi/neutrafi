@@ -70,7 +70,9 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use nf_correction::{CorrectionBank as CorrectionCoreBank, CorrectionSettings, Producer};
+use nf_correction::{
+    CorrectionBank as CorrectionCoreBank, CorrectionSettings, CorrectionSource, Producer,
+};
 use nf_eq::{
     GlobalEq, GRAPHIC_BAND_COUNT, GRAPHIC_FREQUENCIES_HZ, MAX_GRAPHIC_GAIN_DB, MAX_PREAMP_DB,
     MIN_PREAMP_DB,

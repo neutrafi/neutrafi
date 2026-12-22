@@ -79,6 +79,33 @@ fn runtime_snapshot_carries_the_curves_and_target_label() {
     assert_eq!(snapshot.result_db.len(), crate::snapshot::GRAPH_POINTS);
     assert!(snapshot.target_db[0] > 1.0);
     assert!(snapshot.correction_db[0].abs() > 0.1);
+    assert!(snapshot.corrects);
+}
+
+#[test]
+fn a_target_alone_is_not_a_correction() {
+    let temp = TempDir::new();
+    write_profile(temp.path(), &profile("flat", "Flat"));
+    let mut runtime = ProfileRuntime::new(ProfileSelection {
+        mode: ProfileMode::Fixed,
+        profile_id: Some("flat".to_string()),
+    });
+    let banks = runtime.refresh(48_000, "{}", Some(temp.path()));
+    assert!(banks.is_some());
+    let target = TargetSettings::default();
+    let from_profile = runtime.editor_snapshot(48_000, vec![], target);
+    assert!(from_profile.changes_the_sound() && !from_profile.corrects);
+
+    let preference = TargetSettings {
+        mode: TargetMode::Preference,
+        ..target
+    };
+    let mut runtime = ProfileRuntime::new(ProfileSelection::default());
+    let flat = crate::correction::default_correction_json();
+    let banks = runtime.refresh_with_target(48_000, &flat, None, preference);
+    assert!(banks.is_some());
+    let selected = runtime.editor_snapshot(48_000, vec![], preference);
+    assert!(selected.changes_the_sound() && !selected.corrects);
 }
 
 #[test]

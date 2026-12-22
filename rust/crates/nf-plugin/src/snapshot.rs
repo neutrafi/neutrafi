@@ -59,6 +59,8 @@ pub struct EditorSnapshot {
     pub result_db: Vec<f32>,
     /// Largest positive correction boost, for the Auto headroom action.
     pub max_boost_db: f32,
+    /// A room, headphone or stored correction plays, not only a target or EQ.
+    pub corrects: bool,
 }
 
 impl Default for EditorSnapshot {
@@ -78,6 +80,7 @@ impl Default for EditorSnapshot {
             target_db: zeros.clone(),
             result_db: zeros,
             max_boost_db: 0.0,
+            corrects: false,
         }
     }
 }
@@ -98,7 +101,7 @@ impl EditorSnapshot {
     }
 
     /// Whether the banks that play change the sound at all.
-    pub fn plays_a_correction(&self) -> bool {
+    pub fn changes_the_sound(&self) -> bool {
         self.latency_samples > 0 || self.result_db.iter().any(|gain| gain.abs() >= 0.1)
     }
 }

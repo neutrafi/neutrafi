@@ -179,7 +179,7 @@ fn mismatch_notice_names_both_rates_in_whole_kilohertz() {
 }
 
 #[test]
-fn header_shows_the_brand_and_the_correction_state_in_full_layout() {
+fn header_shows_the_brand_and_the_switch_state_in_full_layout() {
     let (mut state, _commands) = test_state();
     let snapshot = snapshot_with(|snapshot| {
         snapshot.status.selection = ProfileSelection {
@@ -198,23 +198,22 @@ fn header_shows_the_brand_and_the_correction_state_in_full_layout() {
     ] {
         assert!(texts.iter().any(|text| text == expected), "{expected}");
     }
-    let correction = if state.params.correction_enabled.value() {
-        "Correction on"
+    let switch = if state.params.neutrafi_enabled.value() {
+        "Neutrafi on"
     } else {
-        "Correction off"
+        "Neutrafi off"
     };
-    assert!(texts.iter().any(|text| text == correction), "{correction}");
+    assert!(texts.iter().any(|text| text == switch), "{switch}");
     assert!(texts.iter().any(|text| text == "0.0 ms \u{00B7} 48.0 k"));
 }
 
 #[test]
-fn header_shortens_to_the_correction_tag_in_compact_layout() {
+fn header_shortens_to_the_switch_name_in_compact_layout() {
     let (mut state, _commands) = test_state();
     let snapshot = snapshot_with(|_| {});
     let texts = panel_texts(&mut state, &snapshot, 600.0, 360.0, true);
-    assert!(texts.iter().any(|text| text == "Correction"));
+    assert!(texts.iter().any(|text| text == "Neutrafi"));
     assert!(texts.iter().any(|text| text == "Hold to bypass"));
-    assert!(!texts.iter().any(|text| text == "Neutrafi"));
     assert!(!texts.iter().any(|text| text == "Monitor Correction"));
 }
 
@@ -301,24 +300,29 @@ fn a_bypass_the_host_ended_is_no_longer_held() {
     state.bypass_hold.latched = true;
     let snapshot = snapshot_with(|_| {});
     let texts = panel_texts(&mut state, &snapshot, 760.0, 480.0, false);
-    assert!(!texts.iter().any(|text| text == "Bypassed"), "{texts:?}");
+    assert!(
+        !texts.iter().any(|text| text.starts_with("Bypassed")),
+        "{texts:?}"
+    );
     assert!(!state.held_bypass);
     assert!(!state.bypass_hold.latched);
 }
 
 #[test]
-fn a_switched_off_plugin_does_not_say_that_correction_is_active() {
+fn a_switched_off_plugin_does_not_say_that_it_is_on() {
     let (mut state, _commands) = test_state();
     Arc::get_mut(&mut state.params)
         .expect("unique params")
-        .correction_enabled = nice_plug::prelude::BoolParam::new("Correction enabled", false);
+        .neutrafi_enabled = nice_plug::prelude::BoolParam::new("Neutrafi", false);
     let snapshot = snapshot_with(|_| {});
     let texts = panel_texts(&mut state, &snapshot, 600.0, 360.0, true);
     assert!(
-        texts.iter().any(|text| text == "Correction off"),
+        texts
+            .iter()
+            .any(|text| text == "Off \u{00B7} Original sound"),
         "{texts:?}"
     );
-    assert!(!texts.iter().any(|text| text.contains("Correction active")));
+    assert!(!texts.iter().any(|text| text.starts_with("On ")));
 }
 
 #[test]
@@ -328,7 +332,7 @@ fn double_correction_warns_only_while_the_plugin_changes_the_sound() {
     let warns = |correction: bool, bypass: bool, result_db: f32| {
         let (mut state, _commands) = test_state();
         let params = Arc::get_mut(&mut state.params).expect("unique params");
-        params.correction_enabled = BoolParam::new("Correction enabled", correction);
+        params.neutrafi_enabled = BoolParam::new("Neutrafi", correction);
         params.bypass = BoolParam::new("Bypass", bypass);
         let snapshot = snapshot_with(|snapshot| {
             snapshot.status.systemwide_correction = true;

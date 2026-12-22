@@ -52,7 +52,7 @@ pub enum SoloMode {
 /// Host-facing processing values, read once per block.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MonitorSettings {
-    pub correction_enabled: bool,
+    pub neutrafi_enabled: bool,
     pub bypass: bool,
     pub output_trim_db: f32,
     pub preamp_db: f32,
@@ -65,7 +65,7 @@ pub struct MonitorSettings {
 impl Default for MonitorSettings {
     fn default() -> Self {
         Self {
-            correction_enabled: true,
+            neutrafi_enabled: true,
             bypass: false,
             output_trim_db: 0.0,
             preamp_db: 0.0,

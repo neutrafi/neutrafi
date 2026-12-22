@@ -40,7 +40,7 @@ would add a much larger style/animation tree for a panel that does not need
 it. `nice-plug-egui` itself is ISC, like nice-plug.
 
 The layout is a header (wordmark,
-desktop-profile picker, Correction switch, hold-to-bypass, output meter and
+desktop-profile picker, main switch (Neutrafi), hold-to-bypass, output meter and
 latency badge), an optional warning strip, the response graph, one control
 panel, and a footer naming CLAP · VST3 · AU. Text is drawn in Inter and
 monospace wordmark, numbers and overline labels in JetBrains Mono, both
@@ -69,8 +69,8 @@ correction is active over its local control endpoint (`src/ipc.rs`, protocol
 in `docs/protocol/PLUGIN_IPC.md`). The desktop never writes a `systemwide`
 flag into `active.json`, which stores only the active profile id.
 The plugin still parses an optional `systemwide` field from older or
-hand-written pointers. While connected, **Disable systemwide** turns the
-desktop Correction switch off; without the endpoint the action opens the
+hand-written pointers. While connected, **Disable systemwide** turns
+Neutrafi off in the desktop app; without the endpoint the action opens the
 instruction help window. The plugin never silently bypasses itself. All socket
 I/O runs on a dedicated background thread.
 
@@ -96,7 +96,7 @@ input
   -> 10 ms crossfade with the untouched input
 ```
 
-**Bypass** and **Correction enabled = off** sound the same: the track plays
+**Bypass** and **Neutrafi = off** sound the same: the track plays
 untouched, for profiles and stored corrections alike. Every output sample is
 the input sample, bit for bit, delayed by the reported latency. No correction,
 target, EQ, headroom, strength, mono, solo or trim applies. The processed chain
@@ -105,8 +105,8 @@ it fades back in.
 
 | Parameter ID | Name | Range / default | Notes |
 |---|---|---|---|
-| `corr` | Correction enabled | on | Off plays the untouched input |
-| `bypass` | Bypass | off | The host's bypass. Independent of `corr`, same untouched input |
+| `neutrafi` | Neutrafi | on | The main switch. Off plays the untouched input |
+| `bypass` | Bypass | off | The host's bypass. Independent of `neutrafi`, same untouched input |
 | `trim` | Output trim | −24…+12 dB, 0 | Applied after correction/monitoring |
 | `preamp` | Preamp / auto-headroom | −24…+12 dB, 0 | Manual preamp, applied in the EQ stage before its filters. Automatic headroom is separate (see below) |
 | `latmod` | Latency mode | ZeroLatency | `Balanced`/`LinearPhase` are reserved and currently use the same engine |

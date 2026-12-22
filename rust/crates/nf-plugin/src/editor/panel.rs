@@ -63,8 +63,8 @@ pub(super) fn draw_panel_contents(
 
     // The desktop IPC status is authoritative while connected; the
     // active.json heuristic is only a fallback. This keeps the warning from
-    // flickering when the file poll lags behind the user turning systemwide
-    // correction off in Neutrafi.
+    // flickering when the file poll lags behind the user turning Neutrafi off
+    // in the desktop app.
     let systemwide_active =
         systemwide_active(state, snapshot) && changes_the_sound(state, snapshot);
 
@@ -108,7 +108,7 @@ pub(super) fn draw_panel_contents(
 
     let double_body = match state.ipc.snapshot().disable_error {
         Some(reason) => format!("Not disabled: {reason}"),
-        None => "You are hearing two corrections. Turn one off. Correction stays on unless you bypass it.".to_string(),
+        None => "You are hearing two corrections. Turn one off. This plugin stays on unless you bypass it.".to_string(),
     };
     if has_double_warning
         && draw_notice(
@@ -308,8 +308,8 @@ pub(super) fn draw_header(
         state.load_file_dialog();
     }
 
-    // Correction capsule: switch, state and hold-to-bypass, like the
-    // desktop toolbar's "Correction on" pill.
+    // Main switch capsule: switch, state and hold-to-bypass, like the desktop
+    // toolbar.
     glass_frame(
         ui,
         theme,
@@ -324,25 +324,25 @@ pub(super) fn draw_header(
         |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 7.0;
-                let correction_on = state.params.correction_enabled.value();
-                let switch = draw_switch(ui, correction_on, theme);
+                let switch_on = state.params.neutrafi_enabled.value();
+                let switch = draw_switch(ui, switch_on, theme);
                 if switch.clicked() {
-                    setter.begin_set_parameter(&state.params.correction_enabled);
-                    setter.set_parameter(&state.params.correction_enabled, !correction_on);
-                    setter.end_set_parameter(&state.params.correction_enabled);
+                    setter.begin_set_parameter(&state.params.neutrafi_enabled);
+                    setter.set_parameter(&state.params.neutrafi_enabled, !switch_on);
+                    setter.end_set_parameter(&state.params.neutrafi_enabled);
                 }
                 if compact {
                     ui.label(
-                        RichText::new("Correction")
+                        RichText::new("Neutrafi")
                             .size(9.0)
                             .color(theme.text_secondary),
                     );
                 } else {
                     ui.label(
-                        RichText::new(if correction_on {
-                            "Correction on"
+                        RichText::new(if switch_on {
+                            "Neutrafi on"
                         } else {
-                            "Correction off"
+                            "Neutrafi off"
                         })
                         .size(11.0)
                         .color(theme.text),
@@ -466,9 +466,9 @@ pub(super) fn systemwide_active(state: &EditorState, snapshot: &EditorSnapshot) 
 /// Whether this plugin corrects anything now. Without that there is no second
 /// correction to warn about.
 fn changes_the_sound(state: &EditorState, snapshot: &EditorSnapshot) -> bool {
-    state.params.correction_enabled.value()
+    state.params.neutrafi_enabled.value()
         && !state.params.bypass.value()
-        && snapshot.plays_a_correction()
+        && snapshot.changes_the_sound()
 }
 
 pub(super) fn current_profile_label(state: &EditorState, snapshot: &EditorSnapshot) -> String {

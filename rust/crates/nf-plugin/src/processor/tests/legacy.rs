@@ -83,7 +83,7 @@ fn legacy_bypass_meter_shows_the_peak_and_leaves_audio_bit_exact() {
             ..MonitorSettings::default()
         },
         MonitorSettings {
-            correction_enabled: false,
+            neutrafi_enabled: false,
             ..MonitorSettings::default()
         },
     ] {
@@ -116,7 +116,7 @@ fn legacy_correction_toggle_crossfades_without_a_step() {
     let active = MonitorSettings::default();
     let off_variants = [
         MonitorSettings {
-            correction_enabled: false,
+            neutrafi_enabled: false,
             ..MonitorSettings::default()
         },
         MonitorSettings {
@@ -201,7 +201,7 @@ fn legacy_correction_fade_off_returns_to_bit_exact_input() {
     for sample_rate in [44_100_u32, 48_000] {
         for off in [
             MonitorSettings {
-                correction_enabled: false,
+                neutrafi_enabled: false,
                 ..MonitorSettings::default()
             },
             MonitorSettings {
@@ -257,7 +257,7 @@ fn legacy_correction_fade_on_matches_never_toggled_reference() {
     const BLOCK: usize = 256;
     let active = MonitorSettings::default();
     let off = MonitorSettings {
-        correction_enabled: false,
+        neutrafi_enabled: false,
         ..MonitorSettings::default()
     };
     for sample_rate in [44_100_u32, 48_000] {
@@ -432,7 +432,7 @@ fn legacy_correction_toggle_processing_does_not_allocate_or_free() {
         processor.set_banks(legacy_correction_bank(sample_rate));
         let active = MonitorSettings::default();
         let off = MonitorSettings {
-            correction_enabled: false,
+            neutrafi_enabled: false,
             ..MonitorSettings::default()
         };
         let mut left = vec![0.0_f32; BLOCK];
