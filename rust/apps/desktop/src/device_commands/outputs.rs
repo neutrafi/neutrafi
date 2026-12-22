@@ -236,6 +236,7 @@ where
     let _guard = settings_guard();
     let outputs_config = config.config().outputs;
     let mut settings = DeviceSettings::load(&path)?;
+    let route_before = settings.active_route_id.clone();
     if let Ok(Some(uid)) = service().backend().default_output_uid() {
         follow_output_in_use(&mut settings, &uid);
     }
@@ -246,6 +247,9 @@ where
     let state = build_outputs_state(service(), &mut settings, profiles, &outputs_config)?;
     settings.save(&path)?;
     drop(_guard);
+    if let Some(notice) = routes_in_use::lost_channels(route_before.as_deref(), &state) {
+        let _ = app.emit(crate::output_fallback::OUTPUT_NOTICE_EVENT, notice);
+    }
     crate::correction_commands::use_routes(
         app,
         routes_in_use::of(&state),

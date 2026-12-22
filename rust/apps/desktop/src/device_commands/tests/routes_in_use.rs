@@ -1,16 +1,19 @@
 use super::*;
 use nf_live::{Route, RouteMode};
 
-fn of(settings: &mut DeviceSettings, devices: Vec<AudioDevice>) -> BTreeMap<String, Route> {
+fn state(settings: &mut DeviceSettings, devices: Vec<AudioDevice>) -> OutputsState {
     let temp = TempDir::new();
-    let state = build_outputs_state(
+    build_outputs_state(
         &service_with(devices, Vec::new()),
         settings,
         &profiles(&temp),
         &crate::config::OutputsConfig::default(),
     )
-    .expect("state");
-    super::super::routes_in_use::of(&state)
+    .expect("state")
+}
+
+fn of(settings: &mut DeviceSettings, devices: Vec<AudioDevice>) -> BTreeMap<String, Route> {
+    super::super::routes_in_use::of(&state(settings, devices))
 }
 
 #[test]
@@ -71,4 +74,49 @@ fn every_output_has_the_route_it_plays_with() {
             [4, 5], // the first one, for the return of the device
         ]
     );
+}
+
+#[test]
+fn the_user_hears_of_it_once_when_the_channels_of_the_route_in_use_are_gone() {
+    let notice = |settings: &mut DeviceSettings, in_use: &str, dac_channels: u32| {
+        let devices = [("DAC", dac_channels), ("Headphones", 2)].map(|(uid, channels)| {
+            let mut device = interface(uid, channels);
+            device.is_default_output = uid == in_use;
+            device
+        });
+        let before = settings.active_route_id.clone();
+        let state = state(settings, devices.into());
+        super::super::routes_in_use::lost_channels(before.as_deref(), &state)
+    };
+    let settings = |routes: &[StoredRoute]| DeviceSettings {
+        routes: routes.to_vec(),
+        active_route_id: Some("Rear".to_string()),
+        ..DeviceSettings::default()
+    };
+    let (front, rear) = (route("Front", "DAC", 1, 2), route("Rear", "DAC", 3, 4));
+
+    let mut both = settings(&[front, rear.clone()]);
+    assert_eq!(notice(&mut both, "DAC", 4), None, "all channels are there");
+    assert_eq!(
+        notice(&mut both, "DAC", 2).as_deref(),
+        Some("DAC has 2 channels now, so Rear cannot play. Now playing through Front.")
+    );
+    assert_eq!(notice(&mut both, "DAC", 2), None, "said once");
+
+    let mut only = settings(&[rear]);
+    assert_eq!(
+        notice(&mut only.clone(), "Headphones", 2),
+        None,
+        "it does not play now"
+    );
+    assert_eq!(
+        notice(&mut only.clone(), "DAC", 1),
+        None,
+        "one channel, as in a call"
+    );
+    assert_eq!(
+        notice(&mut only, "DAC", 2).as_deref(),
+        Some("DAC has 2 channels now, so Rear cannot play. Now playing through channels 1 and 2.")
+    );
+    assert_eq!(notice(&mut only, "DAC", 2), None, "said once");
 }
