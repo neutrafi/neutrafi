@@ -129,18 +129,18 @@ export function RouteEditorSheet({
       widthClass="max-w-[520px]"
       footer={
         <>
-          <Button
-            type="button"
-            variant="destructive"
-            className="mr-auto"
-            disabled={!route || lastRoute || busy}
-            title={lastRoute ? 'The last route cannot be deleted.' : undefined}
-            onClick={() => {
-              if (route) onDelete(route)
-            }}
-          >
-            Delete route
-          </Button>
+          {route && (
+            <Button
+              type="button"
+              variant="destructive"
+              className="mr-auto"
+              disabled={lastRoute || busy}
+              title={lastRoute ? 'The last route cannot be deleted.' : undefined}
+              onClick={() => onDelete(route)}
+            >
+              Delete route
+            </Button>
+          )}
           <Button type="button" variant="secondary" onClick={onClose}>
             Cancel
           </Button>

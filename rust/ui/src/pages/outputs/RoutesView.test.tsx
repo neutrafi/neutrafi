@@ -101,4 +101,12 @@ describe('RoutesView compare pair', () => {
     expect(screen.getByText(/Main Monitors unavailable · Compare not ready/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Switch' })).toBeDisabled()
   })
+
+  it('offers no Delete while a route is made', async () => {
+    render(<OutputsPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Routes & Compare' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'New route' }))
+    expect(screen.getByRole('dialog', { name: 'New route' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Delete route' })).not.toBeInTheDocument()
+  })
 })
