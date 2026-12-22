@@ -8,6 +8,7 @@
 use crate::{AppHandle, CommandError};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 #[cfg(target_os = "windows")]
 use tauri::Manager;
 
@@ -293,27 +294,41 @@ pub fn settings_link(pane: &str) -> Option<&'static str> {
     }
 }
 
+/// Without a desktop service, `xdg-open` becomes the editor or browser it starts and ends only
+/// when that is closed. An opener that still runs after this time has done its work.
+const OPENER_WAIT: Duration = Duration::from_secs(3);
+
+/// Open a file or link with the system's app for it. It can wait up to `OPENER_WAIT`: call it
+/// from an async command, never on the main thread.
 pub(crate) fn open_target(target: &str) -> Result<(), CommandError> {
     #[cfg(target_os = "macos")]
-    let result = std::process::Command::new("open").arg(target).status();
+    let mut command = std::process::Command::new("open");
     // `cmd /C start` would end the URL at the first `&` of its query string.
     #[cfg(windows)]
-    let result = std::process::Command::new("rundll32")
-        .args(["url.dll,FileProtocolHandler", target])
-        .status();
+    let mut command = std::process::Command::new("rundll32");
+    #[cfg(windows)]
+    command.arg("url.dll,FileProtocolHandler");
     #[cfg(not(any(target_os = "macos", windows)))]
-    let result = std::process::Command::new("xdg-open").arg(target).status();
-    match result {
-        Ok(status) if status.success() => Ok(()),
-        Ok(status) => Err(CommandError::new(
+    let mut command = std::process::Command::new("xdg-open");
+    command.arg(target);
+    run_opener(command, OPENER_WAIT)
+}
+
+fn run_opener(mut command: std::process::Command, wait: Duration) -> Result<(), CommandError> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || sender.send(command.status()));
+    match receiver.recv_timeout(wait) {
+        Err(_) => Ok(()),
+        Ok(Ok(status)) if status.success() => Ok(()),
+        Ok(Ok(status)) => Err(CommandError::new(
             "host.open_failed",
             format!("the system opener exited with {status}"),
         )),
-        Err(error) => Err(CommandError::new("host.open_failed", error.to_string())),
+        Ok(Err(error)) => Err(CommandError::new("host.open_failed", error.to_string())),
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn host_open_system_settings(pane: String) -> Result<(), CommandError> {
     let link = settings_link(&pane).ok_or_else(|| {
         CommandError::new(
@@ -332,7 +347,7 @@ pub fn is_allowed_url(url: &str) -> bool {
             .is_some_and(|rest| rest.starts_with('/'))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn host_open_url(url: String) -> Result<(), CommandError> {
     if !is_allowed_url(&url) {
         return Err(CommandError::new(
@@ -544,6 +559,26 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("temp dir");
         dir
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_opener_that_stays_open_does_not_hold_the_app() {
+        let shell = |script: &str| {
+            let mut command = std::process::Command::new("sh");
+            command.args(["-c", script]);
+            command
+        };
+        let started = std::time::Instant::now();
+        run_opener(shell("sleep 5"), Duration::from_millis(50)).expect("the editor is open");
+        assert!(started.elapsed() < Duration::from_secs(4));
+
+        let wait = Duration::from_secs(4);
+        run_opener(shell("true"), wait).expect("the opener ended well");
+        let failed = run_opener(shell("exit 3"), wait).expect_err("no app for this file");
+        assert_eq!(failed.code, "host.open_failed");
+        let missing = std::process::Command::new("/no/such/opener");
+        run_opener(missing, wait).expect_err("no opener");
     }
 
     #[test]

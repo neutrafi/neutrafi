@@ -341,7 +341,7 @@ pub fn config_set_section(
     save_section(&app, &section, &value)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn config_open(manager: State<'_, ConfigManager>) -> Result<(), CommandError> {
     let path = manager.inner().ensure_file().map_err(CommandError::from)?;
     crate::host_commands::open_target(&path.display().to_string())
