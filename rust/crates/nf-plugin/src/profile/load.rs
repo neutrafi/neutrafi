@@ -149,19 +149,21 @@ pub fn compose_eq(
     finalize_eq(eq, preamp_db, notes)
 }
 
-/// Add a target response to an existing `nf-eq` document at the ten graphic
-/// band centres. This is the same approximate 10-band fit used for profiles.
+/// Add a target response to an existing `nf-eq` document, fitted with the ten
+/// graphic bands. The fit accounts for the overlap of neighbouring bands, so the
+/// target plays at its own level at every band centre.
 pub fn apply_target_to_eq(eq: &mut GlobalEq, target: &TargetRef) {
-    for (band, frequency_hz) in eq
-        .graphic
-        .bands_db
-        .iter_mut()
-        .zip(GRAPHIC_FREQUENCIES_HZ.iter())
-    {
-        let response_db = target.response_db(f64::from(*frequency_hz));
+    let wanted_db = GRAPHIC_FREQUENCIES_HZ.map(|frequency_hz| {
+        let response_db = target.response_db(f64::from(frequency_hz)) as f32;
         if response_db.is_finite() {
-            *band += response_db as f32;
+            response_db
+        } else {
+            0.0
         }
+    });
+    let gains_db = nf_eq::graphic_gains_for_curve(wanted_db, MAX_GRAPHIC_GAIN_DB);
+    for (band, gain_db) in eq.graphic.bands_db.iter_mut().zip(gains_db) {
+        *band += gain_db;
     }
     eq.graphic.enabled = true;
 }

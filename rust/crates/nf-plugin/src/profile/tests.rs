@@ -8,6 +8,7 @@ mod republish;
 mod runtime;
 mod runtime_errors;
 mod selection;
+mod stored;
 mod worker;
 mod worker_commands;
 

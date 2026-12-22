@@ -250,7 +250,7 @@ correction stage and the plugin's EQ stage:
 | Room correction | `RoomRef.bands` (including per-channel bands) and `preampDb` become an `nf-correction` bank, identical to the desktop stage |
 | Headphone correction, parametric | Bands copied directly to `nf-correction` parametric bands, including per-channel bands |
 | Headphone correction, graphic/response | Sampled at the ten `nf-eq` graphic centres (31 Hz…16 kHz); outside the imported range the response stays 0 dB, matching `nf-profile`'s no-extrapolation rule |
-| `eq.target` | `nf-target` response sampled at the same ten graphic centres (approximate 10-band fit) into the EQ bank |
+| `eq.target` | `nf-target` response fitted with the ten graphic bands into the EQ bank: exact at the band centres, approximate between them |
 | `eq.userEq` | Graphic bands summed; parametric bands appended within the EQ bank's 16-band budget |
 | `safety.headroomDb` | Subtracted from the EQ bank preamp (attenuation only) |
 | `headphone.preampDb` / `room.preampDb` | Carried by the correction stage; its automatic headroom uses whichever attenuation is larger |
