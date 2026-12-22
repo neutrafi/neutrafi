@@ -44,7 +44,7 @@ describe('phoneResumeNotice', () => {
   it('says the phone reconnected and where it continues', () => {
     expect(phoneResumeNotice(statusWith({ phoneJoined: true, pointIndex: 4 }))).toEqual({
       tone: 'live',
-      text: 'Phone reconnected — continuing at position 4',
+      text: 'Phone reconnected — continuing at spot 4',
     })
   })
 
@@ -54,10 +54,10 @@ describe('phoneResumeNotice', () => {
 
   it('offers a redo when every position is already stored', () => {
     expect(phoneResumeNotice(statusWith({ completed: true }))?.text).toBe(
-      'Every position is stored on this desktop. To redo one, join again on your phone.',
+      'Every spot is stored on this computer. To redo one, join again on your phone.',
     )
     expect(phoneResumeNotice(statusWith({ completed: true, phoneJoined: true }))?.text).toBe(
-      'Phone reconnected. Every position is stored on this desktop.',
+      'Phone reconnected. Every spot is stored on this computer.',
     )
   })
 
@@ -125,9 +125,7 @@ describe('mock backend resume', () => {
 
     simulateRemotePhoneReconnect()
     const reconnected = await api.remoteSurveyStatus()
-    expect(phoneResumeNotice(reconnected)?.text).toBe(
-      'Phone reconnected — continuing at position 2',
-    )
+    expect(phoneResumeNotice(reconnected)?.text).toBe('Phone reconnected — continuing at spot 2')
   })
 
   it('reports a rejected phone with the desktop reason', async () => {

@@ -108,12 +108,12 @@ export function RoomMap({
   const activeCount = captured.filter((point) => point.active).length
   const description = [
     `Room ${ROOM_WIDTH} by ${ROOM_DEPTH} metres.`,
-    `${captured.length} captured, ${skipped.length} skipped, ${activeCount} active points.`,
-    suggested ? `Next suggested point: ${suggested.note ?? `point ${suggested.label}`}.` : '',
+    `${captured.length} captured, ${skipped.length} skipped, ${activeCount} active spots.`,
+    suggested ? `Next spot: ${suggested.note ?? `spot ${suggested.label}`}.` : '',
     dot ? (dot.tracking === 'ok' ? 'Your mic is shown live.' : 'Your mic is not located.') : '',
     ...captured.map(
       (point) =>
-        `Point ${point.label}: ${point.note ?? 'sample'}${point.active ? '' : ', excluded'}.`,
+        `Spot ${point.label}: ${point.note ?? 'sample'}${point.active ? '' : ', excluded'}.`,
     ),
   ]
     .filter(Boolean)
@@ -462,13 +462,11 @@ export function RoomMap({
           .map((point) => (
             <li key={point.id}>
               {point.skipped
-                ? `Point ${point.label} skipped.`
-                : `Point ${point.label} captured${point.active ? '' : ', excluded'}.`}
+                ? `Spot ${point.label} skipped.`
+                : `Spot ${point.label} captured${point.active ? '' : ', excluded'}.`}
             </li>
           ))}
-        {suggested && (
-          <li>Next suggested point: {suggested.note ?? `point ${suggested.label}`}.</li>
-        )}
+        {suggested && <li>Next spot: {suggested.note ?? `spot ${suggested.label}`}.</li>}
       </ul>
 
       {legend && (

@@ -151,7 +151,7 @@ function captureFor(point: SurveyPoint, channel: SurveyChannel): SurveyCapture {
   return {
     handle: `survey-test/${point.id}/${channel}`,
     pointId: point.id,
-    label: point.note ?? `Point ${point.label}`,
+    label: point.note ?? `Spot ${point.label}`,
     channel,
     sampleRate: 48_000,
     preview: [],

@@ -245,7 +245,7 @@ export async function mockAnalyzeCaptures(
   const captures: SurveyRoomCaptureRef[] = parsed.map(({ pointId, channel }) => ({
     handle: `${input.surveyId}/${pointId}/${channel}`,
     pointId,
-    label: `Point ${pointId.replace(/^p/, '')}`,
+    label: `Spot ${pointId.replace(/^p/, '')}`,
     channel,
     sampleRate: 48_000,
     directDelayMs: channel === 'right' ? 3.4 : 3.2,

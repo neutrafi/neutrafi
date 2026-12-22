@@ -95,7 +95,7 @@ function captureDone(state: SurveyState, action: ActionOf<'captureDone'>): Surve
           ...summary,
           pointId: target.id,
           accepted: true,
-          message: summary.message || `Point ${captured} accepted`,
+          message: summary.message || `Spot ${captured} accepted`,
         },
       },
       { ...state.draft, points },

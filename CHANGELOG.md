@@ -427,3 +427,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The numbered room map no longer draws the seat marker over the 1 of the first spot.
 - On macOS, phones see the computer's own name from System Settings instead of the network name.
 - The pairing sheet puts a used code away and offers Pair another phone, and an already connected phone no longer counts as the new one.
+- A survey calls the places you measure spots everywhere, also in messages, for screen readers and on the phone.

@@ -22,14 +22,14 @@ export function phoneResumeNotice(
   }
   if (survey.completed) {
     return survey.phoneJoined
-      ? { tone: 'live', text: 'Phone reconnected. Every position is stored on this desktop.' }
+      ? { tone: 'live', text: 'Phone reconnected. Every spot is stored on this computer.' }
       : {
           tone: 'live',
-          text: 'Every position is stored on this desktop. To redo one, join again on your phone.',
+          text: 'Every spot is stored on this computer. To redo one, join again on your phone.',
         }
   }
   if (survey.phoneJoined) {
-    return { tone: 'live', text: `Phone reconnected — continuing at position ${survey.pointIndex}` }
+    return { tone: 'live', text: `Phone reconnected — continuing at spot ${survey.pointIndex}` }
   }
   return { tone: 'waiting', text: 'Waiting for your phone to reconnect…' }
 }

@@ -115,6 +115,6 @@ export function summaryFor(
     pointId,
     channel,
     accepted: true,
-    message: `Point ${captured} ${channelLabel(channel)} accepted`,
+    message: `Spot ${captured} ${channelLabel(channel)} accepted`,
   }
 }

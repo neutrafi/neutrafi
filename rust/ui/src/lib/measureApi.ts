@@ -336,7 +336,7 @@ export function measureErrorCopy(error: unknown): string {
         ? 'Microphone access is blocked. Open Settings › Privacy & security › Microphone, allow microphone access, then try again.'
         : 'Microphone access is not granted. Open System Settings › Privacy & Security › Microphone, enable Neutrafi, then try again.'
     case 'measure.cancelled':
-      return 'Measurement cancelled. The device was released and playback restored; nothing was saved for this position.'
+      return 'Measurement cancelled. The device was released and playback restored; nothing was saved for this spot.'
     case 'measure.busy':
       return 'Another measurement is already running. Wait for it to finish or cancel it first.'
     case 'measure.no_signal':
@@ -350,7 +350,7 @@ export function measureErrorCopy(error: unknown): string {
       return ROOM_MEASUREMENT_UNAVAILABLE
     case 'measure.overflow':
     case 'measure.capture_short':
-      return 'The capture dropped frames. Close other audio apps and retry this position.'
+      return 'The capture dropped frames. Close other audio apps and measure this spot again.'
     default:
       return apiError.message
   }

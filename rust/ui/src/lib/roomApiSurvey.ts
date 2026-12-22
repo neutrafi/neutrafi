@@ -126,7 +126,7 @@ function captureFailure(done: MeasureDone): MeasureWarning | null {
     return {
       code: 'measure.clipped',
       message:
-        'The capture clipped, so the impulse response was discarded. Lower the output level and retry this position.',
+        'The recording clipped, so it was discarded. Turn the speakers down a little and measure this spot again.',
     }
   }
   const refused = done.warnings?.find((warning) => REFUSED_WARNINGS.includes(warning.code))
@@ -134,7 +134,8 @@ function captureFailure(done: MeasureDone): MeasureWarning | null {
   if (done.tooQuiet) {
     return {
       code: 'measure.too_quiet',
-      message: 'The captured sweep was too quiet to trust. Raise the gain and retry this position.',
+      message:
+        'The sweep was too quiet to trust. Turn the speakers up a little and measure this spot again.',
     }
   }
   const bandSnr = done.bandSnr ?? weakestBandSnr(done.takes)
@@ -142,7 +143,7 @@ function captureFailure(done: MeasureDone): MeasureWarning | null {
     return {
       code: 'measure.too_noisy',
       message:
-        'The room noise hid the bass of this sweep. Check that the speaker plays, quiet the room, then retry this position.',
+        'The room noise hid the bass of this sweep. Check that the speaker plays, quiet the room, then measure this spot again.',
     }
   }
   return null
@@ -193,7 +194,7 @@ export async function capturePosition(
   onProgress?: (progress: number) => void,
   keepLiveProcessing = false,
 ): Promise<SurveyCaptureOutcome> {
-  const label = point.note ?? `Point ${point.label}`
+  const label = point.note ?? `Spot ${point.label}`
   const twice = !keepLiveProcessing && isMeasuredTwice(draft, point)
   // A check plays as music does: the live chain sends it to the channels of the route.
   const pair = keepLiveProcessing ? 0 : (draft.setup.outputPair ?? 0)
@@ -259,7 +260,7 @@ export async function capturePosition(
   const drift = stored.driftPpm === null ? null : `${stored.driftPpm.toFixed(1)} ppm`
   const channelName = storedChannel === 'left' ? 'L' : storedChannel === 'right' ? 'R' : 'Both'
   const message = [
-    `Point ${point.label} ${channelName} accepted`,
+    `Spot ${point.label} ${channelName} accepted`,
     stored.snrDb === null ? null : `${stored.snrDb.toFixed(0)} dB SNR`,
     drift ? `drift ${drift}` : null,
     warnings.length > 0 ? `${warnings.length} warning${warnings.length === 1 ? '' : 's'}` : null,

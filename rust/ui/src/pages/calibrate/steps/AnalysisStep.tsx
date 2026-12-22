@@ -82,7 +82,7 @@ export function AnalysisStep({ state, engine }: StepProps) {
   }
   if (!analysis) {
     return (
-      <Panel title="Analysing points" right={`${captured.length} captured`}>
+      <Panel title="Analysing spots" right={`${captured.length} captured`}>
         <p className="text-[11px] text-[var(--nf-color-text-secondary)]">
           Windowing, drift checks and the field model take a few seconds.
         </p>
@@ -94,7 +94,7 @@ export function AnalysisStep({ state, engine }: StepProps) {
           Analysing the spots…
         </p>
         <p className="mt-2 font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
-          Excluded points are left out of the average.
+          Excluded spots are left out of the average.
         </p>
       </Panel>
     )
@@ -247,12 +247,12 @@ export function AnalysisStep({ state, engine }: StepProps) {
                 Unticked spots are left out of the average.
               </p>
               <Button variant="ghost" size="sm" onClick={() => engine.addPoints()}>
-                Add points
+                Add spots
               </Button>
             </div>
             {analysis.overfitRisk && (
               <Hint warn>
-                Held-out error is higher than training error. Add points before designing.
+                Held-out error is higher than training error. Add spots before designing.
               </Hint>
             )}
           </Panel>

@@ -412,7 +412,7 @@ pub(super) fn store_capture(
                 label: target
                     .label
                     .clone()
-                    .unwrap_or_else(|| format!("Point {}", target.point_id)),
+                    .unwrap_or_else(|| format!("Spot {}", target.point_id)),
                 channel: target.channel(),
                 sample_rate: result.sample_rate,
                 samples: take.ir.iter().map(|sample| f64::from(*sample)).collect(),

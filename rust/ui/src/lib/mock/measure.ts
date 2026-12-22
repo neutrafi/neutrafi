@@ -133,7 +133,7 @@ function mockCapture(request: MeasureStartRequest): MeasureCapture | null {
     surveyId: target.surveyId,
     pointId: target.pointId,
     channel: target.channel,
-    label: target.label ?? `Point ${target.pointId}`,
+    label: target.label ?? `Spot ${target.pointId}`,
     sampleRate: request.sampleRate ?? 48_000,
     samples: 21601,
     peakDb: levelDb + 10,

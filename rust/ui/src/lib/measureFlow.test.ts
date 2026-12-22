@@ -56,7 +56,7 @@ function captureFor(point: SurveyPoint, channel: SurveyChannel): SurveyCapture {
   return {
     handle: `survey-test/${point.id}/${channel}`,
     pointId: point.id,
-    label: point.note ?? `Point ${point.label}`,
+    label: point.note ?? `Spot ${point.label}`,
     channel,
     sampleRate: 48_000,
     preview: [
@@ -91,7 +91,7 @@ function captureSummary(
   return {
     pointId: point.id,
     accepted: true,
-    message: `Point ${point.label} accepted · 44 dB SNR`,
+    message: `Spot ${point.label} accepted · 44 dB SNR`,
     sampleRate: 48_000,
     directDelayMs: 3.2,
     snrDb: 44,
