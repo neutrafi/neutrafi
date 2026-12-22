@@ -23,6 +23,7 @@ interface AppShellProps {
   litStages?: ReadonlySet<SignalStage>
   /** The output that plays, named when the window shows another one. */
   playingName?: string | null
+  /** The rate system audio plays at; none while it does not run. */
   sampleRate?: number
   hideTabs?: boolean
   children: ReactNode
@@ -35,7 +36,7 @@ interface AppShellProps {
 function SignalStrip({
   lit: litStages,
   playingName,
-  sampleRate = 48000,
+  sampleRate,
   notice,
 }: {
   lit?: ReadonlySet<SignalStage>
@@ -93,9 +94,11 @@ function SignalStrip({
         })}
       </ol>
       <ToastDock message={notice} className="ml-auto" />
-      <span className="shrink-0 font-mono text-[12px] text-[var(--nf-color-text-secondary)]">
-        {(sampleRate / 1000).toFixed(0)} kHz
-      </span>
+      {sampleRate ? (
+        <span className="shrink-0 font-mono text-[12px] text-[var(--nf-color-text-secondary)]">
+          {Number((sampleRate / 1000).toFixed(1))} kHz
+        </span>
+      ) : null}
     </div>
   )
 }
@@ -110,7 +113,7 @@ export function AppShell({
   statusTone,
   litStages,
   playingName,
-  sampleRate = 48000,
+  sampleRate,
   hideTabs = false,
   children,
   notice,

@@ -368,7 +368,7 @@ function MainShell({
       statusTone={status.tone}
       litStages={litStages(running, correction, apps.state)}
       playingName={live ? null : (playing?.name ?? null)}
-      sampleRate={snapshot.sampleRate}
+      sampleRate={running ? audio.audio.sampleRate : undefined}
       hideTabs={activeTab === 'calibrate' && calibrateImmersive}
       notice={notice}
       checkLabel={check.active ? checkSummary(check.settings) : null}

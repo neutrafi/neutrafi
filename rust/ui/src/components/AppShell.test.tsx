@@ -21,7 +21,7 @@ describe('AppShell signal strip', () => {
       </AppearanceProvider>,
     )
 
-    expect(screen.getByText('44 kHz')).toBeInTheDocument()
+    expect(screen.getByText('44.1 kHz')).toBeInTheDocument()
     expect(screen.queryByText(/24-bit/)).not.toBeInTheDocument()
     expect(screen.getByRole('group', { name: /Signal path/ })).toBeInTheDocument()
   })

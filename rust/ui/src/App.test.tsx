@@ -1,7 +1,8 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
+import { useSystemAudio } from './hooks/useSystemAudio'
 import * as api from './lib/api'
 import { getConfig } from './lib/configApi'
 import { resetMockBackend } from './lib/mock'
@@ -43,6 +44,24 @@ describe('App', () => {
     )
     expect(screen.getByTestId('status-badge')).toHaveTextContent('Not running')
     expect(screen.getByRole('tab', { name: 'Settings' })).toBeInTheDocument()
+  })
+
+  it('shows the rate that audio runs at, and none while it is stopped', async () => {
+    render(<App />)
+    const strip = await screen.findByRole('group', { name: /Signal path/ })
+    expect(strip).not.toHaveTextContent('kHz')
+    const idle = await api.audioStatus()
+    const running = { ...idle, running: true, sampleRate: 96_000 }
+    const start = vi.spyOn(api, 'startAudio').mockResolvedValue(running)
+    const status = vi.spyOn(api, 'audioStatus').mockResolvedValue(running)
+    const { result } = renderHook(() => useSystemAudio())
+    await act(() => result.current.start())
+    await waitFor(() => expect(strip).toHaveTextContent('96 kHz'))
+    status.mockResolvedValue(idle)
+    await act(() => result.current.stop())
+    await waitFor(() => expect(strip).not.toHaveTextContent('kHz'))
+    start.mockRestore()
+    status.mockRestore()
   })
 
   it('starts each tab and each Settings section at its top', async () => {
