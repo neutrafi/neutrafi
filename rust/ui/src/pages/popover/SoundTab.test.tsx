@@ -2,8 +2,10 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, describe, expect, it } from 'vitest'
 import * as api from '@/lib/api'
 import { mockInvoke, mockSetCorrectionFault, resetMockBackend, resetOutputsMock } from '@/lib/mock'
+import { CorrectionProvider } from '@/hooks/useCorrection'
+import type { MasterVolume } from '@/hooks/useMasterVolume'
 import { PopoverPage } from '../PopoverPage'
-import { outputLine } from './SoundTab'
+import { outputLine, SoundTab } from './SoundTab'
 
 describe('Sound tab', () => {
   beforeEach(() => {
@@ -43,6 +45,29 @@ describe('Sound tab', () => {
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: 'Unmute' })).not.toBeInTheDocument(),
     )
+  })
+
+  it('says why the knob is off on a muted output too', () => {
+    const master: MasterVolume = {
+      value: 100,
+      loaded: true,
+      writable: false,
+      mode: 'software',
+      path: 'software',
+      device: null,
+      reason: 'This output has no volume of its own.',
+      muted: true,
+      writeError: null,
+      setValue: () => {},
+      toggleMute: () => {},
+    }
+    render(
+      <CorrectionProvider enabled={false} onEnabledChange={() => {}}>
+        <SoundTab master={master} outputMissing={false} headroomDb={null} />
+      </CorrectionProvider>,
+    )
+    expect(screen.getByRole('button', { name: 'Unmute' })).toBeInTheDocument()
+    expect(screen.getByText('This output has no volume of its own.')).toBeInTheDocument()
   })
 
   it('names the volume path on the output line', () => {
