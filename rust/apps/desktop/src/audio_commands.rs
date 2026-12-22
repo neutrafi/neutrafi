@@ -1,6 +1,4 @@
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-use super::Manager;
-use super::{AppHandle, AppState, AudioStatus, CommandError, State};
+use super::{AppHandle, AppState, AudioStatus, CommandError, Manager, State};
 #[cfg(target_os = "macos")]
 use crate::app_state::LiveEqProcessor;
 use crate::app_state::LiveSession;
@@ -22,7 +20,6 @@ fn retry_after() -> MutexGuard<'static, Option<Option<String>>> {
 
 /// Whether the live session must start again to serve the output in use.
 /// `stale` is empty when no session exists.
-#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn must_restart(
     stale: Option<bool>,
     retry_after: Option<Option<String>>,
@@ -36,21 +33,27 @@ fn must_restart(
     }
 }
 
+/// True when the session ended by itself, such as after a PipeWire restart.
+/// The Windows session never does: it stays to say why nothing is corrected.
+fn has_ended(session: &LiveSession) -> bool {
+    !cfg!(target_os = "windows") && !session.is_running()
+}
+
 /// True when the session no longer plays on the output in use. The Linux
-/// engine follows the output itself and only ends when PipeWire goes away.
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+/// engine and the Windows session follow the output themselves.
 fn is_stale(session: &LiveSession) -> bool {
     #[cfg(target_os = "macos")]
     let changed = session.output_changed();
     #[cfg(not(target_os = "macos"))]
     let changed = false;
-    changed || !session.is_running()
+    changed || has_ended(session)
 }
 
 /// Keep live audio on the output in use. The device watcher calls this on its
 /// own thread after every device change.
-#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) fn follow_output(app: &AppHandle) {
+    #[cfg(target_os = "windows")]
+    crate::windows_audio::on_device_event(app);
     let state = app.state::<AppState>();
     let Ok(stale) = state.live.lock().map(|live| live.as_ref().map(is_stale)) else {
         return;
@@ -252,17 +255,20 @@ pub(crate) async fn start_audio(
             .live
             .lock()
             .map_err(|_| CommandError::internal("live audio lock poisoned"))?;
-        // The Windows session follows the output itself, so it never ends early.
-        let serves = |session: &LiveSession| cfg!(target_os = "windows") || session.is_running();
-        if live.as_ref().is_some_and(serves) {
+        if live.as_ref().is_some_and(|session| !has_ended(session)) {
             drop(live);
             return live_audio_status(state.inner());
         }
         live.take()
     };
-    // A session that ended by itself, such as after a PipeWire restart,
-    // still holds the engine.
+    // A session that ended by itself still holds the engine.
     drop(ended);
+    // A start fails on an output that is not set up, and changes nothing there.
+    // The next device change tries again, so another output needs no click.
+    #[cfg(target_os = "windows")]
+    {
+        *retry_after() = Some(None);
+    }
     let probe = tauri::async_runtime::spawn_blocking(LiveSession::probe)
         .await
         .map_err(|error| CommandError::internal(format!("audio worker failed: {error}")))?
@@ -386,7 +392,7 @@ pub(super) fn audio_status(state: State<'_, AppState>) -> Result<AudioStatus, Co
     audio_status_for(state.inner())
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -411,6 +417,7 @@ mod tests {
         assert!(!must_restart(None, Some(None), || None));
     }
 
+    #[cfg(target_os = "linux")]
     fn info(passthrough_streams: u32) -> nf_audio_linux::LiveInfo {
         nf_audio_linux::LiveInfo {
             sample_rate: 48_000.0,
@@ -422,6 +429,7 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn live_message_names_passthrough_bitstream_apps() {
         assert_eq!(

@@ -31,7 +31,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::sync::{Mutex, PoisonError};
 #[cfg(windows)]
-use tauri::{Emitter, Listener, Manager};
+use tauri::{Emitter, Manager};
 
 #[cfg(windows)]
 pub(crate) use session::LiveInfo;
@@ -159,14 +159,5 @@ pub(crate) fn on_device_event(app: &AppHandle) {
         std::thread::sleep(RECHECK_AFTER);
         RECHECK_WAITS.store(false, Ordering::Release);
         on_device_event(&app);
-    });
-}
-
-#[cfg(windows)]
-/// Watches the existing device events for output changes while Windows runs.
-pub(crate) fn install(app: &AppHandle) {
-    let handle = app.clone();
-    app.listen_any(crate::device_commands::DEVICE_EVENT, move |_| {
-        on_device_event(&handle);
     });
 }

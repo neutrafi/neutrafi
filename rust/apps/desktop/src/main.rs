@@ -266,8 +266,6 @@ fn run_gui(hidden: bool) {
             if let Err(error) = tray::install(app) {
                 tracing::warn!("Neutrafi tray icon is unavailable: {error}");
             }
-            #[cfg(target_os = "windows")]
-            windows_audio::install(app.handle());
             if let Err(error) = osd::install(app) {
                 tracing::warn!("Neutrafi volume display is unavailable: {error}");
             }
