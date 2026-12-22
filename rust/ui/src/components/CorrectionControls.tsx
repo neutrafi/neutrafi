@@ -235,6 +235,7 @@ export function CorrectionControls({
             : error
               ? 'Audio failed · '
               : 'System audio idle · '}
+          {error && !audio.starting && <span className="block">{error}</span>}
           <button
             type="button"
             disabled={busy}

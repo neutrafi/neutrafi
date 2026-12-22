@@ -112,6 +112,15 @@ describe('CorrectionControls', () => {
     expect(screen.getByTestId('correction-status')).toHaveTextContent('Correction on')
   })
 
+  it('says why audio could not start next to Retry', async () => {
+    const start = vi.spyOn(api, 'startAudio').mockRejectedValue(new Error('No default output.'))
+    render(<Harness />)
+    fireEvent.click(await screen.findByTestId('audio-start'))
+    expect(await screen.findByText('No default output.')).toBeInTheDocument()
+    expect(screen.getByTestId('audio-start')).toHaveTextContent('Retry')
+    start.mockRestore()
+  })
+
   it('bypasses momentarily without turning Correction off', async () => {
     render(<Harness />)
     await startAudio()
