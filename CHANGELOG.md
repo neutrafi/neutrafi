@@ -171,6 +171,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Settings › General says why system audio did not start, and Diagnostics says which check to run first.
 - Home offers Measure until a room is measured.
 - A click beside the first-launch setup no longer ends it. Escape, Skip setup and the close button still do.
+- The Target step offers the saved targets of the room that is measured or refined. With another output playing it offered the targets of that output's room.
 - A crash or a full disk while a room is saved, or while its target changes, keeps the room and its filter as they were. Before, the measurement files could be new while the filter was still the old one.
 - A spot measured on one speaker only no longer counts in the room average. The survey never showed it as measured.
 - The signal-to-noise figure of a recording is no longer 3.4 dB too high. The recordings and their limits did not change.

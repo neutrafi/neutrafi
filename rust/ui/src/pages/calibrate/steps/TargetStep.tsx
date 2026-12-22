@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react'
 import { CustomTargetEditor } from '@/components/target/CustomTargetEditor'
 import { TargetLibrary } from '@/components/target/TargetLibrary'
 import { useRoomTargetCatalog } from '@/components/target/useRoomTargetCatalog'
-import { useActiveSavedTargets } from '@/components/target/useActiveSavedTargets'
+import { useSurveySavedTargets } from '@/components/target/useSurveySavedTargets'
 import { roomPresetName, saveRoomTargetAs } from '@/lib/roomTargets'
 
 /* ------------------------------------------------------------------ */
@@ -12,16 +12,16 @@ import { roomPresetName, saveRoomTargetAs } from '@/lib/roomTargets'
 
 export function TargetStep({ state, engine }: StepProps) {
   const { catalog, error } = useRoomTargetCatalog()
-  const activeSaved = useActiveSavedTargets()
+  const roomSaved = useSurveySavedTargets(state)
   const draftSaved = state.draft.savedTargets
   const savedTargets = useMemo(() => {
-    let list = [...activeSaved]
+    let list = [...roomSaved]
     for (const entry of draftSaved ?? []) {
       const result = saveRoomTargetAs(list, entry.name, entry.target)
       if (result.ok) list = result.list
     }
     return list
-  }, [activeSaved, draftSaved])
+  }, [roomSaved, draftSaved])
   const [editing, setEditing] = useState(false)
   const measured = state.analysis?.average
   const target = state.draft.roomTarget

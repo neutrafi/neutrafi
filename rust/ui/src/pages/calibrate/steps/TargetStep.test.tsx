@@ -7,14 +7,20 @@ import { TargetStep } from './TargetStep'
 import { AppearanceProvider } from '@/components/AppearanceProvider'
 import * as api from '@/lib/api'
 import * as roomApi from '@/lib/roomApi'
-import { type SurveyEngine } from '@/lib/survey'
-import { buildRoomTarget } from '@/lib/roomTargets'
+import { createDraft, type SurveyDraft, type SurveyEngine } from '@/lib/survey'
+import { newSound } from '@/lib/outputView'
+import { outputSounds } from '@/lib/soundsApi'
+import { buildRoomTarget, type SavedRoomTarget } from '@/lib/roomTargets'
 import type { Profile } from '@/types'
 
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
-  profileList: vi.fn(),
   profileGet: vi.fn(),
+}))
+
+vi.mock('@/lib/soundsApi', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/soundsApi')>()),
+  outputSounds: vi.fn(),
 }))
 
 vi.mock('@/lib/roomApi', async (importOriginal) => ({
@@ -56,8 +62,9 @@ function Harness({ engine }: { engine: SurveyEngine }) {
   return <TargetStep state={state} engine={engine} />
 }
 
-function renderStep() {
-  const engine = createMockSurveyEngine({ persist: false })
+function renderStep(options: Parameters<typeof createMockSurveyEngine>[0] = {}) {
+  const engine = createMockSurveyEngine({ persist: false, ...options })
+  if (options.refine) engine.refineSurvey()
   render(
     <AppearanceProvider>
       <Harness engine={engine} />
@@ -68,8 +75,28 @@ function renderStep() {
 
 beforeEach(() => {
   vi.mocked(roomApi.roomTargetCatalog).mockResolvedValue(catalog)
-  vi.mocked(api.profileList).mockResolvedValue({ activeId: null, profiles: [] } as never)
+  vi.mocked(outputSounds).mockResolvedValue({ playing: null, sounds: {} })
 })
+
+/** The speakers play room-speakers, the monitors room-monitors; the speakers play now. */
+function twoRooms(targets: Record<string, SavedRoomTarget[]>) {
+  vi.mocked(outputSounds).mockResolvedValue({
+    playing: 'speakers',
+    sounds: {
+      speakers: { ...newSound(), correction: 'room-speakers' },
+      monitors: { ...newSound(), correction: 'room-monitors' },
+    },
+  })
+  vi.mocked(api.profileGet).mockImplementation(
+    async (id) =>
+      ({ id, correction: { mode: 'room', savedTargets: targets[id] } }) as unknown as Profile,
+  )
+}
+
+function measuredOn(outputUid: string): SurveyDraft {
+  const draft = createDraft()
+  return { ...draft, setup: { ...draft.setup, outputUid } }
+}
 
 describe('TargetStep', () => {
   it('renders the cards from the catalog with Living-room warm chosen by default', async () => {
@@ -145,19 +172,28 @@ describe('TargetStep', () => {
     expect(screen.getByText('+6.0 dB')).toBeInTheDocument()
   })
 
-  it('lists the active room profile’s saved targets and picks one', async () => {
+  it('lists the saved targets of the room of the measured output and picks one', async () => {
     const saved = {
       name: 'Movie night',
       target: buildRoomTarget('naturalSlope', { bassDb: 3, trebleDb: 0 }),
     }
-    vi.mocked(api.profileList).mockResolvedValue({ activeId: 'studio-room', profiles: [] } as never)
-    vi.mocked(api.profileGet).mockResolvedValue({
-      id: 'studio-room',
-      correction: { mode: 'room', savedTargets: [saved] },
-    } as unknown as Profile)
-    const engine = renderStep()
+    const other = { ...saved, name: 'Other room' }
+    twoRooms({ 'room-speakers': [other], 'room-monitors': [saved] })
+    const engine = renderStep({ initialDraft: measuredOn('monitors') })
     await userEvent.click(await screen.findByRole('button', { name: 'Movie night' }))
     expect(engine.getState().draft.roomTarget).toEqual(saved.target)
+    expect(screen.queryByRole('button', { name: 'Other room' })).not.toBeInTheDocument()
+  })
+
+  it('lists the saved targets of the room a refine adds to', async () => {
+    const target = buildRoomTarget('naturalSlope')
+    twoRooms({
+      'room-speakers': [{ name: 'Other room', target }],
+      'room-old': [{ name: 'Refined room', target }],
+    })
+    renderStep({ initialDraft: measuredOn('speakers'), refine: { profileId: 'room-old' } })
+    expect(await screen.findByRole('button', { name: 'Refined room' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Other room' })).not.toBeInTheDocument()
   })
 })
 
