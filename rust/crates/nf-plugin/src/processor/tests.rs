@@ -3,6 +3,7 @@ mod helpers;
 mod legacy;
 mod merged;
 mod response;
+mod smooth;
 mod stress;
 mod untouched;
 

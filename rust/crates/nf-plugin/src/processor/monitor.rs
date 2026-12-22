@@ -163,6 +163,41 @@ impl MonitorProcessor {
         self.previous_graphic_summed_states = self.graphic_summed_states;
         self.eq = eq;
         self.reset_eq_states();
+        // A new filter that barely differs from an old one starts from its
+        // memory, so the bass does not dip while a low filter builds up again.
+        let old_stages = &self.previous_eq.stages[..self.previous_eq.stage_count];
+        for (state, stage) in self
+            .states
+            .iter_mut()
+            .zip(&self.eq.stages[..self.eq.stage_count])
+        {
+            let candidates = old_stages
+                .iter()
+                .enumerate()
+                .filter(|(_, old)| old.channel == stage.channel)
+                .map(|(index, old)| (index, &old.coeffs));
+            if let Some(index) = stage.coeffs.closest_memory(candidates) {
+                *state = self.previous_states[index];
+            }
+        }
+        for index in 0..GRAPHIC_BAND_COUNT {
+            let fits = |new: &BiquadCoeffs, old| {
+                new.closest_memory(std::iter::once((index, old))).is_some()
+            };
+            if fits(
+                &self.eq.graphic_correction[index],
+                &self.previous_eq.graphic_correction[index],
+            ) {
+                self.graphic_correction_states[index] =
+                    self.previous_graphic_correction_states[index];
+            }
+            if fits(
+                &self.eq.graphic_summed[index],
+                &self.previous_eq.graphic_summed[index],
+            ) {
+                self.graphic_summed_states[index] = self.previous_graphic_summed_states[index];
+            }
+        }
         self.eq_mix = 0.0;
     }
 
