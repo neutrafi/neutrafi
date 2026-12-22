@@ -126,6 +126,8 @@ function renderVerify(initialDraft: SurveyDraft = draft) {
 
 async function goToCheck(user: ReturnType<typeof userEvent.setup>) {
   await screen.findByRole('heading', { level: 1, name: 'Confirm your setup' })
+  // Continue waits for the device list; a click before that does nothing.
+  await waitFor(() => expect(screen.getByTestId('survey-primary')).toBeEnabled())
   await user.click(screen.getByTestId('survey-primary'))
   await screen.findByRole('heading', { level: 1, name: 'Check at your seat' })
   await waitFor(() => expect(screen.queryByText('Checking the audio path…')).toBeNull())
