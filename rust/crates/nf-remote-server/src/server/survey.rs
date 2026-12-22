@@ -259,94 +259,63 @@ impl RemoteServer {
             return HandleOutcome::Continue;
         }
 
-        let key = (upload.survey_id.clone(), upload.point_id.clone());
-        if upload.sequence > connection.next_sequence(&key) {
-            connection.drop_upload(&key);
-            let _ = self
-                .send_error(
-                    websocket,
-                    Some(&id),
-                    ErrorCode::InvalidArgument,
-                    "Capture chunks must arrive in contiguous sequence order.",
-                    false,
-                    Some(json!({ "field": "sequence" })),
-                )
-                .await;
-            return HandleOutcome::Continue;
-        }
-        if upload.sequence < connection.next_sequence(&key) {
-            let duplicate_matches = connection
-                .upload_hashes
-                .get(&key)
-                .and_then(|hashes| hashes.get(&upload.sequence))
-                .is_some_and(|previous| {
-                    constant_time_eq(previous.as_bytes(), upload.sha256.as_bytes())
-                });
-            if duplicate_matches {
+        // The samples the desktop asked for, with 1 % to spare. Before any
+        // request only the protocol's longest capture is a limit.
+        let (shortest, longest) = match u64::from(duration_ms) * 48 {
+            0 => (0, 30 * u64::from(nf_remote_proto::CAPTURE_SAMPLE_RATE_HZ)),
+            requested => {
+                let tolerance = (requested / 100).max(1);
+                (requested - tolerance, requested + tolerance)
+            }
+        };
+        let pending = connection.upload_for(&upload.survey_id, &upload.point_id);
+        let next = pending.hashes.len() as u64;
+        let samples = (pending.bytes.len() + decoded.len()) as u64 / 4;
+        let problem = if upload.sequence > next {
+            Some((
+                "Capture chunks must arrive in contiguous sequence order.",
+                "sequence",
+            ))
+        } else if upload.sequence < next {
+            let known = &pending.hashes[upload.sequence as usize];
+            if constant_time_eq(known.as_bytes(), digest.as_bytes()) {
                 // Idempotent duplicate: no per-chunk ack, as §8.2 discourages.
                 return HandleOutcome::Continue;
             }
-            connection.drop_upload(&key);
+            Some((
+                "A duplicate capture chunk had a different SHA-256.",
+                "sequence",
+            ))
+        } else if samples > longest || (upload.final_chunk && samples < shortest) {
+            Some((
+                "The capture duration does not match capture_request.",
+                "sampleCount",
+            ))
+        } else {
+            None
+        };
+        if let Some((message, field)) = problem {
+            connection.upload = None;
             let _ = self
                 .send_error(
                     websocket,
                     Some(&id),
                     ErrorCode::InvalidArgument,
-                    "A duplicate capture chunk had a different SHA-256.",
+                    message,
                     false,
-                    Some(json!({ "field": "sequence" })),
+                    Some(json!({ "field": field })),
                 )
                 .await;
             return HandleOutcome::Continue;
         }
-
-        let pending = connection.uploads.entry(key.clone()).or_default();
         pending.bytes.extend_from_slice(&decoded);
-        pending.sample_count += u64::from(upload.sample_count);
-        connection
-            .upload_hashes
-            .entry(key.clone())
-            .or_default()
-            .insert(upload.sequence, digest);
-        connection
-            .next_sequences
-            .insert(key.clone(), upload.sequence + 1);
-
+        pending.hashes.push(digest);
         if !upload.final_chunk {
             return HandleOutcome::Continue;
         }
-
-        let pending = connection.drop_upload(&key);
-        if pending.bytes.len() != pending.sample_count as usize * 4 {
-            let _ = self
-                .send_error(
-                    websocket,
-                    Some(&id),
-                    ErrorCode::InvalidArgument,
-                    "The final capture length is inconsistent.",
-                    false,
-                    None,
-                )
-                .await;
+        let Some(pending) = connection.upload.take() else {
             return HandleOutcome::Continue;
-        }
-        if duration_ms > 0 {
-            let expected = u64::from(duration_ms) * 48;
-            let tolerance = (expected / 100).max(1);
-            if pending.sample_count.abs_diff(expected) > tolerance {
-                let _ = self
-                    .send_error(
-                        websocket,
-                        Some(&id),
-                        ErrorCode::InvalidArgument,
-                        "The final capture duration does not match capture_request.",
-                        false,
-                        Some(json!({ "field": "sampleCount" })),
-                    )
-                    .await;
-                return HandleOutcome::Continue;
-            }
-        }
+        };
         let samples: Vec<f32> = pending
             .bytes
             .as_chunks::<4>()

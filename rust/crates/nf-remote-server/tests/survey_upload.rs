@@ -309,7 +309,7 @@ async fn final_capture_length_is_checked_against_the_request_within_one_percent(
     assert_eq!(error.reply_to.as_deref(), Some("u-2"));
     assert_eq!(
         error.message,
-        "The final capture duration does not match capture_request."
+        "The capture duration does not match capture_request."
     );
     assert_eq!(error.details.expect("details")["field"], "sampleCount");
     assert!(backend.captured.lock().unwrap().is_none());
@@ -461,6 +461,28 @@ async fn refused_capture_reports_the_backend_error_on_the_final_chunk() {
     assert_eq!(error.message, "The room was too noisy.");
     assert_eq!(error.reply_to.as_deref(), Some("u-2"));
     assert!(error.retryable);
+    server.shutdown();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn an_upload_longer_than_the_request_is_refused_before_it_ends() {
+    let (server, _backend, dir) = start_server("upload-endless").await;
+    let (mut socket, _) = joined_phone(&server, vec![Capability::SurveyMic]).await;
+
+    // 1 s was asked for: 48 000 samples. None of these chunks is the last.
+    for sequence in 0..3 {
+        let body = upload(sequence, &samples(16_384, 0.1), false);
+        send_upload(&mut socket, &format!("u-{sequence}"), body).await;
+    }
+    let error = tokio::time::timeout(
+        std::time::Duration::from_secs(3),
+        next_error_for(&mut socket),
+    )
+    .await
+    .expect("an upload without an end keeps growing in memory");
+    assert_eq!(error.code, ErrorCode::InvalidArgument);
+    assert_eq!(error.reply_to.as_deref(), Some("u-2"));
     server.shutdown();
     let _ = std::fs::remove_dir_all(dir);
 }

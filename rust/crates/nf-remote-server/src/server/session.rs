@@ -2,7 +2,6 @@ use super::CAPTURE_CHUNKS_PER_SEC;
 use crate::live::{LiveConnections, LiveGuard};
 use crate::rate::{SlidingWindow, TokenBucket};
 use nf_remote_proto::{Capability, CaptureRequest, StreamPurpose, SurveyEndReason, SurveyStatus};
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -59,10 +58,13 @@ pub(crate) struct JoinedSurvey {
     pub(crate) duration_ms: u32,
 }
 
-#[derive(Default)]
+/// The one capture a connection may be uploading.
 pub(crate) struct PendingUpload {
+    survey_id: String,
+    point_id: String,
     pub(crate) bytes: Vec<u8>,
-    pub(crate) sample_count: u64,
+    /// SHA-256 of each chunk so far; its length is the next sequence.
+    pub(crate) hashes: Vec<String>,
 }
 
 pub(crate) struct ConnectionState {
@@ -79,9 +81,7 @@ pub(crate) struct ConnectionState {
     pub(crate) position_pending: bool,
     /// This connection started the desktop's bypass; closing releases it.
     pub(crate) bypass_held: bool,
-    pub(crate) uploads: HashMap<(String, String), PendingUpload>,
-    pub(crate) upload_hashes: HashMap<(String, String), HashMap<u64, String>>,
-    pub(crate) next_sequences: HashMap<(String, String), u64>,
+    pub(crate) upload: Option<PendingUpload>,
     pub(crate) control: TokenBucket,
     pub(crate) capture: TokenBucket,
     pub(crate) survey_join: SlidingWindow,
@@ -99,9 +99,7 @@ impl ConnectionState {
             view_pending: false,
             position_pending: false,
             bypass_held: false,
-            uploads: HashMap::new(),
-            upload_hashes: HashMap::new(),
-            next_sequences: HashMap::new(),
+            upload: None,
             control: TokenBucket::new(20.0, 40.0),
             capture: TokenBucket::new(CAPTURE_CHUNKS_PER_SEC, CAPTURE_CHUNKS_PER_SEC),
             survey_join: SlidingWindow::new(3, Duration::from_secs(60)),
@@ -125,15 +123,16 @@ impl ConnectionState {
         self.joined.as_ref().map(|joined| joined.status.clone())
     }
 
-    pub(crate) fn next_sequence(&self, key: &(String, String)) -> u64 {
-        self.next_sequences.get(key).copied().unwrap_or(0)
-    }
-
-    /// Forget one capture's chunks, hashes and sequence, so its next chunk
-    /// must start again at 0.
-    pub(crate) fn drop_upload(&mut self, key: &(String, String)) -> PendingUpload {
-        self.upload_hashes.remove(key);
-        self.next_sequences.remove(key);
-        self.uploads.remove(key).unwrap_or_default()
+    /// The upload of this capture. A chunk for another capture starts anew:
+    /// a phone records one point at a time.
+    pub(crate) fn upload_for(&mut self, survey_id: &str, point_id: &str) -> &mut PendingUpload {
+        self.upload
+            .take_if(|upload| upload.survey_id != survey_id || upload.point_id != point_id);
+        self.upload.get_or_insert_with(|| PendingUpload {
+            survey_id: survey_id.to_string(),
+            point_id: point_id.to_string(),
+            bytes: Vec::new(),
+            hashes: Vec::new(),
+        })
     }
 }
