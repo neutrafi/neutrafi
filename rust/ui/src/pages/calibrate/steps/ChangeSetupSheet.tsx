@@ -104,16 +104,16 @@ export function ChangeSetupSheet({
       if (draft.micId !== 'native') engine.setMic('native', draft.orientation)
       engine.setSetup({ flatMicFor: inputUid })
       rememberMicForDevice(inputUid, null)
-    } else if (micChoice && micChoice.saved.id !== activeSaved?.id) {
-      const ok = await micImport.importText(
-        micChoice.saved.calibrationText,
-        micChoice.saved.fileName,
-      )
+    } else if (micChoice) {
+      const { saved } = micChoice
+      const ok =
+        saved.id === activeSaved?.id ||
+        (await micImport.importText(saved.calibrationText, saved.fileName))
       if (!ok) {
         setError('That file could not be used as a microphone calibration.')
         return
       }
-      rememberMicForDevice(inputUid, micChoice.saved.id)
+      if (micSource === 'device') rememberMicForDevice(inputUid, saved.id)
     }
     onClose()
   }
@@ -245,7 +245,7 @@ export function ChangeSetupSheet({
         <Button
           variant="secondary"
           size="sm"
-          onClick={micImport.openPicker}
+          onClick={() => micImport.openPicker((saved) => setMicChoice({ saved }))}
           disabled={micImport.importing}
         >
           <Upload className="h-3.5 w-3.5" aria-hidden="true" />

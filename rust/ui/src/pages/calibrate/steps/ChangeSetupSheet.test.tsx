@@ -250,4 +250,32 @@ describe('Change setup', () => {
     )
     await waitFor(() => expect(window.localStorage.getItem(MIC_BY_DEVICE_KEY)).toContain(saved.id))
   })
+
+  it('keeps a file imported for the mic that was just picked', async () => {
+    const saved = savedFile({ id: 'volt-file', model: 'ECM8000', fileName: 'ecm.txt' })
+    // The hook has put the picked file into the survey and the library.
+    const state = calibratedWith(saved)
+    const engine = createMockSurveyEngine({ persist: false, initialDraft: state.draft })
+    const props = { state, engine, phoneName: null, onClose: vi.fn() }
+    const micImport = (mics: SavedMic[]): MicImport => ({
+      importing: false,
+      importError: null,
+      library: { mics, defaultId: null },
+      importText: vi.fn(async () => true),
+      openPicker: (onImported) => onImported?.(saved),
+      input: null,
+    })
+    const view = render(<ChangeSetupSheet {...props} micImport={micImport([])} />)
+    fireEvent.click(screen.getByRole('radio', { name: /Volt 2/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Import calibration file' }))
+    view.rerender(<ChangeSetupSheet {...props} micImport={micImport([saved])} />)
+    expect(screen.getByRole('radio', { name: /ECM8000/ })).toBeChecked()
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+
+    await waitFor(() => expect(props.onClose).toHaveBeenCalled())
+    const { micId, setup } = engine.getState().draft
+    expect(micId).toBe('imported')
+    expect(setup.inputUid).toBe('mock-volt-2')
+    expect(window.localStorage.getItem(MIC_BY_DEVICE_KEY)).toContain('volt-file')
+  })
 })
