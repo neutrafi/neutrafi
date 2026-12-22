@@ -32,7 +32,7 @@
     "allow-profile-save",
     "allow-restart-audio",
     "allow-room-release-survey",
-    "allow-set-correction",
+    "allow-correction-set-enabled",
     "allow-volume-set",
     "allow-start-audio",
     "allow-stop-audio",

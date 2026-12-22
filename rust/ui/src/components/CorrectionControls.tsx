@@ -1,7 +1,7 @@
 import type { KeyboardEvent } from 'react'
 import { Switch } from '@/components/ui/switch'
 import { useCorrection } from '@/hooks/useCorrection'
-import { useHostPermissions } from '@/hooks/useHostPermissions'
+import { useMainSwitch } from '@/hooks/useMainSwitch'
 import { useSystemAudio } from '@/hooks/useSystemAudio'
 import { correctionStatusWord } from '@/lib/correctionStatus'
 import { LIVE_CORRECTION_UNAVAILABLE } from '@/lib/hostApi'
@@ -33,21 +33,15 @@ export function CorrectionControls({
     bypassed,
     latched,
     error: correctionError,
-    setEnabled,
+
     beginBypass,
     endBypass,
     releaseBypass,
   } = useCorrection()
   const { audio, busy, error, start, restart } = useSystemAudio()
-  const perms = useHostPermissions()
-  const canRun = perms?.liveCorrection !== false
+  const { canRun, perms, turn } = useMainSwitch()
   const faulted = audio.correctionFaulted === true
   const steppedAside = audio.steppedAside === true
-
-  const onSwitch = (next: boolean) => {
-    setEnabled(next)
-    if (next && !audio.running && canRun) void start()
-  }
 
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.key !== ' ' && event.key !== 'Enter') return
@@ -160,7 +154,7 @@ export function CorrectionControls({
           checked={enabled}
           // Without live correction the switch can still turn an enabled Correction off.
           disabled={!canRun && !enabled}
-          onCheckedChange={onSwitch}
+          onCheckedChange={(next) => void turn(next)}
           aria-label="Correction"
           data-testid="correction-switch"
           className={

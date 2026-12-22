@@ -6,7 +6,11 @@ use super::{
 
 /// Control-thread state for the Correction stage.
 pub struct CorrectionControl {
+    /// The active profile's correction. Its `enabled` is the main switch, which
+    /// belongs to the app: only the user changes it, never a profile.
     pub(super) settings: CorrectionSettings,
+    /// An unsaved design the Listen step plays in place of the profile's.
+    pub(super) preview: Option<CorrectionSettings>,
     pub(super) delay_ms: [f32; 2],
     pub(super) bank: CorrectionBank,
     pub(super) bypassed: Arc<AtomicBool>,
@@ -57,6 +61,13 @@ pub struct CorrectionControl {
     pub(super) night_volume: f32,
 }
 
+/// The correction the stage plays, with what belongs to it.
+struct Played {
+    settings: CorrectionSettings,
+    delay_ms: [f32; 2],
+    night_amount: f32,
+}
+
 impl Default for CorrectionControl {
     fn default() -> Self {
         let sample_rate = 48_000;
@@ -70,6 +81,7 @@ impl Default for CorrectionControl {
             hardware_mute: Arc::new(AtomicBool::new(false)),
             clip_blocks: Arc::new(AtomicU32::new(0)),
             settings: CorrectionSettings::default(),
+            preview: None,
             delay_ms: [0.0; 2],
             bank: CorrectionBank::flat(sample_rate),
             bypassed: Arc::new(AtomicBool::new(false)),
@@ -170,12 +182,17 @@ impl CorrectionControl {
     /// the chain from. Nothing calls it in production yet.
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn live_params(&self) -> nf_live::LiveParams {
+        let played = self.played();
         nf_live::LiveParams {
             version: nf_live::LIVE_PARAMS_VERSION,
             process: true,
-            correction: self.settings.clone(),
-            night: nf_live::night_bands_for(&self.settings, self.night_amount, self.night_volume),
-            channel_delay_ms: self.delay_ms,
+            night: nf_live::night_bands_for(
+                &played.settings,
+                played.night_amount,
+                self.night_volume,
+            ),
+            correction: played.settings,
+            channel_delay_ms: played.delay_ms,
             bypassed: self.is_bypassed(),
             compare: self.compare.load(Ordering::Relaxed),
             auto_headroom: self.auto_headroom,
@@ -188,8 +205,9 @@ impl CorrectionControl {
 
     /// Current snapshot for the UI and tests.
     pub fn snapshot(&self) -> CorrectionSnapshot {
+        let played = self.played();
         CorrectionSnapshot {
-            settings: self.settings.clone(),
+            settings: played.settings,
             bypassed: self.is_bypassed(),
             eq_heard: self.eq_heard(),
             compare_offset_db: self.compare_offset_db,
@@ -199,24 +217,78 @@ impl CorrectionControl {
             peak_frequency_hz: self.bank.peak_frequency_hz(),
             stage_count: self.bank.stage_count(),
             sample_rate: self.sample_rate,
-            channel_delay_ms: self.delay_ms,
+            channel_delay_ms: played.delay_ms,
         }
+    }
+
+    /// What the stage plays: the Listen step's preview, else the active
+    /// profile's correction. The main switch rules both. A preview is a new
+    /// design, so the profile's Night add-on and delay are not part of it.
+    fn played(&self) -> Played {
+        match &self.preview {
+            Some(preview) => Played {
+                settings: CorrectionSettings {
+                    enabled: self.settings.enabled,
+                    ..preview.clone()
+                },
+                delay_ms: [0.0; 2],
+                night_amount: 0.0,
+            },
+            None => Played {
+                settings: self.settings.clone(),
+                delay_ms: self.delay_ms,
+                night_amount: self.night_amount,
+            },
+        }
+    }
+
+    /// Compile what the stage plays at `sample_rate`.
+    fn compile(&self, sample_rate: u32) -> Result<CorrectionBank, String> {
+        let played = self.played();
+        let night =
+            nf_live::night_bands_for(&played.settings, played.night_amount, self.night_volume);
+        nf_live::build_bank(sample_rate, &played.settings, night)?
+            .with_channel_delay_ms(played.delay_ms)
+            .map_err(str::to_string)
+    }
+
+    /// Compile and publish what the stage plays now. On an error the stage
+    /// keeps the bank it has; [`change`](Self::change) restores the settings.
+    fn rebuild(&mut self) -> Result<(), String> {
+        self.bank = self.compile(self.sample_rate)?;
+        self.publish();
+        self.refresh_headroom();
+        Ok(())
+    }
+
+    /// Change the design and publish it. A design the stage refuses leaves
+    /// everything as it was.
+    fn change(&mut self, edit: impl FnOnce(&mut Self)) -> Result<CorrectionSnapshot, String> {
+        self.sync_live_rate();
+        let kept = (
+            self.settings.clone(),
+            self.preview.clone(),
+            self.delay_ms,
+            self.night_amount,
+        );
+        edit(self);
+        if let Err(error) = self.rebuild() {
+            (
+                self.settings,
+                self.preview,
+                self.delay_ms,
+                self.night_amount,
+            ) = kept;
+            return Err(error);
+        }
+        Ok(self.snapshot())
     }
 
     /// Set the "Align arrival times" delay (left, right) in milliseconds and
     /// republish the bank. The bank validates that at most one channel is
     /// delayed and that each value is within 0..=20 ms.
     pub fn set_channel_delay(&mut self, delay: [f32; 2]) -> Result<CorrectionSnapshot, String> {
-        self.sync_live_rate();
-        let bank = self
-            .bank
-            .with_channel_delay_ms(delay)
-            .map_err(str::to_string)?;
-        self.delay_ms = delay;
-        self.bank = bank;
-        self.publish();
-        self.refresh_headroom();
-        Ok(self.snapshot())
+        self.change(|control| control.delay_ms = delay)
     }
 
     /// Record the EQ (user EQ) the app plays and recompute the whole-chain
@@ -257,13 +329,7 @@ impl CorrectionControl {
             return;
         }
         self.sample_rate = live;
-        if let Ok(bank) = self
-            .compile_bank(live, &self.settings, self.night_amount)
-            .and_then(|b| {
-                b.with_channel_delay_ms(self.delay_ms)
-                    .map_err(str::to_string)
-            })
-        {
+        if let Ok(bank) = self.compile(live) {
             self.bank = bank;
             self.publish();
         }
@@ -380,17 +446,6 @@ impl CorrectionControl {
         }
     }
 
-    /// Compile `settings` with the Night shelves for a room correction.
-    pub(super) fn compile_bank(
-        &self,
-        sample_rate: u32,
-        settings: &CorrectionSettings,
-        night_amount: f32,
-    ) -> Result<CorrectionBank, String> {
-        let night = nf_live::night_bands_for(settings, night_amount, self.night_volume);
-        nf_live::build_bank(sample_rate, settings, night)
-    }
-
     /// Follow the listening volume for the Night add-on. Rebuilds and publishes
     /// the bank only when Night is on and its strength step changes.
     pub fn set_night_volume(&mut self, level: f32) -> bool {
@@ -401,56 +456,40 @@ impl CorrectionControl {
             1.0
         };
         let after = nf_correction::night_strength(self.night_volume);
-        if self.night_amount <= 0.0 || (after - before).abs() < 1e-6 {
+        if self.played().night_amount <= 0.0 || (after - before).abs() < 1e-6 {
             return false;
         }
         self.sync_live_rate();
-        let rebuilt = self
-            .compile_bank(self.sample_rate, &self.settings, self.night_amount)
-            .and_then(|bank| {
-                bank.with_channel_delay_ms(self.delay_ms)
-                    .map_err(str::to_string)
-            });
-        if let Ok(bank) = rebuilt {
-            self.bank = bank;
-            self.publish();
-            self.refresh_headroom();
-            true
-        } else {
-            false
-        }
+        self.rebuild().is_ok()
     }
 
-    /// Validate and publish new settings.
-    ///
-    /// If the audio session is running, the new bank is handed to the audio
-    /// thread without restarting Core Audio.
+    /// Load a correction that belongs to no profile, switch included. Only the
+    /// self-check and the tests drive a private control this way.
     pub fn set_settings(
         &mut self,
         settings: CorrectionSettings,
     ) -> Result<CorrectionSnapshot, String> {
-        self.sync_live_rate();
-        settings.validate().map_err(|error| error.to_string())?;
-        let delay = if settings.source == self.settings.source {
-            self.delay_ms
-        } else {
-            [0.0; 2]
-        };
-        let bank = self
-            .compile_bank(self.sample_rate, &settings, self.night_amount)?
-            .with_channel_delay_ms(delay)
-            .map_err(str::to_string)?;
-        self.delay_ms = delay;
-        self.settings = settings;
-        self.bank = bank;
-        self.publish();
-        self.refresh_headroom();
-        Ok(self.snapshot())
+        self.change(|control| control.settings = settings)
     }
 
-    /// Whether the Correction switch is on (independent of A/B bypass).
+    /// Play an unsaved design in place of the active profile's, or go back to
+    /// the profile with `None`. The switch and the profile stay as they are.
+    pub fn set_preview(
+        &mut self,
+        preview: Option<CorrectionSettings>,
+    ) -> Result<CorrectionSnapshot, String> {
+        self.change(|control| control.preview = preview)
+    }
+
+    /// Whether the main switch is on (independent of A/B bypass).
     pub fn is_enabled(&self) -> bool {
         self.settings.enabled
+    }
+
+    /// Whether a correction is in the sound: the switch is on with nothing
+    /// bypassed, and what plays has at least one filter.
+    pub fn corrects(&self) -> bool {
+        self.is_enabled() && !self.is_bypassed() && self.bank.stage_count() > 0
     }
 
     /// Whether the level-matched A/B hold is currently bypassing the stage.
@@ -458,14 +497,17 @@ impl CorrectionControl {
         self.bypassed.load(Ordering::Relaxed)
     }
 
-    /// Turn the Correction stage on or off. This is the same state change the
-    /// UI Correction switch makes: the bands are kept, but the stage is
-    /// bypassed while disabled. Bypass is cleared when disabling so a stale
-    /// A/B hold cannot mask the switch state.
+    /// Turn the main switch on or off. It rules the correction, the target and
+    /// the EQ on every profile; their settings are kept while it is off. A held
+    /// bypass stays, as the phone protocol asks.
+    pub fn switch(&mut self, enabled: bool) -> Result<CorrectionSnapshot, String> {
+        self.change(|control| control.settings.enabled = enabled)
+    }
+
+    /// As [`switch`](Self::switch), and end a bypass when turning it off, so a
+    /// stale A/B hold cannot mask the switch state.
     pub fn set_enabled(&mut self, enabled: bool) -> Result<CorrectionSnapshot, String> {
-        let mut settings = self.settings.clone();
-        settings.enabled = enabled;
-        let snapshot = self.set_settings(settings)?;
+        let snapshot = self.switch(enabled)?;
         if enabled {
             return Ok(snapshot);
         }
@@ -511,10 +553,10 @@ impl CorrectionControl {
         Ok(self.snapshot())
     }
 
-    /// Load a profile's correction into the stage. A profile with no
-    /// correction disables the stage rather than leaving a stale design.
+    /// Load a profile's correction into the stage. The main switch stays as the
+    /// user left it: with a profile that has no correction and the switch on,
+    /// the EQ still plays.
     pub fn apply_profile(&mut self, profile: &Profile) -> Result<CorrectionSnapshot, String> {
-        self.sync_live_rate();
         let settings =
             CorrectionSettings::from_profile(profile).map_err(|error| error.to_string())?;
         let delay_ms = match &profile.correction {
@@ -530,21 +572,23 @@ impl CorrectionControl {
                 .map_or(0.0, |target| target.night_amount as f32),
             _ => 0.0,
         };
-        let bank = self
-            .compile_bank(self.sample_rate, &settings, night_amount)?
-            .with_channel_delay_ms(delay_ms)
-            .map_err(str::to_string)?;
-        self.delay_ms = delay_ms;
-        self.night_amount = night_amount;
-        self.settings = settings;
-        self.bank = bank;
-        self.auto_headroom = profile.safety.auto_gain;
+        let auto_headroom = std::mem::replace(&mut self.auto_headroom, profile.safety.auto_gain);
+        let applied = self.change(|control| {
+            control.settings = CorrectionSettings {
+                enabled: control.settings.enabled,
+                ..settings
+            };
+            control.delay_ms = delay_ms;
+            control.night_amount = night_amount;
+        });
+        if applied.is_err() {
+            self.auto_headroom = auto_headroom;
+            return applied;
+        }
         let ceiling = nf_live::sanitize_limiter_ceiling_dbfs(profile.safety.limiter_ceiling_dbfs);
         self.limiter_ceiling_dbfs
             .store(ceiling.to_bits(), Ordering::Relaxed);
-        self.publish();
-        self.refresh_headroom();
-        Ok(self.snapshot())
+        applied
     }
 
     /// Build the audio-thread runtime at the session sample rate.
@@ -556,10 +600,7 @@ impl CorrectionControl {
     pub fn prepare_session(&mut self, sample_rate: u32) -> Result<CorrectionRuntime, String> {
         self.sample_rate = sample_rate;
         self.live_rate.store(0, Ordering::Release);
-        let bank = self
-            .compile_bank(sample_rate, &self.settings, self.night_amount)?
-            .with_channel_delay_ms(self.delay_ms)
-            .map_err(str::to_string)?;
+        let bank = self.compile(sample_rate)?;
         self.bank = bank;
         self.refresh_headroom();
         let eq = EqEngine::new(sample_rate, 2, self.eq.clone()).map_err(|e| e.to_string())?;

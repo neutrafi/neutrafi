@@ -6,7 +6,8 @@
 //!
 //! ```text
 //! get_correction          -> source, bands, preamp/headroom, bypass state
-//! set_correction          -> publish a new immutable CorrectionBank
+//! correction_set_enabled  -> the main switch, never changed by a profile
+//! correction_set_preview  -> play an unsaved design from the Listen step
 //! correction_set_bypass   -> atomic hold-to-bypass, no recompile
 //! correction_apply_profile-> load a profile's correction into the stage
 //! ```

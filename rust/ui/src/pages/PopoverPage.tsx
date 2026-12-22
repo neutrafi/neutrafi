@@ -199,10 +199,14 @@ function PopoverRoot() {
     <CorrectionProvider
       enabled={correction.snapshot?.settings.enabled ?? false}
       bypassed={correction.snapshot?.bypassed ?? false}
+      eqHeard={correction.snapshot?.eqHeard}
       onEnabledChange={correction.setEnabled}
       onBypassChange={correction.setBypass}
     >
-      <PopoverPanel headroomDb={correction.snapshot?.headroomDb ?? null} />
+      <PopoverPanel
+        headroomDb={correction.snapshot?.headroomDb ?? null}
+        corrects={(correction.snapshot?.stageCount ?? 0) > 0}
+      />
     </CorrectionProvider>
   )
 }
@@ -214,8 +218,15 @@ const ICON_BUTTON =
  * Layout follows the Liquid Glass popover design: header, tabs, the active
  * tab, and the signal-path footer. The footer and header stay on every tab.
  */
-function PopoverPanel({ headroomDb }: { headroomDb: number | null }) {
-  const { enabled, bypassed } = useCorrection()
+function PopoverPanel({
+  headroomDb,
+  corrects,
+}: {
+  headroomDb: number | null
+  /** The active profile has filters to play. */
+  corrects: boolean
+}) {
+  const { enabled, bypassed, eqHeard } = useCorrection()
   const master = useMasterVolume()
   const audio = useSystemAudio()
   const apps = useAppsState()
@@ -236,8 +247,8 @@ function PopoverPanel({ headroomDb }: { headroomDb: number | null }) {
   )
   const lit = litStages(running && !outputMissing, {
     apps: appsActive(apps.state),
-    correction: enabled && !bypassed,
-    eq: eqActive(eq),
+    correction: enabled && !bypassed && corrects,
+    eq: eqHeard && eqActive(eq),
     safety: safeActive(headroomDb),
   })
 

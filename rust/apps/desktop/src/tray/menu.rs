@@ -171,8 +171,8 @@ pub(super) fn toggle_bypass(app: &AppHandle) {
     emit_correction(app, &snapshot);
 }
 
-/// Same state change as the Home Correction switch (`set_correction` with
-/// `enabled` flipped). Like the switch, turning it on also starts the
+/// Same state change as the Home Correction switch (`correction_set_enabled`
+/// flipped). Like the switch, turning it on also starts the
 /// system-audio path when it is idle.
 pub(super) fn toggle_correction(app: &AppHandle) {
     let state = app.state::<AppState>();

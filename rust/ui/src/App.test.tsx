@@ -44,6 +44,35 @@ describe('App', () => {
     expect(screen.getByRole('tab', { name: 'Settings' })).toBeInTheDocument()
   })
 
+  it('opens with the switch on, claims nothing and starts no audio by itself', async () => {
+    const start = vi.spyOn(api, 'startAudio')
+    render(<App />)
+    await waitFor(() => expect(screen.getByTestId('correction-switch')).toBeChecked())
+    expect(screen.getByTestId('correction-status')).toHaveTextContent('Not running')
+    expect(start).not.toHaveBeenCalled()
+    start.mockRestore()
+  })
+
+  it('keeps the switch as the user left it when the profile changes', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    const toggle = await screen.findByTestId('correction-switch')
+    await waitFor(() => expect(toggle).toBeChecked())
+    const choose = async (from: RegExp, to: RegExp) => {
+      await user.click(screen.getAllByRole('button', { name: from })[0])
+      await user.click(await screen.findByRole('menuitemradio', { name: to }))
+    }
+    await choose(/Studio room/, /Flat/)
+    await waitFor(async () => expect((await api.getCorrection()).stageCount).toBe(0))
+    expect(toggle).toBeChecked()
+
+    await user.click(toggle)
+    await choose(/Flat/, /Studio room/)
+    await waitFor(async () => expect((await api.getCorrection()).stageCount).toBeGreaterThan(0))
+    expect(toggle).not.toBeChecked()
+    expect((await api.getCorrection()).settings.enabled).toBe(false)
+  })
+
   it('switches to the EQ tab and adds a band from the inspector empty state', async () => {
     render(<App />)
     fireEvent.click(await screen.findByRole('tab', { name: 'EQ' }))

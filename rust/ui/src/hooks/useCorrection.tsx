@@ -16,11 +16,14 @@ export interface CorrectionContextValue {
   enabled: boolean
   bypassed: boolean
   latched: boolean
+  /** Whether the user's EQ is in the sound: Correction on, and no bypass that takes it out. */
+  eqHeard: boolean
   /** Live whole-chain headroom (<= 0 dB), or null before the first snapshot. */
   headroomDb: number | null
   /** Last Correction command or load error, shown beside the switch. */
   error: string | null
-  setEnabled: (enabled: boolean) => void
+  /** Resolves once the backend has the new state. */
+  setEnabled: (enabled: boolean) => Promise<void>
   beginBypass: () => void
   endBypass: () => void
   releaseBypass: () => void
@@ -54,7 +57,8 @@ function bypassReducer(state: BypassState, action: BypassAction): BypassState {
     case 'latch':
       return { bypassed: true, latched: true }
     case 'sync':
-      return { ...state, bypassed: action.bypassed }
+      // Held somewhere else (popover, phone): it stays until someone ends it.
+      return { bypassed: action.bypassed, latched: action.bypassed }
     default:
       return state
   }
@@ -89,6 +93,7 @@ function isTextTarget(target: EventTarget | null): boolean {
 export function CorrectionProvider({
   enabled,
   bypassed: bypassedProp = false,
+  eqHeard = enabled,
   headroomDb = null,
   error = null,
   onEnabledChange,
@@ -97,9 +102,10 @@ export function CorrectionProvider({
 }: {
   enabled: boolean
   bypassed?: boolean
+  eqHeard?: boolean
   headroomDb?: number | null
   error?: string | null
-  onEnabledChange: (enabled: boolean) => void
+  onEnabledChange: (enabled: boolean) => void | Promise<void>
   onBypassChange?: (bypassed: boolean, keepEq: boolean) => void
   children: ReactNode
 }) {
@@ -177,9 +183,9 @@ export function CorrectionProvider({
   )
 
   const setEnabled = useCallback(
-    (next: boolean) => {
+    async (next: boolean) => {
       if (!next) releaseBypass()
-      onEnabledChange(next)
+      await onEnabledChange(next)
     },
     [onEnabledChange, releaseBypass],
   )
@@ -192,6 +198,7 @@ export function CorrectionProvider({
       latchedRef.current = false
       dispatch({ type: 'release' })
     } else {
+      latchedRef.current = true
       dispatch({ type: 'sync', bypassed: true })
     }
   }, [bypassedProp])
@@ -249,6 +256,7 @@ export function CorrectionProvider({
       enabled,
       bypassed,
       latched,
+      eqHeard,
       headroomDb,
       error,
       setEnabled,
@@ -262,6 +270,7 @@ export function CorrectionProvider({
       enabled,
       bypassed,
       latched,
+      eqHeard,
       headroomDb,
       error,
       setEnabled,
@@ -370,7 +379,7 @@ export function useCorrectionStage() {
       }
       adopt(optimistic)
       try {
-        const next = await api.setCorrection({ ...current.settings, enabled })
+        const next = await api.correctionSetEnabled(enabled)
         if (request === generation.current) adopt(next)
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : String(cause))

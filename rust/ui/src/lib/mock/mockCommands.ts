@@ -55,7 +55,7 @@ import {
   audioStatus,
   checkSnapshot,
   correctionSettingsFromProfile,
-  changeCorrection,
+  correctionSnapshot,
   exportApo,
   validateCheck,
 } from './mockCorrection'
@@ -314,20 +314,22 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
       return clone(profile) as T
     }
     case 'get_correction':
-      return clone(mockState.correction) as T
-    case 'set_correction': {
-      const next = args?.settings as CorrectionSettings | undefined
-      if (!next) mockError('correction.invalid', 'missing correction settings')
-      return changeCorrection({ settings: next }) as T
-    }
+      return correctionSnapshot() as T
+    case 'correction_set_enabled':
+      mockState.correction.on = Boolean(args?.enabled)
+      if (!mockState.correction.on) mockState.correction.bypassed = false
+      return correctionSnapshot() as T
+    case 'correction_set_preview':
+      mockState.correction.preview = (args?.settings as CorrectionSettings | null) ?? null
+      return correctionSnapshot() as T
     case 'correction_set_bypass':
-      return changeCorrection({
-        bypassed: Boolean(args?.bypassed),
-        keepEq: Boolean(args?.keepEq),
-      }) as T
+      mockState.correction.bypassed = Boolean(args?.bypassed)
+      mockState.correction.keepEq = Boolean(args?.keepEq)
+      return correctionSnapshot() as T
     case 'correction_set_compare_offset': {
       const raw = args?.offsetDb
-      return changeCorrection({ compareOffsetDb: typeof raw === 'number' ? raw : 0 }) as T
+      mockState.correction.compareOffsetDb = typeof raw === 'number' ? raw : 0
+      return correctionSnapshot() as T
     }
     case 'correction_compare_offset_db': {
       const frequenciesHz = (args?.frequenciesHz as number[] | undefined) ?? []
@@ -343,7 +345,8 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
     }
     case 'correction_apply_profile': {
       const profile = findProfile(String(args?.id ?? ''))
-      return changeCorrection({ settings: correctionSettingsFromProfile(profile) }) as T
+      mockState.correction.design = correctionSettingsFromProfile(profile)
+      return correctionSnapshot() as T
     }
     case 'target_sample': {
       const params = (args?.params as TargetParams | undefined) ?? {

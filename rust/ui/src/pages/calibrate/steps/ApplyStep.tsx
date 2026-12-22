@@ -12,13 +12,8 @@ import {
 } from '@/lib/survey'
 import { applyPhase, seatOutcome, type ApplyPhase } from '@/lib/applyOutcome'
 import { strengthName, targetName } from '@/lib/filterSummary'
-import {
-  getCorrection,
-  profileActivate,
-  profileList,
-  restoreProfileVersion,
-  setCorrection,
-} from '@/lib/api'
+import { NotHeardNotice } from '@/components/NotHeardNotice'
+import { profileActivate, profileList, restoreProfileVersion } from '@/lib/api'
 import { remoteFollows, type RemoteViewSpec } from '@/lib/remoteView'
 import { usePublishRemoteView, useRemoteActions } from '@/hooks/useRemoteView'
 import {
@@ -98,11 +93,12 @@ export function ApplyStep({ state, engine, onRefine }: StepProps & { onRefine?: 
           restoredPrevious.current = state.verification
           await restoreProfileVersion(savedId, 'previous')
         } else {
-          const snapshot = await getCorrection()
-          await setCorrection({ ...snapshot.settings, enabled: false })
+          // No filter came before this one, so the profile without one plays.
+          const flat = (await profileList()).profiles.find((profile) => profile.kind === 'flat')
+          if (flat) await profileActivate(flat.id)
         }
       } catch {
-        // The choice stays shown; Correction keeps whatever state it has.
+        // The choice stays shown; the active profile stays as it is.
       }
     })
   }
@@ -268,6 +264,7 @@ function Applying({ state, phase }: { state: SurveyState; phase: ApplyPhase }) {
         <p className="mt-3 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
           Hold the mic at your main seat. One sweep plays through the new filter.
         </p>
+        <NotHeardNotice effect="the check would measure the room without the new filter" />
       </Panel>
       <Panel title="Profile">
         <dl>

@@ -13,15 +13,13 @@ import {
   type SavedRoomProfile,
   type SurveyState,
 } from '@/lib/survey'
-import type { CorrectionSnapshot } from '@/types'
+import { CorrectionProvider } from '@/hooks/useCorrection'
 
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
   profileList: vi.fn(),
   profileActivate: vi.fn(),
   restoreProfileVersion: vi.fn(),
-  getCorrection: vi.fn(),
-  setCorrection: vi.fn(),
 }))
 
 const savedProfile: SavedRoomProfile = {
@@ -38,22 +36,6 @@ const savedProfile: SavedRoomProfile = {
   profileId: 'room-new',
 }
 
-function correctionSnapshot(): CorrectionSnapshot {
-  return {
-    settings: { enabled: true, source: 'room', bands: [], preampDb: 0 },
-    bypassed: false,
-    compareOffsetDb: 0,
-    headroomDb: -1.2,
-    eqHeard: true,
-    preampDb: 0,
-    peakGainDb: 0,
-    peakFrequencyHz: 0,
-    stageCount: 2,
-    sampleRate: 48_000,
-    channelDelayMs: [0, 0],
-  }
-}
-
 function renderStep(patch: Partial<SurveyState> = {}, onRefine?: () => void) {
   const engine = createMockSurveyEngine({ persist: false })
   const state: SurveyState = {
@@ -63,7 +45,9 @@ function renderStep(patch: Partial<SurveyState> = {}, onRefine?: () => void) {
   }
   render(
     <AppearanceProvider>
-      <ApplyStep state={state} engine={engine} onRefine={onRefine} />
+      <CorrectionProvider enabled onEnabledChange={() => {}}>
+        <ApplyStep state={state} engine={engine} onRefine={onRefine} />
+      </CorrectionProvider>
     </AppearanceProvider>,
   )
   return engine
@@ -83,8 +67,6 @@ describe('ApplyStep', () => {
     vi.mocked(api.restoreProfileVersion)
       .mockReset()
       .mockResolvedValue({} as never)
-    vi.mocked(api.getCorrection).mockReset().mockResolvedValue(correctionSnapshot())
-    vi.mocked(api.setCorrection).mockReset().mockResolvedValue(correctionSnapshot())
   })
 
   it('shows the apply stages and the profile without any toggles', () => {
@@ -108,7 +90,13 @@ describe('ApplyStep', () => {
       stepIndex: STEP_INDEX.apply,
       design: {} as SurveyState['design'],
     }
-    const { rerender } = render(<ApplyStep state={state} engine={engine} />)
+    const { rerender } = render(<ApplyStep state={state} engine={engine} />, {
+      wrapper: ({ children }) => (
+        <CorrectionProvider enabled onEnabledChange={() => {}}>
+          {children}
+        </CorrectionProvider>
+      ),
+    })
     rerender(<ApplyStep state={{ ...state }} engine={engine} />)
     expect(saveAndVerify).toHaveBeenCalledTimes(1)
   })
@@ -127,7 +115,6 @@ describe('ApplyStep', () => {
       ),
     ).toBeInTheDocument()
     await waitFor(() => expect(api.profileActivate).toHaveBeenCalledWith('room-previous'))
-    expect(api.setCorrection).not.toHaveBeenCalled()
     expect(screen.getByRole('radio', { name: /Keep previous filter/ })).toHaveAttribute(
       'aria-checked',
       'true',
@@ -147,7 +134,6 @@ describe('ApplyStep', () => {
     await waitFor(() =>
       expect(api.restoreProfileVersion).toHaveBeenCalledWith('room-new', 'previous'),
     )
-    expect(api.setCorrection).not.toHaveBeenCalledWith(expect.objectContaining({ enabled: false }))
     expect(api.profileActivate).not.toHaveBeenCalled()
   })
 
@@ -173,12 +159,14 @@ describe('ApplyStep', () => {
     )
   })
 
-  it('turns Correction off when there is no previous filter to keep', async () => {
+  it('goes back to the profile without a filter when none came before', async () => {
+    const list = await vi.importActual<typeof api>('@/lib/api')
+    vi.mocked(api.profileList).mockResolvedValue({
+      profiles: (await list.profileList()).profiles,
+      activeId: null,
+    })
     renderStep({ savedProfile, verification: worseVerification })
-    await waitFor(() =>
-      expect(api.setCorrection).toHaveBeenCalledWith(expect.objectContaining({ enabled: false })),
-    )
-    expect(api.profileActivate).not.toHaveBeenCalled()
+    await waitFor(() => expect(api.profileActivate).toHaveBeenCalledWith('flat'))
   })
 
   it('activates the new filter when it is chosen anyway', async () => {

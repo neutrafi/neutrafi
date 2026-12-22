@@ -180,8 +180,7 @@ describe('Verify at your seat', () => {
   it('says which prerequisites are wrong and offers one button for each', async () => {
     const user = userEvent.setup()
     await saveRoom()
-    const snapshot = await api.getCorrection()
-    await api.setCorrection({ ...snapshot.settings, enabled: false })
+    await api.correctionSetEnabled(false)
     await api.correctionSetBypass(true)
     vi.mocked(roomApi.verifyPosition).mockResolvedValue({ verification: verification('pass') })
 

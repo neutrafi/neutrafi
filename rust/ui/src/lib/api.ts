@@ -139,8 +139,14 @@ export const headphoneImportText = (text: string, name: string): Promise<Headpho
 export const getCorrection = (): Promise<CorrectionSnapshot> =>
   call<CorrectionSnapshot>('get_correction')
 
-export const setCorrection = (settings: CorrectionSettings): Promise<CorrectionSnapshot> =>
-  call<CorrectionSnapshot>('set_correction', { settings })
+/** The main switch: Correction, Target and EQ on every profile. */
+export const correctionSetEnabled = (enabled: boolean): Promise<CorrectionSnapshot> =>
+  call<CorrectionSnapshot>('correction_set_enabled', { enabled })
+
+/** Play an unsaved design in place of the active profile's, or `null` to end that. */
+export const correctionSetPreview = (
+  settings: CorrectionSettings | null,
+): Promise<CorrectionSnapshot> => call<CorrectionSnapshot>('correction_set_preview', { settings })
 
 /** `keepEq` takes out the correction only, for the controls that compare it. */
 export const correctionSetBypass = (

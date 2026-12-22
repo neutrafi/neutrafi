@@ -16,10 +16,7 @@ describe('PopoverPage stepped aside status', () => {
   })
 
   it('says Direct to device in the header while bit-perfect keeps Neutrafi out of the path', async () => {
-    mockState.correction = {
-      ...mockState.correction,
-      settings: { ...mockState.correction.settings, enabled: false },
-    }
+    mockState.correction.on = false
     vi.spyOn(api, 'audioStatus').mockResolvedValue({
       running: false,
       sampleRate: 0,

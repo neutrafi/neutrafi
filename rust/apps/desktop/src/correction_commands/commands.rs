@@ -12,9 +12,21 @@ pub fn get_correction(state: State<'_, AppState>) -> Result<CorrectionSnapshot, 
     Ok(control.snapshot())
 }
 
+/// The main switch. It rules the correction, the target and the EQ on every
+/// profile, and only the user changes it.
 #[tauri::command]
-pub fn set_correction(
-    settings: CorrectionSettings,
+pub fn correction_set_enabled(
+    enabled: bool,
+    app: AppHandle,
+) -> Result<CorrectionSnapshot, CommandError> {
+    set_correction_enabled(&app, enabled).map_err(CommandError::internal)
+}
+
+/// Play the unsaved design of the Listen step in place of the active
+/// profile's correction, or go back to the profile with `None`.
+#[tauri::command]
+pub fn correction_set_preview(
+    settings: Option<CorrectionSettings>,
     state: State<'_, AppState>,
     app: AppHandle,
 ) -> Result<CorrectionSnapshot, CommandError> {
@@ -24,7 +36,7 @@ pub fn set_correction(
             .lock()
             .map_err(|_| CommandError::internal("correction state lock poisoned"))?;
         control
-            .set_settings(settings)
+            .set_preview(settings)
             .map_err(|message| CommandError::new("correction.invalid", message))?
     };
     emit_correction(&app, &snapshot);

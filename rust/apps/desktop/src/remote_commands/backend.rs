@@ -240,16 +240,11 @@ impl RemoteBackend for DesktopRemoteBackend {
 
     fn set_correction(&self, enabled: bool) -> Result<(), BackendError> {
         // Bypass is intentionally independent: disabling Correction while a
-        // hold is active leaves `bypassed` true until release. This is the
-        // same path as the desktop command, so the live bank is republished.
-        let snapshot = {
-            let mut control = self.correction()?;
-            let mut settings = control.snapshot().settings;
-            settings.enabled = enabled;
-            control
-                .set_settings(settings)
-                .map_err(BackendError::internal)?
-        };
+        // hold is active leaves `bypassed` true until release.
+        let snapshot = self
+            .correction()?
+            .switch(enabled)
+            .map_err(BackendError::internal)?;
         self.emit_correction(&snapshot);
         Ok(())
     }

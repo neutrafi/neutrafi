@@ -1,4 +1,4 @@
-import { ApiError, isTauri } from './api'
+import { ApiError, getCorrection, isTauri } from './api'
 import { deleteSurvey, restoreSurvey } from './capturePersistence'
 import { measurementClient } from './measureApi'
 import { testLevelDbfs } from './levelPrompts'
@@ -65,7 +65,17 @@ export function createSurveyEngine(options: SurveyEngineOptions = {}): SurveyEng
     cancelCapture: (draft) => cancelSurveyCapture(draft),
     restore: (draft) => restoreSurvey(draft.id),
     release: (draft) => deleteSurvey(draft.id),
-    verify: (draft, design) => verifyPosition(draft, design),
+    async verify(draft, design) {
+      // Saving a room does not turn the switch on, and the sweep plays through it.
+      if (!(await getCorrection()).settings.enabled) {
+        throw new ApiError({
+          code: 'room.verify.correction_off',
+          message:
+            'Correction is off, so the sweep would measure the room without it. Turn Correction on, then verify again.',
+        })
+      }
+      return verifyPosition(draft, design)
+    },
     async importMic(text, fileName) {
       importedMicText = text
       const summary = await roomMicImport(text)

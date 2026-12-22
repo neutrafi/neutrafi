@@ -4,8 +4,7 @@ import {
   correctionCompareOffsetDb,
   correctionSetBypass,
   correctionSetCompareOffset,
-  getCorrection,
-  setCorrection,
+  correctionSetPreview,
 } from '@/lib/api'
 import { Check } from 'lucide-react'
 import { filterRows } from '@/lib/filterSummary'
@@ -33,7 +32,8 @@ import {
 import { useRoomTargetCatalog } from '@/components/target/useRoomTargetCatalog'
 import { listenRemoteView, remoteFollows, type RemoteViewSpec } from '@/lib/remoteView'
 import { usePublishRemoteView, useRemoteActions } from '@/hooks/useRemoteView'
-import type { CorrectionSettings, RoomTarget } from '@/types'
+import type { RoomTarget } from '@/types'
+import { NotHeardNotice } from '@/components/NotHeardNotice'
 import { Hint, KV, Panel, type StepProps } from './shared'
 
 /* ------------------------------------------------------------------ */
@@ -91,31 +91,22 @@ export function ListenStep({ state, engine }: StepProps) {
   useEffect(() => {
     if (!room) return
     let cancelled = false
-    let kept: CorrectionSettings | null = null
-    const restore = async () => {
-      await correctionSetCompareOffset(null)
-      await playBefore(false)
-      if (kept) await setCorrection(kept)
-    }
     const setup = async () => {
       try {
-        const snapshot = await getCorrection()
-        kept = snapshot.settings
-        if (cancelled) return void restore().catch(() => {})
-        await setCorrection(previewSettings(room))
+        await correctionSetPreview(previewSettings(room))
+        if (cancelled) return
         // The step opens on After, also when a bypass was still held.
         await playBefore(false)
-        if (cancelled) return void restore().catch(() => {})
+        if (cancelled) return
         const grid = compareGrid(room.measured, room.corrected)
         const value = await correctionCompareOffsetDb(
           grid.frequenciesHz,
           grid.beforeDb,
           grid.afterDb,
         )
-        if (cancelled) return void restore().catch(() => {})
+        if (cancelled) return
         await correctionSetCompareOffset(value)
-        if (cancelled) return void restore().catch(() => {})
-        setOffset(value)
+        if (!cancelled) setOffset(value)
       } catch (caught) {
         if (!cancelled) setError(errorMessage(caught))
       }
@@ -123,9 +114,21 @@ export function ListenStep({ state, engine }: StepProps) {
     void setup()
     return () => {
       cancelled = true
-      void restore().catch(() => {})
     }
   }, [room])
+
+  // Leaving the step ends the preview. Sent at once and not per design, so it
+  // can never land after the next preview and silence it.
+  useEffect(
+    () => () => {
+      void Promise.all([
+        correctionSetCompareOffset(null),
+        playBefore(false),
+        correctionSetPreview(null),
+      ]).catch(() => {})
+    },
+    [],
+  )
 
   const run = (task: Promise<unknown>) => {
     void task.catch((caught: unknown) => setError(errorMessage(caught)))
@@ -260,6 +263,7 @@ export function ListenStep({ state, engine }: StepProps) {
       <div className={GRID}>
         <Panel title="Blind test" right={`Round ${blind.index + 1} of ${blind.trials.length}`}>
           <RoundDots index={blind.index} total={blind.trials.length} />
+          <NotHeardNotice effect="X and Y sound the same" />
           {errorNote}
           <p className="mt-3 text-[11px] text-[var(--nf-color-text-secondary)]">Listen</p>
           <div className="nf-segmented mt-1.5" role="group" aria-label="Listen">
@@ -385,6 +389,7 @@ export function ListenStep({ state, engine }: StepProps) {
         <p className="mt-2 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
           The louder one is turned down, so you hear the difference, not the volume.
         </p>
+        {room && <NotHeardNotice effect="Before and After sound the same" />}
         {errorNote}
         {!room && !redesigning && (
           <p className="mt-2 text-[11px] leading-4 text-[var(--nf-color-feedback-warning)]">

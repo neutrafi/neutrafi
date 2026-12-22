@@ -1,8 +1,8 @@
 // Mutable state of the browser mock backend. The mock domain modules read and change it;
-// `correction` is set by `index.ts` once its initial value can be built.
+
 import type {
   CheckSettings,
-  CorrectionSnapshot,
+  CorrectionSettings,
   EqLibraryEntry,
   Profile,
   RemoteDevice,
@@ -15,15 +15,26 @@ import { defaultSettings } from '../eq'
 import { DEFAULT_PROFILE_ID, seedProfiles } from '../profiles'
 import { seedRemoteDevices } from './mockFixtures'
 
+/** What the desktop's `CorrectionControl` holds; the snapshot is derived from it. */
+interface MockCorrection {
+  /** The main switch, which no profile changes. */
+  on: boolean
+  /** The active profile's correction; its own `enabled` is not used. */
+  design: CorrectionSettings
+  preview: CorrectionSettings | null
+  bypassed: boolean
+  /** The held bypass is a comparison, which leaves the EQ on. */
+  keepEq: boolean
+  compareOffsetDb: number
+}
+
 export interface MockState {
   settings: ReturnType<typeof defaultSettings>
   audioRunning: boolean
   correctionFaulted: boolean
   profiles: Profile[]
   activeProfileId: string | null
-  correction: CorrectionSnapshot
-  /** The held bypass is a comparison, which leaves the EQ on. */
-  correctionKeepEq: boolean
+  correction: MockCorrection
   checkSettings: CheckSettings
   remoteOn: boolean
   remoteError: string | null
@@ -50,8 +61,8 @@ export const mockState: MockState = {
   correctionFaulted: false,
   profiles: seedProfiles(),
   activeProfileId: DEFAULT_PROFILE_ID,
-  correction: undefined as unknown as CorrectionSnapshot,
-  correctionKeepEq: false,
+  // Set by `index.ts` once the active profile's correction can be read.
+  correction: undefined as unknown as MockCorrection,
   checkSettings: IDLE_CHECK,
   remoteOn: false,
   remoteError: null,

@@ -391,10 +391,16 @@ pub(super) fn backend_switches_profiles_and_applies_their_correction() {
     );
     let after = backend.state();
     assert_eq!(after.active_profile_id.as_deref(), Some("flat"));
-    assert!(!after.correction_enabled);
-    assert!(!control.lock().unwrap().snapshot().settings.enabled);
+    assert!(after.correction_enabled, "Flat leaves the switch alone");
+    assert_eq!(control.lock().unwrap().snapshot().stage_count, 0);
 
+    backend.set_correction(false).unwrap();
     backend.switch_profile("headphone-test").unwrap();
+    assert!(
+        !backend.state().correction_enabled,
+        "a corrected profile leaves the switch alone too"
+    );
+    backend.set_correction(true).unwrap();
     let headphone_state = backend.state();
     assert_eq!(
         headphone_state.active_profile_id.as_deref(),

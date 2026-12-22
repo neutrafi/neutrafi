@@ -132,6 +132,78 @@ pub(super) fn reported_latency_follows_the_active_bank_delay() {
 }
 
 #[test]
+pub(super) fn only_the_switch_turns_the_sound_on_and_off() {
+    let mut flat = room_profile("Flat");
+    flat.correction = Correction::None;
+    let room = room_profile("Room");
+    let mut control = CorrectionControl::default();
+    assert!(control.is_enabled(), "a fresh install starts with it on");
+
+    let snapshot = control.apply_profile(&flat).expect("flat");
+    assert!(snapshot.settings.enabled);
+    assert!(
+        snapshot.eq_heard,
+        "the EQ plays on a profile without filters"
+    );
+    assert!(!control.corrects());
+    assert!(control.apply_profile(&room).expect("room").settings.enabled);
+    assert!(control.corrects());
+
+    control.set_enabled(false).expect("off");
+    for profile in [&flat, &room] {
+        let snapshot = control.apply_profile(profile).expect("profile");
+        assert!(!snapshot.settings.enabled);
+    }
+}
+
+#[test]
+pub(super) fn a_preview_plays_in_place_of_the_profile_and_leaves_it_alone() {
+    let mut profile = night_room_profile(1.0);
+    let Correction::Room(room) = &mut profile.correction else {
+        panic!("room")
+    };
+    room.channel_delay_ms.left = 1.0;
+    let mut control = CorrectionControl::default();
+    control.set_night_volume(0.1);
+    let active = control.apply_profile(&profile).expect("profile");
+    let preview = CorrectionSettings {
+        enabled: false,
+        source: CorrectionSource::Room,
+        bands: active.settings.bands[..1].to_vec(),
+        preamp_db: -1.0,
+    };
+
+    // The new design plays without the old one's Night add-on and delay, and
+    // it cannot change the switch.
+    let playing = control.set_preview(Some(preview)).expect("preview");
+    assert!(playing.settings.enabled);
+    assert_eq!(playing.stage_count, 1);
+    assert_eq!(playing.channel_delay_ms, [0.0; 2]);
+    // Another profile chosen meanwhile waits for the preview to end.
+    control.apply_profile(&profile).expect("profile");
+    assert_eq!(control.snapshot().stage_count, 1);
+
+    let back = control.set_preview(None).expect("back");
+    assert_eq!(back.settings, active.settings);
+    assert_eq!(back.stage_count, active.stage_count);
+    assert_eq!(back.channel_delay_ms, [1.0, 0.0]);
+}
+
+#[test]
+pub(super) fn a_refused_design_leaves_the_stage_as_it_was() {
+    let mut control = CorrectionControl::default();
+    let before = control.apply_profile(&room_profile("Room")).expect("room");
+    assert!(control.set_channel_delay([1.0, 1.0]).is_err());
+    let mut broken = before.settings.clone();
+    broken.bands[0].gain_db = 40.0;
+    assert!(control.set_preview(Some(broken)).is_err());
+    let after = control.snapshot();
+    assert_eq!(after.settings, before.settings);
+    assert_eq!(after.channel_delay_ms, before.channel_delay_ms);
+    assert_eq!(after.stage_count, before.stage_count);
+}
+
+#[test]
 pub(super) fn bypass_keeps_the_correction_and_its_settings() {
     let mut control = CorrectionControl::default();
     control.apply_profile(&room_profile("Room")).expect("apply");

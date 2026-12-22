@@ -229,10 +229,8 @@ export function useVerifyCheck({
       setError(null)
       try {
         if (blocker.kind === 'profile') await api.profileActivate(profileId)
-        else if (blocker.kind === 'correction') {
-          const snapshot = await api.getCorrection()
-          await api.setCorrection({ ...snapshot.settings, enabled: true })
-        } else if (blocker.kind === 'bypass') await api.correctionSetBypass(false)
+        else if (blocker.kind === 'correction') await api.correctionSetEnabled(true)
+        else if (blocker.kind === 'bypass') await api.correctionSetBypass(false)
         else if (blocker.kind === 'output') {
           if (blocker.action === 'select') await selectOutput(draftRef.current.setup.outputUid)
         } else if (blocker.action === 'restart') await api.restartAudio()

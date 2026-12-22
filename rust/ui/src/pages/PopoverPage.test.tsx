@@ -1,8 +1,9 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { AppsState } from '@/lib/appsApi'
 import { defaultBand, defaultSettings } from '@/lib/eq'
 import { resetMockBackend, resetOutputsMock } from '@/lib/mock'
+import { mockState } from '@/lib/mock/mockState'
 
 import type { GlobalEq } from '@/types'
 import {
@@ -166,6 +167,37 @@ describe('PopoverPage', () => {
     await waitFor(() => expect(status).toHaveTextContent(/Correction on/))
     expect(screen.getByTestId('status-badge')).toHaveTextContent(/Live/)
     expect(screen.getByRole('list', { name: 'Signal path' })).toHaveTextContent(/Correction on/)
+  })
+
+  it('lights Correction and EQ only while the sound goes through them', async () => {
+    const eq = defaultSettings()
+    eq.graphic.bandsDb[3] = 2
+    mockState.settings = eq
+    mockState.audioRunning = true
+    const lit = () =>
+      within(screen.getByRole('list', { name: 'Signal path' }))
+        .getAllByRole('listitem')
+        .map((item) => item.textContent)
+        .filter((text) => text?.endsWith(' on'))
+    render(<PopoverPage />)
+    await waitFor(() => expect(lit()).toEqual(expect.arrayContaining(['Correction on', 'EQ on'])))
+
+    const toggle = screen.getByRole('switch', { name: /Correction/ })
+    fireEvent.click(toggle)
+    await waitFor(() => expect(lit()).not.toContain('EQ on'))
+    expect(lit()).not.toContain('Correction on')
+  })
+
+  it('does not light Correction for a profile without filters', async () => {
+    mockState.correction.design = { enabled: true, source: 'none', bands: [], preampDb: 0 }
+    mockState.audioRunning = true
+    render(<PopoverPage />)
+    const path = screen.getByRole('list', { name: 'Signal path' })
+    await waitFor(() => expect(path).toHaveTextContent(/Output on/))
+    await waitFor(() =>
+      expect(screen.getByTestId('correction-status')).toHaveTextContent(/Correction on/),
+    )
+    expect(path).toHaveTextContent(/Correction off/)
   })
 
   it('keeps the header status and the footer buttons on every tab', async () => {

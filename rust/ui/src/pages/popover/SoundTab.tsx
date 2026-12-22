@@ -7,7 +7,7 @@ import { VolumeKnob } from '@/components/VolumeKnob'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { useCorrection } from '@/hooks/useCorrection'
-import { useHostPermissions } from '@/hooks/useHostPermissions'
+import { useMainSwitch } from '@/hooks/useMainSwitch'
 import { useSystemAudio } from '@/hooks/useSystemAudio'
 import type { MasterVolume } from '@/hooks/useMasterVolume'
 import * as api from '@/lib/api'
@@ -204,16 +204,10 @@ export function SoundTab({
  * popover design.
  */
 function PopoverCorrection() {
-  const { enabled, bypassed, latched, setEnabled, beginBypass, endBypass, releaseBypass } =
-    useCorrection()
+  const { enabled, bypassed, latched, beginBypass, endBypass, releaseBypass } = useCorrection()
   const { audio, busy, error, start, restart } = useSystemAudio()
-  const perms = useHostPermissions()
-  const canRun = perms?.liveCorrection !== false
+  const { canRun, perms, turn } = useMainSwitch()
 
-  const onSwitch = (next: boolean) => {
-    setEnabled(next)
-    if (next && !audio.running && canRun) void start()
-  }
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.key !== ' ' && event.key !== 'Enter') return
     event.preventDefault()
@@ -265,7 +259,9 @@ function PopoverCorrection() {
         <Switch
           id="correction-enabled"
           checked={enabled}
-          onCheckedChange={onSwitch}
+          // Without live correction the switch can still turn an enabled Correction off.
+          disabled={!canRun && !enabled}
+          onCheckedChange={(next) => void turn(next)}
           aria-label="Correction"
           data-testid="correction-switch"
         />
@@ -289,7 +285,7 @@ function PopoverCorrection() {
         </p>
       )}
 
-      {enabled && !audio.running && perms !== null && (
+      {perms !== null && (!canRun || (enabled && !audio.running)) && (
         <p className="mt-1 text-[11px] leading-[14px] text-[var(--nf-color-text-tertiary)]">
           {!canRun ? (
             LIVE_CORRECTION_UNAVAILABLE

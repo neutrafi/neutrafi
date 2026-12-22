@@ -17,10 +17,10 @@ import { resetMockEvents } from './mockEvents'
 import { clone, parseMockApo } from './mockParse'
 import { MOCK_CONFIG_KEY, seedRemoteDevices } from './mockFixtures'
 
-export function correctionSnapshot(
-  settings: CorrectionSettings,
-  { compareOffsetDb = 0, bypassed = false, keepEq = false } = {},
-): CorrectionSnapshot {
+/** The snapshot the desktop would report for the mock's correction state. */
+export function correctionSnapshot(): CorrectionSnapshot {
+  const { on, design, preview, bypassed, keepEq, compareOffsetDb } = mockState.correction
+  const settings = { ...clone(preview ?? design), enabled: on }
   let peakGainDb = 0
   let peakFrequencyHz = 0
   let stageCount = 0
@@ -38,11 +38,11 @@ export function correctionSnapshot(
   // correction preamp, plus the cut that covers the largest boost while the
   // correction plays. Zero when Correction is off. The preview leaves out the EQ.
   const preampDb = Math.min(settings.preampDb, 0)
-  const headroomDb = settings.enabled ? preampDb - (bypassed ? 0 : Math.max(0, peakGainDb)) : 0
+  const headroomDb = on ? preampDb - (bypassed ? 0 : Math.max(0, peakGainDb)) : 0
   return {
     settings,
     bypassed,
-    eqHeard: settings.enabled && (!bypassed || keepEq),
+    eqHeard: on && (!bypassed || keepEq),
     compareOffsetDb,
     headroomDb,
     preampDb,
@@ -53,25 +53,6 @@ export function correctionSnapshot(
     // The browser mock does not model the Align arrival times delay.
     channelDelayMs: [0, 0],
   }
-}
-
-/** Change the mock stage the way the backend does: everything not named stays. */
-export function changeCorrection(
-  patch: {
-    settings?: CorrectionSettings
-    bypassed?: boolean
-    keepEq?: boolean
-    compareOffsetDb?: number
-  } = {},
-): CorrectionSnapshot {
-  const { settings, bypassed, compareOffsetDb } = { ...mockState.correction, ...patch }
-  if (patch.keepEq !== undefined) mockState.correctionKeepEq = patch.keepEq
-  mockState.correction = correctionSnapshot(clone(settings), {
-    bypassed,
-    compareOffsetDb,
-    keepEq: mockState.correctionKeepEq,
-  })
-  return clone(mockState.correction)
 }
 
 export function correctionSettingsFromProfile(profile: Profile): CorrectionSettings {
@@ -126,13 +107,18 @@ export function correctionSettingsFromProfile(profile: Profile): CorrectionSetti
 }
 
 /** Correction state matching the active seed profile, as the desktop publishes on launch. */
-export function initialCorrection(): CorrectionSnapshot {
+export function initialCorrection(): typeof mockState.correction {
   const active = mockState.profiles.find((profile) => profile.id === mockState.activeProfileId)
-  return correctionSnapshot(
-    active
+  return {
+    on: true,
+    design: active
       ? correctionSettingsFromProfile(active)
       : { enabled: false, source: 'none', bands: [], preampDb: 0 },
-  )
+    preview: null,
+    bypassed: false,
+    keepEq: false,
+    compareOffsetDb: 0,
+  }
 }
 
 /** Reset all in-memory backend state (used by Vitest between cases). */
@@ -144,7 +130,6 @@ export function resetMockBackend(): void {
   mockState.profiles = seedProfiles()
   mockState.activeProfileId = DEFAULT_PROFILE_ID
   mockState.correction = initialCorrection()
-  mockState.correctionKeepEq = false
   mockState.checkSettings = IDLE_CHECK
   mockState.remoteOn = false
   mockState.remoteError = null

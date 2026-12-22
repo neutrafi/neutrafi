@@ -307,6 +307,7 @@ function MainWindow() {
     <CorrectionProvider
       enabled={correctionSnapshot?.settings.enabled ?? false}
       bypassed={correctionSnapshot?.bypassed ?? false}
+      eqHeard={correctionSnapshot?.eqHeard}
       headroomDb={correctionSnapshot?.headroomDb ?? null}
       error={correction.error}
       onEnabledChange={setCorrectionEnabled}

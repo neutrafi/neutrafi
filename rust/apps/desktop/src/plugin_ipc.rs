@@ -56,8 +56,8 @@ const POLL_INTERVAL: Duration = Duration::from_millis(250);
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IpcStatus {
-    /// The desktop Correction switch is on, no A/B hold is active, and a
-    /// profile is selected.
+    /// The desktop Correction switch is on, no A/B hold is active, and the
+    /// selected profile has a correction to play.
     pub systemwide_correction_active: bool,
     /// Active profile id, when the store has one.
     pub active_profile_id: Option<String>,
@@ -130,9 +130,7 @@ impl IpcCore {
     fn status_for(&self, control: &CorrectionControl) -> IpcStatus {
         let active_profile_id = self.store.active_id().ok().flatten();
         IpcStatus {
-            systemwide_correction_active: active_profile_id.is_some()
-                && control.is_enabled()
-                && !control.is_bypassed(),
+            systemwide_correction_active: active_profile_id.is_some() && control.corrects(),
             active_profile_id,
         }
     }

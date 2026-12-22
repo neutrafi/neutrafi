@@ -1,6 +1,8 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render as renderBare, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ReactElement } from 'react'
+import { CorrectionProvider } from '@/hooks/useCorrection'
 import * as api from '@/lib/api'
 import { previewSettings } from '@/lib/listen'
 import type { SurveyRoomDesign } from '@/lib/survey/types'
@@ -10,8 +12,7 @@ import { ListenStep } from './ListenStep'
 
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal()),
-  getCorrection: vi.fn(),
-  setCorrection: vi.fn(),
+  correctionSetPreview: vi.fn(),
   correctionSetBypass: vi.fn(),
   correctionSetCompareOffset: vi.fn(),
   correctionCompareOffsetDb: vi.fn(),
@@ -41,6 +42,16 @@ function snapshot(settings: CorrectionSettings): CorrectionSnapshot {
   return { settings } as CorrectionSnapshot
 }
 
+const render = (ui: ReactElement, enabled = true) =>
+  renderBare(ui, {
+    wrapper: ({ children }) => (
+      <CorrectionProvider enabled={enabled} onEnabledChange={onEnabledChange}>
+        {children}
+      </CorrectionProvider>
+    ),
+  })
+const onEnabledChange = vi.fn()
+
 const engine = {
   setBlindTest: vi.fn(),
   setRoomTarget: vi.fn(),
@@ -59,8 +70,7 @@ beforeEach(() => {
   engine.setBlindTest.mockReset()
   engine.setRoomTarget.mockReset()
   engine.designCorrection.mockClear()
-  vi.mocked(api.getCorrection).mockResolvedValue(snapshot(keptSettings))
-  vi.mocked(api.setCorrection).mockResolvedValue(snapshot(keptSettings))
+  vi.mocked(api.correctionSetPreview).mockResolvedValue(snapshot(keptSettings))
   vi.mocked(api.correctionSetBypass).mockResolvedValue(snapshot(keptSettings))
   vi.mocked(api.correctionSetCompareOffset).mockResolvedValue(snapshot(keptSettings))
   vi.mocked(api.correctionCompareOffsetDb).mockResolvedValue(-1.2)
@@ -74,10 +84,10 @@ describe('ListenStep', () => {
   it('applies the preview settings and then the matched offset on mount', async () => {
     render(<ListenStep {...props(room)} />)
     expect(await screen.findByText('Levels matched (−1.2 dB)')).toBeInTheDocument()
-    expect(api.setCorrection).toHaveBeenCalledWith(previewSettings(room))
+    expect(api.correctionSetPreview).toHaveBeenCalledWith(previewSettings(room))
     expect(api.correctionCompareOffsetDb).toHaveBeenCalledWith([100, 200], [60, 58], [59, 56.5])
     expect(api.correctionSetCompareOffset).toHaveBeenCalledWith(-1.2)
-    expect(vi.mocked(api.setCorrection).mock.invocationCallOrder[0]).toBeLessThan(
+    expect(vi.mocked(api.correctionSetPreview).mock.invocationCallOrder[0]).toBeLessThan(
       vi.mocked(api.correctionSetCompareOffset).mock.invocationCallOrder[0],
     )
   })
@@ -115,15 +125,35 @@ describe('ListenStep', () => {
     expect(engine.designCorrection).toHaveBeenCalled()
   })
 
-  it('clears the offset and restores the kept settings on unmount', async () => {
+  it('ends the preview, the offset and the bypass on unmount', async () => {
     const { unmount } = render(<ListenStep {...props(room)} />)
     await screen.findByText('Levels matched (−1.2 dB)')
     unmount()
     await waitFor(() => {
       expect(api.correctionSetCompareOffset).toHaveBeenLastCalledWith(null)
       expect(api.correctionSetBypass).toHaveBeenLastCalledWith(false, true)
-      expect(api.setCorrection).toHaveBeenLastCalledWith(keptSettings)
+      expect(api.correctionSetPreview).toHaveBeenLastCalledWith(null)
     })
+  })
+
+  it('keeps playing the new design after a redesign', async () => {
+    const { rerender } = render(<ListenStep {...props(room)} />)
+    await screen.findByText('Levels matched (−1.2 dB)')
+    const next = { ...room, preampDb: -4 } as SurveyRoomDesign
+    vi.mocked(api.correctionCompareOffsetDb).mockResolvedValue(-2.5)
+    rerender(<ListenStep {...props(next)} />)
+    await screen.findByText('Levels matched (−2.5 dB)')
+    expect(api.correctionSetPreview).toHaveBeenLastCalledWith(previewSettings(next))
+  })
+
+  it('says why both sides sound the same while Correction is off', async () => {
+    const user = userEvent.setup()
+    render(<ListenStep {...props(room)} />, false)
+    expect(await screen.findByTestId('not-heard-notice')).toHaveTextContent(
+      'Correction is off, so Before and After sound the same.',
+    )
+    await user.click(screen.getByRole('button', { name: 'Turn Correction on' }))
+    expect(onEnabledChange).toHaveBeenCalledWith(true)
   })
 
   it('walks 5 blind rounds and reveals each pick', async () => {
@@ -176,6 +206,6 @@ describe('ListenStep', () => {
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Before' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Start blind test' })).toBeDisabled()
-    expect(api.setCorrection).not.toHaveBeenCalled()
+    expect(api.correctionSetPreview).not.toHaveBeenCalled()
   })
 })
