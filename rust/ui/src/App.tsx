@@ -347,11 +347,14 @@ function MainShell({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && !event.altKey && /^[1-7]$/.test(event.key)) {
-        event.preventDefault()
-        onTabChange(APP_TABS[Number(event.key) - 1].id)
-        return
-      }
+      if (!(event.metaKey || event.ctrlKey) || event.altKey) return
+      // A French keyboard types "&" on the key of the 1, so its place counts too.
+      const place = event.shiftKey ? undefined : /^Digit([1-7])$/.exec(event.code)?.[1]
+      const digit = /^[1-7]$/.test(event.key) ? event.key : place
+      // The page behind an open dialog stays where it is.
+      if (!digit || document.querySelector('[role="dialog"][aria-modal="true"]')) return
+      event.preventDefault()
+      onTabChange(APP_TABS[Number(digit) - 1].id)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)

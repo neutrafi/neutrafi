@@ -2,6 +2,7 @@ import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-li
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
+import { AccessibleDialog } from './components/apps/AccessibleDialog'
 import { useSystemAudio } from './hooks/useSystemAudio'
 import * as api from './lib/api'
 import { getConfig } from './lib/configApi'
@@ -44,6 +45,28 @@ describe('App', () => {
     )
     expect(screen.getByTestId('status-badge')).toHaveTextContent('Not running')
     expect(screen.getByRole('tab', { name: 'Settings' })).toBeInTheDocument()
+  })
+
+  it('opens a tab with Ctrl and its number, on a French keyboard too', async () => {
+    render(<App />)
+    const selected = (name: string) =>
+      expect(screen.getByRole('tab', { name })).toHaveAttribute('aria-selected', 'true')
+    await screen.findByRole('tab', { name: 'Home' })
+    fireEvent.keyDown(window, { key: '5', code: 'Digit5', ctrlKey: true })
+    selected('Apps')
+    fireEvent.keyDown(window, { key: '(', code: 'Digit5', ctrlKey: true })
+    fireEvent.keyDown(window, { key: '-', code: 'Digit6', ctrlKey: true })
+    selected('Outputs')
+    fireEvent.keyDown(window, { key: '!', code: 'Digit1', ctrlKey: true, shiftKey: true })
+    selected('Outputs')
+  })
+
+  it('keeps the page while a dialog is open', async () => {
+    render(<App />)
+    await screen.findByRole('tab', { name: 'Home' })
+    render(<AccessibleDialog title="Edit" onClose={() => {}} />)
+    fireEvent.keyDown(window, { key: '5', code: 'Digit5', ctrlKey: true })
+    expect(screen.getByRole('tab', { name: 'Home' })).toHaveAttribute('aria-selected', 'true')
   })
 
   it('shows the rate that audio runs at, and none while it is stopped', async () => {
