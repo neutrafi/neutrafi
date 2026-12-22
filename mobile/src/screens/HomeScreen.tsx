@@ -29,6 +29,7 @@ import {
   initialBypassGesture,
   type BypassGesture,
 } from '../state/bypassLatch'
+import { rateText } from '../state/soundText'
 import { useTheme } from '../theme/ThemeProvider'
 
 // Filled icon paths from the Neutrafi icon set (settings, volume-2, mute, chevron-down).
@@ -216,7 +217,7 @@ export function HomeScreen() {
   const outputRows = outputs.map((item) => ({
     id: item.deviceId,
     name: item.name,
-    detail: `${Math.round(item.sampleRateHz / 1000)} kHz`,
+    detail: rateText(item.sampleRateHz),
     active: item.deviceId === output?.deviceId,
   }))
 
@@ -234,7 +235,7 @@ export function HomeScreen() {
           <Title>Home</Title>
           <Meta numberOfLines={1}>
             {desktopLabel} · {snapshot.output?.name ?? 'No output'} ·{' '}
-            {snapshot.output ? `${Math.round(snapshot.output.sampleRateHz / 1000)} kHz` : '—'}
+            {snapshot.output ? rateText(snapshot.output.sampleRateHz) : '—'}
           </Meta>
           {retryLine ? <Meta numberOfLines={1}>{retryLine}</Meta> : null}
         </View>
@@ -426,7 +427,7 @@ export function HomeScreen() {
         <MetricCard
           label="Output"
           value={output?.name ?? 'No output'}
-          note={output ? `${Math.round(output.sampleRateHz / 1000)} kHz` : '—'}
+          note={output ? rateText(output.sampleRateHz) : '—'}
           onPress={() => setPicker('output')}
           disabled={!outputSwitching}
           accessibilityLabel={`Output ${output?.name ?? 'No output'}. Change output.`}

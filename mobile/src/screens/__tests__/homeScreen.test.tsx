@@ -251,6 +251,6 @@ describe('HomeScreen', () => {
     const root = mount()
     fire(root, 'Output USB DAC. Change output.')
     expect(text(root)).toContain('Speakers')
-    expect(text(root)).toContain('44 kHz')
+    expect(text(root)).toContain('44.1 kHz')
   })
 })

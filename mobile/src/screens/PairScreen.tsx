@@ -35,6 +35,7 @@ import { REAL_TRANSPORT_AVAILABLE } from '../config'
 import { browseForDesktops, type BrowseOutcome, type FoundDesktop } from '../protocol/discovery'
 import { parsePairUri } from '../protocol/pairing'
 import { useApp } from '../state/AppState'
+import { rateText } from '../state/soundText'
 import { useTheme } from '../theme/ThemeProvider'
 
 export function PairScreen() {
@@ -78,9 +79,7 @@ export function PairScreen() {
   const connected = connection === 'connected'
   const desktopLabel = desktopName || 'Desktop'
   const output = snapshot?.output
-  const outputLine = output
-    ? `${output.name} · ${Math.round(output.sampleRateHz / 1000)} kHz`
-    : null
+  const outputLine = output ? `${output.name} · ${rateText(output.sampleRateHz)}` : null
 
   const connectWithCode = () => {
     const parsedPort = Number(port)

@@ -26,6 +26,7 @@ import {
 import { onAppForeground } from '../state/foreground'
 import { retryText } from '../state/reconnectText'
 import { useApp } from '../state/AppState'
+import { rateText } from '../state/soundText'
 import { useTheme } from '../theme/ThemeProvider'
 import { micPermissionLabel, readMicPermission, type MicReading } from './micPermission'
 import { RemoteSurveyScreen } from './RemoteSurveyScreen'
@@ -472,7 +473,7 @@ export function CalibrateScreen() {
   const canJoin = connection === 'connected' && surveyReady
   const output = snapshot.output
   const outputLine = output
-    ? `Connected to ${output.name} · ${Math.round(output.sampleRateHz / 1000)} kHz`
+    ? `Connected to ${output.name} · ${rateText(output.sampleRateHz)}`
     : null
   const localNetworkProven = mode === 'network' && connection === 'connected'
   return (
