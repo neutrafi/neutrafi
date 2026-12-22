@@ -57,7 +57,7 @@ use std::collections::VecDeque;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -173,10 +173,10 @@ use redesign::write_design_input;
 use redesign::DESIGN_INPUT_FILE;
 pub use restore::__cmd__room_restore_profile;
 pub use restore::__tauri_command_name_room_restore_profile;
-use restore::backup_previous_profile;
 #[cfg(test)]
 use restore::restore_profile_blocking;
 pub use restore::room_restore_profile;
+use restore::{backup_previous_profile, recover_interrupted_restore};
 pub use save::__cmd__room_save_profile;
 pub use save::__tauri_command_name_room_save_profile;
 pub use save::room_save_profile;

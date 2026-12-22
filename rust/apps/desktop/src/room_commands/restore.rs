@@ -33,12 +33,57 @@ fn slot_dir(app_data: &Path, profile_id: &str, version: &str) -> PathBuf {
         .join(format!("{profile_id}.{version}"))
 }
 
+/// Held while a live room folder is moved, so a reader never sees it halfway.
+static ROOM_FOLDERS: Mutex<()> = Mutex::new(());
+
+fn lock_room_folders() -> MutexGuard<'static, ()> {
+    // The lock guards files, not memory, and every user re-checks them.
+    ROOM_FOLDERS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Undo a restore that a crash stopped between its two renames or before its
+/// document was saved: the folder the document names is still in `<id>.old`.
+fn recover_room_dir(app_data: &Path, room: &ProfileRoomRef) -> Result<(), RoomCommandError> {
+    let profile_path = app_data.join(&room.path);
+    let Some((live, name)) = profile_path
+        .parent()
+        .and_then(|dir| dir.file_name().map(|name| (dir, name)))
+    else {
+        return Ok(());
+    };
+    let old = live.with_file_name(format!("{}.old", name.to_string_lossy()));
+    let named_by_document = |dir: &Path| {
+        fs::read(dir.join("profile.json")).is_ok_and(|bytes| sha256_hex(&bytes) == room.sha256)
+    };
+    if !old.is_dir() || (live.exists() && (named_by_document(live) || !named_by_document(&old))) {
+        return Ok(());
+    }
+    if live.exists() {
+        // Only a copy: the version it came from is still in its own slot.
+        fs::remove_dir_all(live)
+            .map_err(|error| io_error("clear interrupted room restore", error))?;
+    }
+    fs::rename(&old, live).map_err(|error| io_error("recover room profile", error))
+}
+
+/// [`recover_room_dir`] for a caller that only reads the room folder.
+pub(super) fn recover_interrupted_restore(
+    app_data: &Path,
+    room: &ProfileRoomRef,
+) -> Result<(), RoomCommandError> {
+    let _guard = lock_room_folders();
+    recover_room_dir(app_data, room)
+}
+
 fn write_slot(
     app_data: &Path,
     profile_id: &str,
     version: &str,
     profile: &Profile,
 ) -> Result<(), RoomCommandError> {
+    if let Correction::Room(room) = &profile.correction {
+        recover_room_dir(app_data, room)?;
+    }
     let dir = slot_dir(app_data, profile_id, version);
     if dir.exists() {
         fs::remove_dir_all(&dir).map_err(|error| io_error("replace profile backup", error))?;
@@ -63,6 +108,7 @@ pub(super) fn backup_previous_profile(
     profile_id: &str,
     previous: &Profile,
 ) -> Result<(), RoomCommandError> {
+    let _guard = lock_room_folders();
     write_slot(app_data, profile_id, "previous", previous)?;
     let stale = slot_dir(app_data, profile_id, "refined");
     if stale.exists() {
@@ -159,6 +205,7 @@ pub(super) fn restore_profile_blocking(
     profile_id: &str,
     version: &str,
 ) -> Result<Profile, RoomCommandError> {
+    let _guard = lock_room_folders();
     let current = store.get(profile_id).map_err(|error| match error {
         crate::profile_store::StoreError::NotFound(_)
         | crate::profile_store::StoreError::InvalidId(_) => RoomCommandError::new(

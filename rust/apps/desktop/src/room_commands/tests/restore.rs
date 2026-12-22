@@ -215,3 +215,71 @@ fn restoring_refuses_a_backup_whose_room_file_does_not_match_its_document() {
         refined.profile
     );
 }
+
+/// A profile that was refined once: the saved result of the refine, and its live room folder.
+fn refined_room(temp: &TempDir, store: &ProfileStore) -> (RoomSaveResult, PathBuf) {
+    let analysis = simulated();
+    let toward = |preset| {
+        design_toward(
+            &analysis,
+            RoomTargetSpec {
+                preset,
+                ..RoomTargetSpec::default()
+            },
+        )
+    };
+    let old_design = toward(RoomTargetPreset::CinemaSmall);
+    let new_design = toward(RoomTargetPreset::StudioFlat);
+    let first = save(temp, store, "Den", analysis.clone(), old_design, None);
+    let id = first.profile.id.as_str();
+    let refined = save(temp, store, "Den", analysis, new_design, Some(id));
+    let live = temp.path.join("room").join(id);
+    (refined, live)
+}
+
+/// Both versions can still be chosen, and the files match their document.
+fn assert_both_versions_restore(temp: &TempDir, store: &ProfileStore, refined: &RoomSaveResult) {
+    let id = refined.profile.id.as_str();
+    for version in ["previous", "refined"] {
+        let restored = restore_profile_blocking(&temp.path, store, id, version)
+            .unwrap_or_else(|error| panic!("restore {version}: {}", error.message));
+        let Correction::Room(room) = &restored.correction else {
+            panic!("expected room correction");
+        };
+        let live = fs::read(temp.path.join(&room.path)).expect("live room");
+        assert_eq!(sha256_hex(&live), room.sha256, "{version}");
+    }
+    assert_eq!(store.get(id).expect("profile"), refined.profile);
+}
+
+#[test]
+fn a_crash_after_the_live_room_moved_aside_loses_no_version() {
+    let temp = TempDir::new();
+    let store = ProfileStore::new(temp.path.join("profiles"));
+    let (refined, live) = refined_room(&temp, &store);
+    fs::rename(&live, live.with_extension("old")).expect("move aside");
+
+    let restored = redesign_blocking(&temp.path, &refined.profile, RoomTargetSpec::default());
+    assert!(restored.is_ok(), "{:?}", restored.err().map(|e| e.message));
+    assert!(live.is_dir());
+
+    fs::rename(&live, live.with_extension("old")).expect("move aside again");
+    assert_both_versions_restore(&temp, &store, &refined);
+}
+
+#[test]
+fn a_crash_before_the_document_was_saved_loses_no_version() {
+    let temp = TempDir::new();
+    let store = ProfileStore::new(temp.path.join("profiles"));
+    let (refined, live) = refined_room(&temp, &store);
+    // The older room files are in place, the document still names the refined ones.
+    fs::rename(&live, live.with_extension("old")).expect("move aside");
+    fs::rename(live.with_extension("previous").join("room"), &live).expect("install");
+    let copy = live.with_extension("previous").join("room");
+    fs::create_dir_all(&copy).expect("slot");
+    for file in ["profile.json", "design-input.json"] {
+        fs::copy(live.join(file), copy.join(file)).expect("copy");
+    }
+
+    assert_both_versions_restore(&temp, &store, &refined);
+}

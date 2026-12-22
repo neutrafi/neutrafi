@@ -49,6 +49,7 @@ pub(super) fn load_design_input(
     app_data: &Path,
     room: &ProfileRoomRef,
 ) -> Result<StoredDesignInput, RoomCommandError> {
+    recover_interrupted_restore(app_data, room)?;
     let folder = Path::new(&room.path)
         .parent()
         .unwrap_or_else(|| Path::new(""));
