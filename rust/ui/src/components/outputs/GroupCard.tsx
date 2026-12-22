@@ -82,7 +82,7 @@ export function GroupCard({
         </div>
       )}
 
-      {group.notice && (
+      {group.notice && !blocked && (
         <p role="status" className="nf-note mx-5 mb-3" data-tone="warning">
           <TriangleAlert aria-hidden="true" />
           {group.notice}
