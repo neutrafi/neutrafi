@@ -108,17 +108,18 @@ fn the_system_runner_returns_stdout_and_maps_failures() {
 
 #[test]
 fn config_home_prefers_an_absolute_xdg_home_and_falls_back_to_home() {
-    let xdg = Path::new("/tmp/xdg");
+    // The temp folder is absolute on every platform the tests run on.
+    let xdg = std::env::temp_dir().join("xdg");
     assert_eq!(
-        config_home(Some(OsStr::new("/tmp/xdg")), Some(OsStr::new("/home/u"))),
-        Some(xdg.to_path_buf())
+        config_home(Some(xdg.as_os_str()), Some(OsStr::new("/home/u"))),
+        Some(xdg.clone())
     );
     assert_eq!(
         config_home(
             Some(OsStr::new("relative/xdg")),
             Some(OsStr::new("/home/u"))
         ),
-        Some(Path::new("/home/u/.config").to_path_buf())
+        Some(Path::new("/home/u").join(".config"))
     );
     assert_eq!(config_home(None, None), None);
 }
