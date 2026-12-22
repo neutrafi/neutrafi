@@ -1097,8 +1097,8 @@ exceed 256 KiB) gets `invalid_argument` and the point is rejected.
 |---|---|
 | Control commands | 20/s, burst 40 |
 | `state` events emitted | 10/s (coalesced to ≤ 2/s for volume drags) |
-| `hello` | 3/min per source address |
-| `auth` attempts | 5/min per source address; 5 per pairing session |
+| `hello` | 3/min per source address, counted since its last successful `auth` |
+| `auth` attempts | 5/min per source address, counted since its last successful `auth`; 5 per pairing session |
 | New pairing sessions | 10/hour per desktop |
 | `capture_upload` | 32 chunks/s; chunks ≤ 128 KiB decoded |
 | `survey_join` | 3/min |

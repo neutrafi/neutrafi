@@ -56,6 +56,16 @@ impl RemoteServer {
         }
     }
 
+    /// A phone signed in, so its attempts were no guesses. Without this, a
+    /// phone on a weak Wi-Fi is refused after three reconnects in a minute.
+    pub(crate) fn forget_attempts(&self, ip: IpAddr) {
+        for windows in [&self.inner.auth_windows, &self.inner.hello_windows] {
+            if let Ok(mut windows) = windows.lock() {
+                windows.remove(&ip);
+            }
+        }
+    }
+
     pub(crate) fn survey_active(&self) -> bool {
         self.inner.survey_connections.load(Ordering::SeqCst) > 0
     }

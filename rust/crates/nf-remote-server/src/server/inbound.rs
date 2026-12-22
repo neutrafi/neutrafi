@@ -433,6 +433,7 @@ impl RemoteServer {
             }
         };
 
+        self.forget_attempts(peer.ip());
         let _ = self.inner.devices.touch(&device_id);
         let Some(session_token) = new_token() else {
             return self.send_internal(websocket, Some(&id)).await;

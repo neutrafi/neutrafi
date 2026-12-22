@@ -25,6 +25,20 @@ fn auth(method: AuthMethod, token: Option<String>, code: Option<String>) -> Mess
     })
 }
 
+#[tokio::test]
+async fn a_paired_phone_reconnects_as_often_as_its_network_drops() {
+    let (server, _backend, _dir) = start_server("quick-reconnects").await;
+    let ticket = server.start_pairing().expect("pairing armed");
+    let (first, _device, _session, pairing) =
+        pair_phone(&server, &ticket, "Roaming Phone", vec![Capability::Control]).await;
+    drop(first);
+    for _ in 0..6 {
+        let mut socket = connect(&server, &server.pin()).await.unwrap();
+        assert_eq!(authenticate(&mut socket, &pairing).await, None);
+    }
+    server.shutdown();
+}
+
 async fn hello_only(server: &nf_remote_server::RemoteServer) -> Socket {
     let mut socket = connect(server, &server.pin()).await.unwrap();
     send(&mut socket, "h-1", MessageBody::Hello(test_hello())).await;
