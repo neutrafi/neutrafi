@@ -101,33 +101,30 @@ impl EqEngine {
     }
 
     /// Copy the filter memory of `old` into a freshly built engine that takes
-    /// over from it mid-stream, so the new filters start warm.
+    /// over from it mid-stream, so a filter that barely changed starts warm.
     ///
-    /// State is only copied when both engines have the same sample rate,
-    /// channel count and stage layout (same number of stages, each applying to
-    /// the same channels). The copy fills vectors that already have the right
-    /// length and never allocates, so this is real-time safe. `old` keeps its
-    /// state: the caller runs both engines through a crossfade, because new
-    /// coefficients or a new preamp on old state still step the output.
-    /// Returns whether the state was copied; on `false` the new engine keeps
-    /// its zeroed state (a reset).
-    pub fn adopt_state_from(&mut self, old: &EqEngine) -> bool {
-        if self.sample_rate != old.sample_rate
-            || self.channels != old.channels
-            || self.stages.len() != old.stages.len()
-            || self
+    /// Each stage starts from the closest old stage on the same channels, or
+    /// empty when none is close ([`BiquadCoeffs::closest_memory`]). The copy
+    /// fills vectors that already have the right length and never allocates, so
+    /// this is real-time safe. `old` keeps its state: the caller runs both
+    /// engines through a crossfade, because new coefficients or a new preamp on
+    /// old state still step the output. Engines at another rate or channel
+    /// count copy nothing.
+    pub fn adopt_state_from(&mut self, old: &EqEngine) {
+        if self.sample_rate != old.sample_rate || self.channels != old.channels {
+            return;
+        }
+        for stage in &mut self.stages {
+            let candidates = old
                 .stages
                 .iter()
-                .zip(&old.stages)
-                .any(|(a, b)| a.channel != b.channel)
-        {
-            return false;
+                .enumerate()
+                .filter(|(_, old)| old.channel == stage.channel)
+                .map(|(index, old)| (index, &old.coeffs));
+            if let Some(index) = stage.coeffs.closest_memory(candidates) {
+                stage.states.copy_from_slice(&old.stages[index].states);
+            }
         }
-        for (a, b) in self.stages.iter_mut().zip(&old.stages) {
-            a.states.copy_from_slice(&b.states);
-        }
-        self.clipped_samples = old.clipped_samples;
-        true
     }
 
     fn rebuild(&mut self) {

@@ -82,3 +82,26 @@ fn a_check_boost_is_limited_not_clipped() {
     let measured = distortion(&playing, 0.9);
     assert!(measured < 0.02, "third harmonic {measured}");
 }
+
+#[test]
+fn moving_a_band_from_treble_to_bass_does_not_thump() {
+    let mut playing = params(true);
+    playing.eq.parametric.bands[0].frequency_hz = 10_000.0;
+    let (mut chain, mut publisher) = prepared(&playing);
+    let input: Vec<f32> = (0..RATE as usize / 2)
+        .flat_map(|frame| {
+            let t = frame as f32 / RATE as f32;
+            let value = 0.2 * (2.0 * std::f32::consts::PI * 9_000.0 * t).sin();
+            [value, value]
+        })
+        .collect();
+    run(&mut chain, &input);
+
+    // Another EQ with the same number of bands, now a narrow bass boost.
+    playing.eq.parametric.bands[0].frequency_hz = 30.0;
+    playing.eq.parametric.bands[0].q = 5.0;
+    publisher.publish(&playing).expect("publish");
+    let output = run(&mut chain, &input);
+    let peak = output.iter().fold(0.0_f32, |max, s| max.max(s.abs()));
+    assert!(peak < 0.25, "a 0.2 tone peaked at {peak}");
+}

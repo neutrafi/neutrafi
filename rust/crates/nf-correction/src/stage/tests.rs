@@ -497,3 +497,39 @@ fn subnormal_delay_input_becomes_silence() {
         .expect("process");
     assert!(samples.iter().all(|sample| *sample == 0.0));
 }
+
+#[test]
+fn rebuilding_a_similar_bank_keeps_the_bass_level() {
+    // A volume step with Night on rebuilds the bank with nearly the same
+    // filters. A narrow bass boost takes many cycles to build up again.
+    let settings = |gain_db: f32| CorrectionSettings {
+        enabled: true,
+        source: CorrectionSource::Room,
+        bands: vec![ParametricBand {
+            enabled: true,
+            kind: FilterKind::Peaking,
+            frequency_hz: 40.0,
+            gain_db,
+            q: 4.0,
+            channel: Channel::Both,
+        }],
+        preamp_db: -6.0,
+    };
+    let bank = |gain_db| CorrectionBank::from_settings(48_000, &settings(gain_db)).expect("bank");
+    let mut stage = CorrectionStage::with_bank(bank(5.9));
+    // Level of one 40 Hz cycle, which is 1,200 frames.
+    let cycle_db = |stage: &mut CorrectionStage| {
+        let mut left: Vec<f32> = (0..1_200)
+            .map(|n| 0.3 * (std::f32::consts::TAU * n as f32 / 1_200.0).sin())
+            .collect();
+        let mut right = left.clone();
+        stage.process_stereo(&mut left, &mut right, false);
+        10.0 * (left.iter().map(|s| s * s).sum::<f32>() / 1_200.0).log10()
+    };
+    let settled = (0..80).map(|_| cycle_db(&mut stage)).last().expect("cycle");
+    stage.set_bank(bank(6.0));
+    let lowest = (0..40)
+        .map(|_| cycle_db(&mut stage))
+        .fold(f32::MAX, f32::min);
+    assert!(lowest > settled - 0.3, "{lowest} dB after {settled} dB");
+}

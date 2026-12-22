@@ -135,7 +135,9 @@ impl CorrectionStage {
     ///
     /// The previous cascade keeps its filter memory and runs beside the new
     /// one for a short linear crossfade, so a coefficient change never clears
-    /// state under a running signal. A bank published while a fade is in
+    /// state under a running signal. A new filter that barely differs from an
+    /// old one starts from its memory, so the bass does not dip while a narrow
+    /// low filter builds up again. A bank published while a fade is in
     /// progress waits for that fade to finish, then fades in itself.
     pub fn set_bank(&mut self, bank: CorrectionBank) {
         if bank.build_id() == self.bank.build_id() {
@@ -180,6 +182,18 @@ impl CorrectionStage {
         self.old_states = self.states;
         self.bank = bank;
         self.states = [[BiquadState::default(); CHANNELS]; MAX_CORRECTION_STAGES];
+        for (state, stage) in self.states.iter_mut().zip(self.bank.stages()) {
+            let candidates = self
+                .old_bank
+                .stages()
+                .iter()
+                .enumerate()
+                .filter(|(_, old)| old.channel == stage.channel)
+                .map(|(index, old)| (index, &old.coeffs));
+            if let Some(index) = stage.coeffs.closest_memory(candidates) {
+                *state = self.old_states[index];
+            }
+        }
         self.bank_mix = 0.0;
         self.crossfade_step = crossfade_step(self.sample_rate);
     }

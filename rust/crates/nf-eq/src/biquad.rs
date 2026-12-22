@@ -65,6 +65,36 @@ impl BiquadCoeffs {
         }
     }
 
+    /// The filter in `old` whose memory this one can start from, or `None` when
+    /// none is close enough and the memory must start empty.
+    ///
+    /// Memory fits the coefficients that made it. Other coefficients turn the
+    /// mismatch into ringing at the new filter's poles, louder the closer they
+    /// are to DC or Nyquist: treble memory in a bass filter is a thump tens of
+    /// times the signal. The limit keeps that ringing under a quarter of the
+    /// signal, below the build-up an empty start costs. Real-time safe.
+    pub fn closest_memory<'a>(
+        &self,
+        old: impl Iterator<Item = (usize, &'a BiquadCoeffs)>,
+    ) -> Option<usize> {
+        const MAX_RINGING: f64 = 0.25;
+        // Squared distance of the poles from DC and from Nyquist.
+        let dc = 1.0 + self.a1 + self.a2;
+        let nyquist = 1.0 - self.a1 + self.a2;
+        let limit = MAX_RINGING * MAX_RINGING * dc.min(nyquist);
+        old.map(|(index, old)| {
+            let change = (self.b1 - old.b1)
+                .abs()
+                .max((self.b2 - old.b2).abs())
+                .max((self.a1 - old.a1).abs())
+                .max((self.a2 - old.a2).abs());
+            (index, change * change)
+        })
+        .filter(|(_, change)| *change <= limit)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(index, _)| index)
+    }
+
     /// RBJ cookbook coefficients. `q` is used for shelves as well as
     /// bells/passes; Equalizer APO's `LS`/`HS` also accept a Q.
     pub fn new(
