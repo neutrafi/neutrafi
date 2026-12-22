@@ -72,6 +72,7 @@ unsafe extern "C" {
         current: *const StreamFormat,
         offered: *const StreamFormat,
     ) -> bool;
+    fn nf_dev_output_event(selector: u32) -> u32;
 }
 
 #[test]
@@ -108,6 +109,17 @@ fn a_bit_depth_change_stays_on_mixable_pcm_with_the_same_channels() {
         !allowed(&format(b"cac3", 2, SIGNED), &current),
         "a bitstream is left alone"
     );
+}
+
+#[test]
+fn a_new_rate_or_channel_count_of_the_output_in_use_is_a_device_change() {
+    // SAFETY: the shim compares numbers and touches nothing else.
+    let event = |selector: &[u8; 4]| unsafe { nf_dev_output_event(u32::from_be_bytes(*selector)) };
+    assert_eq!(event(b"nsrt"), 0, "nominal sample rate");
+    assert_eq!(event(b"slay"), 0, "stream configuration");
+    for level in [b"volm", b"vmvc", b"mute"] {
+        assert_eq!(event(level), 3);
+    }
 }
 
 fn wait_for_volume_event(receiver: &mpsc::Receiver<DeviceEvent>) {

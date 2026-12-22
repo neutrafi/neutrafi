@@ -47,8 +47,8 @@ static void notify_event(uint32_t kind) {
 }
 
 // The properties shim_volume.m reads and writes, plus the per-channel volumes
-// that VirtualMainVolume combines, and the sample rate, each only when the
-// device has it.
+// that VirtualMainVolume combines, the sample rate and the channels, each only
+// when the device has it.
 static uint32_t volume_addresses_for(AudioObjectID device, AudioObjectPropertyAddress *out,
                                      uint32_t max) {
     AudioObjectPropertyAddress candidates[] = {
@@ -62,6 +62,8 @@ static uint32_t volume_addresses_for(AudioObjectID device, AudioObjectPropertyAd
          kAudioObjectPropertyElementMain},
         {kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal,
          kAudioObjectPropertyElementMain},
+        {kAudioDevicePropertyStreamConfiguration, kAudioObjectPropertyScopeOutput,
+         kAudioObjectPropertyElementMain},
     };
     uint32_t count = 0;
     for (uint32_t index = 0;
@@ -73,16 +75,24 @@ static uint32_t volume_addresses_for(AudioObjectID device, AudioObjectPropertyAd
     return count;
 }
 
+// The event for a changed property of the output in use. A new sample rate or
+// channel count is a device change: the live session must follow it.
+uint32_t nf_dev_output_event(AudioObjectPropertySelector selector) {
+    return selector == kAudioDevicePropertyNominalSampleRate ||
+                   selector == kAudioDevicePropertyStreamConfiguration
+               ? 0
+               : 3;
+}
+
 static OSStatus volume_listener(AudioObjectID object, UInt32 count,
                                 const AudioObjectPropertyAddress addresses[], void *client_data) {
     (void)object;
     (void)client_data;
-    // A new sample rate is a device change: the live session must follow it.
     bool volume = false;
-    bool rate = false;
+    bool device = false;
     for (UInt32 index = 0; index < count; index++) {
-        if (addresses[index].mSelector == kAudioDevicePropertyNominalSampleRate) {
-            rate = true;
+        if (nf_dev_output_event(addresses[index].mSelector) == 0) {
+            device = true;
         } else {
             volume = true;
         }
@@ -90,7 +100,7 @@ static OSStatus volume_listener(AudioObjectID object, UInt32 count,
     if (volume) {
         notify_event(3);
     }
-    if (rate) {
+    if (device) {
         notify_event(0);
     }
     return noErr;

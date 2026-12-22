@@ -34,6 +34,8 @@ typedef struct {
 } NFLiveProcess;
 
 static AudioObjectID g_output_device = kAudioObjectUnknown;
+// The channels of g_output_device the aggregate was made with.
+static uint32_t g_output_channels = 0;
 static AudioObjectID g_tap = kAudioObjectUnknown;
 static AudioObjectID g_aggregate = kAudioObjectUnknown;
 static AudioDeviceIOProcID g_proc = NULL;
@@ -82,6 +84,18 @@ static OSStatus get_nominal_rate(AudioObjectID device, Float64 *rate) {
     };
     UInt32 size = sizeof(Float64);
     return AudioObjectGetPropertyData(device, &address, 0, NULL, &size, rate);
+}
+
+// The channels to give the aggregate for `device`, at least two. False when the
+// device does not say, as in the middle of a format change.
+static bool get_output_channels(AudioObjectID device, uint32_t *channels) {
+    uint32_t count = 0;
+    if (nf_measure_get_channel_count(device, kAudioObjectPropertyScopeOutput, &count) != noErr ||
+        count == 0) {
+        return false;
+    }
+    *channels = count < 2 ? 2 : count;
+    return true;
 }
 
 static OSStatus get_buffer_frames(AudioObjectID device, UInt32 *frames) {
@@ -340,8 +354,7 @@ static int start_pipeline(NSArray<NSNumber *> *excluded,
     NSString *aggregate_uid = [NSString stringWithFormat:@"com.neutrafi.live.%@", [[NSUUID UUID] UUIDString]];
     // Every channel of the device: a route can play on any two of them.
     uint32_t output_channels = 0;
-    if (nf_measure_get_channel_count(output, kAudioObjectPropertyScopeOutput, &output_channels) != noErr ||
-        output_channels < 2) {
+    if (!get_output_channels(output, &output_channels)) {
         output_channels = 2;
     }
     NSDictionary *subdevice = @{
@@ -383,6 +396,7 @@ static int start_pipeline(NSArray<NSNumber *> *excluded,
     }
     g_aggregate = aggregate;
     g_output_device = output;
+    g_output_channels = output_channels;
     nf_dropout_watch_device(aggregate);
 
     Float64 actual_rate = 0;
@@ -547,8 +561,8 @@ bool nf_live_is_running(void) {
 }
 
 // True when the pipeline no longer plays on the output in use: another device
-// is the default output, the device left `rate`, or coreaudiod restarted and
-// took the aggregate with it. Call it with no start or rebuild in progress.
+// is the default output, the device left `rate` or has other channels, or
+// coreaudiod restarted and took the aggregate with it. Call it with no start or rebuild in progress.
 bool nf_live_output_changed(double rate) {
     AudioObjectID output = kAudioObjectUnknown;
     if (!g_running || get_default_output(&output) != noErr || output == kAudioObjectUnknown) {
@@ -566,8 +580,10 @@ bool nf_live_output_changed(double rate) {
         return true;
     }
     Float64 now = 0;
+    uint32_t channels = 0;
     return output != g_output_device ||
-           (get_nominal_rate(output, &now) == noErr && fabs(now - rate) >= 0.5);
+           (get_nominal_rate(output, &now) == noErr && fabs(now - rate) >= 0.5) ||
+           (get_output_channels(output, &channels) && channels != g_output_channels);
 }
 
 bool nf_live_exclusions_supported(void) {

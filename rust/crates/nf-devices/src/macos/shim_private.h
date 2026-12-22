@@ -93,3 +93,6 @@ void nf_dev_fill_mute(AudioObjectID device, NFDeviceInfo *info);
 // offer encoded formats (AC-3, DTS), which would play PCM as noise.
 bool nf_dev_can_replace_format(const AudioStreamBasicDescription *current,
                                const AudioStreamBasicDescription *offered);
+
+// The monitor event for a changed property of the output in use.
+uint32_t nf_dev_output_event(AudioObjectPropertySelector selector);
