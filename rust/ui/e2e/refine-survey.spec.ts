@@ -1,6 +1,9 @@
 import { expect, test, type Page } from '@playwright/test'
 import { captureSpots, continueTo, startSurvey } from './survey-helpers'
 
+// The test measures a room twice.
+test.describe.configure({ timeout: 60_000 })
+
 test.beforeEach(async ({ page }) => {
   await page.goto('/')
   await page.getByRole('tab', { name: 'Calibrate' }).click()
