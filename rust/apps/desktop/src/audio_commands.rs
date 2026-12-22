@@ -76,20 +76,26 @@ pub(crate) fn follow_output(app: &AppHandle) {
 /// in the status and waits for another output.
 fn start_unasked(app: &AppHandle) {
     let started = tauri::async_runtime::block_on(restart_audio(app.clone(), app.state()));
-    wait_for_another_output(started);
+    try_later(app, started);
 }
 
 /// Start audio again after a test sound, unless it runs. Blocking.
 pub(crate) fn start_after_a_sound(app: &AppHandle) {
     let started = tauri::async_runtime::block_on(start_audio(app.clone(), app.state()));
-    wait_for_another_output(started);
+    try_later(app, started);
 }
 
-fn wait_for_another_output(started: Result<AudioStatus, CommandError>) {
-    if let Err(error) = started {
-        tracing::warn!("Could not start system audio: {}", error.message);
-        *retry_after() = Some(default_output());
+/// Try a start that failed again when its reason may be gone.
+fn try_later(app: &AppHandle, started: Result<AudioStatus, CommandError>) {
+    let Err(error) = started else {
+        return;
+    };
+    if error.code == STEPPED_ASIDE {
+        crate::bit_perfect::start_later(app);
+        return;
     }
+    tracing::warn!("Could not start system audio: {}", error.message);
+    *retry_after() = Some(default_output());
 }
 
 /// The main switch.

@@ -12,16 +12,30 @@ use tauri::Emitter;
 /// True while the setting and Correction ask Neutrafi to step aside. Read by
 /// the status and Apps commands and by `start_audio`, which refuses to start.
 static STEPPED_ASIDE: AtomicBool = AtomicBool::new(false);
-/// True when stepping aside stopped a running tap, so leaving the step-aside
-/// state (Correction on or the setting off) starts it again.
+/// True when live audio must run once Neutrafi is back in the audio path
+/// (Correction on or the setting off): stepping aside stopped it or refused it.
 static RESUME: AtomicBool = AtomicBool::new(false);
 /// One `apply` at a time: quick toggles must not interleave a stop and a start.
 static APPLY: Mutex<()> = Mutex::new(());
 
-/// Whether leaving the step-aside state restarts the tap: only when stepping
-/// aside stopped one, whichever of Correction or the setting changed.
-pub(crate) fn resumes(stopped_by_step_aside: bool, aside: bool) -> bool {
-    stopped_by_step_aside && !aside
+#[derive(Debug, PartialEq, Eq)]
+enum Step {
+    Stop,
+    Start,
+    Stay,
+}
+
+fn next_step(resume: &AtomicBool, aside: bool, running: bool) -> Step {
+    if !aside {
+        // Turning Correction on does not start audio by itself.
+        if resume.swap(false, Ordering::AcqRel) {
+            return Step::Start;
+        }
+    } else if running {
+        resume.store(true, Ordering::Release);
+        return Step::Stop;
+    }
+    Step::Stay
 }
 
 /// Whether this platform runs a live engine that can step aside: macOS and Linux.
@@ -57,6 +71,14 @@ pub(crate) fn sync(app: &AppHandle) {
     tauri::async_runtime::spawn_blocking(move || apply(&app));
 }
 
+/// A start was refused because Neutrafi is out of the audio path. Start audio
+/// once it is back.
+pub(crate) fn start_later(app: &AppHandle) {
+    RESUME.store(true, Ordering::Release);
+    // It may be back already.
+    sync(app);
+}
+
 fn apply(app: &AppHandle) {
     let _serial = APPLY
         .lock()
@@ -71,18 +93,19 @@ fn apply(app: &AppHandle) {
     };
     let aside = steps_aside(setting, correction_on, LIVE_ENGINE);
     let previous = STEPPED_ASIDE.swap(aside, Ordering::AcqRel);
-    if aside {
-        if crate::live_tap_running(&app.state::<AppState>()) {
-            RESUME.store(true, Ordering::Release);
+    let running = crate::live_tap_running(&app.state::<AppState>());
+    match next_step(&RESUME, aside, running) {
+        Step::Stop => {
             let _ = crate::stop_audio(app.clone(), app.state());
         }
-    } else if resumes(RESUME.swap(false, Ordering::AcqRel), aside) {
-        // Turning Correction on does not start audio by itself, so restart here.
-        if let Err(error) =
-            tauri::async_runtime::block_on(crate::start_audio(app.clone(), app.state()))
-        {
-            tracing::warn!("Could not restart system audio: {}", error.message);
+        Step::Start => {
+            if let Err(error) =
+                tauri::async_runtime::block_on(crate::start_audio(app.clone(), app.state()))
+            {
+                tracing::warn!("Could not restart system audio: {}", error.message);
+            }
         }
+        Step::Stay => {}
     }
     // Without running audio nothing else tells the windows and the tray.
     if previous != aside {
@@ -105,13 +128,25 @@ pub async fn outputs_set_bit_perfect_when_off(
 
 #[cfg(test)]
 mod tests {
-    use super::{resumes, steps_aside, LIVE_ENGINE};
+    use super::{next_step, steps_aside, Step, LIVE_ENGINE};
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     #[test]
-    fn leaving_step_aside_restarts_only_a_tap_it_stopped() {
-        assert!(resumes(true, false));
-        assert!(!resumes(false, false));
-        assert!(!resumes(true, true));
+    fn leaving_step_aside_restarts_only_audio_it_stopped_or_refused() {
+        let resume = AtomicBool::new(false);
+        assert_eq!(next_step(&resume, false, true), Step::Stay);
+        assert_eq!(next_step(&resume, true, false), Step::Stay);
+        assert_eq!(next_step(&resume, false, false), Step::Stay, "none ran");
+
+        assert_eq!(next_step(&resume, true, true), Step::Stop);
+        assert_eq!(next_step(&resume, true, false), Step::Stay);
+        assert_eq!(next_step(&resume, false, false), Step::Start);
+        assert_eq!(next_step(&resume, false, false), Step::Stay, "only once");
+
+        // The switch went off during a sweep, and its end asked for audio.
+        resume.store(true, Ordering::Release);
+        assert_eq!(next_step(&resume, true, false), Step::Stay);
+        assert_eq!(next_step(&resume, false, false), Step::Start);
     }
 
     #[test]
