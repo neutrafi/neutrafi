@@ -123,7 +123,7 @@ export function parsePairUri(input: string): PairIntent {
     throw new Error('That is not a pairing code.')
   }
   if (url.protocol !== 'neutrafi:' || url.hostname !== 'pair') {
-    throw new Error('That QR code is not an Neutrafi pairing code.')
+    throw new Error('That QR code is not a Neutrafi pairing code.')
   }
   const params = url.searchParams
   if (params.get('v') !== '1') throw new Error('This pairing code needs a newer app.')

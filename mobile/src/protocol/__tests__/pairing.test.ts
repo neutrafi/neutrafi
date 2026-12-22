@@ -22,7 +22,7 @@ describe('pairing URI', () => {
   })
 
   test('rejects another app scheme, version, port or pin', () => {
-    expect(() => parsePairUri('https://pair?v=1&host=x')).toThrow(/not an Neutrafi/)
+    expect(() => parsePairUri('https://pair?v=1&host=x')).toThrow(/not a Neutrafi/)
     expect(() =>
       parsePairUri(`neutrafi://pair?v=2&host=x&port=1&fp=${encodeURIComponent(FP)}&token=${TOKEN}`),
     ).toThrow(/newer app/)
