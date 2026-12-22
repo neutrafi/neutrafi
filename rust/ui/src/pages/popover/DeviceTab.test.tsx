@@ -31,7 +31,8 @@ describe('Device tab', () => {
     fireEvent.change(select, { target: { value: other.id } })
     await waitFor(async () => expect((await getOutputsState()).activeOutputId).toBe(other.id))
     await waitFor(() => expect(select).toHaveValue(other.id))
-    expect(screen.getByRole('status')).toHaveTextContent(`Default output is now ${other.name}.`)
+    // Nothing more: no engine fades when the output changes.
+    expect(screen.getByRole('status').textContent).toBe(`Default output is now ${other.name}.`)
   })
 
   it('Format… opens the main window on the Outputs page', async () => {

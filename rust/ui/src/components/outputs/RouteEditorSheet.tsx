@@ -330,9 +330,6 @@ export function RouteEditorSheet({
             {error}
           </p>
         )}
-        {!route && !duplicate && (
-          <p className="nf-meta">Changes rebuild the session with a 30 ms fade.</p>
-        )}
       </div>
     </AccessibleDialog>
   )

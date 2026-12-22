@@ -180,10 +180,7 @@ export function DevicesView({
               surveyActive={state.surveyActive}
               profiles={state.profiles}
               onUse={() =>
-                void run(
-                  () => selectOutput(device.id),
-                  `Default output is now ${device.name}. The session rebuilds with a fade.`,
-                )
+                void run(() => selectOutput(device.id), `Default output is now ${device.name}.`)
               }
               onProfileChange={(profileId) =>
                 void run(() => setDefaultProfile(device.id, profileId))

@@ -287,7 +287,7 @@ export function GroupsView({
           onClose={() => setCreating(false)}
           onCreated={(next) => {
             onState(next)
-            onNotice('Group created. Start playback to crossfade destinations.')
+            onNotice('Group created. Press Play to hear it on all its outputs.')
           }}
         />
       )}

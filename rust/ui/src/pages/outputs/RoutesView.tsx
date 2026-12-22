@@ -127,10 +127,7 @@ export function RoutesView({
             active={route.id === state.activeRouteId}
             abPair={state.abPair}
             onUse={() =>
-              void run(
-                () => setActiveRoute(route.id),
-                `${route.name} is now the active route. The session fades through silence.`,
-              )
+              void run(() => setActiveRoute(route.id), `${route.name} is now the active route.`)
             }
             onEdit={() => setEditor({ route })}
             onRebind={() => setRebinding(route)}
@@ -196,7 +193,7 @@ export function RoutesView({
 
       <PlatformNote className="mt-3">
         Routes are channel mappings on one device. Groups play one mix on several devices
-        (experimental). Compare fades through silence for 30 ms and never changes Correction.
+        (experimental). Compare never changes Correction.
       </PlatformNote>
 
       {editor && (
@@ -209,11 +206,7 @@ export function RoutesView({
           onSave={async (draft: RouteDraft) => {
             const next = await saveRoute(draft)
             onState(next)
-            onNotice(
-              draft.id
-                ? 'Route saved. Changes rebuild the session with a 30 ms fade.'
-                : 'Route created. A 30 ms fade covers the rebuild.',
-            )
+            onNotice(draft.id ? 'Route saved.' : 'Route created.')
           }}
           onDelete={(route) => {
             setEditor(null)

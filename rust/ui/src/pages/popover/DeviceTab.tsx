@@ -103,7 +103,7 @@ export function DeviceTab({ audio }: { audio: AudioStatus }) {
       (next) => {
         setState(next)
         setError(null)
-        setNotice(`Default output is now ${device.name}. The session rebuilds with a fade.`)
+        setNotice(`Default output is now ${device.name}.`)
       },
       (caught: unknown) => setError(messageOf(caught)),
     )
