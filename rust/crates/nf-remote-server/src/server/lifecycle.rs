@@ -55,6 +55,7 @@ impl RemoteServer {
             Advertisement::start(AdvertisementConfig {
                 desktop_name: config.desktop_name.clone(),
                 app_version: config.app_version.clone(),
+                address: local_addr.ip(),
                 port: local_addr.port(),
                 path: config.path.clone(),
                 fingerprint: format!("sha256:{}", identity.fingerprint_hex()),

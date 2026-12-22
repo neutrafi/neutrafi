@@ -61,8 +61,8 @@ impl RemoteServer {
     }
 
     pub(crate) fn update_advertisement(&self, pairing_armed: bool, survey_active: bool) {
-        if let Ok(advertisement) = self.inner.advertisement.lock() {
-            if let Some(advertisement) = advertisement.as_ref() {
+        if let Ok(mut advertisement) = self.inner.advertisement.lock() {
+            if let Some(advertisement) = advertisement.as_mut() {
                 let _ = advertisement.update(pairing_armed, survey_active);
             }
         }
