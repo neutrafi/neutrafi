@@ -170,6 +170,8 @@ pub fn sync(app: &AppHandle, _snapshot: &CorrectionSnapshot) {
 /// Called by `start_audio`/`stop_audio` after the live tap changed.
 pub fn audio_changed(app: &AppHandle) {
     let _ = app.emit(AUDIO_EVENT, ());
+    // On macOS app levels work only while audio runs.
+    device_commands::emit_apps_changed(app);
     refresh(app);
     // Software volume reaches the output only while audio runs. On a worker:
     // callers may hold the live lock.

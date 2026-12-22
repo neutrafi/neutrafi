@@ -256,6 +256,50 @@ pub(super) fn build_apps_state(
     })
 }
 
+/// Say why saved levels wait while nothing applies them. Without a system
+/// mixer only the live engine does, and a group plays without app levels.
+pub(super) fn show_waiting_levels(
+    state: &mut AppsState,
+    live: bool,
+    group: bool,
+    correction_on: bool,
+) {
+    if live || state.capabilities.system_mixer || !state.capabilities.per_app_volume {
+        return;
+    }
+    if !group && !correction_on {
+        // Turning Correction on starts the engine; the page says so.
+        state.processing_enabled = false;
+        return;
+    }
+    state.capabilities.per_app_volume = false;
+    state.capabilities.per_app_mute = false;
+    state.capabilities.detail = Some(
+        if group {
+            "App levels do not work while a group plays. Saved levels apply when it stops."
+        } else {
+            "Neutrafi is not processing audio. Saved levels apply when it starts."
+        }
+        .to_string(),
+    );
+}
+
+/// `show_waiting_levels` for the running app. Blocking.
+fn with_waiting_levels(app: &AppHandle, mut state: AppsState) -> AppsState {
+    let shared = app.state::<AppState>();
+    let correction_on = shared
+        .correction
+        .lock()
+        .map_or(true, |control| control.is_enabled());
+    show_waiting_levels(
+        &mut state,
+        crate::live_tap_running(&shared),
+        running_group_id().is_some(),
+        correction_on,
+    );
+    state
+}
+
 /// Row status for one saved app. A playing app whose tap the HAL rejected is
 /// "no-tap": it still plays, through the main mix, without its level.
 pub(super) fn app_level_status(excluded: bool, active: bool, taps_degraded: bool) -> &'static str {
@@ -401,10 +445,13 @@ where
 {
     let path = apps_settings_path(&app)?;
     let config = crate::config::manager(&app);
+    let worker = app.clone();
     let (state, changed) = tauri::async_runtime::spawn_blocking(move || {
-        let _guard = settings_guard();
+        let guard = settings_guard();
         let apps_config = config.config().apps;
-        apply_app_change(&path, service(), &apps_config, change)
+        let (state, changed) = apply_app_change(&path, service(), &apps_config, change)?;
+        drop(guard);
+        Ok::<_, CommandError>((with_waiting_levels(&worker, state), changed))
     })
     .await
     .map_err(|error| CommandError::internal(format!("apps worker failed: {error}")))??;
@@ -433,8 +480,9 @@ where
 {
     let path = apps_settings_path(&app)?;
     let manager = crate::config::manager(&app);
+    let worker = app.clone();
     let (state, snapshot) = tauri::async_runtime::spawn_blocking(move || {
-        let _guard = settings_guard();
+        let guard = settings_guard();
         let mut settings = AppsSettings::load(&path)?;
         let mut apps_config = manager.config().apps;
         change(service(), &mut settings, &mut apps_config)?;
@@ -443,7 +491,8 @@ where
             sync_live_apps(&settings, &snapshot.config.apps);
         }
         let state = build_apps_state(service(), &settings, &snapshot.config.apps)?;
-        Ok::<_, CommandError>((state, snapshot))
+        drop(guard);
+        Ok::<_, CommandError>((with_waiting_levels(&worker, state), snapshot))
     })
     .await
     .map_err(|error| CommandError::internal(format!("apps worker failed: {error}")))??;

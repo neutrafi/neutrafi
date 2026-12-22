@@ -109,6 +109,8 @@ use apps_state::build_apps_state;
 pub(crate) use apps_state::emit_apps_changed;
 #[cfg(all(target_os = "macos", test))]
 use apps_state::live_app_controls;
+#[cfg(test)]
+use apps_state::show_waiting_levels;
 use apps_state::sync_live_apps;
 pub use format_commands::__cmd__outputs_device_format;
 pub use format_commands::__cmd__outputs_set_bit_depth;

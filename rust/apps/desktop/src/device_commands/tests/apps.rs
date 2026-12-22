@@ -267,3 +267,39 @@ fn live_controls_allow_boost_and_keep_ducking() {
     assert!((controls.duck_level - 0.35).abs() < 1e-6);
     assert_eq!(controls.talk_apps.len(), 4);
 }
+
+#[test]
+fn levels_wait_with_a_reason_while_nothing_applies_them() {
+    let config = crate::config::AppsConfig::default();
+    let state_of = |service: &DeviceService, live, group, correction_on| {
+        let mut state = build_apps_state(service, &AppsSettings::default(), &config).unwrap();
+        show_waiting_levels(&mut state, live, group, correction_on);
+        let (volume, mute, detail) = state.capability_summary();
+        (state.processing_enabled, volume, mute, detail.unwrap())
+    };
+    let taps = per_app_service(Vec::new());
+    let live = (true, true, true, "test taps".to_string());
+    assert_eq!(state_of(&taps, true, false, true), live);
+    assert_eq!(state_of(&taps, true, false, false), live);
+    // The page says to turn Correction on, which starts the engine.
+    assert!(!state_of(&taps, false, false, false).0);
+    // Correction is already on: only the idle engine is to blame.
+    let idle = state_of(&taps, false, false, true);
+    assert_eq!((idle.0, idle.1, idle.2), (true, false, false));
+    assert!(idle.3.contains("not processing audio"), "{}", idle.3);
+    for correction_on in [true, false] {
+        let group = state_of(&taps, false, true, correction_on);
+        assert_eq!((group.0, group.1, group.2), (true, false, false));
+        assert!(group.3.contains("while a group plays"), "{}", group.3);
+    }
+
+    // The system mixer applies levels without Neutrafi.
+    let mixer = service_with_capability(
+        vec![sample_output("dev-a", "Main Output")],
+        Vec::new(),
+        ProcessAudioCapability::system_mixer(150, "mixer"),
+    );
+    let system = (true, true, true, "mixer".to_string());
+    assert_eq!(state_of(&mixer, false, false, false), system);
+    assert_eq!(state_of(&mixer, false, false, true), system);
+}
