@@ -5,6 +5,7 @@ import { open, save } from '@tauri-apps/plugin-dialog'
 import { ProfileManagerSheet } from '@/components/ProfileManagerSheet'
 import * as api from '@/lib/api'
 import { mockWriteProfileFile, resetMockBackend } from '@/lib/mock'
+import * as outputsApi from '@/lib/outputsApi'
 import { importedProfile, profileFileName, profileRequestFromPath } from '@/lib/profileManage'
 import { seedProfiles } from '@/lib/profiles'
 import { openMain } from '@/popover/trayApi'
@@ -158,6 +159,33 @@ describe('profile manager in the popover', () => {
     expect(openMain).toHaveBeenCalledWith('home', undefined, '/?profiles=import')
     expect(open).not.toHaveBeenCalled()
     await waitFor(() => expect(onClose).toHaveBeenCalled())
+  })
+
+  it('names the outputs that lose their correction', async () => {
+    window.history.pushState({}, '', '/popover')
+    resetMockBackend()
+    const user = userEvent.setup()
+    await renderSheet()
+
+    await user.click(screen.getByRole('button', { name: 'Delete Studio room' }))
+
+    expect(await screen.findByRole('group', { name: 'Confirm delete' })).toHaveTextContent(
+      'Main Output will play without a correction.',
+    )
+  })
+
+  it('still warns when the outputs cannot be read', async () => {
+    window.history.pushState({}, '', '/popover')
+    const user = userEvent.setup()
+    const read = vi.spyOn(outputsApi, 'getOutputsState').mockRejectedValue(new Error('no answer'))
+    await renderSheet()
+
+    await user.click(screen.getByRole('button', { name: 'Delete Studio room' }))
+
+    expect(await screen.findByRole('group', { name: 'Confirm delete' })).toHaveTextContent(
+      'Every output that uses it will play without a correction.',
+    )
+    read.mockRestore()
   })
 
   it('hands an export of the chosen profile to the main window', async () => {

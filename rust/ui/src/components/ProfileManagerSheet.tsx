@@ -2,9 +2,10 @@ import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { open, save } from '@tauri-apps/plugin-dialog'
 import { AccessibleDialog } from '@/components/apps/AccessibleDialog'
 import { Button } from '@/components/ui/button'
-import { useOutputView } from '@/hooks/useOutputView'
 import * as api from '@/lib/api'
 import { releaseRefine } from '@/lib/capturePersistence'
+import { getOutputsState } from '@/lib/outputsApi'
+import { outputEntries } from '@/lib/outputView'
 import {
   deleteBlockedReason,
   duplicateProfile,
@@ -14,6 +15,7 @@ import {
   renameProfile,
   type ProfileRequest,
 } from '@/lib/profileManage'
+import { outputSounds } from '@/lib/soundsApi'
 import { isPopoverRoute, openMain } from '@/popover/trayApi'
 import type { ProfileList } from '@/types'
 
@@ -52,11 +54,10 @@ export function ProfileManagerSheet({
   const [list, setList] = useState<ProfileList | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [editing, setEditing] = useState<{ id: string; name: string } | null>(null)
-  const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState<{ id: string; usedOn: string } | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const handled = useRef<ProfileRequest | null>(null)
   const inPopover = isPopoverRoute()
-  const { outputs } = useOutputView()
 
   const reload = useCallback(async () => {
     try {
@@ -180,11 +181,18 @@ export function ProfileManagerSheet({
     })
 
   const profiles = list?.profiles ?? []
-  const usedOn = (id: string) =>
-    outputs
-      .filter((output) => output.sound.correction === id)
-      .map((output) => output.name)
-      .join(', ')
+  // Read here: the popover shows this sheet too, and it keeps no list of the outputs.
+  const askDelete = async (id: string) => {
+    const usedOn = await Promise.all([getOutputsState(), outputSounds()]).then(
+      ([state, sounds]) =>
+        outputEntries(state, sounds)
+          .filter((output) => output.sound.correction === id)
+          .map((output) => output.name)
+          .join(', '),
+      () => 'Every output that uses it',
+    )
+    setConfirmDelete({ id, usedOn })
+  }
 
   return (
     <AccessibleDialog
@@ -303,7 +311,7 @@ export function ProfileManagerSheet({
                     </>
                   )}
                 </div>
-                {!isEditing && confirmDelete !== profile.id && (
+                {!isEditing && confirmDelete?.id !== profile.id && (
                   <div className="flex gap-1.5">
                     <Button
                       size="sm"
@@ -335,7 +343,7 @@ export function ProfileManagerSheet({
                       aria-label={`Delete ${profile.name}`}
                       disabled={blocked !== null}
                       title={blocked ?? undefined}
-                      onClick={() => setConfirmDelete(profile.id)}
+                      onClick={() => void askDelete(profile.id)}
                     >
                       Delete
                     </Button>
@@ -347,7 +355,7 @@ export function ProfileManagerSheet({
                   {blocked}
                 </p>
               )}
-              {confirmDelete === profile.id && (
+              {confirmDelete?.id === profile.id && (
                 <div
                   data-tone="danger"
                   className="nf-notice mt-2.5 flex flex-wrap items-center gap-2 px-3 py-2"
@@ -356,7 +364,8 @@ export function ProfileManagerSheet({
                 >
                   <span className="mr-auto text-[12px]">
                     Delete {profile.name}?{' '}
-                    {usedOn(profile.id) && `${usedOn(profile.id)} will play without a correction. `}
+                    {confirmDelete.usedOn &&
+                      `${confirmDelete.usedOn} will play without a correction. `}
                     This cannot be undone.
                   </span>
                   <Button

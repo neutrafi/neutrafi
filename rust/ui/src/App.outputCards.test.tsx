@@ -73,7 +73,7 @@ describe('the sound of each output on the Outputs page', () => {
     await user.click(chip())
     await user.click(await screen.findByRole('menuitem', { name: 'Manage profiles…' }))
     await user.click(await screen.findByRole('button', { name: 'Delete Studio room' }))
-    expect(screen.getByRole('group', { name: 'Confirm delete' })).toHaveTextContent(
+    expect(await screen.findByRole('group', { name: 'Confirm delete' })).toHaveTextContent(
       'Main Output will play without a correction.',
     )
     await user.click(screen.getByRole('button', { name: 'Delete profile' }))
