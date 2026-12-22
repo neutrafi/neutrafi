@@ -18,6 +18,7 @@ Live room measurement and Correction need macOS 14.2 or newer, PipeWire on Linux
 On Windows, Neutrafi records the microphone without noise suppression and gain control when its driver allows that. When it does not, the result says so. Turn off the microphone's audio enhancements in the Windows Sound settings then, or use another microphone.
 
 - Use a phone on the same local network or a wired microphone on your computer.
+- Turn off noise suppression, echo cancellation and automatic gain for a wired microphone. Neutrafi refuses a microphone that changes the sound itself.
 - You can upload a microphone calibration file, or continue uncalibrated.
 - You can calibrate a phone against a wired measurement mic in <Ui>Calibrate this phone</Ui>. No phone model is approved in this build.
 
@@ -33,13 +34,13 @@ On Windows, Neutrafi records the microphone without noise suppression and gain c
 
 <Step>
 
-**Check your setup.** Look at the <Ui>Your setup</Ui> card for microphone, Output, channels and timing. Use <Ui>Change</Ui> if the setup is wrong.
+**Check your setup.** Look at the <Ui>Your setup</Ui> card for microphone, Output, channels and timing. Use <Ui>Change</Ui> if the setup is wrong. Neutrafi offers your default calibration file for an audio interface, or for the USB microphone it was made for.
 
 </Step>
 
 <Step>
 
-**Find your speakers.** Hold the microphone 2 to 3 cm from the left speaker grille, then the right grille. This finds each speaker, the spacing and any left/right swap. You can also use the manual Left/Right check and distances.
+**Find your speakers.** Hold the microphone 2 to 3 cm from the left speaker grille, then the right grille. This finds each speaker, the spacing and any left/right swap. If locating is not running, the step says why. Choose <Ui>Try again</Ui> when it is offered, or enter the speaker distances and mark each speaker yourself.
 
 </Step>
 
@@ -57,7 +58,7 @@ On Windows, Neutrafi records the microphone without noise suppression and gain c
 
 <Step>
 
-**Measure 5 to 15 spots.** The app settles when the average changes by less than 0.3 dB. It captures a spot automatically when the dot holds still inside the next ring.
+**Measure 5 to 15 spots.** The app settles when the average changes by less than 0.3 dB. It captures a spot automatically when the dot holds still inside the next ring. The first spot takes longer: every sweep plays twice, to check that the microphone does not change the sound.
 
 </Step>
 
@@ -105,13 +106,13 @@ Set your speakers to the level you usually use. With a calibrated microphone, th
 
 <Step>
 
-**Apply the Correction.** Press <Ui>Apply</Ui>. Neutrafi saves, activates and runs one seat sweep by itself. The result is <Ui>Verified</Ui>, <Ui>Marginal</Ui> or <Ui>Fail</Ui>.
+**Apply the Correction.** Press <Ui>Apply</Ui> and stay at your seat. Neutrafi turns Correction on, measures the seat through the filter in use, saves the new filter and measures the seat again. The result is <Ui>Verified</Ui>, <Ui>Marginal</Ui> or <Ui>Fail</Ui>. If audio cannot start, the step names the reason and offers <Ui>Retry</Ui>.
 
 </Step>
 
 <Step>
 
-**Review a worse result.** If the seat result is more than 0.5 dB worse, Neutrafi keeps the previous filter by default. In a refine, the previous saved filter is restored and stays active. Choose <Ui>Use new filter</Ui> to switch. When there was no previous filter, the status becomes <Ui>Correction off</Ui>.
+**Review a worse result.** If the seat result is more than 0.5 dB worse than with your previous filter, Neutrafi keeps the previous filter by default. In a refine, the previous saved filter is restored and stays active. Choose <Ui>Use new filter</Ui> to switch. When there was no previous filter, the status becomes <Ui>Correction off</Ui>.
 
 </Step>
 
@@ -218,15 +219,26 @@ The Measure flow has ten steps in four phases: Setup, Measure, Review, and Liste
 ### Microphone and range
 
 - A phone without a calibration file corrects the bass range from 20 to 350 Hz. Use <Ui>Use full range</Ui> to change this. A calibrated microphone corrects 20 Hz to 10 kHz. <Ui>Advanced</Ui> can narrow the range inside the microphone's range, and <Ui>Reset to automatic</Ui> returns it to the microphone.
-- You can upload a microphone calibration file, or continue uncalibrated.
+- You can upload a microphone calibration file, or continue uncalibrated. The file must hold the microphone's response in dB. A file marked as inverted is refused with the reason and what to do.
+- The default file is used for a microphone on an audio interface, or for the USB microphone it was made for. A file you upload in the survey is remembered for that microphone.
+- If another microphone takes over during a survey, Neutrafi asks for its calibration file. Spots you already measured keep the file of the microphone that measured them.
 - You can calibrate a phone against a wired measurement mic in <Ui>Calibrate this phone</Ui>. No phone model is approved in this build.
 - A phone without live locating cannot run the level check. You may continue without a level check.
+- In the graphs of a room measurement, 0 dB is the mean level from 500 Hz to 2 kHz.
+- The correction does not boost above its range. A filter fades out past the end of the range and can add up to 0.25 dB there.
+
+### Timing
+
+- With a wired microphone, each sweep is lined up by its own sound. The arrival difference between the speakers and <Ui>Align arrival times</Ui> need a loopback cable: connect an output of your interface to its second input and choose <Ui>Loopback cable</Ui>. Without the cable the results show a dash.
+- With a phone, a click before and after each sweep corrects the phone's clock. The arrival difference is not measured.
 
 ### Measurement limits
 
 - Measure 5 to 15 spots. The app settles when the average changes by less than 0.3 dB.
 - The app captures a spot automatically when the dot holds still inside the next ring.
-- If a take is moved over 2 cm, clipped or noisy in the bass, the app retries once. Then choose <Ui>Retry</Ui> or <Ui>Skip spot</Ui>.
+- If a take is moved over 2 cm, clipped or noisy in the bass, the app retries once. Then choose <Ui>Retry</Ui> or <Ui>Skip spot</Ui>. The noise is judged for each speaker.
+- A microphone that changes the sound itself is refused: two equal sweeps that differ by more than 3 dB, or digital silence before the sound, show noise suppression or automatic gain. The first spot of each microphone plays every sweep twice for this check.
+- After a restart, the phone can join a survey with every spot measured and measure a spot again.
 - The seat capture anchors the rings. You can untick a spot and use <Ui>Undo</Ui>.
 - <Ui>Refine</Ui> reopens a saved room measurement at the Measure step with its spots kept. An output change sends you back to Setup with the spots kept.
 
@@ -234,14 +246,17 @@ The Measure flow has ten steps in four phases: Setup, Measure, Review, and Liste
 
 - Pick a Target card. Use <Ui>Compare with</Ui> and the <Ui>Bass</Ui> and <Ui>Treble</Ui> fine-tune. Add <Ui>Night</Ui> or <Ui>Dialogue</Ui> on top of the Target.
 - You can edit a custom Target with REW or CSV import and export.
-- Choose <Ui>Gentle</Ui>, <Ui>Normal</Ui> or <Ui>Strong</Ui> strength. <Ui>Advanced</Ui> holds the caps, amount, left/right level match and arrival alignment.
+- Choose <Ui>Gentle</Ui>, <Ui>Normal</Ui> or <Ui>Strong</Ui> strength. <Ui>Advanced</Ui> holds the <Ui>Boost</Ui> limit (up to 6 dB), the <Ui>Cut</Ui> limit (up to 12 dB), the amount (from 10%), left/right level match and arrival alignment.
 - Listen with <Ui>Before</Ui> and <Ui>After</Ui> at matched loudness. Your EQ plays on both sides, so you hear the difference Correction makes. Use <Ui>Compare targets</Ui> and the optional blind test.
 
 ### Apply, Verify and Bypass
 
-- <Ui>Apply</Ui> saves, activates and runs one seat sweep by itself. The result is <Ui>Verified</Ui>, <Ui>Marginal</Ui> or <Ui>Fail</Ui>.
+- <Ui>Apply</Ui> turns Correction on, measures the seat through the filter in use, saves the new filter and measures the seat again. The result is <Ui>Verified</Ui>, <Ui>Marginal</Ui> or <Ui>Fail</Ui>.
+- The seat check leaves your EQ and <Ui>Night</Ui> out, so it judges the Correction alone. They come back after the sweep.
+- When there is no filter in use, the check compares with the room without correction and says so.
+- A new room with the name of another room gets a number behind its name.
 - The demo room has no seat, so Apply skips the seat verification and says so.
-- If the seat result is more than 0.5 dB worse, Neutrafi keeps the previous filter by default. In a refine, the previous saved filter is restored and stays active. Use <Ui>Use new filter</Ui> to switch. When there was no previous filter, the status becomes <Ui>Correction off</Ui>.
+- If the seat result is more than 0.5 dB worse than with your previous filter, Neutrafi keeps the previous filter by default. In a refine, the previous saved filter is restored and stays active. Use <Ui>Use new filter</Ui> to switch. When there was no previous filter, the status becomes <Ui>Correction off</Ui>.
 - Use <Ui>Verify</Ui> or <Ui>Re-verify this room</Ui> to measure at the seat again after the Correction is applied. Setup confirms the saved microphone, output and level; Check runs one sweep through the saved filter with the profile active, Correction on and not bypassed, sound playing on the measured output, and audio processing.
 - Check reports <Ui>Verified</Ui>, <Ui>Marginal</Ui> or <Ui>Fail</Ui> with measured before and after numbers and curves. Nothing is designed or saved, check recordings are released after the check, and only a finished check updates the saved room's verified date, RMS and stale state. A worse result offers <Ui>Check again</Ui> and <Ui>Measure again</Ui>.
 - A room without a saved measurement or a stored design input cannot be checked; <Ui>Re-verify</Ui> is disabled with the reason and <Ui>New measurement</Ui>. The demo room has no seat and cannot be checked.

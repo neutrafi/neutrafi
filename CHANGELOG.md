@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- The first spot of each microphone plays every sweep twice, and the measurement is refused when the two differ, so noise suppression or automatic gain shows in a normal survey. The step says why this spot takes longer.
+- When another microphone takes over during a survey, Neutrafi asks for its own calibration file. Each spot is corrected with the file of the microphone that measured it.
+- Apply measures your seat through the filter in use before it saves the new one, so "worse than your previous filter" compares two measurements of the same seat.
+- The phone can measure a spot again after a restart, also when every spot of the survey was measured.
 - With the main switch on, Neutrafi starts correcting by itself when it opens. On macOS this begins after setup has explained the system audio permission.
 - On Windows, Correction runs live through Neutrafi's audio effect on the default output. It follows output changes, and Home, the tray, the CLI and Remote show what the effect is doing.
 - Room measurement works on Windows. A sweep pauses live Correction, and Verify keeps it on.
@@ -91,6 +95,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Auto preamp uses the real peak of Correction, Target and EQ together, not the highest slider.
 - Equalizer APO exports hold one filter for each graphic band, so Equalizer APO plays the curve you see in Neutrafi. Neutrafi puts them back on the sliders when you import the file.
 - Deleting a Profile that outputs use sets them to no correction and names them. Flat cannot be deleted.
+- Applying a room turns Correction on and starts live audio when it is not running, and shows the reason when it cannot.
+- 0 dB in room graphs is the mean level from 500 Hz to 2 kHz instead of the level at 1 kHz, so one reflection at 1 kHz no longer moves the whole measurement against its Target. The filter is designed at the same level.
+- The default calibration file is offered only for a microphone on an audio interface, or for the USB microphone it was made for. A file uploaded in a survey is remembered for its microphone.
+- A microphone calibration file marked as inverted is refused, with the reason and what to do.
+- A new room with the name of another room gets a number.
+- Correction strength has one Boost limit up to 6 dB and one Cut limit up to 12 dB, the most the designer uses, and the amount starts at 10%.
+- The arrival difference of the speakers needs a loopback cable. Without one the results show a dash, and Setup shows the timing that is really used.
+- The speaker check says when locating is not running and why, and offers Try again.
 - The phone app is built with Expo 58.1 and React Native 0.88.2.
 - On Windows, Settings › Permissions points to the microphone privacy settings, and live Correction, room measurement and Bit-perfect say why when they are not available.
 - Verify updates the saved room profile only after a finished check, and changes nothing when it is cancelled or fails.
@@ -141,6 +153,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A microphone that changes the sound itself (noise suppression, echo cancellation, automatic gain) is refused in the level check and in the sweeps.
+- Room curves are true 1/6-octave averages and stay level at both ends of the sweep. The microphone's calibration file is taken out of the measured curves, and files with decimal commas are read.
+- With a limited Range the filter no longer boosts above it: up to 5.6 dB before, at most 0.25 dB now.
+- Noise is judged for each speaker, and refused recordings are deleted.
+- The seat check compares the same seat, leaves the EQ and Night out, and is refused with a reason when the Correction cannot be heard.
+- Changing the target, the strength or a spot after Apply saves and checks the new filter. Before, Apply checked the old one again.
+- A new measurement never replaces another room of the same name, and Apply says when the previous filter could not be brought back.
+- Match levels turns the louder speaker down over the whole range.
+- "Levels matched" in Listen holds with every EQ. With an EQ or a Correction that boosts, Before and After could differ by several dB.
+- A replacement microphone with another sample rate no longer makes a finished survey fail, and a calibration file imported in Change is kept.
+- On macOS, a measurement gives the output and the microphone their own sample rate back when the survey or the check closes.
+- The hardware check's loopback measurement no longer reports a left/right arrival difference that came from two separate runs.
 - On macOS, live audio starts while nothing is playing.
 - `neutrafi status` answers while macOS waits for a permission or the outputs cannot be read, and says so. The output and app commands then say why they cannot work.
 - `neutrafi app volume` and `app mute` say when the change is saved but not heard.

@@ -200,7 +200,9 @@ smoothing, Schroeder T20/T30 and band RT60, SNR estimation, REW/UMIK-style
 microphone calibration (canonical `-response_db`, normalised at 1 kHz, no
 extrapolation), mono WAV and REW text import with line-numbered errors, a
 1/3-octave deviation scorecard, and a preview of the 16-band minimum-phase IIR
-designer with +6/−12 dB caps and narrow-null protection.
+designer with +6/−12 dB caps, at most 0.25 dB of boost above its range and
+narrow-null protection. Measured curves have 0 dB at their mean level from
+500 Hz to 2 kHz, so one reflection at 1 kHz does not move them.
 
 Room data is a separate versioned document (`schemaVersion: 1`,
 `kind: neutrafi.roomProfile`). Sidecars are relative paths plus SHA-256.
