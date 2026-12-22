@@ -217,3 +217,21 @@ fn stopping_without_a_session_manager_keeps_the_previous_default_for_the_next_st
         snap.configured().as_deref() == Some("fake-headphones")
     });
 }
+
+#[test]
+fn restore_after_crash_keeps_an_output_the_user_chose_since() {
+    let Some(pipe) = pipe::start() else { return };
+    wait_for_sinks();
+    client::Client::connect().set_configured(Some("fake-headphones"));
+    let path = common::session::restore_path(&pipe);
+    std::fs::create_dir_all(path.parent().expect("parent")).expect("dir");
+    std::fs::write(&path, r#"{"previous":"fake-speakers"}"#).expect("write");
+
+    assert_eq!(restore_after_crash(&path), Ok(false));
+    assert_eq!(
+        client::snapshot().configured().as_deref(),
+        Some("fake-headphones"),
+        "the newer choice of the user wins"
+    );
+    assert!(!path.exists(), "the old file is not needed any more");
+}
