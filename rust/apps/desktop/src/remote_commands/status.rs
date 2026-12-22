@@ -1,7 +1,9 @@
 use super::{
-    AppHandle, Arc, RemoteError, RemoteManager, RemotePairing, RemoteServer, RemoteStatus,
-    RemoteSurveyStatus,
+    AppHandle, Arc, RemoteDeviceEntry, RemoteDevices, RemoteError, RemoteManager, RemotePairing,
+    RemoteServer, RemoteStatus, RemoteSurveyStatus, ServerError,
 };
+use nf_remote_server::store::DeviceStore;
+use std::path::Path;
 
 pub(crate) fn status_for(
     server: Option<Arc<RemoteServer>>,
@@ -69,6 +71,47 @@ pub(super) fn survey_status_for(
         pairing,
         remote,
     })
+}
+
+/// The paired phones. While Remote is off they are read from disk.
+pub(super) fn paired_devices(
+    server: Option<&RemoteServer>,
+    data_dir: &Path,
+) -> Result<RemoteDevices, RemoteError> {
+    let (devices, live) = match server {
+        Some(server) => (server.devices()?, server.live_connections()),
+        None => (
+            saved_devices(data_dir)?.list().map_err(ServerError::from)?,
+            Default::default(),
+        ),
+    };
+    let devices = devices
+        .into_iter()
+        .map(|device| {
+            let connected = live.is_connected(&device.id);
+            RemoteDeviceEntry { device, connected }
+        })
+        .collect();
+    Ok(RemoteDevices { devices })
+}
+
+/// Forget a phone, also while Remote is off.
+pub(super) fn forget_device(
+    server: Option<&RemoteServer>,
+    data_dir: &Path,
+    id: &str,
+) -> Result<(), RemoteError> {
+    match server {
+        Some(server) => server.revoke_device(id)?,
+        None => saved_devices(data_dir)?
+            .revoke(id)
+            .map_err(ServerError::from)?,
+    };
+    Ok(())
+}
+
+fn saved_devices(data_dir: &Path) -> Result<DeviceStore, RemoteError> {
+    Ok(DeviceStore::open(data_dir).map_err(ServerError::from)?)
 }
 
 pub(super) fn pairing_view(

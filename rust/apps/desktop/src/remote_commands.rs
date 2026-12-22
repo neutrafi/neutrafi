@@ -449,26 +449,13 @@ pub fn remote_view_clear(app: AppHandle) -> Result<(), RemoteError> {
 #[tauri::command]
 pub fn remote_devices_list(app: AppHandle) -> Result<RemoteDevices, RemoteError> {
     let manager = manager(&app)?;
-    let (devices, live) = match manager.current() {
-        Some(server) => (server.devices()?, server.live_connections()),
-        None => (Vec::new(), Default::default()),
-    };
-    let devices = devices
-        .into_iter()
-        .map(|device| {
-            let connected = live.is_connected(&device.id);
-            RemoteDeviceEntry { device, connected }
-        })
-        .collect();
-    Ok(RemoteDevices { devices })
+    paired_devices(manager.current().as_deref(), &manager.data_dir)
 }
 
 #[tauri::command]
 pub fn remote_devices_revoke(app: AppHandle, id: String) -> Result<RemoteDevices, RemoteError> {
     let manager = manager(&app)?;
-    if let Some(server) = manager.current() {
-        server.revoke_device(&id)?;
-    }
+    forget_device(manager.current().as_deref(), &manager.data_dir, &id)?;
     remote_devices_list(app)
 }
 

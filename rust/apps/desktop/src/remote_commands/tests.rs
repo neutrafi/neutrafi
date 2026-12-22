@@ -1,5 +1,6 @@
 use super::*;
 
+mod devices;
 mod errors;
 mod network;
 mod state;
