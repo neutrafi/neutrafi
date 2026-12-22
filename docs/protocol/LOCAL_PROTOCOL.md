@@ -1114,13 +1114,12 @@ exceed 256 KiB) gets `invalid_argument` and the point is rejected.
 | Operation | Limit |
 |---|---|
 | Control commands | 20/s, burst 40 |
-| `state` events emitted | 10/s (coalesced to ≤ 2/s for volume drags) |
+| `state` events emitted | one for each accepted command that changes something; changes on the desktop together, at most 10/s |
 | `hello` | 3/min per source address, counted since its last successful `auth` |
 | `auth` attempts | 5/min per source address, counted since its last successful `auth`; 5 per pairing session |
 | New pairing sessions | 10/hour per desktop |
 | `capture_upload` | 32 chunks/s; chunks ≤ 128 KiB decoded |
 | `survey_join` | 3/min |
-| WebSocket reconnect | 10/min per source address |
 | `remote_view` events | 4/s (coalesced) |
 | `position_update` events | 10/s |
 | `motion_state` events | 10/s |
@@ -1128,6 +1127,10 @@ exceed 256 KiB) gets `invalid_argument` and the point is rejected.
 
 Exceeding a limit yields `rate_limited` with `details.retryAfterMs`; repeated
 abuse MAY close with WebSocket code `1013` (Try Again Later).
+
+A phone paces a volume drag below the command limit and always sends its last
+value. Reconnecting has no limit of its own, so a phone on weak Wi-Fi can always
+come back; `hello`, `auth` and the open connections (§11.1) are limited.
 
 ### 11.3 Timeouts
 

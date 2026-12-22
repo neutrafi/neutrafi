@@ -350,28 +350,22 @@ pub(crate) fn survey_active() -> bool {
         .is_some_and(|manager| manager.surveys.is_active())
 }
 
-/// Send connected phones a fresh `state` after a change made on the Mac. A
-/// no-op while Remote is off.
+/// Send connected phones a fresh `state` after a change made on the desktop. A
+/// no-op while Remote is off. It goes out shortly and from a worker: a caller
+/// may hold the correction or the live lock, and one slider drag calls this
+/// many times.
 pub(crate) fn publish_state() {
-    if let Some(server) = MANAGER.get().and_then(|manager| manager.current()) {
-        server.publish_state();
-    }
-}
-
-/// Like [`publish_state`], shortly and from a worker: a caller may hold the
-/// correction or the live lock, and one slider drag calls this many times.
-pub(super) fn publish_state_soon() {
     static PENDING: AtomicBool = AtomicBool::new(false);
-    let on = MANAGER
-        .get()
-        .is_some_and(|manager| manager.current().is_some());
-    if !on || PENDING.swap(true, SeqCst) {
+    let server = || MANAGER.get().and_then(|manager| manager.current());
+    if server().is_none() || PENDING.swap(true, SeqCst) {
         return;
     }
-    tauri::async_runtime::spawn_blocking(|| {
+    tauri::async_runtime::spawn_blocking(move || {
         std::thread::sleep(PUBLISH_PAUSE);
         PENDING.store(false, SeqCst);
-        publish_state();
+        if let Some(server) = server() {
+            server.publish_state();
+        }
     });
 }
 
@@ -392,7 +386,7 @@ pub(crate) fn manager(app: &AppHandle) -> Result<Arc<RemoteManager>, RemoteError
     // Phones show the same switch, profile and audio state as the desktop,
     // whoever changed it: a window, the tray, a shortcut or the command line.
     for event in DESKTOP_CHANGES {
-        app.listen_any(event, |_| publish_state_soon());
+        app.listen_any(event, |_| publish_state());
     }
     Ok(created)
 }

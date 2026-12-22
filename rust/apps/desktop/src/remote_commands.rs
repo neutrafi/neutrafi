@@ -121,7 +121,7 @@ pub fn remote_survey_start(
     manager
         .surveys
         .start_linked(name, point_count, sweep, draft_id, Some(server.pin()))?;
-    publish_state_soon();
+    publish_state();
     survey_status_for(&manager, &app)
 }
 
@@ -169,7 +169,7 @@ pub fn remote_survey_resume(
         neutrafi_desktop::survey_session::restore_linked_captures(&state.captures, &link)
             .map_err(|error| RemoteError::new(error.code(), error.to_string()))?;
     manager.surveys.resume(link, &restored.restored, &pin)?;
-    publish_state_soon();
+    publish_state();
     let status = survey_status_for(&manager, &app)?;
     let restored_positions = status.survey.as_ref().map_or(0, |survey| {
         survey.points.iter().filter(|point| point.captured).count()
@@ -191,7 +191,7 @@ pub fn remote_survey_stop(app: AppHandle) -> Result<RemoteSurveyStatus, RemoteEr
         server.end_survey(survey_id, SurveyEndReason::DesktopEnded);
     }
     manager.surveys.stop(SurveyEndReason::DesktopEnded)?;
-    publish_state_soon();
+    publish_state();
     survey_status_for(&manager, &app)
 }
 
