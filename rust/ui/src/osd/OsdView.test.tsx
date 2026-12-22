@@ -84,13 +84,13 @@ describe('OsdView', () => {
     expect(fill()).toBe('25%')
   })
 
-  it('keeps the full device name in the title when the row truncates it', () => {
+  // The window ignores the pointer, so text that is cut off cannot be read.
+  it('wraps a long device name instead of cutting it off', () => {
     const name = 'MacBook Air Speakers, Built-in Output Device Extended Name'
     render(<OsdView initial={change({ deviceName: name })} />)
     const device = screen.getByTestId('osd-device')
-    expect(device).toHaveAttribute('title', name)
     expect(device).toHaveTextContent(name)
-    expect(device).toHaveClass('truncate')
+    expect(device).not.toHaveClass('truncate')
   })
 
   it('follows volume://changed, including mute and the software path', async () => {
@@ -114,7 +114,9 @@ describe('OsdView', () => {
     render(<OsdView initial={change()} />)
     await waitFor(() => expect(subscribeOsdNotice).toHaveBeenCalled())
     act(() => notify('No output device is available.'))
-    expect(screen.getByTestId('osd-notice')).toHaveTextContent('No output device is available.')
+    const text = screen.getByText('No output device is available.')
+    expect(screen.getByTestId('osd-notice')).toContainElement(text)
+    expect(text).not.toHaveClass('truncate')
     expect(screen.queryByTestId('osd-percent')).toBeNull()
 
     act(() => emit(change({ level: 0.4 })))

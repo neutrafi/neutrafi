@@ -119,9 +119,7 @@ export function OsdView({ initial = null }: { initial?: VolumeChange | null }) {
         data-testid="osd-notice"
         className={`${pill} items-center px-[17px]`}
       >
-        <span className="truncate text-[12px] font-semibold leading-[15px]" title={notice}>
-          {notice}
-        </span>
+        <span className="line-clamp-4 text-[11px] font-semibold leading-[13px]">{notice}</span>
       </div>
     )
   }
@@ -131,10 +129,11 @@ export function OsdView({ initial = null }: { initial?: VolumeChange | null }) {
 
   // Layout in the 240×64 capsule (the native material has the same 32 px
   // radius): a lit 40 px speaker well on the left, then two rows that take the
-  // rest of the width. The top row is the device name alone, truncated with
-  // the full name in `title`. The bottom row is the level bar, the path tag and
-  // the percent on one baseline. The two rows are centred vertically. Offsets
-  // allow for the 1 px glass rim.
+  // rest of the width. The top row is the device name alone, on two lines when
+  // it is long: the window ignores the pointer, so a tooltip cannot show the
+  // rest. The bottom row is the level bar, the path tag and the percent on one
+  // baseline. The two rows are centred vertically. Offsets allow for the 1 px
+  // glass rim.
   const name = volume.deviceName ?? 'Output'
   return (
     <div
@@ -154,9 +153,8 @@ export function OsdView({ initial = null }: { initial?: VolumeChange | null }) {
       </span>
       <div className="flex min-w-0 flex-1 flex-col justify-center self-stretch">
         <span
-          className="truncate text-[12px] font-semibold leading-[15px]"
+          className="line-clamp-2 text-[12px] font-semibold leading-[15px]"
           data-testid="osd-device"
-          title={name}
         >
           {name}
         </span>
