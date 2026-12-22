@@ -50,6 +50,7 @@ export async function roomAnalyzeCaptures(input: RoomAnalyzeInput): Promise<Room
   return call<RoomAnalysis>('room_analyze_captures', {
     surveyId: input.surveyId,
     handles: input.handles,
+    micText: input.micText,
     purpose: input.purpose,
   })
 }

@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { MeasureDone, MeasureStartRequest } from './measureApi'
 import { measurementClient } from './measureApi'
 import { adaptDesign } from './roomApiAdapt'
 import { roomRedesign, verifyPosition } from './roomApi'
 import { createDraft } from '@/lib/survey'
+import { doneFor } from '@/test/measureDone'
 
 const target = {
   preset: 'livingRoomWarm',
@@ -12,42 +12,6 @@ const target = {
   nightAmount: 0,
   dialogue: false,
 } as const
-
-function doneFor(request: MeasureStartRequest, clipped: boolean): MeasureDone {
-  const target = request.capture!
-  const handle = `${target.surveyId}/${target.pointId}/${target.channel}`
-  return {
-    jobId: 'verify',
-    sampleRate: 48_000,
-    takes: [],
-    capture: {
-      handle,
-      surveyId: target.surveyId,
-      pointId: target.pointId,
-      channel: target.channel,
-      label: target.label ?? 'Seat',
-      sampleRate: 48_000,
-      samples: 48_000,
-      peakDb: -3,
-      levelDb: -18,
-      snrDb: 40,
-      rt60S: 0.3,
-      directDelayMs: 3,
-      clipped,
-      driftPpm: null,
-      driftWarning: null,
-      preview: [],
-    },
-    driftPpm: null,
-    driftSamples: null,
-    driftSpanSeconds: null,
-    noiseFloorDbfs: -60,
-    peakDbfs: -3,
-    clipped: false,
-    tooQuiet: false,
-    warnings: [],
-  }
-}
 
 async function verificationWithClipped(clipped: ReadonlyArray<string>) {
   const draft = createDraft()

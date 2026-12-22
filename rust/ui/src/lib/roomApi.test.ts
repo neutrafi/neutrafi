@@ -81,22 +81,38 @@ describe('room target browser mocks', () => {
 
 describe('mock analysis convergence', () => {
   it('tracks the capture count and settles once the change is below 0.3 dB', async () => {
-    const five = await roomAnalyzeCaptures({ surveyId: 'survey-a', handles: handles(5) })
+    const five = await roomAnalyzeCaptures({
+      surveyId: 'survey-a',
+      handles: handles(5),
+      micText: null,
+    })
     expect(five.convergence?.spots).toBe(5)
     // 1.5 / 5 = 0.3 exactly, so the first settled capture count is 6.
     expect(five.convergence?.changeDb).toBeCloseTo(0.3, 12)
 
-    const six = await roomAnalyzeCaptures({ surveyId: 'survey-a', handles: handles(6) })
+    const six = await roomAnalyzeCaptures({
+      surveyId: 'survey-a',
+      handles: handles(6),
+      micText: null,
+    })
     expect(six.convergence?.settled).toBe(true)
     expect(six.convergence?.changeDb).toBeLessThan(0.3)
   })
 
   it('reports no change below two captures and hits the cap at fifteen', async () => {
-    const one = await roomAnalyzeCaptures({ surveyId: 'survey-a', handles: handles(1) })
+    const one = await roomAnalyzeCaptures({
+      surveyId: 'survey-a',
+      handles: handles(1),
+      micText: null,
+    })
     expect(one.convergence?.changeDb).toBeNull()
     expect(one.convergence?.settled).toBe(false)
 
-    const fifteen = await roomAnalyzeCaptures({ surveyId: 'survey-a', handles: handles(15) })
+    const fifteen = await roomAnalyzeCaptures({
+      surveyId: 'survey-a',
+      handles: handles(15),
+      micText: null,
+    })
     expect(fifteen.convergence?.atCap).toBe(true)
   })
 })
@@ -164,6 +180,7 @@ describe('spatial average', () => {
     const room = await roomAnalyzeCaptures({
       surveyId: 'survey-r1',
       handles: ['a', 'b', 'c', 'd', 'e'],
+      micText: null,
     })
     const draft = createDraft()
     const moved = {

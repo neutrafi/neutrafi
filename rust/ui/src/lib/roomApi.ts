@@ -12,6 +12,7 @@ import {
   savedFromResult,
 } from './roomApiAdapt'
 import {
+  calibrationTextFor,
   cancelSurveyCapture,
   capturePosition,
   importedMicFrom,
@@ -30,7 +31,6 @@ import { roomAnalyzeCaptures, roomMicImport, roomSaveProfile, roomSimulate } fro
 export function createSurveyEngine(options: SurveyEngineOptions = {}): SurveyEngine {
   // The room functions below choose Tauri commands or browser mocks at call
   // time, so the same survey adapter works on both sides of the bridge.
-  let importedMicText: string | null = null
   const providers: SurveyProviders = {
     listInputs: () => measurementClient.listInputs(),
     permission: () => measurementClient.permission(),
@@ -77,9 +77,7 @@ export function createSurveyEngine(options: SurveyEngineOptions = {}): SurveyEng
       return verifyPosition(draft, design)
     },
     async importMic(text, fileName) {
-      importedMicText = text
-      const summary = await roomMicImport(text)
-      return importedMicFrom(summary, fileName)
+      return importedMicFrom(await roomMicImport(text), fileName, text)
     },
     async analyze(draft, captures) {
       if (captures.length === 0) {
@@ -91,6 +89,7 @@ export function createSurveyEngine(options: SurveyEngineOptions = {}): SurveyEng
       const analysis = await roomAnalyzeCaptures({
         surveyId: draft.id,
         handles: captures.map((capture) => capture.handle),
+        micText: calibrationTextFor(draft),
       })
       return { analysis: adaptAnalysis(analysis, draft) }
     },
@@ -123,7 +122,7 @@ export function createSurveyEngine(options: SurveyEngineOptions = {}): SurveyEng
         profileId,
         analysis: analysis.room,
         design: design.room,
-        mic: micFor(draft, importedMicText),
+        mic: micFor(draft),
       })
       const profile = await keepSurveyCustomTarget(result.profile, draft)
       return savedFromResult({ ...result, profile }, draft, analysis, design)

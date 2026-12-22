@@ -115,10 +115,14 @@ fn capture_ref(capture: &ResolvedCapture) -> RoomCaptureRef {
 /// IPC. The reported magnitude averages every position; per-channel curves are
 /// reported separately so design and verify can show L and R. The first
 /// capture is the timing reference for direct delay, RT60 and SNR.
+///
+/// `mic_text` is the calibration file of the mic that recorded the captures;
+/// its response is taken out of every curve.
 pub(super) fn analyze_captures_blocking(
     store: &CaptureStore,
     survey_id: &str,
     handles: &[String],
+    mic_text: Option<&str>,
 ) -> Result<RoomAnalysis, RoomCommandError> {
     if handles.is_empty() {
         return Err(RoomCommandError::new(
@@ -126,6 +130,10 @@ pub(super) fn analyze_captures_blocking(
             "no measurement captures were provided",
         ));
     }
+    let mic = mic_text
+        .map(MicCalibration::parse)
+        .transpose()
+        .map_err(mic_error)?;
     let resolved = store.resolve(survey_id, handles).map_err(capture_error)?;
     let sample_rate = resolved[0].summary.sample_rate;
     let mut analyses = Vec::with_capacity(resolved.len());
@@ -152,7 +160,14 @@ pub(super) fn analyze_captures_blocking(
         }
         let analysis = analyze(&capture.samples, sample_rate)
             .map_err(|error| RoomCommandError::new("room.analyze.capture", error.to_string()))?;
-        curves.push(smoothed_spectrum(&analysis.magnitude)?);
+        let mut curve = smoothed_spectrum(&analysis.magnitude)?;
+        if let Some(mic) = &mic {
+            for point in &mut curve {
+                // Outside the file's range the mic counts as flat.
+                point.db += mic.correction_db(point.hz).unwrap_or(0.0);
+            }
+        }
+        curves.push(curve);
         analyses.push(analysis);
     }
     let left_indices: Vec<usize> = resolved
@@ -378,10 +393,11 @@ pub async fn room_analyze_captures(
     app: AppHandle,
     survey_id: String,
     handles: Vec<String>,
+    mic_text: Option<String>,
 ) -> Result<RoomAnalysis, RoomCommandError> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        analyze_captures_blocking(&state.captures, &survey_id, &handles)
+        analyze_captures_blocking(&state.captures, &survey_id, &handles, mic_text.as_deref())
     })
     .await
     .map_err(|error| RoomCommandError::internal(format!("worker failed: {error}")))?

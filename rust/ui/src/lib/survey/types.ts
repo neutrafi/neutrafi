@@ -108,6 +108,11 @@ export interface ImportedMicInfo {
   pointCount: number
   minHz: number
   maxHz: number
+  /**
+   * The whole file, so a resumed survey never depends on the microphone library.
+   * Drafts saved before it was kept have none.
+   */
+  calibrationText?: string
 }
 
 interface SurveyWarning {

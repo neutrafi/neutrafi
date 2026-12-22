@@ -84,7 +84,10 @@ impl MagnitudeSpectrum {
         (0..points)
             .filter_map(|index| {
                 let t = index as f64 / (points - 1) as f64;
-                let hz = (log_low + (log_high - log_low) * t).exp();
+                // `exp(ln(20))` is just below 20; a calibration file starts at 20.
+                let hz = (log_low + (log_high - log_low) * t)
+                    .exp()
+                    .clamp(min_hz, high);
                 self.at(hz).map(|db| (hz, db))
             })
             .collect()

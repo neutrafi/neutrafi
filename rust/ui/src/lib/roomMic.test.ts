@@ -17,7 +17,7 @@ describe('micFor', () => {
   beforeEach(() => localStorage.clear())
 
   it('sends no model or serial for a draft without a calibration file', () => {
-    const mic = micFor(createDraft({ micId: 'native' }), null)
+    const mic = micFor(createDraft({ micId: 'native' }))
     expect(mic).not.toHaveProperty('model')
     expect(mic).not.toHaveProperty('serial')
     expect(mic).toEqual({ orientation: '0' })
@@ -34,13 +34,14 @@ describe('micFor', () => {
       fileName: 'umik-1_90deg.txt',
       calibrationText: '20 1.0\n1000 0.0\n20000 -2.0\n',
     })
-    const mic = micFor(createDraft({ micId: 'imported', importedMic: IMPORTED }), null)
+    const mic = micFor(createDraft({ micId: 'imported', importedMic: IMPORTED }))
     expect(mic?.calibrationText).toBe('20 1.0\n1000 0.0\n20000 -2.0\n')
     expect(mic?.model).toBe('UMIK-1')
   })
 
-  it('records no calibration when the imported file is not in the library', () => {
-    const mic = micFor(createDraft({ micId: 'imported', importedMic: IMPORTED }), null)
-    expect(mic).toEqual({ orientation: '0' })
+  it('names the file when neither the draft nor the library holds it', () => {
+    expect(() => micFor(createDraft({ micId: 'imported', importedMic: IMPORTED }))).toThrow(
+      'umik-1_90deg.txt',
+    )
   })
 })

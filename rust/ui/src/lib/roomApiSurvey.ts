@@ -287,6 +287,7 @@ export async function verifyPosition(
       message: 'Design and save the correction before verifying it.',
     })
   }
+  const micText = calibrationTextFor(draft)
   const seat = draft.points[0]
   // A separate position id keeps the verification sweep from overwriting the
   // seat IRs the saved profile and its design were built from.
@@ -318,6 +319,7 @@ export async function verifyPosition(
     const analysis = await roomAnalyzeCaptures({
       surveyId: draft.id,
       handles,
+      micText,
       purpose: 'verify',
     })
     const target =
@@ -432,7 +434,11 @@ export async function verifyPosition(
   }
 }
 
-export function importedMicFrom(summary: RoomMicSummary, fileName: string): ImportedMicInfo {
+export function importedMicFrom(
+  summary: RoomMicSummary,
+  fileName: string,
+  calibrationText: string,
+): ImportedMicInfo {
   const value = summary.orientation
   const orientation =
     value === '0' || value === '30' || value === '90' ? (Number(value) as 0 | 30 | 90) : null
@@ -444,25 +450,38 @@ export function importedMicFrom(summary: RoomMicSummary, fileName: string): Impo
     pointCount: summary.pointCount,
     minHz: summary.minHz,
     maxHz: summary.maxHz,
+    calibrationText,
   }
 }
 
-/** The mic metadata attached to a saved room profile. */
-export function micFor(draft: SurveyDraft, calibrationText: string | null): RoomSaveInput['mic'] {
-  const imported = draft.importedMic
-  // A resumed survey has no in-memory file text; the library keeps every imported file.
+/** The calibration file of the mic that measures `draft`; null for an uncalibrated mic. */
+export function calibrationTextFor(draft: SurveyDraft): string | null {
+  const imported = draft.micId === 'imported' ? draft.importedMic : null
+  if (!imported) return null
   const text =
-    calibrationText ??
-    (imported
-      ? loadMicLibrary().mics.find((mic) => mic.fileName === imported.fileName)?.calibrationText
-      : undefined)
-  if (draft.micId === 'imported' && draft.importedMic && text) {
-    return {
-      model: draft.importedMic.model,
-      serial: draft.importedMic.serial ?? undefined,
-      orientation: String(draft.orientation),
-      calibrationText: text,
-    }
+    imported.calibrationText ??
+    loadMicLibrary()
+      .mics.reverse()
+      .find((mic) => mic.fileName === imported.fileName)?.calibrationText
+  if (!text) {
+    // Going on would treat a calibrated microphone as flat without saying so.
+    throw new ApiError({
+      code: 'room.mic.missing',
+      message: `The calibration file “${imported.fileName}” is missing. Add it again on the Microphones page, then try again.`,
+    })
   }
-  return { orientation: String(draft.orientation) }
+  return text
+}
+
+/** The mic metadata attached to a saved room profile. */
+export function micFor(draft: SurveyDraft): RoomSaveInput['mic'] {
+  const orientation = String(draft.orientation)
+  const calibrationText = calibrationTextFor(draft)
+  if (calibrationText === null || !draft.importedMic) return { orientation }
+  return {
+    model: draft.importedMic.model,
+    serial: draft.importedMic.serial ?? undefined,
+    orientation,
+    calibrationText,
+  }
 }

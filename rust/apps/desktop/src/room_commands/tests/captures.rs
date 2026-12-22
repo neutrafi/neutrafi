@@ -67,7 +67,7 @@ fn phone_transfer_refuses_a_name_that_breaks_the_file() {
 #[test]
 fn analyses_live_captures_per_channel_and_caches_the_average() {
     let (store, handles) = survey_store();
-    let analysis = analyze_captures_blocking(&store, "survey-a", &handles).expect("analysis");
+    let analysis = analyze_captures_blocking(&store, "survey-a", &handles, None).expect("analysis");
     assert_eq!(analysis.kind, "measured");
     assert_eq!(analysis.survey_id, "survey-a");
     assert_eq!(analysis.captures.len(), 6);
@@ -297,7 +297,7 @@ fn analyses_live_captures_per_channel_and_caches_the_average() {
 #[test]
 fn rejects_empty_or_mixed_rate_capture_handles() {
     let (store, handles) = survey_store();
-    let error = analyze_captures_blocking(&store, "survey-a", &[]).unwrap_err();
+    let error = analyze_captures_blocking(&store, "survey-a", &[], None).unwrap_err();
     assert_eq!(error.code, "room.analyze.empty");
 
     let mut mixed = crate::capture_store::NewCapture {
@@ -315,24 +315,26 @@ fn rejects_empty_or_mixed_rate_capture_handles() {
     let mixed_handle = store.insert(mixed).expect("mixed-rate capture").handle;
     let mut mixed_handles = handles;
     mixed_handles.push(mixed_handle);
-    let error = analyze_captures_blocking(&store, "survey-a", &mixed_handles).unwrap_err();
+    let error = analyze_captures_blocking(&store, "survey-a", &mixed_handles, None).unwrap_err();
     assert_eq!(error.code, "room.analyze.sample_rate");
 }
 
 #[test]
 fn analysis_rejects_unknown_foreign_and_duplicate_handles() {
     let (store, handles) = survey_store();
-    let foreign = analyze_captures_blocking(&store, "survey-b", &handles).unwrap_err();
+    let foreign = analyze_captures_blocking(&store, "survey-b", &handles, None).unwrap_err();
     assert_eq!(foreign.code, "capture.foreign");
 
-    let unknown = analyze_captures_blocking(&store, "survey-a", &["survey-a/p9/left".to_string()])
-        .unwrap_err();
+    let unknown =
+        analyze_captures_blocking(&store, "survey-a", &["survey-a/p9/left".to_string()], None)
+            .unwrap_err();
     assert_eq!(unknown.code, "capture.unknown");
 
     let duplicate = analyze_captures_blocking(
         &store,
         "survey-a",
         &[handles[0].clone(), handles[0].clone()],
+        None,
     )
     .unwrap_err();
     assert_eq!(duplicate.code, "capture.duplicate");
@@ -357,7 +359,7 @@ fn both_channel_captures_apply_to_both_sides() {
         })
         .collect();
     let analysis =
-        analyze_captures_blocking(&store, "survey-mono", &handles).expect("mono analysis");
+        analyze_captures_blocking(&store, "survey-mono", &handles, None).expect("mono analysis");
     let channels = analysis.channels.expect("channels");
     let left = channels.left.expect("left");
     assert_eq!(left.points, 3);

@@ -3,6 +3,7 @@ use super::*;
 mod cache_eviction;
 mod captures;
 mod captures_edges;
+mod captures_mic;
 mod catalog_import;
 mod channel_design;
 mod design;

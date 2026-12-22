@@ -204,7 +204,9 @@ function mockChannelSummary(
   }
 }
 
-export async function mockAnalyzeCaptures(input: RoomAnalyzeInput): Promise<RoomAnalysis> {
+export async function mockAnalyzeCaptures(
+  input: Omit<RoomAnalyzeInput, 'micText'>,
+): Promise<RoomAnalysis> {
   const parsed = input.handles.map(mockHandleParts)
   const verifying = input.purpose === 'verify'
   const leftHandles = input.handles.filter((handle) => {

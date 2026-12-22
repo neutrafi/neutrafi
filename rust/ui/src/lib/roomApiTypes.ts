@@ -102,6 +102,8 @@ export interface RoomAnalyzeInput {
   surveyId: string
   /** Opaque handles from the desktop capture store. */
   handles: string[]
+  /** Calibration file of the mic that recorded them; null for an uncalibrated mic. */
+  micText: string | null
   /** Browser mock only: draw the corrected-path curve for verification. */
   purpose?: 'verify'
 }
