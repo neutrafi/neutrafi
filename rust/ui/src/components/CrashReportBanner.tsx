@@ -64,8 +64,7 @@ export function CrashReportBanner() {
 
   const reportOnGitHub = () =>
     run(async () => {
-      const saved = await saveReportBundle([], '')
-      if (saved === null) return
+      if (savedTo === null && (await saveReportBundle([], '')) === null) return
       await diag.diagnosticsOpenBugReport([])
       dealtWith()
     })

@@ -63,6 +63,9 @@ describe('CrashReportBanner', () => {
       ),
     ).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Save report' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Report on GitHub' })).toBeInTheDocument()
+    // The saved zip is the one to attach: no second one is asked for.
+    await user.click(screen.getByRole('button', { name: 'Report on GitHub' }))
+    await waitFor(() => expect(diag.diagnosticsOpenBugReport).toHaveBeenCalledOnce())
+    expect(saveReportBundle).toHaveBeenCalledOnce()
   })
 })
