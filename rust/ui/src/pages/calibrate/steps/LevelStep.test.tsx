@@ -357,6 +357,17 @@ describe('LevelStep result cards', () => {
     expect(screen.getByText('The room is noisy')).toBeInTheDocument()
   })
 
+  it('offers no way past a microphone that changes the sound', async () => {
+    const user = userEvent.setup()
+    const { finishCheck } = harness({ result: LEVEL_READINGS.processed })
+    await walkToResult(user, finishCheck)
+    expect(screen.getByTestId('level-result')).toHaveAttribute('data-case', 'processed')
+    expect(screen.getByText('The microphone changes the sound')).toBeInTheDocument()
+    expect(screen.getByText(/Turn off noise suppression/)).toBeInTheDocument()
+    expect(screen.getByTestId('level-test-again')).toBeEnabled()
+    expect(screen.queryByTestId('level-keep-going')).toBeNull()
+  })
+
   it('shows every measured raw meter value', async () => {
     const user = userEvent.setup()
     const bands = {

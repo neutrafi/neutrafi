@@ -1,3 +1,4 @@
+mod processed_mic;
 mod status;
 use super::fake::{FakeBackend, FakeBehavior, FakeHook};
 use super::*;

@@ -19,6 +19,11 @@ const TONE = {
     color: 'var(--nf-color-feedback-warning)',
     label: 'Too noisy',
   },
+  processed: {
+    icon: AlertTriangle,
+    color: 'var(--nf-color-feedback-warning)',
+    label: 'Changes the sound',
+  },
 } as const
 
 function levelPercent(db: number): number {

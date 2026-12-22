@@ -144,6 +144,8 @@ pub struct LevelCheckDto {
     pub noise_floor_dbfs: Option<f32>,
     pub snr_db: Option<f32>,
     pub clipped: bool,
+    /// The microphone suppresses or levels the sound itself.
+    pub processed: bool,
     pub bands: nf_room::BandLevels,
 }
 
@@ -331,6 +333,7 @@ impl From<LevelCheckResult> for LevelCheckDto {
             noise_floor_dbfs: result.noise_floor_dbfs,
             snr_db: result.snr_db,
             clipped: result.clipped,
+            processed: result.processed,
             bands: result.bands,
         }
     }

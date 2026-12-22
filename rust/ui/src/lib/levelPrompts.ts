@@ -31,6 +31,7 @@ export type AfterTestCase =
   | 'quietInterface'
   | 'quietFixed'
   | 'noisy'
+  | 'processed'
   | 'loud'
   | 'good'
 
@@ -67,7 +68,7 @@ export function levelPrompts(kind: MicGainKind): ReadonlyArray<LevelPromptId> {
 
 /**
  * The after-test card for a reading. Clipping wins over everything (the mic
- * itself is overloaded), then a level too quiet to measure, then a noisy room,
+ * itself is overloaded), then a mic that changes the sound, then a level too quiet to measure, then a noisy room,
  * then a comfortable-but-loud seat. Only a plain good result counts as
  * accepted; the noisy card is accepted when the user keeps going.
  */
@@ -81,6 +82,7 @@ export function afterTest(
     if (kind === 'interface') return 'clipInterface'
     return lowered ? 'clipLowered' : 'clipFixed'
   }
+  if (reading.state === 'processed') return 'processed'
   if (reading.state === 'too-quiet') {
     return kind === 'interface' ? 'quietInterface' : 'quietFixed'
   }

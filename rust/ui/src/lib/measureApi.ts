@@ -46,6 +46,8 @@ export interface MeasureLevelCheck {
   noiseFloorDbfs: number | null
   snrDb: number | null
   clipped: boolean
+  /** The microphone suppresses or levels the sound itself; absent for a phone. */
+  processed?: boolean
   /** Raw meter levels; absent only from older payloads. */
   bands?: LevelBands
 }

@@ -193,6 +193,36 @@ fn a_valid_capture_with_no_store_attached_is_an_internal_error() {
 }
 
 #[test]
+fn a_phone_that_removes_the_room_noise_is_refused_and_nothing_is_stored() {
+    let (mut survey, root, settings) = quick_survey("suppressed");
+    storing(&mut survey, &root);
+    let (request, _reply) = survey.request(ask("p0", CaptureChannel::Left)).unwrap();
+    let sweep = Sweep::new(settings.spec()).unwrap();
+    let marked = nf_room::timing::marked_sweep(&sweep);
+    let mut recording = simulate_phone_capture(&marked.samples, request.duration_ms, 400.0, 0.0, 7);
+    // The suppressor closes completely until the first timing mark arrives.
+    recording[..400 * 48].fill(0.0);
+
+    let error = survey
+        .capture_complete(captured(
+            &request.survey_id,
+            &request.point_id,
+            CAPTURE_SAMPLE_RATE_HZ,
+            recording,
+        ))
+        .expect_err("a processed recording must not pass");
+    assert!(matches!(error.code, ErrorCode::CaptureRejected));
+    assert!(
+        error.message.contains("noise suppression"),
+        "{}",
+        error.message
+    );
+    let store = crate::capture_store::CaptureStore::with_root(&root);
+    assert!(store.load_survey("draft-test").unwrap().restored.is_empty());
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
 fn a_recording_too_short_to_locate_a_response_is_refused_with_the_reason() {
     let (mut survey, root, _) = quick_survey("short");
     storing(&mut survey, &root);

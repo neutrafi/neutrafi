@@ -50,7 +50,7 @@ export const MOCK_INPUT_DEVICES: ReadonlyArray<MeasureInputDevice> = [
 
 const MOCK_OUTPUT: MeasureOutput = { uid: 'mock-system-output', outputChannels: 2 }
 
-export type MockLevelScenario = 'too-quiet' | 'good' | 'clipping' | 'noisy'
+export type MockLevelScenario = 'too-quiet' | 'good' | 'clipping' | 'noisy' | 'processed'
 
 let mockLevelScenario: MockLevelScenario = 'good'
 
@@ -76,7 +76,16 @@ function mockLevelResult(): MeasureLevelCheck {
         ? { rmsDbfs: -0.4, peakDbfs: 0.4, noiseFloorDbfs: -62, snrDb: 61.6, clipped: true }
         : mockLevelScenario === 'noisy'
           ? { rmsDbfs: -21.4, peakDbfs: -11.0, noiseFloorDbfs: -38, snrDb: 16.6, clipped: false }
-          : { rmsDbfs: -18.2, peakDbfs: -8.4, noiseFloorDbfs: -64, snrDb: 45.8, clipped: false }
+          : mockLevelScenario === 'processed'
+            ? {
+                rmsDbfs: -24.6,
+                peakDbfs: -14.2,
+                noiseFloorDbfs: -120,
+                snrDb: 95.4,
+                clipped: false,
+                processed: true,
+              }
+            : { rmsDbfs: -18.2, peakDbfs: -8.4, noiseFloorDbfs: -64, snrDb: 45.8, clipped: false }
   return { ...base, bands: mockBands(base.rmsDbfs, base.peakDbfs, base.noiseFloorDbfs) }
 }
 

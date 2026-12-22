@@ -21,7 +21,7 @@ use super::DRIFT_WARN_PPM;
 use super::IR_PRE_ROLL_S;
 use super::IR_WINDOW_S;
 use super::MIN_DIRECT_DBFS;
-use crate::diagnostics::{assess, MAX_NOISE_FLOOR_DBFS};
+use crate::diagnostics::{assess, digital_silence, takes_disagree, MAX_NOISE_FLOOR_DBFS};
 use crate::drift::{estimate_drift, find_peak};
 use crate::ring::RingConsumer;
 use nf_room::sweep::Sweep;
@@ -246,6 +246,13 @@ pub(super) fn capture_and_analyze(
         .is_some_and(|level| level > MAX_NOISE_FLOOR_DBFS)
     {
         warnings.push(MeasureWarning::NoisyRoom);
+    }
+    if digital_silence(&mic[..plan.pre_roll_frames], plan.sample_rate) {
+        warnings.push(MeasureWarning::ProcessedMic);
+    }
+    let irs: Vec<&[f32]> = takes.iter().map(|take| take.ir.as_slice()).collect();
+    if takes_disagree(&irs, plan.sample_rate) {
+        warnings.push(MeasureWarning::TakesDisagree);
     }
     if plan.loopback_channel.is_some() && reference_peaks.iter().all(Option::is_none) {
         warnings.push(MeasureWarning::ReferenceMissing);

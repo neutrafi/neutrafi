@@ -50,7 +50,7 @@ pub(crate) use capture::frames;
 pub use capture::{CapturePlan, CaptureSink, LevelSnapshot};
 pub use config::MeasureConfig;
 pub use diagnostics::{
-    amplitude_dbfs as dbfs, rms_dbfs, CLIP_LEVEL,
+    amplitude_dbfs as dbfs, digital_silence, rms_dbfs, CLIP_LEVEL,
     MAX_NOISE_FLOOR_DBFS as NOISY_ROOM_THRESHOLD_DBFS, MIN_DIRECT_DBFS,
 };
 pub use drift::DriftEstimate as ClockDrift;

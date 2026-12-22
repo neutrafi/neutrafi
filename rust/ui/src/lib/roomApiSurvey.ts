@@ -3,7 +3,13 @@ import * as api from './api'
 // eslint-disable-next-line no-restricted-imports -- browser preview keeps its recordings in local storage
 import { saveMockCapture } from './mock/capture'
 import { followPhoneSweep } from './phoneSweep'
-import type { MeasureBandSnr, MeasureLevelCheck, MeasureTake } from './measureApi'
+import type {
+  MeasureBandSnr,
+  MeasureDone,
+  MeasureLevelCheck,
+  MeasureTake,
+  MeasureWarning,
+} from './measureApi'
 import { measurementClient } from './measureApi'
 import { loadMicLibrary } from './micLibrary'
 import { testLevelDbfs } from './levelPrompts'
@@ -53,6 +59,15 @@ export function levelReadingFrom(check: MeasureLevelCheck): LevelReading {
       fix: 'Lower the interface gain by 6 dB and check again.',
     }
   }
+  // Suppression also makes the test sound too quiet, so it is named first.
+  if (check.processed) {
+    return {
+      ...base,
+      state: 'processed',
+      title: 'The microphone changes the sound.',
+      fix: 'Turn off noise suppression, echo cancellation and automatic gain for it, or use another microphone.',
+    }
+  }
   if (check.rmsDbfs < -40) {
     return {
       ...base,
@@ -92,12 +107,24 @@ export function weakestBandSnr(takes: MeasureTake[]): MeasureBandSnr | null {
   return weakest
 }
 
-function captureErrorMessage(done: { clipped: boolean; tooQuiet: boolean }): string | null {
+/** Warnings that make a sweep useless: the microphone changed the sound itself. */
+const REFUSED_WARNINGS = ['measure.processed_mic', 'measure.takes_disagree']
+
+function captureFailure(done: MeasureDone): MeasureWarning | null {
   if (done.clipped) {
-    return 'The capture clipped, so the impulse response was discarded. Lower the output level and retry this position.'
+    return {
+      code: 'measure.clipped',
+      message:
+        'The capture clipped, so the impulse response was discarded. Lower the output level and retry this position.',
+    }
   }
+  const refused = done.warnings?.find((warning) => REFUSED_WARNINGS.includes(warning.code))
+  if (refused) return refused
   if (done.tooQuiet) {
-    return 'The captured sweep was too quiet to trust. Raise the gain and retry this position.'
+    return {
+      code: 'measure.too_quiet',
+      message: 'The captured sweep was too quiet to trust. Raise the gain and retry this position.',
+    }
   }
   return null
 }
@@ -187,13 +214,8 @@ export async function capturePosition(
       message: 'The measurement finished without a usable impulse response.',
     })
   }
-  const failure = captureErrorMessage(done)
-  if (failure) {
-    throw new ApiError({
-      code: done.clipped ? 'measure.clipped' : 'measure.too_quiet',
-      message: failure,
-    })
-  }
+  const failure = captureFailure(done)
+  if (failure) throw new ApiError(failure)
   const storedChannel: SurveyChannel =
     stored.channel === 'left' || stored.channel === 'right' || stored.channel === 'both'
       ? stored.channel

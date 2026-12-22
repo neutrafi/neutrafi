@@ -159,6 +159,17 @@ impl ActiveSurvey {
         })?;
         let located = locate_response(deconvolution.aligned(), CAPTURE_SAMPLE_RATE_HZ)
             .map_err(BackendError::capture_rejected)?;
+        let sweep_arrival = located.peak_delay_samples.max(0.0) as usize;
+        let mark_lead = (nf_room::timing::MARK_LEAD_S * f64::from(CAPTURE_SAMPLE_RATE_HZ)) as usize;
+        let before_sound = capture
+            .samples
+            .get(..sweep_arrival.saturating_sub(mark_lead))
+            .unwrap_or_default();
+        if nf_measure::digital_silence(before_sound, CAPTURE_SAMPLE_RATE_HZ) {
+            return Err(BackendError::capture_rejected(
+                nf_measure::MeasureWarning::ProcessedMic.message(),
+            ));
+        }
         // Timing marks around the sweep give the phone's clock drift; undo it
         // and measure again. Without marks, fall back to the sweep estimate.
         let marked = nf_room::timing::marked_sweep(&sweep);

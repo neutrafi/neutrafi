@@ -54,6 +54,10 @@ pub enum MeasureWarning {
     DriftTooHigh,
     UsbMicWithoutReference,
     ReferenceMissing,
+    /// The input delivers digital silence between sounds: a gate or suppressor.
+    ProcessedMic,
+    /// Equal sweeps came back with different levels or shapes.
+    TakesDisagree,
 }
 
 impl MeasureWarning {
@@ -66,6 +70,8 @@ impl MeasureWarning {
             Self::DriftTooHigh => "measure.drift",
             Self::UsbMicWithoutReference => "measure.usb_mic_without_reference",
             Self::ReferenceMissing => "measure.reference_missing",
+            Self::ProcessedMic => "measure.processed_mic",
+            Self::TakesDisagree => "measure.takes_disagree",
         }
     }
 
@@ -87,6 +93,12 @@ impl MeasureWarning {
             }
             Self::ReferenceMissing => {
                 "The loopback reference is silent; timing and drift could not be estimated."
+            }
+            Self::ProcessedMic => {
+                "The microphone removes quiet sounds, so it cannot measure a room. Turn off noise suppression, echo cancellation and automatic gain for it, or use another microphone."
+            }
+            Self::TakesDisagree => {
+                "Two equal sweeps came back different. Turn off noise suppression, echo cancellation and automatic gain for the microphone, leave the volume alone and measure again."
             }
         }
     }

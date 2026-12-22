@@ -55,4 +55,15 @@ export const LEVEL_READINGS: Record<LevelState, LevelReading> = {
     title: 'Noise is too high below 120 Hz.',
     fix: 'Pause HVAC or close the window.',
   },
+  processed: {
+    state: 'processed',
+    levelDb: -24.6,
+    noiseFloorDb: -120,
+    snrDb: 95.4,
+    bands: defaultBands(-24.6, -120),
+    clipping: 'none',
+    driftMs: 0.3,
+    title: 'The microphone changes the sound.',
+    fix: 'Turn off noise suppression, echo cancellation and automatic gain for it, or use another microphone.',
+  },
 }

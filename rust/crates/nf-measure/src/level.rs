@@ -15,7 +15,7 @@ use super::SessionOptions;
 use super::CLIP_LEVEL;
 use super::DEFAULT_LEVEL_DBFS;
 use super::DEFAULT_SAMPLE_RATE;
-use crate::diagnostics::amplitude_dbfs;
+use crate::diagnostics::{amplitude_dbfs, digital_silence, gain_moved};
 use std::sync::Arc;
 
 // ---------------------------------------------------------------------------
@@ -88,6 +88,8 @@ pub struct LevelCheckResult {
     pub noise_floor_dbfs: Option<f32>,
     pub snr_db: Option<f32>,
     pub clipped: bool,
+    /// The microphone gates, suppresses or levels the sound itself.
+    pub processed: bool,
     /// Full band and band levels for the raw meter.
     pub bands: nf_room::BandLevels,
 }
@@ -177,6 +179,14 @@ pub(super) fn run_level_check(
     let burst = &recorded[pre_roll..pre_roll + burst_frames];
     let bands = nf_room::band_levels(&recorded[..pre_roll], burst, config.sample_rate);
     let burst_rms = rms_opt(burst).unwrap_or(-120.0);
+    // An input that stays silent during the burst is muted, not processed.
+    let processed = burst_rms > -120.0
+        && (digital_silence(&recorded[..pre_roll], config.sample_rate)
+            || gain_moved(
+                &plan.playback[pre_roll..pre_roll + burst_frames],
+                burst,
+                config.sample_rate,
+            ));
     let peak = burst
         .iter()
         .fold(0.0_f32, |acc, sample| acc.max(sample.abs()));
@@ -188,6 +198,7 @@ pub(super) fn run_level_check(
         noise_floor_dbfs,
         snr_db,
         clipped: peak >= CLIP_LEVEL,
+        processed,
         bands,
     })
 }

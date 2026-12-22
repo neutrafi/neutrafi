@@ -127,6 +127,12 @@ const AFTER: Record<
     Icon: TriangleAlert,
     tone: 'warning',
   },
+  processed: {
+    title: 'The microphone changes the sound',
+    body: 'Turn off noise suppression, echo cancellation and automatic gain for it, or go back and choose another microphone. Then test again.',
+    Icon: TriangleAlert,
+    tone: 'warning',
+  },
   loud: {
     title: null,
     body: 'That is louder than 85 dB, which is not safe for long. Turn the speakers down.',
@@ -154,6 +160,7 @@ const LEVEL_SCENARIOS: ReadonlyArray<{ value: LevelState; label: string }> = [
   { value: 'good', label: 'Good' },
   { value: 'clipping', label: 'Clipping' },
   { value: 'noisy', label: 'Noisy' },
+  { value: 'processed', label: 'Changes the sound' },
 ]
 
 export function LevelStep({ state, engine }: StepProps) {

@@ -25,7 +25,7 @@ export type SurveyBusy = 'level' | 'capture' | 'analysis' | 'design' | 'save' | 
 export type SurveyArea = 'seat' | 'sofa'
 /** Where the measurement microphone is: an input on this computer or the paired phone. */
 export type MicSource = 'device' | 'phone'
-export type LevelState = 'too-quiet' | 'good' | 'clipping' | 'noisy'
+export type LevelState = 'too-quiet' | 'good' | 'clipping' | 'noisy' | 'processed'
 type PhoneState = 'closed' | 'waiting' | 'paired' | 'failed'
 export type VerificationOutcome = 'pass' | 'marginal' | 'fail'
 export type SurveyChannel = 'left' | 'right' | 'both'

@@ -31,6 +31,86 @@ pub struct CaptureDiagnostics {
     pub too_quiet: bool,
 }
 
+/// How long before the sound an input is checked for signs of life.
+const LIVE_INPUT_S: f64 = 0.25;
+
+/// How far equal sweeps, or steady noise over time, may differ. A fixed chain
+/// repeats within a few tenths of a dB, even with the room noise 12 dB down;
+/// suppression and automatic gain move by 5 dB and more.
+const MAX_CHANGE_DB: f64 = 3.0;
+
+/// Whether an input delivered nothing at all just before the sound. The noise
+/// of a room, a microphone and its converter is always above -120 dBFS, so
+/// digital silence means that a gate or noise suppression removed it.
+///
+/// Only the last quarter second counts: some devices send zeros while they start.
+pub fn digital_silence(before_sound: &[f32], sample_rate: u32) -> bool {
+    let window = (LIVE_INPUT_S * f64::from(sample_rate)) as usize;
+    let Some(start) = before_sound.len().checked_sub(window) else {
+        return false;
+    };
+    rms_dbfs(&before_sound[start..]).is_some_and(|level| level <= -120.0)
+}
+
+/// Whether equal sweeps gave different impulse responses, in level or in the
+/// shape of the third-octave curve from 200 Hz to 10 kHz, where a take has the
+/// most signal over the room noise.
+pub(crate) fn takes_disagree(irs: &[&[f32]], sample_rate: u32) -> bool {
+    if irs.len() < 2 {
+        return false;
+    }
+    let measured: Vec<(f64, Vec<(f64, f64)>)> = irs
+        .iter()
+        .filter_map(|ir| {
+            let ir: Vec<f64> = ir.iter().map(|sample| f64::from(*sample)).collect();
+            let energy: f64 = ir.iter().map(|sample| sample * sample).sum();
+            let curve = nf_room::magnitude_spectrum(&ir, sample_rate)
+                .ok()?
+                .smoothed_log_curve(200.0, 10_000.0, 48, 3.0, 1_000.0)?;
+            Some((10.0 * energy.max(1e-24).log10(), curve))
+        })
+        .collect();
+    let Some(((first_level, first_curve), others)) = measured.split_first() else {
+        return false;
+    };
+    others.iter().any(|(level, curve)| {
+        let differences: Vec<f64> = first_curve
+            .iter()
+            .zip(curve)
+            .map(|(a, b)| a.1 - b.1)
+            .collect();
+        let count = differences.len().max(1) as f64;
+        // The curves meet at 1 kHz; what matters is how they differ around their mean.
+        let mean = differences.iter().sum::<f64>() / count;
+        let spread = differences.iter().map(|d| (d - mean).powi(2)).sum::<f64>() / count;
+        (first_level - level).abs() > MAX_CHANGE_DB || spread.sqrt() > MAX_CHANGE_DB
+    })
+}
+
+/// Whether the gain of the microphone moved while steady noise played.
+///
+/// Compares half-second windows between 2 and 20 kHz, where noise in a room
+/// repeats its level within 0.3 dB; in the bass the room modes let it vary by
+/// 4 dB. The first half second is left out: the room fills with sound and the
+/// output may start late.
+pub(crate) fn gain_moved(played: &[f32], heard: &[f32], sample_rate: u32) -> bool {
+    let window = sample_rate as usize / 2;
+    let level = |samples: &[f32]| {
+        nf_room::band_levels(&[], samples, sample_rate)
+            .high
+            .rms_dbfs
+    };
+    let gains = played
+        .chunks_exact(window)
+        .zip(heard.chunks_exact(window))
+        .skip(1)
+        .map(|(played, heard)| f64::from(level(heard) - level(played)));
+    let (lowest, highest) = gains.fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), gain| {
+        (low.min(gain), high.max(gain))
+    });
+    highest - lowest > MAX_CHANGE_DB
+}
+
 /// Convert a linear amplitude to dBFS, flooring silence at -120 dB.
 pub fn amplitude_dbfs(amplitude: f32) -> f32 {
     if !amplitude.is_finite() || amplitude <= 1.0e-6 {
