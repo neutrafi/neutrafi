@@ -4,6 +4,8 @@ use super::{
     Menu, MenuItem, MessageDialogButtons, MessageDialogKind, Navigate, PredefinedMenuItem,
     ProfileStore, Submenu, Tray, Wry, MAIN_WINDOW, NAVIGATE_EVENT, PROFILE_EVENT,
 };
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use crate::correction_commands::SWITCH_NAME;
 
 pub(super) fn build_menu(app: &AppHandle, entries: &[Entry]) -> tauri::Result<Menu<Wry>> {
@@ -393,21 +395,29 @@ pub(crate) fn request_quit(app: &AppHandle) {
 }
 
 /// Ask before quitting during a survey, then call `decided` with the answer.
-/// Without a survey the answer is yes at once.
+/// Without a survey the answer is yes at once. While the question is open, a
+/// second request is dropped, so questions do not pile up on the screen.
 pub(crate) fn confirm_quit(app: &AppHandle, decided: impl FnOnce(bool) + Send + 'static) {
     if !survey_running() {
         decided(true);
         return;
     }
+    static ASKING: AtomicBool = AtomicBool::new(false);
+    if ASKING.swap(true, Ordering::Relaxed) {
+        return;
+    }
     app.dialog()
-        .message("A survey is running. Quit and lose this draft?")
+        .message("A measurement is running. Quit now? The draft and its measured spots are kept.")
         .title("Quit Neutrafi")
         .kind(MessageDialogKind::Warning)
         .buttons(MessageDialogButtons::OkCancelCustom(
             "Quit".to_string(),
             "Cancel".to_string(),
         ))
-        .show(decided);
+        .show(move |quit| {
+            ASKING.store(false, Ordering::Relaxed);
+            decided(quit);
+        });
 }
 
 // ---------------------------------------------------------------------------

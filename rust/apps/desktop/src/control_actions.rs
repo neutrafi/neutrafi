@@ -614,10 +614,11 @@ pub async fn execute_action(app: &AppHandle, action: Action) -> Result<Value, Co
                 });
             })
             .map_err(|error| CommandError::internal(error.to_string()))?;
-            let quit =
-                tauri::async_runtime::spawn_blocking(move || receiver.recv().unwrap_or(false))
-                    .await
-                    .map_err(|error| CommandError::internal(error.to_string()))?;
+            let quit = tauri::async_runtime::spawn_blocking(move || receiver.recv())
+                .await
+                .map_err(|error| CommandError::internal(error.to_string()))?
+                // Another request's question is open; the CLI says to answer it.
+                .map_err(|_| CommandError::new("timeout", "the quit question is already open"))?;
             if !quit {
                 return Err(CommandError::new("cancelled", "cancelled"));
             }
