@@ -31,6 +31,60 @@ fn smoothed_spectrum_of_an_impulse_is_flat_and_covers_the_audio_band() {
     }
 }
 
+/// Half a second of a decaying, noise-like room response after a direct sound.
+fn reverberant_ir(seed: u64) -> Vec<f64> {
+    let mut state = seed;
+    (0..24_000)
+        .map(|index| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            let noise = (state >> 33) as f64 / f64::from(1u32 << 30) - 1.0;
+            let direct = if index == 480 { 1.0 } else { 0.0 };
+            direct + 0.03 * noise * (-6.9 * index as f64 / 19_200.0).exp()
+        })
+        .collect()
+}
+
+/// Mean power of `ir` over the 1/6 octave around `hz`, from the defining DFT
+/// sum at many closely spaced frequencies.
+fn true_band_db(ir: &[f64], hz: f64) -> f64 {
+    let (low, high) = (hz * 2f64.powf(-1.0 / 12.0), hz * 2f64.powf(1.0 / 12.0));
+    let steps = (((high - low) / 2.0).ceil() as usize).max(16);
+    let power: f64 = (0..steps)
+        .map(|step| {
+            let frequency = low + (high - low) * (step as f64 + 0.5) / steps as f64;
+            let (sin, cos) = (std::f64::consts::TAU * frequency / 48_000.0).sin_cos();
+            let (mut re, mut im) = (0.0, 0.0);
+            for sample in ir.iter().rev() {
+                (re, im) = (re * cos - im * sin + sample, re * sin + im * cos);
+            }
+            re * re + im * im
+        })
+        .sum();
+    10.0 * (power / steps as f64).log10()
+}
+
+#[test]
+fn the_smoothed_curve_is_the_sixth_octave_average_of_a_reverberant_room() {
+    for seed in [1, 2, 3] {
+        let ir = reverberant_ir(seed);
+        let spectrum = magnitude_spectrum(&ir, 48_000).expect("spectrum");
+        let curve = smoothed_spectrum(&spectrum).expect("curve");
+        let reference = true_band_db(&ir, 1_000.0);
+        for index in [12, 40, 70, 95, 110, 125, 140, 155, 170, 180] {
+            let point = curve[index];
+            let want = true_band_db(&ir, point.hz) - reference;
+            assert!(
+                (point.db - want).abs() < 0.3,
+                "seed {seed}, {:.0} Hz: {:.2} dB, the room has {want:.2} dB",
+                point.hz,
+                point.db
+            );
+        }
+    }
+}
+
 #[test]
 fn interpolation_is_linear_in_log_frequency_and_refuses_outside_the_span() {
     let curve = vec![

@@ -7,17 +7,12 @@ pub(super) fn smoothed_spectrum(
     spectrum: &MagnitudeSpectrum,
 ) -> Result<Vec<RoomPoint>, RoomCommandError> {
     let curve = spectrum
-        .normalized_log_curve(20.0, 20_000.0, MAGNITUDE_POINTS, 1_000.0)
+        .smoothed_log_curve(20.0, 20_000.0, MAGNITUDE_POINTS, 6.0, 1_000.0)
         .ok_or_else(|| {
             RoomCommandError::new("room.import.analysis", "magnitude curve unavailable")
         })?;
-    let frequencies: Vec<f64> = curve.iter().map(|(hz, _)| *hz).collect();
-    let raw: Vec<f64> = curve.iter().map(|(_, db)| *db).collect();
-    let smoothed = fractional_octave_smoothing(&frequencies, &raw, 6.0)
-        .map_err(|error| RoomCommandError::new("room.import.analysis", error.to_string()))?;
-    Ok(frequencies
+    Ok(curve
         .into_iter()
-        .zip(smoothed)
         .map(|(hz, db)| RoomPoint { hz, db })
         .collect())
 }

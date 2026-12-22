@@ -24,21 +24,15 @@ pub(super) fn preview_curve(
     spectrum: &nf_room::MagnitudeSpectrum,
 ) -> Result<Vec<CapturePreviewPoint>, CaptureStoreError> {
     let curve = spectrum
-        .normalized_log_curve(20.0, 20_000.0, PREVIEW_POINTS, 1_000.0)
+        .smoothed_log_curve(20.0, 20_000.0, PREVIEW_POINTS, 6.0, 1_000.0)
         .ok_or_else(|| {
             CaptureStoreError::Invalid(
                 "preview".to_string(),
                 "magnitude preview unavailable".to_string(),
             )
         })?;
-    let frequencies: Vec<f64> = curve.iter().map(|(hz, _)| *hz).collect();
-    let raw: Vec<f64> = curve.iter().map(|(_, db)| *db).collect();
-    let smoothed = fractional_octave_smoothing(&frequencies, &raw, 6.0).map_err(|error| {
-        CaptureStoreError::Invalid("preview".to_string(), format!("smoothing failed: {error}"))
-    })?;
-    Ok(frequencies
+    Ok(curve
         .into_iter()
-        .zip(smoothed)
         .map(|(hz, db)| CapturePreviewPoint { hz, db })
         .collect())
 }

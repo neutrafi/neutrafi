@@ -19,7 +19,7 @@
 //! never a silent partial analysis.
 
 use crate::survey_link;
-use nf_room::{analyze, fractional_octave_smoothing};
+use nf_room::analyze;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;

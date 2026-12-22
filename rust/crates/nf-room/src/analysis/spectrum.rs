@@ -108,6 +108,55 @@ impl MagnitudeSpectrum {
         )
     }
 
+    /// Curve smoothed to `1/fraction` octave, 0 dB at `reference_hz`.
+    ///
+    /// Each point is the mean power of every bin in its window. Single bins of
+    /// a reverberant response differ by many dB, so neither the points nor the
+    /// reference may be read from one bin.
+    pub fn smoothed_log_curve(
+        &self,
+        min_hz: f64,
+        max_hz: f64,
+        points: usize,
+        fraction: f64,
+        reference_hz: f64,
+    ) -> Option<Vec<(f64, f64)>> {
+        let grid = self.log_curve(min_hz, max_hz, points);
+        if grid.is_empty() || self.bins_db.len() < 2 || !(1.0..=48.0).contains(&fraction) {
+            return None;
+        }
+        self.at(reference_hz)?;
+        let power: Vec<f64> = self
+            .bins_db
+            .iter()
+            .map(|db| 10.0_f64.powf(db / 10.0))
+            .collect();
+        // Running integral of the power, linear between bins.
+        let mut area = vec![0.0; power.len()];
+        for bin in 1..power.len() {
+            area[bin] = area[bin - 1] + (power[bin - 1] + power[bin]) / 2.0;
+        }
+        let position = |hz: f64| hz / f64::from(self.sample_rate) * self.fft_size as f64;
+        let integral = |x: f64| {
+            let bin = (x as usize).min(power.len() - 2);
+            let t = x - bin as f64;
+            area[bin] + t * power[bin] + t * t / 2.0 * (power[bin + 1] - power[bin])
+        };
+        let half = 2.0_f64.powf(0.5 / fraction);
+        let nyquist = f64::from(self.sample_rate) * 0.5;
+        let level = |hz: f64| {
+            let from = position(hz / half);
+            let to = position((hz * half).min(nyquist));
+            10.0 * ((integral(to) - integral(from)) / (to - from)).log10()
+        };
+        let reference = level(reference_hz);
+        Some(
+            grid.into_iter()
+                .map(|(hz, _)| (hz, level(hz) - reference))
+                .collect(),
+        )
+    }
+
     /// Find the strongest local peak within `tolerance_hz` of `center_hz` and
     /// refine it by parabolic interpolation. Returns the refined frequency.
     pub fn peak_near(&self, center_hz: f64, tolerance_hz: f64) -> Option<f64> {
