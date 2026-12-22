@@ -191,6 +191,22 @@ describe('remote survey screens', () => {
     expect(screen.labels).not.toContain('Retry')
   })
 
+  test('a good level offers Continue before another test', () => {
+    const screen = renderView(
+      viewOf(
+        'levels',
+        {
+          title: 'Set your levels',
+          prompt: 'Your level is good for measuring.',
+          meter: { levelDb: -18, tone: 'good' },
+        },
+        ['retry', 'continue'],
+      ),
+    )
+    const labels = screen.labels.filter((label) => /Continue|Test level/.test(label ?? ''))
+    expect(labels).toEqual(['Continue', 'Test level'])
+  })
+
   test('area draws the two choices and tapping one sends choose_area', () => {
     const screen = renderView(
       viewOf(

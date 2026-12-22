@@ -44,6 +44,7 @@ function fakeEngine() {
     setRoomTarget: vi.fn(),
     setCorrection: vi.fn(),
     checkLevel: vi.fn(),
+    setLevelState: vi.fn(),
     retryPoint: vi.fn(),
   }
 }
@@ -86,9 +87,9 @@ describe('surveyRemoteView', () => {
   })
 
   it('locks the area once a spot is measured', () => {
-    expect(surveyRemoteView(stateAt(STEP_INDEX.area), null, null)?.actions).toEqual(['choose_area'])
+    expect(surveyRemoteView(stateAt(STEP_INDEX.area), null, null)?.actions).toContain('choose_area')
     const measured = withCaptured(stateAt(STEP_INDEX.area), 1)
-    expect(surveyRemoteView(measured, null, null)?.actions).toEqual([])
+    expect(surveyRemoteView(measured, null, null)?.actions).toEqual(['continue'])
   })
 
   it('shows the levels as not checked before a reading', () => {
@@ -351,7 +352,25 @@ describe('runRemoteAction', () => {
     expect(act(state, 'set_strength', { strength: 'max' }).taken).toBe(false)
   })
 
-  it('moves on from target and strength only', () => {
+  it('moves on where the computer would', () => {
+    const speakers = (speakerCheck: SurveyState['draft']['speakerCheck']) => {
+      const state = stateAt(STEP_INDEX.speakers)
+      return { ...state, draft: { ...state.draft, speakerCheck } }
+    }
+    expect(act(speakers('pending'), 'continue').taken).toBe(false)
+    const skipped = speakers('skipped')
+    expect(act(skipped, 'continue').engine.next).toHaveBeenCalled()
+    expect(surveyRemoteView(skipped, null, null)?.actions).toEqual(['retry', 'continue'])
+
+    const levels = (level: SurveyState['level']) => stateAt(STEP_INDEX.levels, { level })
+    expect(act(levels(LEVEL_READINGS['too-quiet']), 'continue').taken).toBe(false)
+    expect(act(levels(LEVEL_READINGS.good), 'continue').engine.setLevelState).not.toHaveBeenCalled()
+    // Keep going, as the card on the computer offers it.
+    const noisy = act(levels(LEVEL_READINGS.noisy), 'continue').engine
+    expect(noisy.setLevelState).toHaveBeenCalledWith('good')
+    expect(noisy.next).toHaveBeenCalled()
+
+    expect(surveyRemoteView(stateAt(STEP_INDEX.area), null, null)?.actions).toContain('continue')
     expect(act(stateAt(STEP_INDEX.target), 'continue').engine.next).toHaveBeenCalled()
     const designed = stateAt(STEP_INDEX.strength, { design: {} as SurveyState['design'] })
     expect(act(designed, 'continue').engine.next).toHaveBeenCalled()

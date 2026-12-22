@@ -25,6 +25,7 @@ import {
   strengthCorrection,
   suggestedPoint,
   timingInUse,
+  type LevelReading,
   type SurveyArea,
   type SurveyEngine,
   type SurveyState,
@@ -223,11 +224,11 @@ export function surveyRemoteView(
       const next = !held[0] ? 'left' : !held[1] ? 'right' : null
       return {
         view: 'speakers',
-        actions: ['retry'],
+        actions: ['retry', ...continueAction(state)],
         data: {
           title: 'Find your speakers',
           body: tracking?.grilleFailed
-            ? `${notFoundTitle(held)}. Check that both are on, turn them up a little and try again, or go on in Neutrafi on your computer.`
+            ? `${notFoundTitle(held)}. Check that both are on, turn them up a little and try again. You can also continue without it; the map then does not show the phone.`
             : next
               ? `${next === 'right' ? 'Now hold' : 'Hold'} the phone 2–3 cm from the ${next} speaker.`
               : tracking?.grille?.swapped
@@ -266,12 +267,11 @@ export function surveyRemoteView(
           },
         }
       }
-      const splDb = seatSplDb(level, micSensitivityDb(draft, loadMicLibrary()))
-      const card = afterTest(level, micGainKind(draft, state.inputs), splDb, state.levelLowered)
+      const { card, splDb } = levelCard(state, level)
       const tone = level.state === 'good' ? 'good' : level.state === 'clipping' ? 'bad' : 'warn'
       return {
         view: 'levels',
-        actions: ['retry'],
+        actions: ['retry', ...continueAction(state)],
         data: {
           title: 'Set your levels',
           prompt: afterTestTitle(card, splDb),
@@ -284,7 +284,10 @@ export function surveyRemoteView(
       return {
         view: 'area',
         // The area locks once a spot is measured.
-        actions: capturedPoints(state).length === 0 ? ['choose_area'] : [],
+        actions: [
+          ...(capturedPoints(state).length === 0 ? (['choose_area'] as const) : []),
+          ...continueAction(state),
+        ],
         data: {
           title: 'Where do you listen?',
           body: 'Either way, the first spot is your seat.',
@@ -311,7 +314,7 @@ export function surveyRemoteView(
       }
       return {
         view: 'results',
-        actions: ['remove_spot'],
+        actions: ['remove_spot', ...continueAction(state)],
         data: {
           title: 'Results',
           body: 'Open Neutrafi on your computer for the graphs.',
@@ -405,10 +408,35 @@ export function surveyRemoteView(
   }
 }
 
+/** The card the computer shows for a level reading. */
+function levelCard({ draft, inputs, levelLowered }: SurveyState, level: LevelReading) {
+  const splDb = seatSplDb(level, micSensitivityDb(draft, loadMicLibrary()))
+  return { card: afterTest(level, micGainKind(draft, inputs), splDb, levelLowered), splDb }
+}
+
+/** A noisy room may be accepted, as Keep going does on the computer. */
+function keepsNoise(state: SurveyState): boolean {
+  return (
+    state.stepIndex === STEP_INDEX.levels &&
+    state.level !== null &&
+    levelCard(state, state.level).card === 'noisy'
+  )
+}
+
 /** Continue, when the computer's Continue would move on now. */
 function continueAction(state: SurveyState): RemoteActionId[] {
-  return state.busy === null && canContinue(state) ? ['continue'] : []
+  return state.busy === null && (canContinue(state) || keepsNoise(state)) ? ['continue'] : []
 }
+
+/** Setup, Measure, Listen and Apply have their own actions to move on. */
+const CONTINUE_STEPS: number[] = [
+  STEP_INDEX.speakers,
+  STEP_INDEX.levels,
+  STEP_INDEX.area,
+  STEP_INDEX.results,
+  STEP_INDEX.target,
+  STEP_INDEX.strength,
+]
 
 function measureView(state: SurveyState, tracking: LiveTracking | null): RemoteViewSpec {
   const stop = stopRule(state)
@@ -581,11 +609,10 @@ export function runRemoteAction(
       engine.finishEarly()
       return true
     case 'continue':
-      // Target and strength move on like the computer's Continue; other steps have their own.
-      if (state.stepIndex !== STEP_INDEX.target && state.stepIndex !== STEP_INDEX.strength) {
+      if (!CONTINUE_STEPS.includes(state.stepIndex) || continueAction(state).length === 0) {
         return false
       }
-      if (continueAction(state).length === 0) return false
+      if (keepsNoise(state)) engine.setLevelState('good')
       engine.next()
       return true
     case 'remove_spot': {

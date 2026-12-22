@@ -72,6 +72,14 @@ function ActionButtons({
       run: () => onAction(startCapture(ref)),
     })
   }
+  if (offers('continue')) {
+    buttons.push({
+      key: 'continue',
+      label: 'Continue',
+      variant: 'primary',
+      run: () => onAction(continueStep(ref)),
+    })
+  }
   if (offers('retry')) {
     // While a speaker is still being found, starting over is a side door.
     const listening =
@@ -80,7 +88,7 @@ function ActionButtons({
     buttons.push({
       key: 'retry',
       label: view.view === 'levels' ? 'Test level' : 'Retry',
-      variant: listening ? 'secondary' : 'primary',
+      variant: listening || offers('continue') ? 'secondary' : 'primary',
       run: () => onAction(retryAction(ref)),
     })
   }
@@ -129,14 +137,6 @@ function ActionButtons({
       label: 'Stop here',
       variant: 'secondary',
       run: () => onAction(stopHere(ref)),
-    })
-  }
-  if (offers('continue')) {
-    buttons.push({
-      key: 'continue',
-      label: 'Continue',
-      variant: 'primary',
-      run: () => onAction(continueStep(ref)),
     })
   }
   return (
