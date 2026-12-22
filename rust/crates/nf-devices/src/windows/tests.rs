@@ -1,6 +1,7 @@
 use crate::types::DeviceError;
 
 use super::*;
+use windows::Win32::Media::Audio::PKEY_AudioEngine_DeviceFormat;
 
 #[test]
 fn windows_backend_lists_outputs_or_skips_cleanly() {
@@ -52,4 +53,17 @@ fn per_app_audio_uses_the_windows_mixer() {
     assert!(capability.per_app_volume && capability.per_app_mute);
     assert_eq!(capability.max_level, 100);
     assert!(!capability.exclusions && !capability.ducking);
+}
+
+#[test]
+fn a_new_format_is_a_device_change_and_other_properties_are_not() {
+    let (sender, events) = mpsc::channel();
+    let client: IMMNotificationClient = Notifier(sender).into();
+    let changed = |key: PROPERTYKEY| {
+        // SAFETY: `client` is a live COM object, and the notifier does not read the device id.
+        unsafe { client.OnPropertyValueChanged(PCWSTR::null(), key) }.expect("notify");
+        events.try_iter().count()
+    };
+    assert_eq!(changed(PKEY_Device_FriendlyName), 0);
+    assert_eq!(changed(PKEY_AudioEngine_DeviceFormat), 1);
 }

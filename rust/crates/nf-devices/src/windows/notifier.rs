@@ -7,7 +7,8 @@ use windows::Win32::Media::Audio::Endpoints::{
 };
 use windows::Win32::Media::Audio::{
     eCapture, eConsole, eRender, EDataFlow, ERole, IMMNotificationClient,
-    IMMNotificationClient_Impl, AUDIO_VOLUME_NOTIFICATION_DATA, DEVICE_STATE,
+    IMMNotificationClient_Impl, PKEY_AudioEngine_DeviceFormat, AUDIO_VOLUME_NOTIFICATION_DATA,
+    DEVICE_STATE,
 };
 
 /// Messages from the Windows callbacks to the monitor's own thread, which owns
@@ -61,12 +62,12 @@ impl IMMNotificationClient_Impl for Notifier_Impl {
         Ok(())
     }
 
-    fn OnPropertyValueChanged(
-        &self,
-        _id: &PCWSTR,
-        _key: &PROPERTYKEY,
-    ) -> windows::core::Result<()> {
-        // Fires for many unrelated properties; device list refreshes come from the calls above.
+    fn OnPropertyValueChanged(&self, _id: &PCWSTR, key: &PROPERTYKEY) -> windows::core::Result<()> {
+        // Fires for many unrelated properties. A new format can bring another
+        // sample rate or other channels.
+        if *key == PKEY_AudioEngine_DeviceFormat {
+            let _ = self.0.send(Control::Event(DeviceEvent::Devices));
+        }
         Ok(())
     }
 }
