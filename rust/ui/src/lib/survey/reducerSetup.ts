@@ -67,16 +67,6 @@ function toggleAnchor(state: SurveyState, action: ActionOf<'toggleAnchor'>): Sur
   return withDraft(state, { ...state.draft, anchors })
 }
 
-function testChirps(state: SurveyState): SurveyState {
-  return {
-    ...state,
-    error:
-      state.draft.anchors.length >= 2
-        ? null
-        : 'The mic didn’t hear both speakers. Check the input or move closer.',
-  }
-}
-
 function setLevel(state: SurveyState, action: ActionOf<'setLevel'>): SurveyState {
   return { ...state, levelAccepted: action.level === 'good', levelLive: null, error: null }
 }
@@ -120,7 +110,6 @@ export const setupActions: ActionGroup<
   | 'micImported'
   | 'seatAnchor'
   | 'toggleAnchor'
-  | 'testChirps'
   | 'setLevel'
   | 'levelReading'
   | 'liveLevel'
@@ -134,7 +123,6 @@ export const setupActions: ActionGroup<
   micImported: importMic,
   seatAnchor: setSeatAnchor,
   toggleAnchor,
-  testChirps,
   setLevel,
   levelReading,
   liveLevel,

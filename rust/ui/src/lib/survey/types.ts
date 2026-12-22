@@ -628,7 +628,6 @@ export interface SurveyEngine {
   setLevelState(state: LevelState): void
   checkLevel(): Promise<void>
   toggleAnchor(id: string): void
-  testChirps(): void
   startCapturing(): void
   capturePoint(): Promise<void>
   pause(): void

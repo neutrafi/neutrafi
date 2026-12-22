@@ -1,12 +1,19 @@
 import { Details, FieldLabel, KV, Panel, type StepProps } from './shared'
 import { useEffect, useRef, useState } from 'react'
-import { AlertTriangle, Check, Info, Loader2, RefreshCw, Speaker, Volume2 } from 'lucide-react'
+import { AlertTriangle, Check, Loader2, RefreshCw, Speaker, Volume2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { useLiveTracking } from '@/hooks/useLiveTracking'
 import { ANCHOR_SPEAKERS } from '@/lib/survey'
-import { confirmedAnchors, silentTitle, speakerPhase, type SpeakerPhase } from '@/lib/speakerCheck'
+import {
+  confirmedAnchors,
+  notStartedReason,
+  stoppedReason,
+  silentTitle,
+  speakerPhase,
+  type SpeakerPhase,
+} from '@/lib/speakerCheck'
 
 /* ------------------------------------------------------------------ */
 /* Step 2 — Find your speakers                                        */
@@ -198,7 +205,7 @@ export function SpeakersStep({ state, engine }: StepProps) {
   // The confirmed speakers live in the draft so the footer's Continue rule
   // sees them: only a clean grille confirms both (positions guide only).
   useEffect(() => {
-    if (phase === 'manual') return
+    if (phase === 'manual' || phase === 'starting') return
     const target = confirmedAnchors(phase)
     for (const id of ['left', 'right', 'centre', 'sub']) {
       if (target.includes(id) !== anchors.includes(id)) engine.toggleAnchor(id)
@@ -218,14 +225,19 @@ export function SpeakersStep({ state, engine }: StepProps) {
   const active = phase === 'bothFound' || phase === 'swapped' ? null : (listening ?? 'left')
   const done = phase === 'bothFound'
   const spacing = grille ? `${grille.spacingM.toFixed(2)} m` : '—'
+  const stopped = stoppedReason(tracking)
   const title = done
     ? 'Both speakers found'
-    : phase === 'leftFound'
-      ? 'Now hold the mic 2–3 cm from the right speaker'
-      : 'Hold the mic 2–3 cm from the left speaker'
+    : phase === 'manual'
+      ? 'Find your speakers'
+      : phase === 'leftFound'
+        ? 'Now hold the mic 2–3 cm from the right speaker'
+        : 'Hold the mic 2–3 cm from the left speaker'
   const body = done
     ? 'Now sit at your main seat for the next step.'
-    : 'Point it at the larger driver. Quiet clicks play from each speaker in turn.'
+    : phase === 'manual'
+      ? 'Neutrafi finds them with quiet clicks and your microphone.'
+      : 'Point it at the larger driver. Quiet clicks play from each speaker in turn.'
 
   const restart = () => tracking?.restart()
   return (
@@ -283,23 +295,33 @@ export function SpeakersStep({ state, engine }: StepProps) {
             </div>
           </div>
         ) : phase === 'manual' ? (
-          <div className="nf-notice mt-4 flex items-start gap-2.5 px-3.5 py-2.5" data-tone="accent">
-            <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <div
+            className="nf-notice mt-4 flex items-start gap-2.5 px-3.5 py-2.5"
+            data-tone="warning"
+            data-testid="not-locating"
+          >
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <div className="min-w-0 flex-1">
               <p className="text-[13px] font-semibold leading-5">
-                Did that come from the left or right speaker?
+                Locating is not running, so no clicks play
               </p>
               <p className="mt-0.5 text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
-                The mic could not tell. Listen to the next click and choose.
+                {stopped ?? notStartedReason(state)} To go on without it, enter the speaker
+                distances and mark each speaker yourself.
               </p>
               <div className="mt-2.5 flex flex-wrap gap-2">
+                {stopped && (
+                  <Button size="sm" onClick={restart}>
+                    Try again
+                  </Button>
+                )}
                 <Button
                   variant="secondary"
                   size="sm"
                   disabled={!distancesValid}
                   onClick={() => setManualFound(([, right]) => [true, right])}
                 >
-                  Left
+                  Left found
                 </Button>
                 <Button
                   variant="secondary"
@@ -307,10 +329,7 @@ export function SpeakersStep({ state, engine }: StepProps) {
                   disabled={!distancesValid}
                   onClick={() => setManualFound(([left]) => [left, true])}
                 >
-                  Right
-                </Button>
-                <Button variant="ghost" size="sm" onClick={() => engine.testChirps()}>
-                  Play again
+                  Right found
                 </Button>
               </div>
             </div>
@@ -326,7 +345,7 @@ export function SpeakersStep({ state, engine }: StepProps) {
               <>
                 <span className="inline-flex items-center gap-1.5 text-[12px] text-[var(--nf-color-text-secondary)]">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                  Listening for clicks…
+                  {phase === 'starting' ? 'Starting the clicks…' : 'Listening for clicks…'}
                 </span>
                 <Button variant="secondary" size="sm" className="ml-auto" onClick={restart}>
                   <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -337,7 +356,7 @@ export function SpeakersStep({ state, engine }: StepProps) {
           </div>
         )}
 
-        {tracking?.error && (
+        {tracking?.error && phase !== 'manual' && (
           <p className="mt-2 flex items-start gap-1.5 text-[11px] leading-4 text-[var(--nf-color-feedback-warning)]">
             <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
             {tracking.error}

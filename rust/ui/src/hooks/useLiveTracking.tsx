@@ -21,6 +21,8 @@ import {
 export interface LiveTracking {
   /** Locating runs: the phone streams its mic and the clicks play. */
   running: boolean
+  /** A start was asked for and has neither succeeded nor failed yet. */
+  starting: boolean
   /** Grille holds recorded, 0 left and 1 right. */
   held: [boolean, boolean]
   /** Grille result once both holds are in. */
@@ -40,7 +42,9 @@ export interface LiveTracking {
   restart: () => void
 }
 
-const IDLE: Omit<LiveTracking, 'hold' | 'restart'> = {
+type TrackingState = Omit<LiveTracking, 'hold' | 'restart' | 'starting'>
+
+const IDLE: TrackingState = {
   running: false,
   held: [false, false],
   grille: null,
@@ -54,10 +58,7 @@ const IDLE: Omit<LiveTracking, 'hold' | 'restart'> = {
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 /** Fold one desktop notice into the screen state. */
-export function applyTrackingNotice(
-  state: Omit<LiveTracking, 'hold' | 'restart'>,
-  notice: TrackingNotice,
-): Omit<LiveTracking, 'hold' | 'restart'> {
+export function applyTrackingNotice(state: TrackingState, notice: TrackingNotice): TrackingState {
   switch (notice.kind) {
     case 'held': {
       const held: [boolean, boolean] = [...state.held]
@@ -142,7 +143,8 @@ export function useLiveTrackingSession(
   }, [])
   const restart = useCallback(() => setGeneration((value) => value + 1), [])
 
-  return { ...state, hold, restart }
+  const starting = active && !state.running && state.error === null && state.ended === null
+  return { ...state, starting, hold, restart }
 }
 
 const LiveTrackingContext = createContext<LiveTracking | null>(null)

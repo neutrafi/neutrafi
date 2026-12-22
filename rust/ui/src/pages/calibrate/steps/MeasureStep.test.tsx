@@ -25,6 +25,7 @@ function tracking(
 ): LiveTracking {
   return {
     running: true,
+    starting: false,
     held: [true, true],
     grille: { spacingM: SPACING, swapped: false },
     grilleFailed: false,

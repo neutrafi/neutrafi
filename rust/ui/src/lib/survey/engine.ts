@@ -513,9 +513,6 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
     toggleAnchor(id) {
       commit({ type: 'toggleAnchor', id })
     },
-    testChirps() {
-      commit({ type: 'testChirps' })
-    },
     startCapturing() {
       commit({ type: 'beginCapture' })
     },

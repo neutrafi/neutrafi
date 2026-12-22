@@ -4,9 +4,14 @@ import { LiveTrackingProvider, type LiveTracking } from '@/hooks/useLiveTracking
 import type { SurveyEngine, SurveyState } from '@/lib/survey'
 import { SpeakersStep } from './SpeakersStep'
 
-function setup(overrides: Partial<LiveTracking> = {}, anchors: string[] = ['left', 'right']) {
+function setup(
+  overrides: Partial<LiveTracking> = {},
+  anchors: string[] = ['left', 'right'],
+  micSource: 'device' | 'phone' = 'device',
+) {
   const tracking: LiveTracking = {
     running: true,
+    starting: false,
     held: [false, false],
     grille: null,
     grilleFailed: false,
@@ -21,9 +26,12 @@ function setup(overrides: Partial<LiveTracking> = {}, anchors: string[] = ['left
   const engine = {
     toggleAnchor: vi.fn(),
     swapOutputChannels: vi.fn(),
-    testChirps: vi.fn(),
   } as unknown as SurveyEngine
-  const state = { draft: { anchors }, busy: null, error: null } as unknown as SurveyState
+  const state = {
+    draft: { anchors, setup: { micSource } },
+    busy: null,
+    error: null,
+  } as unknown as SurveyState
   const view = render(
     <LiveTrackingProvider value={tracking}>
       <SpeakersStep state={state} engine={engine} />
@@ -98,11 +106,40 @@ describe('SpeakersStep with live locating', () => {
 })
 
 describe('SpeakersStep without live locating', () => {
+  it('says that no clicks play, why, and starts locating again', () => {
+    const { tracking } = setup({ running: false, error: 'The microphone is in use.' })
+    const notice = screen.getByTestId('not-locating')
+    expect(notice).toHaveTextContent('Locating is not running, so no clicks play')
+    expect(notice).toHaveTextContent('The microphone is in use.')
+    expect(screen.getAllByText(/The microphone is in use/)).toHaveLength(1)
+    expect(screen.queryByText(/Quiet clicks play/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(tracking.restart).toHaveBeenCalledTimes(1)
+  })
+
+  it('names a session that ended by itself', () => {
+    setup({ running: false, ended: 'disconnected' })
+    expect(screen.getByTestId('not-locating')).toHaveTextContent(
+      'The microphone or the speakers stopped.',
+    )
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  })
+
+  it('asks for the phone when it is not connected, because a new try cannot help', () => {
+    setup({ running: false }, [], 'phone')
+    expect(screen.getByTestId('not-locating')).toHaveTextContent('Connect your phone.')
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+  })
+
+  it('waits while the clicks start and keeps the speakers that are marked', () => {
+    const { engine } = setup({ running: false, starting: true })
+    expect(screen.getByText('Starting the clicks…')).toBeInTheDocument()
+    expect(screen.queryByTestId('not-locating')).toBeNull()
+    expect(engine.toggleAnchor).not.toHaveBeenCalled()
+  })
+
   it('shows the manual check and keeps the speaker inputs under a disclosure', () => {
-    const { engine } = setup({ running: false })
-    expect(screen.getByText('Did that come from the left or right speaker?')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Play again' }))
-    expect(engine.testChirps).toHaveBeenCalledTimes(1)
+    setup({ running: false })
     expect(screen.getByText('Enter speaker distances')).toBeInTheDocument()
     expect(screen.getByRole('group', { name: 'Reference speakers' })).toBeInTheDocument()
     expect(screen.getByLabelText('Distance L')).toBeInTheDocument()
@@ -116,8 +153,8 @@ describe('SpeakersStep without live locating', () => {
     expect(left).toHaveValue('')
     expect(right).toHaveValue('')
     expect(height).toHaveValue('')
-    expect(screen.getByRole('button', { name: /^Left$/ })).toBeDisabled()
-    expect(screen.getByRole('button', { name: /^Right$/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Left found' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Right found' })).toBeDisabled()
     expect(screen.getByTestId('speaker-distance-note')).toHaveTextContent(
       'Enter the left, right and mic height distances',
     )
@@ -125,12 +162,12 @@ describe('SpeakersStep without live locating', () => {
     fireEvent.change(left, { target: { value: '2.10' } })
     fireEvent.change(right, { target: { value: '2.05' } })
     fireEvent.change(height, { target: { value: '1.20' } })
-    expect(screen.getByRole('button', { name: /^Left$/ })).toBeEnabled()
-    expect(screen.getByRole('button', { name: /^Right$/ })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Left found' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Right found' })).toBeEnabled()
     expect(screen.queryByTestId('speaker-distance-note')).toBeNull()
 
     fireEvent.change(height, { target: { value: '20' } })
-    expect(screen.getByRole('button', { name: /^Left$/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Left found' })).toBeDisabled()
     expect(screen.getByTestId('speaker-distance-note')).toHaveTextContent(
       'Distances must be between 0.3 and 10 m.',
     )
@@ -141,7 +178,7 @@ describe('SpeakersStep without live locating', () => {
     fireEvent.change(screen.getByLabelText('Distance L'), { target: { value: '2.10' } })
     fireEvent.change(screen.getByLabelText('Distance R'), { target: { value: '2.05' } })
     fireEvent.change(screen.getByLabelText('Mic height'), { target: { value: '1.20' } })
-    fireEvent.click(screen.getByRole('button', { name: /^Left$/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Left found' }))
     expect(screen.getByText('Found')).toBeInTheDocument()
     expect(screen.getByText('1 of 2 found')).toBeInTheDocument()
   })

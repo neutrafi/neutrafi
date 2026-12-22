@@ -15,6 +15,7 @@ describe('speakerPhase', () => {
   it('is manual without live locating', () => {
     expect(speakerPhase(null)).toBe('manual')
     expect(speakerPhase(tracking({ running: false }))).toBe('manual')
+    expect(speakerPhase(tracking({ running: false, starting: true }))).toBe('starting')
   })
 
   it('starts at the left speaker', () => {

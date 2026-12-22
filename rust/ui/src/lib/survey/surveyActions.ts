@@ -68,7 +68,6 @@ export type SurveyAction =
   | { type: 'micImported'; mic: ImportedMicInfo }
   | { type: 'uncapturePoint'; id: string; channel?: SurveyChannel }
   | { type: 'toggleAnchor'; id: string }
-  | { type: 'testChirps' }
   | { type: 'beginCapture' }
   | { type: 'captureProgress'; progress: number }
   | { type: 'captureDone'; summary?: CaptureSummary; pointId?: string }
