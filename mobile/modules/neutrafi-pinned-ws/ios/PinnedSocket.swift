@@ -57,7 +57,6 @@ final class PinnedSocket: NSObject, URLSessionWebSocketDelegate {
 
     let configuration = URLSessionConfiguration.default
     configuration.timeoutIntervalForRequest = 10
-    configuration.timeoutIntervalForResource = 30
     configuration.waitsForConnectivity = false
     let session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
     let task = session.webSocketTask(with: parsed)
