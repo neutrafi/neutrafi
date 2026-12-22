@@ -78,6 +78,15 @@ export function ChangeSetupSheet({
         ? 'native'
         : micChoice.saved
 
+  const chooseInput = (device: MeasureInputDevice) => {
+    setMicSource('device')
+    if (micSource === 'device' && device.uid === inputUid) return
+    setInputUid(device.uid)
+    // The file belongs to the old mic; take the one that fits the new one.
+    const fits = guessSetup([device], micImport.library).savedMic
+    setMicChoice(fits ? { saved: fits } : 'native')
+  }
+
   const apply = async () => {
     if (micSource === 'device' && inputUid !== draft.setup.inputUid) engine.setInput(inputUid)
     engine.setSetup({
@@ -140,10 +149,7 @@ export function ChangeSetupSheet({
             type="button"
             role="radio"
             aria-checked={micSource === 'device' && inputUid === device.uid}
-            onClick={() => {
-              setMicSource('device')
-              setInputUid(device.uid)
-            }}
+            onClick={() => chooseInput(device)}
             className="nf-tile flex w-full items-start gap-3 !rounded-[14px] p-3.5 text-left"
           >
             <span

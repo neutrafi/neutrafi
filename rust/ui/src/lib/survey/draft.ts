@@ -251,6 +251,7 @@ export function normalizeDraft(draft: SurveyDraft): SurveyDraft {
     ...base,
     ...draft,
     micId: normalizeMicId(draft.micId),
+    importedMic: draft.micId === 'imported' ? draft.importedMic : null,
     area: draft.area === 'sofa' ? 'sofa' : 'seat',
     setup: {
       ...base.setup,

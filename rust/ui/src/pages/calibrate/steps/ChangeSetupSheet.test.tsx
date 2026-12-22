@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { createDraft, createInitialState, type SurveyState } from '@/lib/survey'
 import { MIC_BY_DEVICE_KEY } from '@/lib/deviceHints'
+import type { SavedMic } from '@/lib/micLibrary'
 import type { MicImport } from './MicStep'
 import { ChangeSetupSheet } from './ChangeSetupSheet'
 
@@ -17,13 +18,52 @@ function sheetState(setupPatch: Partial<SurveyState['draft']['setup']> = {}): Su
   }
 }
 
-function renderSheet(state: SurveyState = sheetState()) {
-  const engine = createMockSurveyEngine({ persist: false })
+/** A file saved in the library. */
+function savedFile(patch: Partial<SavedMic> = {}): SavedMic {
+  return {
+    id: 'umik-1',
+    model: 'UMIK-1',
+    serial: null,
+    orientation: 0,
+    sensitivityDb: null,
+    range: '20–20000 Hz',
+    points: 3,
+    fileName: 'umik.txt',
+    calibrationText: '20 0\n1000 0\n20000 3',
+    addedAt: '2026-01-01T00:00:00.000Z',
+    ...patch,
+  }
+}
+
+/** The sheet of a survey that measures with `mic`'s file. */
+function calibratedWith(mic: SavedMic): SurveyState {
+  const base = sheetState()
+  return {
+    ...base,
+    draft: {
+      ...base.draft,
+      micId: 'imported',
+      importedMic: {
+        fileName: mic.fileName,
+        model: mic.model,
+        serial: null,
+        orientation: 0,
+        pointCount: 3,
+        minHz: 20,
+        maxHz: 20_000,
+        calibrationText: mic.calibrationText,
+      },
+    },
+  }
+}
+
+function renderSheet(state: SurveyState = sheetState(), mics: SavedMic[] = []) {
+  const engine = createMockSurveyEngine({ persist: false, initialDraft: state.draft })
   const importText = vi.fn(async () => true)
   const micImport: MicImport = {
     importing: false,
     importError: null,
-    library: { mics: [], defaultId: null },
+    library: { mics, defaultId: null },
     importText,
     openPicker: vi.fn(),
     input: null,
@@ -112,6 +152,33 @@ describe('Change setup', () => {
 
     expect(engine.getState().draft.setup.micSource).toBe('phone')
     expect(setMic).toHaveBeenCalledWith('native', imported.draft.orientation)
+  })
+
+  it('drops the calibration file of the old mic when another input is chosen', () => {
+    const umik = savedFile()
+    const { engine } = renderSheet(calibratedWith(umik), [umik])
+
+    fireEvent.click(screen.getByRole('radio', { name: /Volt 2/ }))
+    expect(screen.getByRole('radio', { name: /umik\.txt/ })).not.toBeChecked()
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+
+    expect(engine.getState().draft.setup.inputUid).toBe('mock-volt-2')
+    expect(engine.getState().draft.micId).toBe('native')
+    expect(engine.getState().draft.importedMic).toBeNull()
+  })
+
+  it('takes the calibration file that fits the chosen input', async () => {
+    const umik = savedFile()
+    const state = sheetState({ inputUid: 'mock-volt-2', input: 'Volt 2' })
+    const { importText } = renderSheet(state, [umik])
+
+    fireEvent.click(screen.getByRole('radio', { name: /^UMIK-1.*calibration file found/ }))
+    expect(screen.getByRole('radio', { name: /umik\.txt/ })).toBeChecked()
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+
+    await waitFor(() =>
+      expect(importText).toHaveBeenCalledWith(umik.calibrationText, umik.fileName),
+    )
   })
 
   it('discards the picks on Cancel', () => {

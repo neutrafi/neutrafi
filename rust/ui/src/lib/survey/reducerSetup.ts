@@ -37,6 +37,8 @@ function setMic(state: SurveyState, action: ActionOf<'setMic'>): SurveyState {
   return withDraft(state, {
     ...state.draft,
     micId: action.micId,
+    // Everything that asks "is this mic calibrated?" reads the file.
+    importedMic: action.micId === 'imported' ? state.draft.importedMic : null,
     orientation: action.orientation,
   })
 }
