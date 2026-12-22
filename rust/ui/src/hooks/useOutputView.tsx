@@ -133,10 +133,12 @@ export function useOutputViewState(): OutputView {
     const playing = listed.find((entry) => entry.playing) ?? null
     // An output that starts to play is followed; a deleted group is gone.
     const current = picked && listed.find(({ id }) => id === picked.id)
+    // An unplugged output with a sound of its own is listed, so this one has none.
     const kept = picked && !current && picked.kind === 'device'
     const other: OutputEntry | null = current?.playing
       ? null
-      : (current ?? (kept ? { ...picked, connected: false, playing: false } : null))
+      : (current ??
+        (kept ? { ...picked, connected: false, playing: false, sound: newSound() } : null))
     const outputs = other && !current ? [...listed, other] : listed
     // No output at all, or the list of them could not be read.
     const sound = sounds?.sounds[sounds.playing ?? ''] ?? newSound()

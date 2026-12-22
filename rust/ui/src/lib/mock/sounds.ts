@@ -101,4 +101,14 @@ export const soundCommands: Record<string, (args: Record<string, unknown>) => un
     editSound(String(args.to), { target, eq, eqEntry })
     return outputSounds()
   },
+  outputs_forget_sound: (args) => {
+    const output = String(args.output)
+    if (output === mockState.playing) {
+      mockState.eqAudition = null
+      setSound(output, { ...newSound(), name: mockState.playingName })
+    } else delete mockState.otherSounds[output]
+    emitMockCorrection(correctionSnapshot())
+    emitMockProfiles()
+    return outputSounds()
+  },
 }

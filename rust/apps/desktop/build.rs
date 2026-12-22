@@ -39,6 +39,7 @@ const APP_COMMANDS: &[&str] = &[
     "outputs_sounds",
     "outputs_set_target",
     "outputs_copy_sound",
+    "outputs_forget_sound",
     "check_get",
     "check_set",
     "check_clear",

@@ -298,6 +298,15 @@ pub fn outputs_copy_sound(
     change_sound(&app, |control| control.copy_sound(&from, &to))
 }
 
+/// Forget the correction, the target and the EQ that were set for an output.
+#[tauri::command]
+pub fn outputs_forget_sound(output: String, app: AppHandle) -> Result<OutputSounds, CommandError> {
+    with_control(&app, |control| control.forget_output(&output))?;
+    // Its correction went too, so the active profile can be another one.
+    announce_sound(&app);
+    output_sounds(&app)
+}
+
 fn change_sound(
     app: &AppHandle,
     change: impl FnOnce(&mut CorrectionControl),

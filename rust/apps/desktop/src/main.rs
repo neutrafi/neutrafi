@@ -366,6 +366,7 @@ fn run_gui(hidden: bool) {
             correction_commands::outputs_sounds,
             correction_commands::outputs_set_target,
             correction_commands::outputs_copy_sound,
+            correction_commands::outputs_forget_sound,
             check_commands::check_get,
             check_commands::check_set,
             check_commands::check_clear,

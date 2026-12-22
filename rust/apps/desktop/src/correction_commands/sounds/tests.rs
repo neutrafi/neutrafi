@@ -238,6 +238,45 @@ fn a_group_has_its_own_sound_beside_its_members() {
 }
 
 #[test]
+fn a_forgotten_output_plays_like_a_new_one() {
+    let mut rig = Rig::new("forget");
+    let control = &mut rig.control;
+    for output in [SPEAKERS, HEADPHONES] {
+        control.set_correction(output, &room("den")).expect("den");
+        control.set_target_of(output, TargetRef::from_preset(TargetPreset::BassForward));
+        control.set_eq_of(output, eq(-6.0));
+        control.set_eq_entry_of(output, Some("eq_1".to_string()));
+    }
+    control.name_outputs([(SPEAKERS, "Speakers"), (HEADPHONES, "Headphones")].into_iter());
+    control.set_audition(Some(eq(3.0)));
+
+    // One that is not connected leaves the list, and nothing else changes.
+    control.forget_output(HEADPHONES);
+    assert!(!control.sounds().contains_key(HEADPHONES));
+    assert_eq!(control.sound_of(SPEAKERS).eq, eq(-6.0));
+
+    // The one that plays goes flat at once and keeps its name.
+    control.set_enabled(true).expect("on");
+    control.forget_output(SPEAKERS);
+    assert_eq!(
+        control.sounds()[SPEAKERS],
+        OutputSound {
+            name: "Speakers".to_string(),
+            ..OutputSound::default()
+        }
+    );
+    let played = control.live_params();
+    assert!(played.correction.enabled, "the main switch stays on");
+    assert_eq!(played.correction.source, CorrectionSource::None);
+    assert_eq!(played.eq, GlobalEq::default());
+    let flat = TargetRef::from_preset(TargetPreset::Flat);
+    assert_eq!(played.target, flat.filters().to_vec());
+    assert_eq!(control.snapshot().headroom_db, 0.0);
+    assert_eq!(control.live_params_of(HEADPHONES).eq, GlobalEq::default());
+    assert_ne!(rig.published().as_deref(), Some("den"));
+}
+
+#[test]
 fn copying_takes_the_target_and_the_eq_but_not_the_correction() {
     let mut rig = Rig::new("copy");
     let control = &mut rig.control;

@@ -236,6 +236,17 @@ fn the_switch_and_a_profile_reach_every_output() {
 }
 
 #[test]
+fn a_forgotten_output_plays_the_original_sound() {
+    let _guard = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+    let two = Two::new("forget");
+    assert!(settings_of(&two.dir, OUT_B).expect("dac").process);
+    two.control().forget_output(OUT_B);
+    two.settled(OUT_B, "forgotten");
+    assert!(!settings_of(&two.dir, OUT_B).expect("dac").process);
+    two.end();
+}
+
+#[test]
 fn a_route_reaches_only_the_output_it_is_made_for() {
     let _guard = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
     let two = Two::new("route");

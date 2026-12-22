@@ -27,6 +27,11 @@ export function newSound(): OutputSound {
   }
 }
 
+/** Whether nothing is set for the output, as `OutputSound::is_new`. */
+export function isNewSound(sound: OutputSound): boolean {
+  return JSON.stringify({ ...sound, name: '' }) === JSON.stringify(newSound())
+}
+
 function numberSharedNames(entries: OutputEntry[]): OutputEntry[] {
   return entries.map((entry) => {
     const shared = entries

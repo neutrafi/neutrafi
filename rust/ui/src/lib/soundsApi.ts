@@ -10,3 +10,7 @@ export const setOutputTarget = (output: string, target: TargetRef): Promise<Outp
 /** Give `to` the target and the EQ of `from`. Its correction stays. */
 export const copyOutputSound = (from: string, to: string): Promise<OutputSounds> =>
   call<OutputSounds>('outputs_copy_sound', { from, to })
+
+/** Forget the correction, the target and the EQ of an output: it plays like a new one. */
+export const forgetOutputSound = (output: string): Promise<OutputSounds> =>
+  call<OutputSounds>('outputs_forget_sound', { output })

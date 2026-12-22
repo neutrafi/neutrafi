@@ -340,10 +340,22 @@ impl CorrectionControl {
         self.set_eq_entry_of(to, source.eq_entry);
     }
 
-    /// Drop the sound of an output that will not come back: a deleted group.
+    /// Forget what was set for `output`: from now on it plays like a new one,
+    /// at once if it plays now. Also for a deleted group, whose id a new one
+    /// can get.
     pub fn forget_output(&mut self, output: &str) {
-        if self.others.remove(output).is_some() {
+        if output == self.output {
+            self.sound = OutputSound {
+                name: std::mem::take(&mut self.sound.name),
+                ..OutputSound::default()
+            };
+            self.audition = None;
+            self.load_correction();
+            self.play_eq();
             self.remember();
+        } else if self.others.remove(output).is_some() {
+            self.remember();
+            self.sound_changed(Some(output));
         }
     }
 

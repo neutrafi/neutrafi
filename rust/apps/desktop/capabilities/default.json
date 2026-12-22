@@ -49,6 +49,7 @@
     "allow-outputs-sounds",
     "allow-outputs-set-target",
     "allow-outputs-copy-sound",
+    "allow-outputs-forget-sound",
     "allow-check-get",
     "allow-check-set",
     "allow-check-clear",

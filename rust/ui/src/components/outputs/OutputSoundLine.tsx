@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { MenuButton } from '@/components/eq/MenuButton'
+import { ForgetOutput } from '@/components/outputs/ForgetOutput'
 import { Button } from '@/components/ui/button'
 import type { useEqLibrary } from '@/hooks/useEqLibrary'
 import { useOutputView } from '@/hooks/useOutputView'
@@ -95,6 +96,7 @@ export function OutputSoundLine({
             Copy from…
           </MenuButton>
         )}
+        <ForgetOutput output={output} entries={library.entries} onNotice={onNotice} />
       </div>
     </div>
   )

@@ -3,7 +3,7 @@ import * as api from '@/lib/api'
 import { defaultSettings } from '@/lib/eq'
 import { resetMockBackend } from '@/lib/mock'
 import { selectOutput, setGroupPlaying } from '@/lib/outputsApi'
-import { copyOutputSound, outputSounds, setOutputTarget } from '@/lib/soundsApi'
+import { copyOutputSound, forgetOutputSound, outputSounds, setOutputTarget } from '@/lib/soundsApi'
 import type { TargetRef } from '@/types'
 import { resetOutputsMock } from './outputsState'
 
@@ -62,6 +62,17 @@ describe('the sound of each output in the preview', () => {
       target: bass,
       eq: { preampDb: -6 },
     })
+  })
+
+  it('forgets an output, and lists one that does not play no more', async () => {
+    await api.profileActivate('studio-room', 'out-builtin')
+    await api.setSettings({ ...defaultSettings(), preampDb: -6 })
+    expect((await forgetOutputSound('out-builtin')).sounds).not.toHaveProperty('out-builtin')
+    expect((await api.getState()).settings.preampDb).toBe(-6)
+
+    const { sounds } = await forgetOutputSound('out-main')
+    expect(sounds['out-main']).toMatchObject({ correction: null, eq: defaultSettings() })
+    expect((await api.profileList()).activeId).toBe('flat')
   })
 
   it('leaves the outputs of a deleted profile without a correction', async () => {
