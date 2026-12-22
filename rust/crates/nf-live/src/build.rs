@@ -93,6 +93,7 @@ pub struct LiveChainPublisher {
     eq: Producer<EqPacket>,
     check: Producer<CheckPacket>,
     bypassed: Arc<AtomicBool>,
+    compare: Arc<AtomicBool>,
     limiter_ceiling_dbfs: Arc<AtomicU32>,
     process: Arc<AtomicBool>,
     eq_seq: u64,
@@ -132,6 +133,7 @@ impl LiveChainPublisher {
         // The values the triple buffers hand back are retired engines and
         // banks; they are dropped here, on the control thread.
         let _ = self.bank.write(bank);
+        self.compare.store(params.compare, Ordering::Relaxed);
         self.bypassed.store(params.bypassed, Ordering::Release);
         self.limiter_ceiling_dbfs.store(
             sanitize_limiter_ceiling_dbfs(params.limiter_ceiling_dbfs).to_bits(),
@@ -171,6 +173,7 @@ pub fn build_live_chain(
     let (check_producer, check_consumer) =
         triple_buffer(check_packet(0, curve.as_ref(), sample_rate, matrix, gain));
     let bypassed = Arc::new(AtomicBool::new(params.bypassed));
+    let compare = Arc::new(AtomicBool::new(params.compare));
     let limiter_ceiling_dbfs = Arc::new(AtomicU32::new(
         sanitize_limiter_ceiling_dbfs(params.limiter_ceiling_dbfs).to_bits(),
     ));
@@ -178,6 +181,7 @@ pub fn build_live_chain(
         stage: CorrectionStage::with_bank(bank),
         consumer: bank_consumer,
         bypassed: Arc::clone(&bypassed),
+        compare: Arc::clone(&compare),
         eq: Box::new(engine),
         headroom,
         eq_consumer,
@@ -199,6 +203,7 @@ pub fn build_live_chain(
         eq: eq_producer,
         check: check_producer,
         bypassed,
+        compare,
         limiter_ceiling_dbfs,
         process,
         eq_seq: 0,

@@ -15,11 +15,12 @@
 //! ## A/B level matching
 //!
 //! Bypass is a listening check, not a second mix. When the stage is bypassed
-//! (hold-to-bypass) or switched off, the stage still applies
-//! its own preamp/headroom gain but skips the filter cascade. That keeps the
-//! corrected and bypassed paths at the same loudness, so an A/B comparison is
-//! about the correction and not about a level jump. The user EQ and target
-//! stages are untouched by this switch.
+//! or switched off, it still applies its own preamp/headroom gain but skips
+//! the filter cascade. That keeps the corrected and bypassed paths at the same
+//! loudness, so an A/B comparison is about the correction and not about a level
+//! jump. The stage only rules its own filters: the desktop chain (`nf-live`)
+//! also takes the EQ out during a bypass and plays the untouched input while
+//! Correction is off.
 //!
 //! Bypass transitions are ramped over [`BYPASS_CROSSFADE_MS`] instead of
 //! switching abruptly; the cascade keeps running during bypass so un-bypassing

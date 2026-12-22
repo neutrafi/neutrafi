@@ -242,8 +242,8 @@ export function CorrectionControls({
         </p>
       )}
       <span id="bypass-hint" className="sr-only">
-        Hold the button or the B key to hear the original sound. Hold longer than half a second to
-        keep it bypassed, then press again to restore. Correction stays on.
+        Hold the button or the B key to bypass. Hold longer than half a second to keep it bypassed,
+        then press again to restore. Correction stays on.
       </span>
     </div>
   )

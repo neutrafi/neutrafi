@@ -29,7 +29,7 @@ describe('App room target apply', () => {
     const realGet = api.getCorrection
     const getCorrection = vi.spyOn(api, 'getCorrection').mockImplementation(async () => {
       const snapshot = await realGet()
-      return room.applied ? { ...snapshot, headroomDb: -9, activeHeadroomDb: -9 } : snapshot
+      return room.applied ? { ...snapshot, headroomDb: -9 } : snapshot
     })
     render(<App />)
     await waitFor(() => expect(screen.getByTestId('profile-chip')).toHaveTextContent('Studio room'))

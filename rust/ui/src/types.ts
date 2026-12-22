@@ -171,14 +171,12 @@ export interface CorrectionSettings {
 export interface CorrectionSnapshot {
   settings: CorrectionSettings
   bypassed: boolean
+  /** False while Correction is off or bypassed, so the user's EQ is not in the sound. */
+  eqHeard: boolean
   /** Listen-step loudness offset in dB matching the two Compare branches; 0 when closed. */
   compareOffsetDb: number
-  /** Total attenuation (<= 0 dB) of the branch currently heard. */
+  /** Automatic attenuation (<= 0 dB) of the sound heard now; 0 while Correction is off. */
   headroomDb: number
-  /** Total attenuation of the corrected branch; each branch has its own. */
-  activeHeadroomDb: number
-  /** Total attenuation of the bypassed branch. */
-  bypassHeadroomDb: number
   preampDb: number
   peakGainDb: number
   peakFrequencyHz: number

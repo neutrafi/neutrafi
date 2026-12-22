@@ -61,12 +61,30 @@ describe('Check tab wiring', () => {
     await waitFor(() => expect(screen.queryByTestId('check-badge')).toBeNull())
   })
 
-  it('Compare A/B uses the existing correction bypass', async () => {
+  it('Compare A/B takes out the correction and leaves the EQ on', async () => {
     await openCheck('Open Compare')
     const bypass = await screen.findByTestId('bypass-button')
     fireEvent.pointerDown(bypass)
-    await waitFor(async () => expect((await api.getCorrection()).bypassed).toBe(true))
+    await waitFor(async () =>
+      expect(await api.getCorrection()).toMatchObject({ bypassed: true, eqHeard: true }),
+    )
     fireEvent.pointerUp(bypass)
+    await waitFor(async () => expect((await api.getCorrection()).bypassed).toBe(false))
+
+    // Away from the screen a bypass takes out the EQ as well.
+    fireEvent.click(screen.getByRole('tab', { name: 'Home' }))
+    fireEvent.pointerDown(await screen.findByTestId('bypass-button'))
+    await waitFor(async () =>
+      expect(await api.getCorrection()).toMatchObject({ bypassed: true, eqHeard: false }),
+    )
+  })
+
+  it('leaving Compare ends a bypass held there', async () => {
+    await openCheck('Open Compare')
+    await screen.findByTestId('bypass-button')
+    fireEvent.keyDown(window, { key: 'b' })
+    await waitFor(async () => expect((await api.getCorrection()).bypassed).toBe(true))
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }))
     await waitFor(async () => expect((await api.getCorrection()).bypassed).toBe(false))
   })
 

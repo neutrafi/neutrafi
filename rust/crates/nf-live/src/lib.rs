@@ -15,11 +15,18 @@
 //! its branch. The swapped-out engine stays in the slot and is dropped by the
 //! control thread when it next writes; the audio thread never frees memory.
 //!
+//! Listening states: [`Dry`] decides what replaces the Correction and the EQ.
+//! While Correction is off that is the untouched input. A bypass plays the
+//! input at the correction preamp and channel timing, without Correction and
+//! without EQ. Compare takes out the correction only, inside the correction
+//! stage, so the EQ is the same on both of its sides. The filters keep running
+//! while they are silent, and each change crossfades linearly over 10 ms, so
+//! coming back needs no warm-up and never clicks.
+//!
 //! Clicks: every EQ change runs the old and new engines side by side through a
 //! 10 ms linear crossfade, keeping the old engine's filter memory alive until
-//! the fade ends. When both have the same stage layout the new engine starts
-//! from a copy of that memory (`EqEngine::adopt_state_from`), so tweaking a
-//! band has no start-up transient either.
+//! the fade ends. A band that barely changed starts from a copy of that memory
+//! (`EqEngine::adopt_state_from`), so tweaking it has no start-up transient.
 //!
 //! Check: the temporary Check-tab override ([`CheckStage`]) runs after the
 //! EQ and before the limiter, so the limiter still bounds any boost it
@@ -45,6 +52,9 @@ pub use params::*;
 mod check_fit;
 pub use check_fit::*;
 
+mod dry;
+use dry::Dry;
+
 mod gain;
 pub use gain::*;
 
@@ -60,10 +70,25 @@ const EQ_CROSSFADE_MS: f32 = 10.0;
 /// or off.
 const PROCESS_FADE_MS: f32 = 10.0;
 
+/// What a chain plays between its input and the Check stage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Listening {
+    /// Correction and EQ.
+    On,
+    /// The EQ without the correction, for judging the correction alone.
+    Compare,
+    /// Neither, at the correction preamp and channel timing.
+    Bypass,
+    /// The untouched input.
+    Off,
+}
+
 pub struct LiveChain {
     correction: CorrectionStage,
     correction_consumer: Consumer<CorrectionBank>,
     bypassed: Arc<AtomicBool>,
+    /// While set, a bypass takes out the correction only and the EQ stays.
+    compare: Arc<AtomicBool>,
     eq_consumer: Consumer<EqPacket>,
     live_rate: Arc<AtomicU32>,
     eq: Box<EqEngine>,
@@ -76,6 +101,7 @@ pub struct LiveChain {
     seen_seq: u64,
     headroom: ChainHeadroom,
     scratch: Vec<f32>,
+    dry: Dry,
     check: CheckStage,
     limiter: TruePeakLimiter,
     /// Active profile limiter ceiling as f32 bits, read once per block.
@@ -102,6 +128,7 @@ impl LiveChain {
             correction: runtime.stage,
             correction_consumer: runtime.consumer,
             bypassed: runtime.bypassed,
+            compare: runtime.compare,
             eq_consumer: runtime.eq_consumer,
             live_rate: runtime.live_rate,
             eq: runtime.eq,
@@ -111,6 +138,7 @@ impl LiveChain {
             seen_seq: 0,
             headroom: runtime.headroom,
             scratch: Vec::new(),
+            dry: Dry::default(),
             check: CheckStage::new(runtime.check),
             limiter,
             limiter_ceiling_dbfs: runtime.limiter_ceiling_dbfs,
@@ -156,6 +184,22 @@ impl LiveChain {
         self.volume.prepare(sample_rate);
         self.scratch = vec![0.0; max_frames.max(4096) * 2];
         self.eq_fade_buffer = vec![0.0; self.scratch.len()];
+        self.dry.prepare(sample_rate, self.scratch.len());
+        self.dry.snap(self.listening());
+    }
+
+    /// What the listener asks for right now. The compare flag is written
+    /// before the bypass flag, so it is read after it.
+    fn listening(&self) -> Listening {
+        if !self.correction.bank().enabled() {
+            Listening::Off
+        } else if !self.bypassed.load(Ordering::Acquire) {
+            Listening::On
+        } else if self.compare.load(Ordering::Relaxed) {
+            Listening::Compare
+        } else {
+            Listening::Bypass
+        }
     }
 
     /// Adopt the newest correction bank and EQ packet. Real-time safe.
@@ -209,6 +253,7 @@ impl LiveChain {
         self.adopt_published();
         self.correction
             .snap_headroom(self.headroom.active_db, self.headroom.bypass_db);
+        self.dry.snap(self.listening());
     }
 
     /// The process switch: while on, the output is the chain; while off, the
@@ -243,8 +288,8 @@ impl LiveChain {
         self.process_mix = mix;
     }
 
-    /// Apps -> Correction (with per-branch headroom) -> EQ -> Check ->
-    /// limiter -> software volume -> output. An oversized scratch fails open,
+    /// Apps -> Correction (with per-branch headroom) -> EQ, or the dry sound
+    /// -> Check -> limiter -> software volume -> output. An oversized scratch fails open,
     /// passing through the limiter and software volume. Either way the output
     /// is metered for clipping.
     fn process_wet(&mut self, input: &[f32], output: &mut [f32], frames: usize) {
@@ -273,14 +318,17 @@ impl LiveChain {
             }
         }
         self.adopt_published();
-        let bypassed = self.bypassed.load(Ordering::Relaxed);
-        let _ = self.correction.process_interleaved_with_headroom(
+        let listening = self.listening();
+        let _ = self.correction.process_interleaved_with_dry(
             &mut self.scratch[..count],
-            bypassed,
+            self.dry.buffer(count),
+            listening == Listening::Compare,
             self.headroom.active_db,
             self.headroom.bypass_db,
         );
         self.process_eq(count);
+        self.dry
+            .mix(&input[..count], &mut self.scratch[..count], listening);
         self.check.process(&mut self.scratch[..count]);
         let pre_limiter_full = reaches_full_scale(&self.scratch[..count]);
         self.limiter.process(&mut self.scratch[..count]);
@@ -322,9 +370,15 @@ impl LiveChain {
     }
 
     /// Total latency of the live chain: the active correction bank's latency
-    /// plus the limiter lookahead.
+    /// while Correction is on, plus the limiter lookahead.
     pub fn latency_samples(&self) -> usize {
-        self.correction.bank().latency_samples() + self.limiter.lookahead_samples()
+        let bank = self.correction.bank();
+        let correction = if bank.enabled() {
+            bank.latency_samples()
+        } else {
+            0
+        };
+        correction + self.limiter.lookahead_samples()
     }
 
     /// Read-only views of the chain state. The desktop wiring tests check the

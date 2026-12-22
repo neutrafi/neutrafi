@@ -6,6 +6,7 @@ import { NumberInput } from '@/components/ui/number-input'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { useCheck } from '@/hooks/useCheck'
+import { useCorrectionOnlyBypass } from '@/hooks/useCorrection'
 import {
   DEFAULT_COMPARE_SETTINGS,
   MIN_CHECK_OFFSET_DB,
@@ -23,6 +24,7 @@ export const COMPARE_NOTE_KEY = 'neutrafi.check.compareNote.v1'
 /** S-CHK-COMPARE — temporary mono, solo, reference level and Correction A/B. */
 export function ComparePage({ onBack }: { onBack: () => void }) {
   const check = useCheck()
+  useCorrectionOnlyBypass()
   const [referenceDb, setReferenceDb] = useState(DEFAULT_COMPARE_SETTINGS.referenceDb)
   const [note, setNote] = useState(() => {
     const saved = readPref<unknown>(COMPARE_NOTE_KEY, '')
@@ -193,6 +195,9 @@ export function ComparePage({ onBack }: { onBack: () => void }) {
             <div className="mt-5 border-t border-[var(--nf-ink-line)] pt-4">
               <p className="nf-group-label">Correction A/B</p>
               <CorrectionControls className="mt-2 max-w-[260px]" compact />
+              <p className="nf-meta mt-2 leading-4">
+                Bypass on this screen takes out the correction only. Your EQ stays on both sides.
+              </p>
             </div>
           </section>
         )}

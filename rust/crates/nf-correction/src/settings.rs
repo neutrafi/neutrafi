@@ -74,7 +74,8 @@ pub enum CorrectionError {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CorrectionSettings {
-    /// Whether the filter cascade is active. `false` is a level-matched bypass.
+    /// Whether the filter cascade is active. `false` leaves the stage at its
+    /// preamp only; the desktop chain then plays the untouched input instead.
     pub enabled: bool,
     /// Source label for the UI/profile.
     pub source: CorrectionSource,

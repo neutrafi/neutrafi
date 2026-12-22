@@ -12,9 +12,11 @@ pub struct CorrectionRuntime {
     pub stage: CorrectionStage,
     pub consumer: Consumer<CorrectionBank>,
     pub bypassed: Arc<AtomicBool>,
+    /// While set, a bypass takes out the correction only and the EQ stays.
+    pub compare: Arc<AtomicBool>,
     /// The EQ engine at the session rate, owned by the audio thread.
     pub eq: Box<EqEngine>,
-    /// Whole-chain headroom of both branches that goes with `EQ`.
+    /// Whole-chain headroom of both branches that goes with `eq`.
     pub headroom: ChainHeadroom,
     /// Later EQ and headroom updates, adopted together.
     pub eq_consumer: Consumer<EqPacket>,

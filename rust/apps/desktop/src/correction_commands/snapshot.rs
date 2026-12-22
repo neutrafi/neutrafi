@@ -23,20 +23,16 @@ pub fn emit_correction(app: &AppHandle, snapshot: &CorrectionSnapshot) {
 pub struct CorrectionSnapshot {
     pub settings: CorrectionSettings,
     pub bypassed: bool,
+    /// Whether the user's EQ is in the sound: not while Correction is off, and
+    /// not during a bypass. Compare keeps it on both sides.
+    pub eq_heard: bool,
     /// Listen-step loudness offset in dB, folded into one branch gain so both
     /// Compare branches play at matched loudness. 0 when the step is closed.
     pub compare_offset_db: f32,
-    /// Total automatic attenuation of the branch currently heard, in dB (<= 0):
-    /// the active branch when correction is on and not bypassed, else the bypass
-    /// branch. Each is the correction preamp plus that branch's own whole-chain
-    /// headroom (correction, target and user boosts together), so the level may
-    /// change when Compare is held. With `safety.autoGain` off it is the
-    /// cascade-only value, as before.
+    /// Automatic attenuation of the sound heard now, in dB (<= 0): 0 while
+    /// Correction is off, the correction preamp during a bypass, otherwise the
+    /// preamp plus the whole-chain headroom of the branch that plays.
     pub headroom_db: f32,
-    /// Total automatic attenuation of the active (correction on) branch, in dB.
-    pub active_headroom_db: f32,
-    /// Total automatic attenuation of the bypass (correction off) branch, in dB.
-    pub bypass_headroom_db: f32,
     pub preamp_db: f32,
     pub peak_gain_db: f32,
     pub peak_frequency_hz: f32,

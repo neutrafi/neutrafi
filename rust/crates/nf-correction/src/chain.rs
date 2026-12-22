@@ -12,9 +12,10 @@
 //! Each branch is as loud as it can safely be, so switching or holding Compare
 //! may change the level. The gains are applied inside the correction stage,
 //! before its bypass crossfade, so each gain fades together with its branch and
-//! the crossfade never sums to more than either branch's safe peak. The gain
-//! sits between the correction stage and the EQ engine, so the engine's hard
-//! clip only ever sees the headroomed signal and stays a last-resort safety net.
+//! the crossfade never sums to more than either branch's safe peak.
+//!
+//! A Bypass that takes out the EQ too, and Correction off, need no headroom:
+//! the correction preamp never boosts.
 
 use crate::bank::CorrectionBank;
 use crate::stage::CorrectionStage;
@@ -26,7 +27,7 @@ use nf_eq::{EqEngine, EqError};
 pub struct ChainHeadroom {
     /// Gain of the active (correction on) branch.
     pub active_db: f32,
-    /// Gain of the bypass (correction off / Compare held) branch.
+    /// Gain of the bypass (Compare held: the EQ without the correction) branch.
     pub bypass_db: f32,
 }
 

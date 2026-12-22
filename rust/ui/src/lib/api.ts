@@ -142,8 +142,12 @@ export const getCorrection = (): Promise<CorrectionSnapshot> =>
 export const setCorrection = (settings: CorrectionSettings): Promise<CorrectionSnapshot> =>
   call<CorrectionSnapshot>('set_correction', { settings })
 
-export const correctionSetBypass = (bypassed: boolean): Promise<CorrectionSnapshot> =>
-  call<CorrectionSnapshot>('correction_set_bypass', { bypassed })
+/** `keepEq` takes out the correction only, for the controls that compare it. */
+export const correctionSetBypass = (
+  bypassed: boolean,
+  keepEq = false,
+): Promise<CorrectionSnapshot> =>
+  call<CorrectionSnapshot>('correction_set_bypass', { bypassed, keepEq })
 
 export const correctionSetCompareOffset = (offsetDb: number | null): Promise<CorrectionSnapshot> =>
   call<CorrectionSnapshot>('correction_set_compare_offset', { offsetDb })

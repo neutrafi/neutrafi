@@ -74,7 +74,19 @@ fn cases() -> Vec<Case> {
                 .expect("check");
         }),
         ("bypass on", |control| {
+            control.set_eq(peak_eq(6.0));
             control.set_bypass(true);
+        }),
+        ("compare without the correction", |control| {
+            control
+                .apply_profile(&room_profile("compare"))
+                .expect("profile");
+            control.set_eq(peak_eq(6.0));
+            control.set_compare(true);
+        }),
+        ("correction off", |control| {
+            control.set_eq(peak_eq(6.0));
+            control.set_enabled(false).expect("off");
         }),
         ("everything", |control| {
             control
@@ -118,6 +130,24 @@ pub(super) fn rebuilt_chain_plays_the_same_bits_as_the_desktop_chain() {
             );
         }
     }
+}
+
+#[test]
+pub(super) fn correction_off_plays_the_input_bits_with_a_profile_and_an_eq_loaded() {
+    let mut control = CorrectionControl::default();
+    control
+        .apply_profile(&room_profile("off"))
+        .expect("profile");
+    control.set_channel_delay([1.0, 0.0]).expect("delay");
+    control.set_eq(peak_eq(6.0));
+    control.set_enabled(false).expect("off");
+    let mut chain = LiveChain::new(control.prepare_session(RATE).expect("session"));
+    chain.prepare(f64::from(RATE), BLOCK);
+    let input = noise(RATE as usize / 2, 3);
+    let output = run(&mut chain, &input);
+    // The limiter looks ahead, which delays the sound and changes nothing else.
+    let late = chain.latency_samples() * 2;
+    assert!(output[late..] == bits(&input)[..input.len() - late]);
 }
 
 #[test]

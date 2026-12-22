@@ -22,6 +22,8 @@ export interface MockState {
   profiles: Profile[]
   activeProfileId: string | null
   correction: CorrectionSnapshot
+  /** The held bypass is a comparison, which leaves the EQ on. */
+  correctionKeepEq: boolean
   checkSettings: CheckSettings
   remoteOn: boolean
   remoteError: string | null
@@ -49,6 +51,7 @@ export const mockState: MockState = {
   profiles: seedProfiles(),
   activeProfileId: DEFAULT_PROFILE_ID,
   correction: undefined as unknown as CorrectionSnapshot,
+  correctionKeepEq: false,
   checkSettings: IDLE_CHECK,
   remoteOn: false,
   remoteError: null,

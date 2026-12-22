@@ -10,6 +10,8 @@ pub struct CorrectionControl {
     pub(super) delay_ms: [f32; 2],
     pub(super) bank: CorrectionBank,
     pub(super) bypassed: Arc<AtomicBool>,
+    /// While set, a bypass takes out the correction only and the EQ stays.
+    pub(super) compare: Arc<AtomicBool>,
     pub(super) producer: Option<Producer<CorrectionBank>>,
     pub(super) sample_rate: u32,
     /// The EQ (user EQ) the live engine plays, used for the whole-chain
@@ -67,10 +69,11 @@ impl Default for CorrectionControl {
             hardware_volume: Arc::new(AtomicBool::new(false)),
             hardware_mute: Arc::new(AtomicBool::new(false)),
             clip_blocks: Arc::new(AtomicU32::new(0)),
-            settings: CorrectionSettings::none(),
+            settings: CorrectionSettings::default(),
             delay_ms: [0.0; 2],
             bank: CorrectionBank::flat(sample_rate),
             bypassed: Arc::new(AtomicBool::new(false)),
+            compare: Arc::new(AtomicBool::new(false)),
             producer: None,
             sample_rate,
             eq: GlobalEq::default(),
@@ -96,10 +99,15 @@ impl CorrectionControl {
     }
 
     /// Processing latency of the active correction bank in samples: 0 without
-    /// speaker delay, the fixed windowed-sinc bulk latency with a delay.
+    /// speaker delay or with Correction off, the fixed windowed-sinc bulk
+    /// latency with a delay.
     #[cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
     pub fn latency_samples(&self) -> usize {
-        self.bank.latency_samples()
+        if self.is_enabled() {
+            self.bank.latency_samples()
+        } else {
+            0
+        }
     }
 
     /// Clipped-block counter the live chain bumps; the tray watches it.
@@ -168,7 +176,8 @@ impl CorrectionControl {
             correction: self.settings.clone(),
             night: nf_live::night_bands_for(&self.settings, self.night_amount, self.night_volume),
             channel_delay_ms: self.delay_ms,
-            bypassed: self.bypassed.load(Ordering::Relaxed),
+            bypassed: self.is_bypassed(),
+            compare: self.compare.load(Ordering::Relaxed),
             auto_headroom: self.auto_headroom,
             eq: self.eq.clone(),
             compare_offset_db: self.compare_offset_db,
@@ -181,11 +190,10 @@ impl CorrectionControl {
     pub fn snapshot(&self) -> CorrectionSnapshot {
         CorrectionSnapshot {
             settings: self.settings.clone(),
-            bypassed: self.bypassed.load(Ordering::Relaxed),
+            bypassed: self.is_bypassed(),
+            eq_heard: self.eq_heard(),
             compare_offset_db: self.compare_offset_db,
-            headroom_db: self.reported_headroom_db(self.branch_is_bypass()),
-            active_headroom_db: self.reported_headroom_db(false),
-            bypass_headroom_db: self.reported_headroom_db(true),
+            headroom_db: self.heard_headroom_db(),
             preamp_db: self.bank.preamp_db(),
             peak_gain_db: self.bank.peak_gain_db(),
             peak_frequency_hz: self.bank.peak_frequency_hz(),
@@ -219,23 +227,25 @@ impl CorrectionControl {
         self.refresh_headroom();
     }
 
-    /// Whether the branch currently heard is the bypass one: the correction is
-    /// off or Compare is held.
-    pub(super) fn branch_is_bypass(&self) -> bool {
-        !self.bank.enabled() || self.bypassed.load(Ordering::Relaxed)
+    /// Whether the user's EQ is in the sound: Correction is on, and either
+    /// nothing is bypassed or a comparison takes out the correction only.
+    fn eq_heard(&self) -> bool {
+        self.is_enabled() && (!self.is_bypassed() || self.compare.load(Ordering::Relaxed))
     }
 
-    /// The total automatic attenuation one branch plays, for the Safety meter.
-    /// With `safety.autoGain` on, a branch carries the correction preamp and its
-    /// own whole-chain headroom gain, so the total is their sum (<= 0). The two
-    /// branches differ, so the level may change when Compare is held. With it
-    /// off, this is the pre-existing cascade-only value for both.
-    pub(super) fn reported_headroom_db(&self, bypass_branch: bool) -> f32 {
-        if self.auto_headroom {
-            (self.bank.preamp_db() + self.applied_headroom.heard_db(bypass_branch)).min(0.0)
-        } else {
-            self.bank.headroom_db()
+    /// The automatic attenuation of the sound heard now (<= 0), for the Safety
+    /// meter. Correction off attenuates nothing. A bypass keeps the correction
+    /// preamp only, and every other state adds the headroom of its branch.
+    fn heard_headroom_db(&self) -> f32 {
+        if !self.is_enabled() {
+            return 0.0;
         }
+        let branch = if self.eq_heard() {
+            self.applied_headroom.heard_db(self.is_bypassed())
+        } else {
+            0.0
+        };
+        (self.bank.preamp_db() + branch).min(0.0)
     }
 
     /// If the audio thread reported a rate other than the one the bank and
@@ -456,19 +466,32 @@ impl CorrectionControl {
         let mut settings = self.settings.clone();
         settings.enabled = enabled;
         let snapshot = self.set_settings(settings)?;
-        if !enabled {
-            self.bypassed.store(false, Ordering::Release);
+        if enabled {
+            return Ok(snapshot);
         }
-        Ok(CorrectionSnapshot {
-            bypassed: self.bypassed.load(Ordering::Relaxed),
-            ..snapshot
-        })
+        Ok(self.set_bypass(false))
     }
 
-    /// Toggle the level-matched A/B bypass. This only sets an atomic; it never
-    /// recompiles coefficients or touches the user EQ.
+    /// Hold or release the bypass, which takes out the correction and the EQ
+    /// together. This only sets atomics; it never recompiles coefficients or
+    /// changes the EQ.
     pub fn set_bypass(&mut self, bypassed: bool) -> CorrectionSnapshot {
-        self.bypassed.store(bypassed, Ordering::Release);
+        self.hold(bypassed, false)
+    }
+
+    /// Hold or release a comparison, which takes out the correction only: the
+    /// EQ is the same on both sides, so the correction is judged alone.
+    pub fn set_compare(&mut self, uncorrected: bool) -> CorrectionSnapshot {
+        self.hold(uncorrected, true)
+    }
+
+    /// The audio thread reads `bypassed` first, so `compare` is written before
+    /// it. A release leaves `compare` alone, or the EQ would dip on the way.
+    fn hold(&mut self, held: bool, compare: bool) -> CorrectionSnapshot {
+        if held {
+            self.compare.store(compare, Ordering::Relaxed);
+        }
+        self.bypassed.store(held, Ordering::Release);
         self.snapshot()
     }
 
@@ -554,6 +577,7 @@ impl CorrectionControl {
             stage: CorrectionStage::with_bank(bank),
             consumer,
             bypassed: self.bypassed_flag(),
+            compare: Arc::clone(&self.compare),
             eq: Box::new(eq),
             headroom: self.applied_headroom,
             eq_consumer,

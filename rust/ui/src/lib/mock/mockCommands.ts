@@ -55,7 +55,7 @@ import {
   audioStatus,
   checkSnapshot,
   correctionSettingsFromProfile,
-  correctionSnapshot,
+  changeCorrection,
   exportApo,
   validateCheck,
 } from './mockCorrection'
@@ -318,18 +318,16 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
     case 'set_correction': {
       const next = args?.settings as CorrectionSettings | undefined
       if (!next) mockError('correction.invalid', 'missing correction settings')
-      mockState.correction = correctionSnapshot(clone(next), mockState.correction.compareOffsetDb)
-      return clone(mockState.correction) as T
+      return changeCorrection({ settings: next }) as T
     }
-    case 'correction_set_bypass': {
-      mockState.correction = { ...mockState.correction, bypassed: Boolean(args?.bypassed) }
-      return clone(mockState.correction) as T
-    }
+    case 'correction_set_bypass':
+      return changeCorrection({
+        bypassed: Boolean(args?.bypassed),
+        keepEq: Boolean(args?.keepEq),
+      }) as T
     case 'correction_set_compare_offset': {
       const raw = args?.offsetDb
-      const offsetDb = typeof raw === 'number' ? raw : 0
-      mockState.correction = { ...mockState.correction, compareOffsetDb: offsetDb }
-      return clone(mockState.correction) as T
+      return changeCorrection({ compareOffsetDb: typeof raw === 'number' ? raw : 0 }) as T
     }
     case 'correction_compare_offset_db': {
       const frequenciesHz = (args?.frequenciesHz as number[] | undefined) ?? []
@@ -345,11 +343,7 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
     }
     case 'correction_apply_profile': {
       const profile = findProfile(String(args?.id ?? ''))
-      mockState.correction = correctionSnapshot(
-        correctionSettingsFromProfile(profile),
-        mockState.correction.compareOffsetDb,
-      )
-      return clone(mockState.correction) as T
+      return changeCorrection({ settings: correctionSettingsFromProfile(profile) }) as T
     }
     case 'target_sample': {
       const params = (args?.params as TargetParams | undefined) ?? {

@@ -24,10 +24,11 @@ pub(super) fn params(process: bool) -> LiveParams {
     LiveParams {
         version: LIVE_PARAMS_VERSION,
         process,
-        correction: CorrectionSettings::none(),
+        correction: CorrectionSettings::default(),
         night: None,
         channel_delay_ms: [0.0; 2],
         bypassed: false,
+        compare: false,
         auto_headroom: true,
         eq,
         compare_offset_db: 0.0,

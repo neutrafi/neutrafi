@@ -238,6 +238,37 @@ impl CorrectionStage {
         self.process_interleaved_with_headroom(samples, bypassed, 0.0, 0.0)
     }
 
+    /// As [`process_interleaved_with_headroom`](Self::process_interleaved_with_headroom),
+    /// and write the sound without any filter to `dry`: the input after the
+    /// channel delay, at the correction preamp and nothing else. The caller
+    /// crossfades to it when a bypass takes out more than this stage. Both
+    /// slices must have the same length.
+    pub fn process_interleaved_with_dry(
+        &mut self,
+        samples: &mut [f32],
+        dry: &mut [f32],
+        bypassed: bool,
+        active_db: f32,
+        bypass_db: f32,
+    ) -> Result<(), CorrectionError> {
+        if !samples.len().is_multiple_of(CHANNELS) || dry.len() != samples.len() {
+            return Err(CorrectionError::InvalidBufferLength {
+                len: dry.len(),
+                channels: CHANNELS,
+            });
+        }
+        let targets = HeadroomTargets {
+            active: db_to_gain(active_db),
+            bypass: db_to_gain(bypass_db),
+        };
+        let active = self.is_active(bypassed);
+        let frames = samples.as_chunks_mut::<CHANNELS>().0;
+        for (frame, dry) in frames.iter_mut().zip(dry.as_chunks_mut::<CHANNELS>().0) {
+            (*frame, *dry) = self.process_frame(*frame, active, targets);
+        }
+        Ok(())
+    }
+
     /// As [`process_interleaved`](Self::process_interleaved), with whole-chain
     /// automatic headroom per branch: `active_db` scales the corrected path and
     /// `bypass_db` the bypassed path (both <= 0). Each smoothed gain is applied
@@ -264,9 +295,7 @@ impl CorrectionStage {
 
         let active = self.is_active(bypassed);
         for frame in samples.as_chunks_mut::<CHANNELS>().0 {
-            let output = self.process_frame([frame[0], frame[1]], active, targets);
-            frame[0] = output[0];
-            frame[1] = output[1];
+            (*frame, _) = self.process_frame(*frame, active, targets);
         }
         Ok(())
     }
@@ -285,7 +314,7 @@ impl CorrectionStage {
             bypass: 1.0,
         };
         for frame in 0..frames {
-            let output = self.process_frame([left[frame], right[frame]], active, targets);
+            let (output, _) = self.process_frame([left[frame], right[frame]], active, targets);
             left[frame] = output[0];
             right[frame] = output[1];
         }
@@ -296,13 +325,15 @@ impl CorrectionStage {
         self.bank.enabled() && !bypassed
     }
 
+    /// One frame through the stage: the stage output, and the input after the
+    /// channel delay at the preamp only.
     #[inline]
     fn process_frame(
         &mut self,
         input: [f32; CHANNELS],
         active: bool,
         targets: HeadroomTargets,
-    ) -> [f32; CHANNELS] {
+    ) -> ([f32; CHANNELS], [f32; CHANNELS]) {
         self.running = true;
         // Alignment remains active in bypass so A/B compares EQ at matched timing.
         // A Kaiser-windowed sinc gives an exact fractional delay in both
@@ -375,6 +406,8 @@ impl CorrectionStage {
         let stages = self.bank.stages();
         let states = &mut self.states;
         let preamp = self.bank.preamp_gain();
+        let mut dry = input.map(|sample| if sample.is_finite() { sample } else { 0.0 });
+        let mut dry_gain = preamp;
         for (channel, slot) in new_output.iter_mut().enumerate() {
             let input = if input[channel].is_finite() {
                 input[channel]
@@ -414,6 +447,7 @@ impl CorrectionStage {
                 *slot = mixed * old_preamp;
             }
             let alpha = self.bank_mix;
+            dry_gain = old_preamp + alpha * (preamp - old_preamp);
             for channel in 0..CHANNELS {
                 new_output[channel] =
                     old_output[channel] + alpha * (new_output[channel] - old_output[channel]);
@@ -426,7 +460,10 @@ impl CorrectionStage {
                 }
             }
         }
-        [finalize(new_output[0]), finalize(new_output[1])]
+        for sample in &mut dry {
+            *sample *= dry_gain;
+        }
+        (new_output.map(finalize), dry.map(finalize))
     }
 }
 

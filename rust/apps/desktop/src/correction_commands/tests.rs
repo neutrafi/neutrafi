@@ -123,12 +123,16 @@ pub(super) fn reported_latency_follows_the_active_bank_delay() {
         control.latency_samples(),
         nf_correction::FRACTIONAL_DELAY_LATENCY_SAMPLES
     );
+    // Off plays the input as it is, without the delay line.
+    control.set_enabled(false).expect("off");
+    assert_eq!(control.latency_samples(), 0);
+    control.set_enabled(true).expect("on");
     control.set_channel_delay([0.0, 0.0]).expect("clear delay");
     assert_eq!(control.latency_samples(), 0);
 }
 
 #[test]
-pub(super) fn bypass_only_changes_the_correction_stage() {
+pub(super) fn bypass_keeps_the_correction_and_its_settings() {
     let mut control = CorrectionControl::default();
     control.apply_profile(&room_profile("Room")).expect("apply");
     let before = control.snapshot();
@@ -234,36 +238,54 @@ pub(super) fn profile_limiter_ceiling_reaches_the_session_runtime() {
 }
 
 #[test]
-pub(super) fn reported_headroom_is_the_whole_chain_value_and_follows_auto_gain() {
-    // An EQ boost alone overshoots; the reported headroom must cover it,
-    // and turning safety.autoGain off must report and apply zero.
+pub(super) fn the_reported_headroom_is_what_the_heard_sound_gets() {
     let mut control = CorrectionControl::default();
     let mut eq = GlobalEq::default();
     eq.graphic.bands_db = vec![12.0; nf_eq::GRAPHIC_BAND_COUNT];
     control.set_eq(eq);
-    let snapshot = control.set_enabled(false).expect("snapshot");
-    assert!(
-        snapshot.headroom_db < -6.0,
-        "headroom {}",
-        snapshot.headroom_db
-    );
-    // Correction is off, so the bypass branch is the one heard.
-    assert_eq!(
-        control.applied_headroom.bypass_db + control.bank.preamp_db(),
-        snapshot.headroom_db
-    );
-    assert_eq!(snapshot.headroom_db, snapshot.bypass_headroom_db);
+    let on = control
+        .apply_profile(&room_profile("Room"))
+        .expect("profile");
+    let preamp = control.bank.preamp_db();
+    assert!(preamp < 0.0);
+    assert!(control.applied_headroom.active_db < -6.0);
+    assert_eq!(on.headroom_db, preamp + control.applied_headroom.active_db);
 
+    // Compare still plays the EQ, a bypass plays only the preamp, and
+    // Correction off plays the input as it is.
+    let compare = control.set_compare(true);
+    assert_eq!(
+        compare.headroom_db,
+        preamp + control.applied_headroom.bypass_db
+    );
+    assert_eq!(control.set_bypass(true).headroom_db, preamp);
+    assert_eq!(control.set_enabled(false).expect("off").headroom_db, 0.0);
+}
+
+#[test]
+pub(super) fn without_auto_gain_the_headroom_is_the_designed_preamp() {
+    // The design asks for more preamp than its filters need. The stage applies
+    // all of it, so the meter must show all of it.
     let mut profile = room_profile("Room");
     profile.safety.auto_gain = false;
-    let off = control.apply_profile(&profile).expect("apply");
-    // Off reports the cascade-only value as before and publishes no shared gain.
-    assert_eq!(off.headroom_db, control.bank.headroom_db());
+    let Correction::Room(room) = &mut profile.correction else {
+        panic!("room")
+    };
+    room.preamp_db = -9.0;
+    let mut control = CorrectionControl::default();
+    let snapshot = control.apply_profile(&profile).expect("apply");
     assert_eq!(control.applied_headroom, ChainHeadroom::default());
+    assert_eq!(snapshot.headroom_db, -9.0);
+}
 
-    profile.safety.auto_gain = true;
-    let on = control.apply_profile(&profile).expect("apply");
-    assert!(on.headroom_db < 0.0);
+#[test]
+pub(super) fn the_eq_is_heard_only_while_correction_is_on_and_not_bypassed() {
+    let mut control = CorrectionControl::default();
+    assert!(control.snapshot().eq_heard);
+    assert!(control.set_compare(true).eq_heard);
+    assert!(!control.set_bypass(true).eq_heard);
+    assert!(control.set_bypass(false).eq_heard);
+    assert!(!control.set_enabled(false).expect("off").eq_heard);
 }
 
 #[test]

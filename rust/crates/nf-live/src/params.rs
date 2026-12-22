@@ -8,7 +8,7 @@ use nf_eq::{GlobalEq, ParametricBand};
 use serde::{Deserialize, Serialize};
 
 /// Format version of [`LiveParams`]. A reader refuses any other value.
-pub const LIVE_PARAMS_VERSION: u32 = 1;
+pub const LIVE_PARAMS_VERSION: u32 = 2;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LiveParams {
@@ -20,8 +20,11 @@ pub struct LiveParams {
     pub night: Option<[ParametricBand; NIGHT_STAGES]>,
     /// Channel alignment in milliseconds, left and right.
     pub channel_delay_ms: [f32; 2],
-    /// Hold-to-bypass state of the correction stage.
+    /// Bypass: Correction and EQ are both out, unless `compare` is set.
     pub bypassed: bool,
+    /// The bypass takes out the correction only, so the EQ is the same on
+    /// both sides of a comparison.
+    pub compare: bool,
     /// `safety.autoGain`: whether the branches carry automatic headroom.
     pub auto_headroom: bool,
     /// The user EQ.

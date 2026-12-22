@@ -25,6 +25,8 @@ export interface CorrectionContextValue {
   endBypass: () => void
   releaseBypass: () => void
   latchBypass: () => void
+  /** Whether a bypass takes out the correction only. Changing it ends a held one. */
+  setKeepEq: (keepEq: boolean) => void
 }
 
 const CorrectionContext = createContext<CorrectionContextValue | null>(null)
@@ -80,8 +82,9 @@ function isTextTarget(target: EventTarget | null): boolean {
  * Correction is persistent; bypass is a temporary listening state that latches
  * after a 600 ms hold. A bypass NEVER turns Correction off.
  *
- * `onBypassChange` publishes the hold-to-bypass state to the dedicated
- * Correction stage. It does not touch the user EQ or the global EQ switch.
+ * `onBypassChange` publishes the hold-to-bypass state. A bypass takes out the
+ * correction and the user's EQ, or with `keepEq` the correction only. The EQ
+ * settings never change.
  */
 export function CorrectionProvider({
   enabled,
@@ -97,13 +100,14 @@ export function CorrectionProvider({
   headroomDb?: number | null
   error?: string | null
   onEnabledChange: (enabled: boolean) => void
-  onBypassChange?: (bypassed: boolean) => void
+  onBypassChange?: (bypassed: boolean, keepEq: boolean) => void
   children: ReactNode
 }) {
   const [bypassState, dispatch] = useReducer(bypassReducer, INITIAL_BYPASS)
   const latchedRef = useRef(false)
   const holdingRef = useRef(false)
   const timerRef = useRef<number | null>(null)
+  const keepEqRef = useRef(false)
 
   const clearTimer = useCallback(() => {
     if (timerRef.current !== null) {
@@ -114,7 +118,7 @@ export function CorrectionProvider({
 
   const publishBypass = useCallback(
     (bypassed: boolean) => {
-      onBypassChange?.(bypassed)
+      onBypassChange?.(bypassed, keepEqRef.current)
     },
     [onBypassChange],
   )
@@ -163,6 +167,14 @@ export function CorrectionProvider({
     dispatch({ type: 'latch' })
     publishBypass(true)
   }, [clearTimer, enabled, publishBypass])
+
+  const setKeepEq = useCallback(
+    (keepEq: boolean) => {
+      keepEqRef.current = keepEq
+      releaseBypass()
+    },
+    [releaseBypass],
+  )
 
   const setEnabled = useCallback(
     (next: boolean) => {
@@ -244,6 +256,7 @@ export function CorrectionProvider({
       endBypass,
       releaseBypass,
       latchBypass,
+      setKeepEq,
     }),
     [
       enabled,
@@ -256,6 +269,7 @@ export function CorrectionProvider({
       endBypass,
       releaseBypass,
       latchBypass,
+      setKeepEq,
     ],
   )
 
@@ -269,11 +283,22 @@ export function useCorrection(): CorrectionContextValue {
 }
 
 /**
+ * For screens that judge the correction alone: while mounted, the bypass
+ * button and the B key take out the correction and leave the EQ on.
+ */
+export function useCorrectionOnlyBypass(): void {
+  const { setKeepEq } = useCorrection()
+  useEffect(() => {
+    setKeepEq(true)
+    return () => setKeepEq(false)
+  }, [setKeepEq])
+}
+
+/**
  * Backend controller for the dedicated Correction stage.
  *
- * It is deliberately separate from `useEq`: the Correction switch and A/B
- * bypass only publish to `get_correction`/`set_correction`, never to the user
- * EQ's `set_settings`.
+ * It is deliberately separate from `useEq`: the Correction switch and the
+ * bypass silence the user's EQ in the chain, but never change its settings.
  */
 export function useCorrectionStage() {
   const [snapshot, setSnapshot] = useState<CorrectionSnapshot | null>(null)
@@ -340,7 +365,8 @@ export function useCorrectionStage() {
       const optimistic: CorrectionSnapshot = {
         ...current,
         settings: { ...current.settings, enabled },
-        bypassed: enabled ? current.bypassed : false,
+        bypassed: enabled && current.bypassed,
+        eqHeard: enabled && (current.eqHeard || !current.bypassed),
       }
       adopt(optimistic)
       try {
@@ -355,13 +381,14 @@ export function useCorrectionStage() {
   )
 
   const setBypass = useCallback(
-    async (bypassed: boolean) => {
+    async (bypassed: boolean, keepEq = false) => {
       const current = snapshotRef.current
       if (!current) return
       const request = ++generation.current
-      adopt({ ...current, bypassed })
+      const eqHeard = current.settings.enabled && (!bypassed || keepEq)
+      adopt({ ...current, bypassed, eqHeard })
       try {
-        const next = await api.correctionSetBypass(bypassed)
+        const next = await api.correctionSetBypass(bypassed, keepEq)
         if (request === generation.current) adopt(next)
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : String(cause))

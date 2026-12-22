@@ -31,9 +31,12 @@ pub fn set_correction(
     Ok(snapshot)
 }
 
+/// Hold or release the bypass. With `keep_eq` the EQ stays, for the Compare
+/// controls that judge the correction alone.
 #[tauri::command]
 pub fn correction_set_bypass(
     bypassed: bool,
+    keep_eq: Option<bool>,
     state: State<'_, AppState>,
     app: AppHandle,
 ) -> Result<CorrectionSnapshot, CommandError> {
@@ -42,7 +45,11 @@ pub fn correction_set_bypass(
             .correction
             .lock()
             .map_err(|_| CommandError::internal("correction state lock poisoned"))?;
-        control.set_bypass(bypassed)
+        if keep_eq.unwrap_or(false) {
+            control.set_compare(bypassed)
+        } else {
+            control.set_bypass(bypassed)
+        }
     };
     emit_correction(&app, &snapshot);
     Ok(snapshot)

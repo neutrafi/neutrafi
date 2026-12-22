@@ -86,10 +86,10 @@ describe('ListenStep', () => {
     const user = userEvent.setup()
     render(<ListenStep {...props(room)} />)
     await user.click(await screen.findByRole('button', { name: 'Before' }))
-    expect(api.correctionSetBypass).toHaveBeenLastCalledWith(true)
+    expect(api.correctionSetBypass).toHaveBeenLastCalledWith(true, true)
     expect(screen.getByRole('button', { name: 'Before' })).toHaveAttribute('aria-pressed', 'true')
     await user.click(screen.getByRole('button', { name: 'After' }))
-    expect(api.correctionSetBypass).toHaveBeenLastCalledWith(false)
+    expect(api.correctionSetBypass).toHaveBeenLastCalledWith(false, true)
     expect(screen.getByRole('button', { name: 'After' })).toHaveAttribute('aria-pressed', 'true')
   })
 
@@ -121,7 +121,7 @@ describe('ListenStep', () => {
     unmount()
     await waitFor(() => {
       expect(api.correctionSetCompareOffset).toHaveBeenLastCalledWith(null)
-      expect(api.correctionSetBypass).toHaveBeenLastCalledWith(false)
+      expect(api.correctionSetBypass).toHaveBeenLastCalledWith(false, true)
       expect(api.setCorrection).toHaveBeenLastCalledWith(keptSettings)
     })
   })
@@ -157,7 +157,7 @@ describe('ListenStep', () => {
     expect(screen.getByText('How it works')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Stop blind test' }))
     expect(screen.getByRole('button', { name: 'After' })).toHaveAttribute('aria-pressed', 'true')
-    expect(api.correctionSetBypass).toHaveBeenLastCalledWith(false)
+    expect(api.correctionSetBypass).toHaveBeenLastCalledWith(false, true)
     expect(engine.setBlindTest).toHaveBeenLastCalledWith(null)
   })
 

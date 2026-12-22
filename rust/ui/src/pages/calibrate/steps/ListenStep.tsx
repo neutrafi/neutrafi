@@ -52,6 +52,9 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+/** Before and After differ by the correction alone: the EQ stays on both. */
+const playBefore = (before: boolean) => correctionSetBypass(before, true)
+
 export function ListenStep({ state, engine }: StepProps) {
   const room = state.design?.room ?? null
   const [offset, setOffset] = useState<number | null>(null)
@@ -91,7 +94,7 @@ export function ListenStep({ state, engine }: StepProps) {
     let kept: CorrectionSettings | null = null
     const restore = async () => {
       await correctionSetCompareOffset(null)
-      await correctionSetBypass(false)
+      await playBefore(false)
       if (kept) await setCorrection(kept)
     }
     const setup = async () => {
@@ -100,6 +103,8 @@ export function ListenStep({ state, engine }: StepProps) {
         kept = snapshot.settings
         if (cancelled) return void restore().catch(() => {})
         await setCorrection(previewSettings(room))
+        // The step opens on After, also when a bypass was still held.
+        await playBefore(false)
         if (cancelled) return void restore().catch(() => {})
         const grid = compareGrid(room.measured, room.corrected)
         const value = await correctionCompareOffsetDb(
@@ -128,7 +133,7 @@ export function ListenStep({ state, engine }: StepProps) {
 
   const chooseSide = (next: 'before' | 'after') => {
     setSide(next)
-    run(correctionSetBypass(next === 'before'))
+    run(playBefore(next === 'before'))
   }
 
   // A new target redesigns from the same measurement; the preview reloads with the design.
@@ -143,7 +148,7 @@ export function ListenStep({ state, engine }: StepProps) {
     const trials = createBlindTest()
     const first = trials[0]
     // Each round opens on X, so the segment always shows what is playing.
-    if (first) run(correctionSetBypass(sideFor(first, 'x') === 'a'))
+    if (first) run(playBefore(sideFor(first, 'x') === 'a'))
     setBlind({ trials, index: 0, playedX: true, playedY: false, playing: 'x' })
   }
 
@@ -151,7 +156,7 @@ export function ListenStep({ state, engine }: StepProps) {
     if (!blind) return
     const trial = blind.trials[blind.index]
     if (!trial) return
-    run(correctionSetBypass(sideFor(trial, pick) === 'a'))
+    run(playBefore(sideFor(trial, pick) === 'a'))
     setBlind({
       ...blind,
       playing: pick,
@@ -166,7 +171,7 @@ export function ListenStep({ state, engine }: StepProps) {
     if (!trial) return
     const trials = answerTrial(blind.trials, trial.id, answer)
     const next = trials[blind.index + 1]
-    if (next) run(correctionSetBypass(sideFor(next, 'x') === 'a'))
+    if (next) run(playBefore(sideFor(next, 'x') === 'a'))
     setBlind({
       trials,
       index: blind.index + 1,
@@ -179,7 +184,7 @@ export function ListenStep({ state, engine }: StepProps) {
   const finishBlind = () => {
     setBlind(null)
     setSide('after')
-    run(correctionSetBypass(false))
+    run(playBefore(false))
   }
 
   // The footer's Apply waits for the blind test; primitives keep this from looping.
