@@ -1,6 +1,6 @@
 //! Volume keys on macOS: the event tap of `macos.m` and its permission.
 
-use super::{decode, dispatch};
+use super::{decode, dispatch, Mode};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -12,7 +12,8 @@ const FLAG_OPTION: u64 = 0x0008_0000; // kCGEventFlagMaskAlternate
 
 extern "C" {
     fn nf_ax_trusted(prompt: bool) -> bool;
-    fn nf_media_keys_create(handler: extern "C" fn(i64, u64) -> bool) -> i32;
+    fn nf_listen_trusted(prompt: bool) -> bool;
+    fn nf_media_keys_create(handler: extern "C" fn(i64, u64) -> bool, listen: bool) -> i32;
     fn nf_media_keys_run();
     fn nf_media_keys_enabled() -> bool;
     fn nf_media_keys_stop();
@@ -27,18 +28,25 @@ extern "C" fn on_event(data1: i64, flags: u64) -> bool {
     dispatch(event, fine)
 }
 
+/// Input Monitoring. `prompt` asks macOS, which adds Neutrafi to the list. Call
+/// it before the tap: a tap without the permission stores a refusal.
+pub fn may_listen(prompt: bool) -> bool {
+    // SAFETY: the shim takes only a bool and returns a bool.
+    unsafe { nf_listen_trusted(prompt) }
+}
+
 /// `prompt` asks macOS when untrusted: a dialog up to 27.2, and from 27.3
 /// only an entry under Recently Requested.
-pub fn trusted(prompt: bool) -> bool {
+pub fn may_take_over(prompt: bool) -> bool {
     // SAFETY: the shim takes only a bool, builds its options dictionary itself, and returns a
     // bool.
     unsafe { nf_ax_trusted(prompt) }
 }
 
-/// Remove this app's own entry from the permission list. Needs no password.
-pub fn clear_trust(identifier: &str) {
+/// Remove this app's own entry from the list of `service`. Needs no password.
+pub fn clear(service: &str, identifier: &str) {
     let result = std::process::Command::new("/usr/bin/tccutil")
-        .args(["reset", "Accessibility", identifier])
+        .args(["reset", service, identifier])
         .output();
     match result {
         Ok(output) if output.status.success() => {}
@@ -54,7 +62,7 @@ pub fn active() -> bool {
     unsafe { nf_media_keys_enabled() }
 }
 
-pub fn start() -> Option<std::thread::JoinHandle<()>> {
+pub fn start(mode: Mode) -> Option<std::thread::JoinHandle<()>> {
     let (ready, created) = mpsc::channel();
     let handle = std::thread::Builder::new()
         .name("neutrafi-volume-key-tap".into())
@@ -62,7 +70,7 @@ pub fn start() -> Option<std::thread::JoinHandle<()>> {
             // SAFETY: `on_event` is a plain extern "C" fn with a 'static lifetime, matching the
             // shim's handler type. The shim creates the tap on this thread's run loop, which is
             // the one run below.
-            let code = unsafe { nf_media_keys_create(on_event) };
+            let code = unsafe { nf_media_keys_create(on_event, mode == Mode::Listen) };
             let _ = ready.send(code);
             if code == 0 {
                 // SAFETY: nf_media_keys_run takes no pointers and runs the run loop of this

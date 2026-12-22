@@ -157,6 +157,7 @@ pub(super) fn repeats_use_the_middle_interval_after_400_ms_held() {
 pub(super) fn status_changes_cover_trust_and_the_live_tap() {
     let base = MediaKeysStatus {
         enabled: true,
+        take_over: true,
         trusted: true,
         permission: Permission::Override,
         active: true,
@@ -166,6 +167,10 @@ pub(super) fn status_changes_cover_trust_and_the_live_tap() {
     for next in [
         MediaKeysStatus {
             enabled: false,
+            ..base
+        },
+        MediaKeysStatus {
+            take_over: false,
             ..base
         },
         MediaKeysStatus {
@@ -185,9 +190,9 @@ pub(super) fn status_changes_cover_trust_and_the_live_tap() {
 #[test]
 pub(super) fn linux_has_no_media_key_backend() {
     assert_eq!(platform::NAME, "linux");
-    assert!(!platform::trusted(true));
+    assert!(!platform::may_listen(true) && !platform::may_take_over(true));
     assert!(!platform::active());
-    assert!(platform::start().is_none());
+    assert!(platform::start(Mode::Listen).is_none());
     platform::stop();
     let status = status();
     assert_eq!(status.platform, "linux");
@@ -207,8 +212,33 @@ fn the_permission_has_the_name_of_the_macos_version() {
         (Some("28.0"), Permission::Override),
         (None, Permission::Accessibility),
     ] {
-        assert_eq!(Permission::on(version), expected, "{version:?}");
+        assert_eq!(Permission::on(version, true), expected, "{version:?}");
+        // To listen, every version asks for the same small permission.
+        assert_eq!(
+            Permission::on(version, false),
+            Permission::InputMonitoring,
+            "{version:?}"
+        );
     }
+}
+
+#[test]
+fn the_keys_are_taken_only_on_request_and_with_permission() {
+    let mode = |enabled, take_over, listen_allowed, take_over_allowed| {
+        Access {
+            listen: listen_allowed,
+            take_over: take_over_allowed,
+        }
+        .mode(enabled, take_over)
+    };
+    assert_eq!(mode(false, true, true, true), None);
+    assert_eq!(mode(true, false, false, false), None);
+    // The larger permission alone does not make Neutrafi take the keys.
+    assert_eq!(mode(true, false, true, true), Some(Mode::Listen));
+    assert_eq!(mode(true, true, true, true), Some(Mode::TakeOver));
+    // While that permission is missing, listening still works.
+    assert_eq!(mode(true, true, true, false), Some(Mode::Listen));
+    assert_eq!(mode(true, true, false, false), None);
 }
 
 #[test]

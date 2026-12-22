@@ -258,7 +258,7 @@ pub fn manager(app: &AppHandle) -> ConfigManager {
 }
 
 pub fn apply_live(app: &AppHandle, config: &UserConfig) {
-    crate::media_keys::apply_config(app, config.volume_keys.enabled);
+    crate::media_keys::apply_config(app, &config.volume_keys);
     crate::device_commands::apply_apps_config(app, &config.apps);
     crate::shortcuts::apply_config(app, &config.shortcuts);
     crate::launch_at_login::apply_config(app, config.general.launch_at_login);
@@ -279,9 +279,7 @@ pub fn publish_apps(app: &AppHandle, snapshot: &ConfigSnapshot) {
 pub(super) fn publish_saved(app: &AppHandle, section: &str, snapshot: &ConfigSnapshot) {
     if snapshot.error.is_none() {
         match section {
-            "volume_keys" => {
-                crate::media_keys::apply_config(app, snapshot.config.volume_keys.enabled)
-            }
+            "volume_keys" => crate::media_keys::apply_config(app, &snapshot.config.volume_keys),
             "apps" => crate::device_commands::apply_apps_config(app, &snapshot.config.apps),
             "shortcuts" => crate::shortcuts::apply_config(app, &snapshot.config.shortcuts),
             "general" => {

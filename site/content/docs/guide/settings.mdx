@@ -15,10 +15,42 @@ On Windows 11, hovering the maximise button for a moment opens the snap layouts 
 
 - <Ui>System audio</Ui>: shows whether Neutrafi is running on your computer's sound. <Ui>Stop system audio</Ui> ends it until you start it again or the app starts the next time.
 - <Ui>Setup guide</Ui>: <Ui>Run setup again</Ui> opens the wizard in [First launch](/docs/guide/first-launch).
-- <Ui>Volume keys</Ui>: lets Neutrafi take the keyboard volume keys. On macOS this needs a permission. <Ui>Allow</Ui> asks for it, and the row lists the steps, see [Privacy](/docs/guide/privacy#permissions-by-platform). When the keys lose access, for example after an update, Home shows the same steps. On Linux, Neutrafi has no system-wide way to capture the volume keys, so they keep using the system volume.
+- <Ui>Volume keys</Ui>: lets the keyboard volume keys change Neutrafi's volume. See [Volume keys](#volume-keys).
 - <Ui>Open at login</Ui>: starts Neutrafi hidden in the tray, or the menu bar on macOS, when you sign in.
 - <Ui>Re-measure reminder</Ui>: Off, 1, 3 or 6 months. The default is 3 months. Home shows the reminder when it falls due.
 - <Ui>Config file</Ui>: shows the path of the [preferences file](/docs/guide/config-file) and any error in it, with its line. <Ui>Open</Ui> opens the file.
+
+### Volume keys
+
+On Windows, Neutrafi takes the volume keys and shows its own display. On Linux, Neutrafi has no system-wide way to capture the volume keys, so they keep using the system volume. On macOS there are two ways:
+
+| | <Ui>Volume keys</Ui> on (default) | <Ui>Neutrafi takes over all volume keys</Ui> also on |
+| --- | --- | --- |
+| Outputs with their own volume | macOS changes them and shows its display | Neutrafi changes them in steps of 2 % and shows its display |
+| Outputs without their own volume | Neutrafi changes its volume and shows its display. macOS can show its own display too. | Neutrafi changes its volume and shows its display |
+| Permission | Input Monitoring | System & App Protection Override, see [Privacy](/docs/guide/privacy#permissions-by-platform) |
+
+<Clip name="volume-keys" caption="In Settings, General, switch on Neutrafi takes over all volume keys. The row then names the larger permission and lists the steps." />
+
+<Steps>
+
+<Step>
+
+**Allow the keys.** Press <Ui>Allow</Ui> on the row and follow the steps under it. When the keys lose access, for example after an update, Home shows the same steps.
+
+</Step>
+
+<Step>
+
+**Let Neutrafi take over, if you want it.** Switch on <Ui>Neutrafi takes over all volume keys</Ui> and press <Ui>Allow</Ui>. Apple warns that this permission lets an app control your whole Mac. Neutrafi uses it only for the volume keys. The steps depend on your macOS version:
+
+- macOS 27.3 or newer: press +, then choose Neutrafi under Recently Requested. Press Override System Protections, then press OK on each of the five warnings. Press Allow System & App Protection Override, then use Touch ID or your password.
+- macOS 27.0 to 27.2: switch Neutrafi on under Device Control and Data Access.
+- Before macOS 27: switch Neutrafi on under Accessibility.
+
+</Step>
+
+</Steps>
 
 ## Shortcuts
 
@@ -38,7 +70,7 @@ Lists the Monitor Correction plugin formats installed on this computer, the fold
 
 ## Permissions
 
-Shows what Neutrafi may use on this computer: the microphone, system audio capture and, on macOS, the permission for the volume keys under the name your macOS version gives it. Use <Ui>Allow</Ui> to ask, and <Ui>Open System Settings</Ui> to change an answer in your system's settings. On Linux, the panel says that Neutrafi does not ask for microphone access or system audio access. The status updates when you come back to the window. See [Privacy](/docs/guide/privacy#permissions-by-platform) for what each one allows.
+Shows what Neutrafi may use on this computer: the microphone, system audio capture and, on macOS, the permission that the volume keys need with your settings. Use <Ui>Allow</Ui> to ask, and <Ui>Open System Settings</Ui> to change an answer in your system's settings. On Linux, the panel says that Neutrafi does not ask for microphone access or system audio access. The status updates when you come back to the window. See [Privacy](/docs/guide/privacy#permissions-by-platform) for what each one allows.
 
 ## Privacy
 

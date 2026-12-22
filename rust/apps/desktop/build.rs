@@ -139,6 +139,7 @@ const APP_COMMANDS: &[&str] = &[
     "volume_toggle_mute",
     "media_keys_status",
     "media_keys_set_enabled",
+    "media_keys_set_take_over",
     "media_keys_request_trust",
     "shortcuts_state",
     "shortcuts_pause",

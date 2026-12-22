@@ -17,6 +17,8 @@ export interface OnboardingState {
   outputConfirmed: boolean
   /** The Permissions step was read, so macOS may ask about system audio. */
   permissionsSeen: boolean
+  /** Allow was pressed in the Volume keys step. macOS then restarts the app, and setup goes on there. */
+  volumeKeysAsked: boolean
   pluginSkipped: boolean
   phoneSkipped: boolean
 }
@@ -28,6 +30,7 @@ const INITIAL: OnboardingState = {
   checklistDismissed: false,
   outputConfirmed: false,
   permissionsSeen: false,
+  volumeKeysAsked: false,
   pluginSkipped: false,
   phoneSkipped: false,
 }
@@ -65,7 +68,7 @@ export function openWizard(): void {
 /** Close the wizard. Finishing and skipping both count as "seen once". */
 export function closeWizard(): void {
   wizardOpen = false
-  state = { ...state, wizardDone: true }
+  state = { ...state, wizardDone: true, volumeKeysAsked: false }
   writePref(KEY, state)
   publish()
 }

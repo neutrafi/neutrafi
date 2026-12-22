@@ -112,6 +112,8 @@ pub struct OutputsConfig {
 #[serde(default)]
 pub struct VolumeKeysConfig {
     pub enabled: bool,
+    /// macOS: take the keys from the system instead of listening to them.
+    pub take_over: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -249,7 +251,10 @@ defaults!(OutputsConfig {
     return_when_reappears: false,
     bit_perfect_when_off: false
 });
-defaults!(VolumeKeysConfig { enabled: true });
+defaults!(VolumeKeysConfig {
+    enabled: true,
+    take_over: false
+});
 defaults!(RemoteConfig { enabled: false });
 defaults!(EqConfig {
     online_search: false

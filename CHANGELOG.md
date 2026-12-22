@@ -44,7 +44,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The phone lists desktops found on the network when pairing, and finds a paired desktop that changed address by its certificate pin.
 - The phone reaches the desktop over Tailscale. Enter the computer's Tailscale address by hand when you pair; the code, the certificate pin and encryption are the same as on the local network. The phone and the pairing sheet say Direct connection instead of Local network only.
 - The guide covers first launch, Apps, Settings and the hardware check, and Privacy lists the permissions each platform asks for.
-- On macOS, first launch, Home and Settings explain the permission for the volume keys under the name your macOS version uses, list the steps, and ask for it with one Allow button. Neutrafi no longer asks at launch.
+- On macOS, the volume keys change Neutrafi's volume on outputs without a volume of their own, and need only the small Input Monitoring permission for it. macOS keeps changing the other outputs. First launch, Home and Settings explain the permission, list the steps and ask for it with one Allow button. Setup goes on where it was after macOS restarted Neutrafi.
+- On macOS, Neutrafi takes over all volume keys (Settings › General, or `take_over` under `[volume_keys]` in `config.toml`) moves every output in steps of 2 % and shows only Neutrafi's display. It is off by default, because macOS asks for a much larger permission. Settings names it as your macOS version does and lists the steps.
 - The first Close, including the red window button on macOS, explains once that Neutrafi keeps running in the tray (the menu bar on macOS) and where to quit it.
 - `neutrafi` action commands accept `--json` and print the change. With `--json`, an error is printed as a JSON object on stdout. `neutrafi tools profile validate` also accepts `--json`.
 - A volume key or shortcut that fails shows its message in the volume display while the volume display is on.
@@ -122,7 +123,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Verify updates the saved room profile only after a finished check, and changes nothing when it is cancelled or fails.
 - While the output is muted, Home and the tray window show Muted with an Unmute button.
 - On an output without its own volume, nothing changes the level while Neutrafi is not processing audio, also when it was never started. The knob is off and says why, and the volume keys and the phone refuse.
-- On macOS, Home says when the volume keys no longer reach Neutrafi because the permission has to be given again, which happens after an update.
+- On macOS, Home says when the volume keys do not reach Neutrafi on an output that needs it, for example because the permission has to be given again after an update.
 - The plugin's Bypass is now the host's bypass parameter, so a DAW's own bypass button uses Neutrafi's bit-exact pass-through.
 - Bypassing the Monitor Correction plugin or switching it off plays the track untouched: no Correction, Target, trim or headroom. The change fades over 10 ms.
 - A Target in the plugin plays at its own level. It was up to about 2 dB too strong in the bass, so a saved session with a Target can sound slightly different.
@@ -135,7 +136,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Where Neutrafi cannot change the sound or measure a room, such as on Linux without PipeWire, they say why, and on Linux and Windows so do Transparency and the window button position. Calibrate then points to headphone import, impulse-response import and EQ.
 - Leaving a room survey uses one set of words: Exit measurement, Keep draft and exit, Discard and exit. Design and analysis show a busy indicator instead of made-up progress.
 - The plugin's Balanced and Linear phase modes show as Not available yet, and its status text is larger.
-- On macOS the app no longer declares Input Monitoring or Screen Recording, and it declares local network use for Remote.
+- On macOS the app no longer declares Screen Recording, and it declares local network use for Remote.
 - The Tone stage is now called EQ everywhere, including the profile file key.
 - Phone connections now use the aws-lc-rs crypto library, so a phone that supports it agrees post-quantum TLS keys with the desktop. Existing pairings keep working.
 - The Monitor Correction plugin now builds on nice-plug 0.4 and nice-plug-egui 0.6 with egui 0.37. The port changes no parameter, saved state or editor look, and the plugin framework is no longer vendored.

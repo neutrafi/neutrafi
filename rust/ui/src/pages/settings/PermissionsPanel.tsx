@@ -169,14 +169,20 @@ export function PermissionsPanel() {
                   Allow
                 </Button>
               ) : (
-                settingsButton('accessibility', true)
+                settingsButton(
+                  keys?.permission === 'inputMonitoring' ? 'inputMonitoring' : 'accessibility',
+                  true,
+                )
               )
             }
           >
             <span data-testid="permission-volume-keys">
               {keys === null ? 'Unknown' : keys.trusted ? 'Allowed' : 'Not allowed'}
             </span>
-            {' · '}Needed so the volume keys change Neutrafi’s volume.
+            {' · '}
+            {keys?.takeOver
+              ? 'Needed so Neutrafi can take over the volume keys.'
+              : 'Needed so the volume keys work on outputs without their own volume.'}
             {keys && !keys.trusted && <VolumeKeysAccess permission={keys.permission} />}
           </Row>
         )}

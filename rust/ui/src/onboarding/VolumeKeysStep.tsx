@@ -6,6 +6,7 @@ import {
   VOLUME_KEYS_PERMISSION,
   type VolumeKeysPermission,
 } from '@/lib/volumeApi'
+import { updateOnboarding } from './onboardingStore'
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -32,6 +33,7 @@ export function VolumeKeysStep({
     setBusy(true)
     try {
       await requestVolumeKeys()
+      updateOnboarding({ volumeKeysAsked: true })
       setAsked(true)
       setError(null)
     } catch (e: unknown) {
@@ -45,8 +47,8 @@ export function VolumeKeysStep({
     return (
       <div data-testid="wizard-step-volume-keys" className="flex flex-col gap-3">
         <p className="text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
-          macOS allows it, so the volume keys change Neutrafi’s volume. You can switch them off
-          later in Settings.
+          macOS allows it, so the volume keys work on every output. You can switch them off later in
+          Settings.
         </p>
         <div className="flex justify-end">
           <Button size="sm" onClick={onDone} data-testid="wizard-volume-next">
@@ -61,9 +63,9 @@ export function VolumeKeysStep({
     <div data-testid="wizard-step-volume-keys" className="flex flex-col gap-3">
       <div className="text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
         <p>
-          Neutrafi takes the volume keys, so they change its volume and show its display. macOS
-          allows that only with {VOLUME_KEYS_PERMISSION[permission]}. You can switch the keys off
-          later in Settings.
+          Some outputs, such as many HDMI displays and audio interfaces, have no volume of their
+          own. There the volume keys can change Neutrafi’s volume. macOS allows that only with{' '}
+          {VOLUME_KEYS_PERMISSION[permission]}. You can switch the keys off later in Settings.
         </p>
         <VolumeKeysAccess permission={permission} />
       </div>

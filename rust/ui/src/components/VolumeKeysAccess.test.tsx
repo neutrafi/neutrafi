@@ -5,6 +5,17 @@ import { VolumeKeysAccess } from './VolumeKeysAccess'
 const steps = () => screen.getAllByRole('listitem').map((item) => item.textContent)
 
 describe('VolumeKeysAccess', () => {
+  it('asks for the small permission to listen and mentions the restart', () => {
+    render(<VolumeKeysAccess permission="inputMonitoring" />)
+    expect(steps()).toEqual([
+      'Press Allow. System Settings opens Input Monitoring.',
+      'Switch Neutrafi on in the list. macOS may ask for Touch ID or your password.',
+      'Press Quit & Reopen when macOS offers it. Neutrafi hears the keys after it starts again.',
+    ])
+    expect(screen.getByText(/never to what you type/)).toBeInTheDocument()
+    expect(screen.queryByText(/control your whole Mac/)).not.toBeInTheDocument()
+  })
+
   it('names the switch of macOS before 27.3', () => {
     const { rerender } = render(<VolumeKeysAccess permission="accessibility" />)
     expect(steps()).toEqual([

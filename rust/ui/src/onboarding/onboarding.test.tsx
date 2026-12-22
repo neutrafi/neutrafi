@@ -84,24 +84,38 @@ describe('onboarding', () => {
     await user.click(screen.getByTestId('wizard-next'))
     await user.click(await screen.findByTestId('wizard-next'))
     expect(await screen.findByTestId('wizard-step-volume-keys')).toHaveTextContent(
-      /only with System & App Protection Override/,
+      /only with Input Monitoring/,
     )
     expect(screen.queryByTestId('wizard-next')).not.toBeInTheDocument()
     const ask = vi.spyOn(volumeApi, 'requestVolumeKeys')
     await user.click(screen.getByTestId('wizard-volume-allow'))
     expect(ask).toHaveBeenCalledOnce()
     ask.mockRestore()
+    expect(getOnboarding().volumeKeysAsked).toBe(true)
     // The steps to follow in System Settings stay readable.
     await user.click(await screen.findByRole('button', { name: 'Next' }))
     expect(await screen.findByTestId('wizard-step-correction')).toBeInTheDocument()
+  })
+
+  it('goes on at the volume keys after macOS restarted the app for them', async () => {
+    const user = userEvent.setup()
+    resetOnboarding({ permissionsSeen: true, volumeKeysAsked: true })
+    render(<OnboardingHost />)
+    openWizard()
+    expect(await screen.findByTestId('wizard-step-volume-keys')).toBeInTheDocument()
+    await user.click(screen.getByTestId('wizard-skip'))
+    // Running setup again starts at the first step.
+    openWizard()
+    expect(await screen.findByRole('radio', { name: /Main Output/ })).toBeInTheDocument()
   })
 
   it('on macOS says the volume keys are allowed instead of asking again', async () => {
     const user = userEvent.setup()
     const status = vi.spyOn(volumeApi, 'getMediaKeysStatus').mockResolvedValue({
       enabled: true,
+      takeOver: false,
       trusted: true,
-      permission: 'accessibility',
+      permission: 'inputMonitoring',
       active: true,
       platform: 'macos',
     })

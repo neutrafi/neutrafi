@@ -41,7 +41,7 @@ export const WINDOWS_MIC_PRIVACY =
 /** Shown on a platform where Neutrafi cannot leave the audio path. */
 export const BIT_PERFECT_UNAVAILABLE = 'Bit-perfect is not available on this system.'
 
-export type PermissionPane = 'microphone' | 'systemAudio' | 'accessibility'
+export type PermissionPane = 'microphone' | 'systemAudio' | 'inputMonitoring' | 'accessibility'
 
 type PluginFormat = 'AU' | 'VST3' | 'CLAP'
 

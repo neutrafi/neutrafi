@@ -1,18 +1,22 @@
 //! Keyboard volume keys (volume up, volume down, mute) while Neutrafi runs.
 //!
-//! The keys are captured before the system handles them, so macOS (or
-//! Windows) neither changes the volume nor shows its own display. Each press
-//! goes through [`crate::volume_control`] and shows Neutrafi's OSD.
+//! There are two ways, see [`Mode`]. Listening is the default on macOS: the
+//! system handles every key first, and Neutrafi acts only for an output that
+//! has no volume of its own. Taking over captures the keys before the system
+//! handles them, so it neither changes the volume nor shows its own display.
+//! An action goes through [`crate::volume_control`] and shows Neutrafi's OSD.
 //!
 //! - macOS: a CoreGraphics event tap (`media_keys/macos.m`) on its own run-loop
-//!   thread. Swallowing events needs the permission in [`Permission`]; without it the
-//!   tap is not installed and trust is re-checked until it is granted.
-//! - Windows: a `WH_KEYBOARD_LL` hook on its own message-loop thread.
+//!   thread. Each way needs its own [`Permission`]; without one the tap is not
+//!   installed and the permission is checked again until it is granted.
+//! - Windows: a `WH_KEYBOARD_LL` hook on its own message-loop thread. It always
+//!   takes over.
 //! - Linux: unsupported.
 //!
 //! The tap callback only decodes, decides and sends the action over a channel;
 //! a worker thread does the slow device writes.
 
+use crate::config::VolumeKeysConfig;
 use crate::volume_control::{self, FINE_STEP, STEP};
 use crate::CommandError;
 use serde::Serialize;
@@ -145,16 +149,60 @@ impl Keys {
     }
 }
 
+/// How Neutrafi gets the volume keys.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mode {
+    /// The system handles the keys too, so Neutrafi leaves an output that has
+    /// its own volume to it.
+    Listen,
+    /// The system never sees the keys.
+    TakeOver,
+}
+
+/// What the system lets Neutrafi do with the keys.
+#[derive(Clone, Copy, Debug)]
+struct Access {
+    listen: bool,
+    take_over: bool,
+}
+
+impl Access {
+    fn now() -> Self {
+        let take_over = platform::may_take_over(false);
+        Self {
+            // Who may take the keys may also hear them.
+            listen: take_over || platform::may_listen(false),
+            take_over,
+        }
+    }
+
+    /// The way to run now. Without the permission to take over, listening still
+    /// helps the outputs that have no volume of their own.
+    fn mode(self, enabled: bool, take_over: bool) -> Option<Mode> {
+        if !enabled {
+            None
+        } else if take_over && self.take_over {
+            Some(Mode::TakeOver)
+        } else {
+            self.listen.then_some(Mode::Listen)
+        }
+    }
+}
+
 /// Gates the tap callback; the tap itself may outlive a toggle by a moment.
 static ENABLED: AtomicBool = AtomicBool::new(false);
+/// The setting. Always on where the keys can only be taken over.
+static TAKE_OVER: AtomicBool = AtomicBool::new(false);
+/// The running hook only listens.
+static LISTENING: AtomicBool = AtomicBool::new(false);
 static KEYS: Mutex<Keys> = Mutex::new(Keys {
     held: None,
     held_since: None,
     last_action: None,
 });
 static ACTIONS: OnceLock<Sender<Action>> = OnceLock::new();
-/// The running hook thread, if any.
-static HOOK: Mutex<Option<std::thread::JoinHandle<()>>> = Mutex::new(None);
+/// The running hook thread, if any, and its way.
+static HOOK: Mutex<Option<(Mode, std::thread::JoinHandle<()>)>> = Mutex::new(None);
 
 /// Called from the tap thread for every volume-key event. Must stay fast.
 // macOS and Windows have media-key backends; Linux only compiles the unit tests.
@@ -173,7 +221,7 @@ fn dispatch(event: KeyEvent, fine: bool) -> bool {
             tracing::warn!("volume key worker has stopped; key ignored");
         }
     }
-    swallow
+    swallow && !LISTENING.load(Ordering::Relaxed)
 }
 
 #[cfg(windows)]
@@ -191,10 +239,13 @@ fn fine_from_state(alt: i16, shift: i16) -> bool {
 }
 
 /// The macOS permission the keys need, under the name System Settings gives it.
-/// The system call is the same; the name and the way to allow it changed.
+/// Taking over needs the last three: the system call is the same; the name and
+/// the way to allow it changed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Permission {
+    /// "Input Monitoring", with a switch for each app. Enough to listen.
+    InputMonitoring,
     /// "Accessibility", with a switch for each app.
     Accessibility,
     /// "Device Control and Data Access" (27.0 to 27.2), with the same switch.
@@ -204,7 +255,10 @@ pub enum Permission {
 }
 
 impl Permission {
-    fn on(macos: Option<&str>) -> Self {
+    fn on(macos: Option<&str>, take_over: bool) -> Self {
+        if !take_over {
+            return Self::InputMonitoring;
+        }
         let from = |major, minor| {
             macos.is_some_and(|version| {
                 crate::host_commands::version_at_least(version, major, minor)
@@ -224,7 +278,9 @@ impl Permission {
 #[serde(rename_all = "camelCase")]
 pub struct MediaKeysStatus {
     pub(crate) enabled: bool,
-    /// The macOS permission to take the keys; always true on Windows; false on Linux.
+    /// Neutrafi takes the keys from macOS instead of listening to them.
+    pub(crate) take_over: bool,
+    /// macOS granted `permission`; always true on Windows; false on Linux.
     pub(crate) trusted: bool,
     pub(crate) permission: Permission,
     /// The tap or hook is installed and receiving keys.
@@ -235,6 +291,7 @@ pub struct MediaKeysStatus {
 /// Whether a status change needs the tray and windows updated.
 fn status_changed(previous: &MediaKeysStatus, next: &MediaKeysStatus) -> bool {
     previous.enabled != next.enabled
+        || previous.take_over != next.take_over
         || previous.trusted != next.trusted
         || previous.active != next.active
 }
@@ -244,10 +301,17 @@ fn emit_status(app: &AppHandle, status: MediaKeysStatus) {
 }
 
 fn status() -> MediaKeysStatus {
+    let take_over = TAKE_OVER.load(Ordering::Relaxed);
+    let access = Access::now();
     MediaKeysStatus {
         enabled: ENABLED.load(Ordering::Relaxed),
-        trusted: platform::trusted(false),
-        permission: Permission::on(crate::host_commands::macos_version()),
+        take_over,
+        trusted: if take_over {
+            access.take_over
+        } else {
+            access.listen
+        },
+        permission: Permission::on(crate::host_commands::macos_version(), take_over),
         active: hook_running() && platform::active(),
         platform: platform::NAME,
     }
@@ -257,26 +321,41 @@ fn hook_running() -> bool {
     HOOK.lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .as_ref()
-        .is_some_and(|handle| !handle.is_finished())
+        .is_some_and(|(_, handle)| !handle.is_finished())
 }
 
 /// Install or remove the hook to match the setting and the permission.
 fn refresh() {
     let mut hook = HOOK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let want = ENABLED.load(Ordering::Relaxed) && platform::trusted(false);
-    let running = hook.as_ref().is_some_and(|handle| !handle.is_finished());
-    if want && !running {
-        if let Some(old) = hook.take() {
-            let _ = old.join();
-        }
-        *hook = platform::start();
-    } else if !want && hook.is_some() {
+    let want = Access::now().mode(
+        ENABLED.load(Ordering::Relaxed),
+        TAKE_OVER.load(Ordering::Relaxed),
+    );
+    let running = hook
+        .as_ref()
+        .filter(|(_, handle)| !handle.is_finished())
+        .map(|(mode, _)| *mode);
+    if want == running {
+        return;
+    }
+    if let Some((_, old)) = hook.take() {
         platform::stop();
-        if let Some(old) = hook.take() {
-            let _ = old.join();
-        }
+        let _ = old.join();
         *KEYS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Keys::default();
     }
+    if let Some(mode) = want {
+        LISTENING.store(mode == Mode::Listen, Ordering::Relaxed);
+        *hook = platform::start(mode).map(|handle| (mode, handle));
+    }
+}
+
+fn use_settings(settings: &VolumeKeysConfig) {
+    ENABLED.store(settings.enabled, Ordering::Relaxed);
+    TAKE_OVER.store(
+        settings.take_over || !cfg!(target_os = "macos"),
+        Ordering::Relaxed,
+    );
+    refresh();
 }
 
 /// Start the worker, apply the saved setting and keep re-checking trust.
@@ -290,6 +369,12 @@ pub fn install(app: &App) {
         .name("neutrafi-volume-keys".into())
         .spawn(move || {
             for action in receiver {
+                // The system changes this output itself.
+                if LISTENING.load(Ordering::Relaxed)
+                    && volume_control::output_has_its_own(&handle, action == Action::ToggleMute)
+                {
+                    continue;
+                }
                 let result = match action {
                     Action::Step(delta) => volume_control::apply_step(&handle, delta),
                     Action::ToggleMute => volume_control::apply_toggle_mute(&handle),
@@ -308,13 +393,8 @@ pub fn install(app: &App) {
     if !platform::SUPPORTED {
         return;
     }
-    let enabled = crate::config::manager(app.handle())
-        .config()
-        .volume_keys
-        .enabled;
     // Never ask here: the windows explain first, then call `media_keys_request_trust`.
-    ENABLED.store(enabled, Ordering::Relaxed);
-    refresh();
+    use_settings(&crate::config::manager(app.handle()).config().volume_keys);
 
     // Trust granted in System Settings takes effect without a restart.
     if let Some(window) = app.get_webview_window("main") {
@@ -347,12 +427,11 @@ pub fn install(app: &App) {
 }
 
 /// Apply a saved or hand-edited volume-key setting to the live tap/hook.
-pub(crate) fn apply_config(app: &AppHandle, enabled: bool) {
+pub(crate) fn apply_config(app: &AppHandle, settings: &VolumeKeysConfig) {
     if !platform::SUPPORTED {
         return;
     }
-    ENABLED.store(enabled, Ordering::Relaxed);
-    refresh();
+    use_settings(settings);
     emit_status(app, status());
     crate::tray::refresh(app);
 }
@@ -378,16 +457,35 @@ fn ask_for_trust<E>(
     open()
 }
 
+/// macOS tells a running app only at its next start that it may listen now. So a
+/// second press on Allow can come after the user switched Neutrafi on, and it
+/// must not remove that entry.
+static ASKED_TO_LISTEN: AtomicBool = AtomicBool::new(false);
+
 /// Every "Allow" button for the volume keys. The window has explained the
 /// permission and its steps before it calls this.
 #[tauri::command]
 pub async fn media_keys_request_trust(app: AppHandle) -> Result<MediaKeysStatus, CommandError> {
     tauri::async_runtime::spawn_blocking(move || {
-        ask_for_trust(
-            platform::trusted,
-            || platform::clear_trust(&app.config().identifier),
-            || crate::host_commands::host_open_system_settings("accessibility".to_string()),
-        )?;
+        let identifier = &app.config().identifier;
+        let open = |pane: &str| crate::host_commands::host_open_system_settings(pane.to_string());
+        if TAKE_OVER.load(Ordering::Relaxed) {
+            ask_for_trust(
+                platform::may_take_over,
+                || platform::clear("Accessibility", identifier),
+                || open("accessibility"),
+            )?;
+        } else {
+            ask_for_trust(
+                platform::may_listen,
+                || {
+                    if !ASKED_TO_LISTEN.swap(true, Ordering::Relaxed) {
+                        platform::clear("ListenEvent", identifier);
+                    }
+                },
+                || open("inputMonitoring"),
+            )?;
+        }
         refresh();
         Ok(status())
     })
@@ -400,15 +498,28 @@ pub async fn media_keys_set_enabled(
     app: AppHandle,
     enabled: bool,
 ) -> Result<MediaKeysStatus, CommandError> {
+    save(app, move |settings| settings.enabled = enabled).await
+}
+
+/// macOS: take the keys from the system, or only listen to them.
+#[tauri::command]
+pub async fn media_keys_set_take_over(
+    app: AppHandle,
+    take_over: bool,
+) -> Result<MediaKeysStatus, CommandError> {
+    save(app, move |settings| settings.take_over = take_over).await
+}
+
+async fn save(
+    app: AppHandle,
+    change: impl FnOnce(&mut VolumeKeysConfig) + Send + 'static,
+) -> Result<MediaKeysStatus, CommandError> {
     tauri::async_runtime::spawn_blocking(move || {
-        let manager = crate::config::manager(&app);
-        let mut volume_keys = manager.config().volume_keys;
-        volume_keys.enabled = enabled;
-        crate::config::save_section(&app, "volume_keys", &volume_keys)?;
-        refresh();
-        let current = status();
-        emit_status(&app, current);
-        Ok(current)
+        let mut settings = crate::config::manager(&app).config().volume_keys;
+        change(&mut settings);
+        // Saving applies the section, which tells every window.
+        crate::config::save_section(&app, "volume_keys", &settings)?;
+        Ok(status())
     })
     .await
     .map_err(|error| CommandError::internal(format!("volume key worker failed: {error}")))?
@@ -419,17 +530,21 @@ mod platform {
     pub const NAME: &str = "linux";
     pub const SUPPORTED: bool = false;
 
-    pub fn trusted(_prompt: bool) -> bool {
+    pub fn may_listen(_prompt: bool) -> bool {
         false
     }
 
-    pub fn clear_trust(_identifier: &str) {}
+    pub fn may_take_over(_prompt: bool) -> bool {
+        false
+    }
+
+    pub fn clear(_service: &str, _identifier: &str) {}
 
     pub fn active() -> bool {
         false
     }
 
-    pub fn start() -> Option<std::thread::JoinHandle<()>> {
+    pub fn start(_mode: super::Mode) -> Option<std::thread::JoinHandle<()>> {
         None
     }
 

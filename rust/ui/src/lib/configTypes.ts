@@ -48,6 +48,8 @@ interface OutputsConfig {
 
 interface VolumeKeysConfig {
   enabled: boolean
+  /** macOS: take the keys from the system instead of listening to them. */
+  take_over: boolean
 }
 
 interface EqConfig {
@@ -127,7 +129,7 @@ export function defaultUserConfig(): UserConfig {
       return_when_reappears: false,
       bit_perfect_when_off: false,
     },
-    volume_keys: { enabled: true },
+    volume_keys: { enabled: true, take_over: false },
     remote: { enabled: false },
     eq: { online_search: false },
     apps: {

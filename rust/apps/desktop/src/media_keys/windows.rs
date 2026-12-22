@@ -58,11 +58,15 @@ unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRE
     unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) }
 }
 
-pub fn trusted(_prompt: bool) -> bool {
+pub fn may_listen(_prompt: bool) -> bool {
     true
 }
 
-pub fn clear_trust(_identifier: &str) {}
+pub fn may_take_over(_prompt: bool) -> bool {
+    true
+}
+
+pub fn clear(_service: &str, _identifier: &str) {}
 
 pub fn active() -> bool {
     THREAD
@@ -71,7 +75,7 @@ pub fn active() -> bool {
         .is_some()
 }
 
-pub fn start() -> Option<std::thread::JoinHandle<()>> {
+pub fn start(_mode: super::Mode) -> Option<std::thread::JoinHandle<()>> {
     let (ready, started) = std::sync::mpsc::channel();
     // SAFETY: everything in this closure runs on the thread that owns the hook, because
     // SetWindowsHookExW and UnhookWindowsHookEx must match a message loop on one thread.

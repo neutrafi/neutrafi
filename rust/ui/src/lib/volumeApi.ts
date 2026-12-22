@@ -14,8 +14,12 @@ export interface VolumeChange {
   adjustable: boolean
 }
 
-/** The macOS permission to take the volume keys, by the name System Settings gives it. */
+/**
+ * The macOS permission for the volume keys, by the name System Settings gives
+ * it. Listening needs the first one, and taking the keys over one of the others.
+ */
 export const VOLUME_KEYS_PERMISSION = {
+  inputMonitoring: 'Input Monitoring',
   accessibility: 'Accessibility',
   // macOS 27.0 to 27.2.
   deviceControl: 'Device Control and Data Access',
@@ -27,9 +31,11 @@ export type VolumeKeysPermission = keyof typeof VOLUME_KEYS_PERMISSION
 
 export interface MediaKeysStatus {
   enabled: boolean
+  /** Neutrafi takes the keys from macOS instead of listening to them; always true on Windows. */
+  takeOver: boolean
   /** The macOS permission is given; always true on Windows. */
   trusted: boolean
-  /** Which name and steps the permission has on this macOS version. */
+  /** The permission needed now. Its name and steps depend on the macOS version. */
   permission: VolumeKeysPermission
   /** The key tap is installed and receiving keys. */
   active: boolean
@@ -104,6 +110,11 @@ export async function subscribeMediaKeysChanges(
 
 export async function setMediaKeysEnabled(enabled: boolean): Promise<MediaKeysStatus> {
   return call<MediaKeysStatus>('media_keys_set_enabled', { enabled })
+}
+
+/** macOS: take the volume keys from the system, or only listen to them. */
+export async function setMediaKeysTakeOver(takeOver: boolean): Promise<MediaKeysStatus> {
+  return call<MediaKeysStatus>('media_keys_set_take_over', { takeOver })
 }
 
 /**

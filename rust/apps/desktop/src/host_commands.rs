@@ -283,6 +283,9 @@ pub fn settings_link(pane: &str) -> Option<&'static str> {
             "systemAudio" => {
                 Some("x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture")
             }
+            "inputMonitoring" => {
+                Some("x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")
+            }
             "accessibility" => Some(
                 "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
             ),
@@ -661,6 +664,7 @@ mod tests {
         assert!(settings_link("bogus").is_none());
         if cfg!(target_os = "macos") {
             assert!(settings_link("microphone").is_some());
+            assert!(settings_link("inputMonitoring").is_some());
         }
         if cfg!(windows) {
             assert!(settings_link("systemAudio").is_none());

@@ -27,8 +27,10 @@ function saveDismissed(): void {
  * Says that macOS does not let Neutrafi have the volume keys, as after an
  * update that changed the app's signature. First launch asks the first time;
  * this shows once that is done and goes away by itself when access arrives.
+ * macOS itself changes an output with its own volume (`ownVolume`), so there
+ * only a user who wants Neutrafi to take the keys over misses something.
  */
-export function VolumeKeysNotice() {
+export function VolumeKeysNotice({ ownVolume }: { ownVolume: boolean }) {
   const { status, setStatus } = useMediaKeysStatus()
   const { state: onboarding } = useOnboarding()
   const [dismissed, setDismissed] = useState(readDismissed)
@@ -39,7 +41,8 @@ export function VolumeKeysNotice() {
     dismissed ||
     status?.platform !== 'macos' ||
     !status.enabled ||
-    status.trusted
+    status.trusted ||
+    (ownVolume && !status.takeOver)
   ) {
     return null
   }
@@ -61,8 +64,10 @@ export function VolumeKeysNotice() {
     >
       <div className="w-full text-[12px] leading-[18px]">
         <p>
-          The volume keys don&apos;t reach Neutrafi. macOS needs you to allow it in{' '}
-          {VOLUME_KEYS_PERMISSION[status.permission]}.
+          {status.takeOver
+            ? 'Neutrafi cannot take over the volume keys.'
+            : 'This output has no volume of its own, and the volume keys don’t reach Neutrafi.'}{' '}
+          macOS needs you to allow it in {VOLUME_KEYS_PERMISSION[status.permission]}.
         </p>
         <VolumeKeysAccess permission={status.permission} />
       </div>

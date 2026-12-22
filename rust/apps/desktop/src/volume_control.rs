@@ -436,6 +436,20 @@ pub fn apply_step(app: &AppHandle, delta: f32) -> Result<VolumeChange, CommandEr
     })
 }
 
+/// Whether the output has a volume of its own, or its own `mute`, which the
+/// volume keys of the system change. A playing group has neither. Blocking.
+pub(crate) fn output_has_its_own(app: &AppHandle, mute: bool) -> bool {
+    let active = Active::read(
+        crate::device_commands::service().backend(),
+        volume_active(app),
+    );
+    if mute {
+        active.hardware_mute().is_some()
+    } else {
+        active.hardware_volume().is_some()
+    }
+}
+
 /// Set the active output's level (`0.0..=1.0`), persist a software level,
 /// broadcast. Blocking.
 pub fn apply_set_level(app: &AppHandle, level: f32) -> Result<VolumeChange, CommandError> {

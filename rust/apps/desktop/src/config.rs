@@ -69,6 +69,8 @@ bit_perfect_when_off = false
 
 [volume_keys]
 enabled = true
+# macOS: Neutrafi takes over all volume keys, for steps of 2 % and one display on every output. macOS then asks for a larger permission. When false, macOS changes the outputs that have their own volume.
+take_over = false
 
 [remote]
 # Start Remote with the app and reopen the local-network port.

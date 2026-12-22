@@ -181,7 +181,7 @@ export function HomePage({
 
           <EffectSetupNotice />
 
-          <VolumeKeysNotice />
+          <VolumeKeysNotice ownVolume={activePath !== 'Software'} />
 
           <ReMeasureNotice profile={profile} onMeasureAgain={() => onTabChange('calibrate')} />
 

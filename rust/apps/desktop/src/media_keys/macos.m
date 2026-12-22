@@ -1,5 +1,6 @@
 // Volume-key event tap. The Rust side decodes each NX_SYSDEFINED event and
-// decides whether to swallow it; this file only owns the CoreGraphics tap.
+// decides whether to swallow it; this file only owns the CoreGraphics tap. The
+// mask has no other event, so a tap never sees what the user types.
 
 #import <AppKit/AppKit.h>
 #import <ApplicationServices/ApplicationServices.h>
@@ -44,16 +45,25 @@ bool nf_ax_trusted(bool prompt) {
     return AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)options);
 }
 
-// Create the tap on the calling thread's run loop. Returns 0 on success.
-int nf_media_keys_create(nf_media_key_handler handler) {
+bool nf_listen_trusted(bool prompt) {
+    return prompt ? CGRequestListenEventAccess() : CGPreflightListenEventAccess();
+}
+
+// Create the tap on the calling thread's run loop. A tap that only listens
+// cannot swallow a key. Returns 0 on success.
+int nf_media_keys_create(nf_media_key_handler handler, bool listen) {
     if (g_tap) return -2;
     g_handler = handler;
     CGEventMask mask = CGEventMaskBit(kSystemDefined);
     // HID level first: a session-level tap still lets macOS change the volume and
-    // show its own HUD. Session level is the fallback.
-    CFMachPortRef tap = CGEventTapCreate(kCGHIDEventTap, kCGHeadInsertEventTap,
-                                         kCGEventTapOptionDefault, mask, nf_tap_callback, NULL);
-    if (!tap) {
+    // show its own HUD. Session level is the fallback, and enough to listen.
+    CFMachPortRef tap = listen ? CGEventTapCreate(kCGSessionEventTap, kCGTailAppendEventTap,
+                                                  kCGEventTapOptionListenOnly, mask,
+                                                  nf_tap_callback, NULL)
+                               : CGEventTapCreate(kCGHIDEventTap, kCGHeadInsertEventTap,
+                                                  kCGEventTapOptionDefault, mask,
+                                                  nf_tap_callback, NULL);
+    if (!tap && !listen) {
         tap = CGEventTapCreate(kCGSessionEventTap, kCGHeadInsertEventTap,
                                kCGEventTapOptionDefault, mask, nf_tap_callback, NULL);
     }

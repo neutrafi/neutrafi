@@ -1,15 +1,18 @@
+import { resolvePlatform } from '../platform'
 import type { MediaKeysStatus } from '../volumeApi'
 import { activeVolume, setActiveVolume, toggleActiveMute } from './outputs'
 
 let mockEnabled = true
+let mockTakeOver = false
 
 function mediaKeysStatus(): MediaKeysStatus {
   return {
     enabled: mockEnabled,
+    takeOver: mockTakeOver,
     trusted: false,
-    permission: 'override',
+    permission: mockTakeOver ? 'override' : 'inputMonitoring',
     active: false,
-    platform: 'browser',
+    platform: resolvePlatform() === 'mac' ? 'macos' : 'browser',
   }
 }
 
@@ -23,6 +26,10 @@ export const volumeCommands: Record<string, (args: Record<string, unknown>) => u
   media_keys_request_trust: () => mediaKeysStatus(),
   media_keys_set_enabled: (args) => {
     mockEnabled = Boolean(args.enabled)
+    return mediaKeysStatus()
+  },
+  media_keys_set_take_over: (args) => {
+    mockTakeOver = Boolean(args.takeOver)
     return mediaKeysStatus()
   },
 }

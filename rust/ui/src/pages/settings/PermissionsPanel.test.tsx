@@ -52,8 +52,8 @@ describe('PermissionsPanel', () => {
     await waitFor(() =>
       expect(screen.getByTestId('permission-volume-keys')).toHaveTextContent('Not allowed'),
     )
-    expect(screen.getByText('System & App Protection Override')).toBeInTheDocument()
-    expect(screen.getAllByRole('listitem')).toHaveLength(4)
+    expect(screen.getByText('Input Monitoring')).toBeInTheDocument()
+    expect(screen.getAllByRole('listitem')).toHaveLength(3)
     await user.click(screen.getByTestId('permission-volume-keys-allow'))
     expect(ask).toHaveBeenCalledOnce()
     ask.mockRestore()

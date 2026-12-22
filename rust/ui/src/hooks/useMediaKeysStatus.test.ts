@@ -14,6 +14,7 @@ vi.mock('@/lib/volumeApi', () => ({
 
 const status = (overrides: Partial<MediaKeysStatus> = {}): MediaKeysStatus => ({
   enabled: true,
+  takeOver: true,
   trusted: false,
   permission: 'override',
   active: false,

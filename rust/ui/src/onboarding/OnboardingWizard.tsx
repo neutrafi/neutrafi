@@ -18,7 +18,7 @@ import { useHostPermissions } from '@/hooks/useHostPermissions'
 import { useMediaKeysStatus } from '@/hooks/useMediaKeysStatus'
 import { connectionPrefix, getOutputsState, selectOutput, type AudioDevice } from '@/lib/outputsApi'
 import { navigateTo } from './navigation'
-import { closeWizard, updateOnboarding } from './onboardingStore'
+import { closeWizard, getOnboarding, updateOnboarding } from './onboardingStore'
 import { VolumeKeysStep } from './VolumeKeysStep'
 
 export type CorrectionChoice = 'measure' | 'headphones' | 'skip'
@@ -61,13 +61,16 @@ function radioKeys(count: number, index: number, choose: (index: number) => void
  * here changes audio except choosing the output you pick yourself.
  */
 export function OnboardingWizard() {
-  const [step, setStep] = useState(0)
+  const [resumed] = useState(() => getOnboarding().volumeKeysAsked)
+  const [step, setStep] = useState(resumed ? STEPS.indexOf('Volume keys') : 0)
   const [choice, setChoice] = useState<CorrectionChoice>('measure')
   const host = useHostPermissions()
   const { status: keys } = useMediaKeysStatus()
   // The volume-keys step is only for macOS, which asks for a permission.
   // Granted access only changes its text, so the step list never shifts mid-wizard.
-  const steps = STEPS.filter((name) => name !== 'Volume keys' || host?.platform === 'macos')
+  const steps = STEPS.filter(
+    (name) => name !== 'Volume keys' || resumed || host?.platform === 'macos',
+  )
   const current = steps[step]
   const canMeasure = host?.roomMeasurement !== false
   const effectiveChoice = !canMeasure && choice === 'measure' ? 'skip' : choice
@@ -150,7 +153,7 @@ export function OnboardingWizard() {
       {current === 'Volume keys' && (
         <VolumeKeysStep
           trusted={keys?.trusted === true}
-          permission={keys?.permission ?? 'override'}
+          permission={keys?.permission ?? 'inputMonitoring'}
           onDone={() => setStep(step + 1)}
         />
       )}
