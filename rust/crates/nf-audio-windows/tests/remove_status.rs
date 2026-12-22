@@ -4,6 +4,7 @@ mod support;
 
 use nf_audio_windows::host::Registry;
 use nf_audio_windows::ids;
+use nf_audio_windows::value::RegValue;
 use nf_audio_windows::{remove, render_text, setup, status, EffectError};
 use support::{machine, paths, REALTEK_ID, USB_ID};
 
@@ -121,6 +122,37 @@ fn remove_stops_at_a_failure_keeps_the_backups_and_starts_audio_again() {
 
     remove(&mut host, &paths()).expect("retry");
     assert_eq!(host.snapshot(), initial);
+}
+
+#[test]
+fn remove_restores_the_other_outputs_when_one_fails() {
+    let mut host = machine();
+    let initial = host.snapshot();
+    setup(&mut host, &paths(), None).expect("setup");
+    host.reset_call_counts();
+    // The USB output comes first; taking its key fails.
+    host.fail_on("take_ownership", 1);
+    remove(&mut host, &paths()).expect_err("remove fails");
+
+    let now = host.snapshot();
+    let speakers = fx(REALTEK_GUID).to_ascii_lowercase();
+    assert_eq!(now[&speakers], initial[&speakers], "speakers restored");
+    assert!(host.file_text(&paths().backup_file(USB_GUID)).is_some());
+    assert!(
+        host.read_values(&ids::clsid_key(ids::ENDPOINT_EFFECT_CLSID))
+            .expect("read")
+            .is_some(),
+        "the USB output still names the effect"
+    );
+
+    // The speakers changed after they were restored: the retry leaves them alone.
+    let mut later = initial[&speakers].0.clone();
+    later.push(RegValue::dword("{later},1", 1));
+    host.put_key(&speakers, later.clone(), &initial[&speakers].1);
+    remove(&mut host, &paths()).expect("retry");
+    assert_eq!(host.snapshot()[&speakers].0.len(), later.len());
+    let usb = fx(USB_GUID).to_ascii_lowercase();
+    assert_eq!(host.snapshot()[&usb], initial[&usb]);
 }
 
 #[test]

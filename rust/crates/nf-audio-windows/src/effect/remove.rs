@@ -8,9 +8,9 @@ use crate::backup::BackupFile;
 use crate::error::{EffectError, Result};
 use crate::host::Host;
 use crate::ids::{self, EffectPaths};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RemoveReport {
     /// Endpoint IDs restored from a backup.
     pub restored: Vec<String>,
@@ -19,7 +19,8 @@ pub struct RemoveReport {
 }
 
 /// Restores every output with a backup and removes the effect from the machine.
-/// Stops at the first failure and keeps the data folder, so a second run can finish.
+/// An output that fails keeps its backup and the registrations, so a second run can
+/// finish; the other outputs are restored all the same. Returns the first failure.
 pub fn remove<H: Host>(host: &mut H, paths: &EffectPaths) -> Result<RemoveReport> {
     if !host.is_elevated() {
         return Err(EffectError::NotElevated);
@@ -41,30 +42,16 @@ fn restore_and_delete<H: Host>(
     paths: &EffectPaths,
     log: &Log,
 ) -> Result<RemoveReport> {
-    let mut restored = Vec::new();
-    let mut skipped = Vec::new();
+    let mut report = RemoveReport::default();
+    let mut failure = None;
     for path in backup_files(host, paths)? {
-        let text = host.read_text(&path)?;
-        let backup = BackupFile::parse(&path, &text)?;
-        let guid =
-            ids::render_guid(&backup.endpoint_id).ok_or_else(|| EffectError::InvalidOutputId {
-                id: backup.endpoint_id.clone(),
-            })?;
-        let key = ids::fx_key(guid);
-        if host.read_values(&key)?.is_none() {
-            log.line(
-                host,
-                &format!("skipped {}: no FxProperties key", backup.endpoint_id),
-            )?;
-            skipped.push(backup.endpoint_id);
-            continue;
+        if let Err(error) = restore_from(host, &path, log, &mut report) {
+            log.line(host, &format!("not restored: {error}"))?;
+            failure.get_or_insert(error);
         }
-        restore_output(host, &key, &backup.values, &backup.security)?;
-        if !backup.key_existed {
-            host.delete_key_tree(&key)?;
-        }
-        log.line(host, &format!("restored {}", backup.endpoint_id))?;
-        restored.push(backup.endpoint_id);
+    }
+    if let Some(error) = failure {
+        return Err(error);
     }
 
     for root in registration_roots() {
@@ -78,7 +65,40 @@ fn restore_and_delete<H: Host>(
         }
     }
     host.remove_dir_all(&paths.data_dir)?;
-    Ok(RemoveReport { restored, skipped })
+    Ok(report)
+}
+
+/// Restores the output of one backup file, then deletes the file: a later run must not
+/// write these values over what the output has by then.
+fn restore_from<H: Host>(
+    host: &mut H,
+    path: &Path,
+    log: &Log,
+    report: &mut RemoveReport,
+) -> Result<()> {
+    let text = host.read_text(path)?;
+    let backup = BackupFile::parse(path, &text)?;
+    let guid =
+        ids::render_guid(&backup.endpoint_id).ok_or_else(|| EffectError::InvalidOutputId {
+            id: backup.endpoint_id.clone(),
+        })?;
+    let key = ids::fx_key(guid);
+    if host.read_values(&key)?.is_none() {
+        log.line(
+            host,
+            &format!("skipped {}: no FxProperties key", backup.endpoint_id),
+        )?;
+        report.skipped.push(backup.endpoint_id);
+        return Ok(());
+    }
+    restore_output(host, &key, &backup.values, &backup.security)?;
+    if !backup.key_existed {
+        host.delete_key_tree(&key)?;
+    }
+    host.remove_file(path)?;
+    log.line(host, &format!("restored {}", backup.endpoint_id))?;
+    report.restored.push(backup.endpoint_id);
+    Ok(())
 }
 
 /// Backup files in the backup folder, sorted by name for a stable order.
