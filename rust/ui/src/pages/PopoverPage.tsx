@@ -29,8 +29,7 @@ export function popoverStatus(
   if (outputMissing) return { label: 'Output missing', tone: 'danger' }
   if (state.running && starting) return { label: 'Starting…', tone: 'measuring' }
   if (state.running && clipped) return { label: 'Clip', tone: 'danger' }
-  const status = correctionStatus(state)
-  return status.tone === 'live' ? { label: 'Live', tone: 'live' } : status
+  return correctionStatus(state)
 }
 
 /**

@@ -24,7 +24,7 @@ describe('PopoverPage', () => {
       label: 'Not running',
       tone: 'warning',
     })
-    expect(popoverStatus(on)).toEqual({ label: 'Live', tone: 'live' })
+    expect(popoverStatus(on)).toEqual({ label: 'Correction on', tone: 'live' })
     expect(popoverStatus({ ...on, bypassed: true })).toEqual({
       label: 'Bypassed',
       tone: 'bypassed',
@@ -67,7 +67,7 @@ describe('PopoverPage', () => {
     expect(screen.getByRole('list', { name: 'Signal path' })).toHaveTextContent(/Correction off/)
     fireEvent.click(await screen.findByTestId('audio-start'))
     await waitFor(() => expect(status).toHaveTextContent(/Correction on/))
-    expect(screen.getByTestId('status-badge')).toHaveTextContent(/Live/)
+    expect(screen.getByTestId('status-badge')).toHaveTextContent('Correction on')
     expect(screen.getByRole('list', { name: 'Signal path' })).toHaveTextContent(/Correction on/)
   })
 
