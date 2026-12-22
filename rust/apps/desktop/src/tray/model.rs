@@ -25,7 +25,6 @@ pub mod ids {
     pub const OUTPUT_PREFIX: &str = "output:";
     pub const EFFECT_STATUS: &str = "effect_status";
     pub const EFFECT_SETUP: &str = "effect_setup";
-    pub const SOUND_SETTINGS: &str = "sound_settings";
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -83,9 +82,9 @@ pub struct TrayState {
     pub live: bool,
     /// The live path faulted and passes sound through until Restart.
     pub faulted: bool,
-    /// Windows: why the output keeps the effect from running, when the user can change that.
-    pub effect_message: Option<String>,
-    /// The output the Set up action targets. Without one, the Sound settings help.
+    /// "Correction is not set up on <output>." when the effect needs setup.
+    pub effect_setup_message: Option<String>,
+    /// The output the Set up action targets.
     pub effect_setup_output: Option<Choice>,
 }
 
@@ -164,7 +163,7 @@ impl TrayState {
 
     /// Tooltip line, e.g. "Neutrafi · Studio room · Live".
     pub fn tooltip(&self) -> String {
-        if let Some(message) = &self.effect_message {
+        if let Some(message) = &self.effect_setup_message {
             return message.clone();
         }
         let off = format!("{SWITCH_NAME} off");
@@ -247,13 +246,13 @@ fn choices(prefix: &str, list: &[Choice], active: &Option<String>) -> Vec<Entry>
 /// The native tray menu (interface spec §0.4 and S-HOME-LIN-MENU).
 pub fn menu_entries(state: &TrayState) -> Vec<Entry> {
     let mut entries = vec![item(ids::OPEN, "Open Neutrafi", true), Entry::Separator];
-    if let Some(message) = &state.effect_message {
+    if let Some(message) = &state.effect_setup_message {
         entries.push(item(ids::EFFECT_STATUS, message, false));
-        entries.push(if state.effect_setup_output.is_some() {
-            item(ids::EFFECT_SETUP, "Set up", true)
-        } else {
-            item(ids::SOUND_SETTINGS, "Open Sound settings", true)
-        });
+        entries.push(item(
+            ids::EFFECT_SETUP,
+            "Set up",
+            state.effect_setup_output.is_some(),
+        ));
         entries.push(Entry::Separator);
     }
 
@@ -380,7 +379,6 @@ pub enum Action<'a> {
     Settings,
     Quit,
     SetUp,
-    SoundSettings,
 }
 
 pub fn parse_action(id: &str) -> Option<Action<'_>> {
@@ -405,7 +403,6 @@ pub fn parse_action(id: &str) -> Option<Action<'_>> {
         ids::SETTINGS => Action::Settings,
         ids::QUIT => Action::Quit,
         ids::EFFECT_SETUP => Action::SetUp,
-        ids::SOUND_SETTINGS => Action::SoundSettings,
         _ => return None,
     })
 }

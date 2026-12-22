@@ -122,7 +122,7 @@ pub fn names_our_endpoint(values: &[RegValue]) -> bool {
     })
 }
 
-/// True when the user turned the endpoint's audio enhancements off, so Windows loads no effect.
+/// True when the user turned the endpoint's audio enhancements off, see [`ids::DISABLE_EFFECTS`].
 pub fn enhancements_off(values: &[RegValue]) -> bool {
     find(values, ids::DISABLE_EFFECTS)
         .is_some_and(|value| matches!(value.data, RegData::Dword(off) if off != 0))

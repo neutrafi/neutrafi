@@ -94,6 +94,7 @@ struct FakePlatform {
     activity: Arc<AtomicBool>,
     /// The output that `activity` is about.
     playing_on: Mutex<String>,
+    enhancements_off: AtomicBool,
     fail_write: Arc<AtomicBool>,
     /// Another Neutrafi holds every lock.
     busy: AtomicBool,
@@ -111,7 +112,6 @@ impl FakePlatform {
             name: "Speakers".to_string(),
             sample_rate_hz: 48_000,
             channels: 2,
-            enhancements_off: false,
         };
         let mut setup = HashMap::new();
         setup.insert(OUT_A.to_string(), SetupState::SetUp);
@@ -122,6 +122,7 @@ impl FakePlatform {
             releases: Arc::new(AtomicUsize::new(0)),
             activity: Arc::new(AtomicBool::new(false)),
             playing_on: Mutex::new(OUT_A.to_string()),
+            enhancements_off: AtomicBool::new(false),
             fail_write: Arc::new(AtomicBool::new(false)),
             busy: AtomicBool::new(false),
             during_look: Mutex::new(None),
@@ -206,11 +207,8 @@ impl Platform for FakePlatform {
         self.activity.load(Ordering::SeqCst) && *self.playing_on.lock().unwrap() == output_id
     }
 
-    fn enhancements_off(&self, output_id: &str) -> bool {
-        let output = self.output.lock().expect("output");
-        output
-            .as_ref()
-            .is_some_and(|output| output.id == output_id && output.enhancements_off)
+    fn enhancements_off(&self, _output_id: &str) -> bool {
+        self.enhancements_off.load(Ordering::SeqCst)
     }
 }
 
@@ -220,7 +218,6 @@ fn output(id: &str, name: &str) -> OutputInfo {
         name: name.to_string(),
         sample_rate_hz: 48_000,
         channels: 2,
-        enhancements_off: false,
     }
 }
 
@@ -432,11 +429,10 @@ fn activity_without_any_effect_report_shows_not_loaded() {
         Duration::from_millis(80),
     )
     .expect("start");
-    assert!(wait_for(1800, || session.info().state == LiveState::NotLoaded));
-    assert_eq!(
-        session.info().state.message(),
-        "Windows has not loaded the effect on this output."
-    );
+    let missing = LiveState::NotLoaded {
+        enhancements_off: false,
+    };
+    assert!(wait_for(1800, || session.info().state == missing));
     assert!(session.faulted());
     platform.activity.store(false, Ordering::SeqCst);
     assert!(wait_for(1800, || session.info().state == LiveState::Ready));

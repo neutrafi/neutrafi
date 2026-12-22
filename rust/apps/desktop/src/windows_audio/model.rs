@@ -10,8 +10,6 @@ pub struct OutputInfo {
     pub name: String,
     pub sample_rate_hz: u32,
     pub channels: u32,
-    /// The user turned its audio enhancements off, so Windows loads no effect on it.
-    pub enhancements_off: bool,
 }
 
 /// Whether the effect is installed and set up on an output.
@@ -46,10 +44,6 @@ pub enum LiveState {
         output_id: String,
         output_name: String,
     },
-    /// The effect is set up, but the user turned the output's audio enhancements off.
-    EnhancementsOff {
-        output_name: String,
-    },
     NoOutput,
     /// No live session is running.
     Stopped,
@@ -70,7 +64,11 @@ pub enum LiveState {
         detail: String,
     },
     /// Sound plays but the effect has not reported itself for two seconds.
-    NotLoaded,
+    NotLoaded {
+        /// The output's audio enhancements are off, which may be the reason. Alone it proves
+        /// nothing: Windows 11 25H2 loads the effect all the same.
+        enhancements_off: bool,
+    },
     /// The output plays in a format the effect passes through unchanged.
     UnsupportedFormat {
         sample_rate: u32,
@@ -84,14 +82,13 @@ impl LiveState {
         match self {
             Self::NotInstalled { .. } => "not_installed",
             Self::NotSetUp { .. } => "not_set_up",
-            Self::EnhancementsOff { .. } => "enhancements_off",
             Self::NoOutput => "no_output",
             Self::Stopped => "stopped",
             Self::Ready => "ready",
             Self::Live { .. } => "live",
             Self::Refused { .. } => "refused",
             Self::Fault { .. } => "fault",
-            Self::NotLoaded => "not_loaded",
+            Self::NotLoaded { .. } => "not_loaded",
             Self::UnsupportedFormat { .. } => "unsupported_format",
         }
     }
@@ -101,9 +98,6 @@ impl LiveState {
         match self {
             Self::NotInstalled { output_name, .. } | Self::NotSetUp { output_name, .. } => {
                 format!("Correction is not set up on {output_name}.")
-            }
-            Self::EnhancementsOff { output_name } => {
-                nf_audio_windows::enhancements_off_text(output_name)
             }
             Self::NoOutput => "No output device is connected.".to_string(),
             Self::Stopped => {
@@ -122,7 +116,14 @@ impl LiveState {
                 "Correction stopped after an internal error. Restart correction to try again."
                     .to_string()
             }
-            Self::NotLoaded => "Windows has not loaded the effect on this output.".to_string(),
+            Self::NotLoaded { enhancements_off } => {
+                let missing = "Windows has not loaded the effect on this output.";
+                if *enhancements_off {
+                    format!("{missing} Its audio enhancements are off, which may be why. Turn them on in the Windows Sound settings.")
+                } else {
+                    missing.to_string()
+                }
+            }
             Self::UnsupportedFormat {
                 sample_rate,
                 channels,
@@ -145,7 +146,7 @@ impl LiveState {
                 | Self::Live { .. }
                 | Self::Refused { .. }
                 | Self::Fault { .. }
-                | Self::NotLoaded
+                | Self::NotLoaded { .. }
         )
     }
 
@@ -159,7 +160,7 @@ impl LiveState {
     pub fn is_faulted(&self) -> bool {
         matches!(
             self,
-            Self::Refused { .. } | Self::Fault { .. } | Self::NotLoaded
+            Self::Refused { .. } | Self::Fault { .. } | Self::NotLoaded { .. }
         )
     }
 
@@ -187,7 +188,8 @@ pub struct Inputs<'a> {
     pub effect: Option<&'a EffectState>,
     pub state_error: Option<&'a str>,
     pub writer_error: Option<&'a str>,
-    pub not_loaded: bool,
+    /// Sound plays without the effect: whether the audio enhancements are off.
+    pub not_loaded: Option<bool>,
 }
 
 /// Turns the session's inputs into the state the app shows. Pure, so every
@@ -212,16 +214,11 @@ pub fn classify(inputs: Inputs<'_>) -> LiveState {
         }
         SetupState::SetUp => {}
     }
-    let locked = inputs.effect.filter(|effect| effect.locked);
-    if output.enhancements_off && locked.is_none() {
-        return LiveState::EnhancementsOff {
-            output_name: output.name.clone(),
-        };
-    }
     if !inputs.active {
         return LiveState::Stopped;
     }
     // What the effect locked is newer than the format read when the session started.
+    let locked = inputs.effect.filter(|effect| effect.locked);
     let sample_rate = locked
         .and_then(|effect| effect.sample_rate)
         .unwrap_or(output.sample_rate_hz);
@@ -244,8 +241,8 @@ pub fn classify(inputs: Inputs<'_>) -> LiveState {
             detail: error.to_string(),
         };
     }
-    if inputs.not_loaded {
-        return LiveState::NotLoaded;
+    if let Some(enhancements_off) = inputs.not_loaded {
+        return LiveState::NotLoaded { enhancements_off };
     }
     let Some(effect) = inputs.effect else {
         return LiveState::Ready;
@@ -291,7 +288,6 @@ mod tests {
             name: "Speakers".to_string(),
             sample_rate_hz: 48_000,
             channels: 2,
-            enhancements_off: false,
         }
     }
 
@@ -323,7 +319,7 @@ mod tests {
             effect: Some(effect),
             state_error: None,
             writer_error: None,
-            not_loaded: false,
+            not_loaded: None,
         }
     }
 
@@ -359,7 +355,7 @@ mod tests {
             effect: None,
             state_error: None,
             writer_error: None,
-            not_loaded: false,
+            not_loaded: None,
         });
         assert_eq!(state, LiveState::NoOutput);
         let output = output();
@@ -371,7 +367,7 @@ mod tests {
             effect: None,
             state_error: None,
             writer_error: None,
-            not_loaded: false,
+            not_loaded: None,
         });
         assert_eq!(state, LiveState::Stopped);
     }
@@ -424,31 +420,6 @@ mod tests {
     }
 
     #[test]
-    fn switched_off_enhancements_are_named_unless_the_effect_runs() {
-        let mut output = output();
-        output.enhancements_off = true;
-        let setup = SetupState::SetUp;
-        let running = effect();
-        assert!(classify(inputs(&output, &setup, &running)).is_live());
-
-        // Also before a session starts, and before a guess about why nothing loaded.
-        for (active, not_loaded) in [(true, false), (true, true), (false, false)] {
-            let state = classify(Inputs {
-                active,
-                effect: None,
-                not_loaded,
-                ..inputs(&output, &setup, &running)
-            });
-            assert_eq!(state.code(), "enhancements_off");
-            assert_eq!(
-                state.message(),
-                "Audio enhancements are off for Speakers. Turn them on in the Windows Sound settings to use Correction."
-            );
-            assert!(!state.is_running() && !state.is_faulted());
-        }
-    }
-
-    #[test]
     fn a_format_the_effect_passes_through_is_never_called_live() {
         let setup = SetupState::SetUp;
         let state_of = |output: &OutputInfo, effect: Option<&EffectState>, not_loaded| {
@@ -465,7 +436,7 @@ mod tests {
         // What the effect locked wins over the format read when the session started.
         let mut mono = effect();
         mono.channels = Some(1);
-        let state = state_of(&output(), Some(&mono), false);
+        let state = state_of(&output(), Some(&mono), None);
         assert_eq!(state.code(), "unsupported_format");
         assert_eq!(
             state.message(),
@@ -476,11 +447,11 @@ mod tests {
         // The effect builds no chain above 384 kHz, so it reports nothing at all.
         let mut fast = output();
         fast.sample_rate_hz = 705_600;
-        let state = state_of(&fast, None, true);
+        let state = state_of(&fast, None, Some(false));
         assert_eq!(state.code(), "unsupported_format");
         assert!(state.message().contains("2 channels at 705.6 kHz"));
         let slowed = effect();
-        assert!(state_of(&fast, Some(&slowed), false).is_live());
+        assert!(state_of(&fast, Some(&slowed), None).is_live());
     }
 
     #[test]
@@ -488,14 +459,16 @@ mod tests {
         let output = output();
         let setup = SetupState::SetUp;
         let effect = effect();
-        let mut i = inputs(&output, &setup, &effect);
-        i.not_loaded = true;
-        let state = classify(i);
-        assert_eq!(
-            state.message(),
-            "Windows has not loaded the effect on this output."
-        );
-        assert!(state.is_faulted());
+        for (enhancements_off, text) in [
+            (false, "Windows has not loaded the effect on this output."),
+            (true, "Windows has not loaded the effect on this output. Its audio enhancements are off, which may be why. Turn them on in the Windows Sound settings."),
+        ] {
+            let mut i = inputs(&output, &setup, &effect);
+            i.not_loaded = Some(enhancements_off);
+            let state = classify(i);
+            assert_eq!((state.code(), state.message().as_str()), ("not_loaded", text));
+            assert!(state.is_running() && state.is_faulted());
+        }
 
         let i = Inputs {
             writer_error: Some("disk full"),

@@ -8,6 +8,7 @@
 use crate::{AppHandle, CommandError};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "windows")]
 use tauri::Manager;
 
 /// Public source repository; defined once in `nf-profile`.
@@ -384,15 +385,8 @@ pub(crate) fn prompt_effect_setup(app: &AppHandle, output_id: &str, output_name:
             tauri::async_runtime::spawn(async move {
                 match effect_setup(app.clone(), id).await {
                     Ok(()) => {
-                        let mut done = format!("Correction is set up on {name}.");
-                        // Setup cannot help while Windows loads no effect on the output.
-                        if let Ok(audio) = crate::audio_status_for(&app.state::<crate::AppState>()) {
-                            if audio.effect_state.as_deref() == Some("enhancements_off") {
-                                done = format!("{done}\n\n{}", audio.message);
-                            }
-                        }
                         app.dialog()
-                            .message(done)
+                            .message(format!("Correction is set up on {name}."))
                             .title("Set up complete")
                             .kind(tauri_plugin_dialog::MessageDialogKind::Info)
                             .buttons(tauri_plugin_dialog::MessageDialogButtons::Ok)

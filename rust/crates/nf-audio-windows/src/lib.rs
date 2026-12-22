@@ -27,8 +27,8 @@ pub mod value;
 pub mod native;
 
 pub use effect::{
-    enhancements_off, enhancements_off_text, remove, render_text, setup, status, OutputStatus,
-    RemoveReport, SetupOutput, SetupReport, StatusReport,
+    enhancements_off, remove, render_text, setup, status, OutputStatus, RemoveReport, SetupOutput,
+    SetupReport, StatusReport,
 };
 pub use error::{EffectError, Result};
 pub use host::{Audio, DeviceState, Files, FolderKind, Host, Output, Registry};

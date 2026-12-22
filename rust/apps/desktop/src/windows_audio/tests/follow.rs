@@ -46,38 +46,35 @@ fn a_format_changed_while_running_is_followed() {
 }
 
 #[test]
-fn audio_enhancements_turned_off_and_on_are_followed() {
+fn audio_enhancements_that_are_off_only_explain_a_missing_effect() {
     let _guard = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
     let dir = temp("enhancements");
     let platform = Arc::new(FakePlatform::new(&dir));
+    platform.enhancements_off.store(true, Ordering::SeqCst);
     let session = WindowsLiveSession::start_on(
         platform.clone(),
         params(-3.0),
         platform.notify(),
-        Duration::from_secs(2),
+        Duration::from_millis(80),
     )
     .expect("start");
-    let turn_off = |off: bool| {
-        platform.set_output(Some(OutputInfo {
-            enhancements_off: off,
-            ..output(OUT_A, "Speakers")
-        }));
+    std::thread::sleep(Duration::from_millis(700));
+    assert_eq!(session.info().state, LiveState::Ready, "silence");
+
+    platform.activity.store(true, Ordering::SeqCst);
+    let shows = |enhancements_off| {
+        let missing = LiveState::NotLoaded { enhancements_off };
+        wait_for(1800, || session.info().state == missing)
     };
-    let shows = |code: &str| wait_for(1500, || session.info().state.code() == code);
-    assert_eq!(session.info().state, LiveState::Ready);
+    assert!(shows(true), "{:?}", session.info().state);
 
     // Windows sends no device event for the switch.
     let before = platform.notifications.load(Ordering::SeqCst);
-    turn_off(true);
-    assert!(shows("enhancements_off"), "{:?}", session.info().state);
-    assert!(platform.notifications.load(Ordering::SeqCst) > before);
-    assert_eq!(
-        platform.releases.load(Ordering::SeqCst),
-        0,
-        "the session stays ready for the moment they are on again"
-    );
-    turn_off(false);
-    assert!(shows("ready"), "{:?}", session.info().state);
+    platform.enhancements_off.store(false, Ordering::SeqCst);
+    assert!(shows(false), "{:?}", session.info().state);
+    assert!(wait_for(1800, || {
+        platform.notifications.load(Ordering::SeqCst) > before
+    }));
     session.stop();
     let _ = fs::remove_dir_all(dir);
 }
@@ -137,7 +134,7 @@ fn a_report_left_behind_by_the_last_run_is_not_live() {
     .expect("start");
     assert_eq!(session.info().state, LiveState::Ready);
     platform.activity.store(true, Ordering::SeqCst);
-    assert!(wait_for(1800, || session.info().state == LiveState::NotLoaded));
+    assert!(wait_for(1800, || session.info().state.code() == "not_loaded"));
     session.stop();
     let _ = fs::remove_dir_all(dir);
 }

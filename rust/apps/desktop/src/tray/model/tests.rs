@@ -31,7 +31,7 @@ fn live_state() -> TrayState {
         stepped_aside: false,
         live: true,
         faulted: false,
-        effect_message: None,
+        effect_setup_message: None,
         effect_setup_output: None,
     }
 }
@@ -295,7 +295,7 @@ fn a_fault_says_stopped_and_a_missing_effect_offers_setup() {
     let mut state = live_state();
     state.live = false;
     assert_eq!(state.status(), Status::NotRunning);
-    state.effect_message = Some("Correction is not set up on Speakers.".to_string());
+    state.effect_setup_message = Some("Correction is not set up on Speakers.".to_string());
     state.effect_setup_output = Some(choice("out", "Speakers"));
     let entries = menu_entries(&state);
     assert!(entries
@@ -307,21 +307,6 @@ fn a_fault_says_stopped_and_a_missing_effect_offers_setup() {
     ));
     assert_eq!(parse_action(ids::EFFECT_SETUP), Some(Action::SetUp));
     assert_eq!(state.tooltip(), "Correction is not set up on Speakers.");
-
-    // Audio enhancements that are off: nothing to set up, the Sound settings help.
-    state.effect_message = Some("Audio enhancements are off for Speakers.".to_string());
-    state.effect_setup_output = None;
-    let entries = menu_entries(&state);
-    assert!(find(&entries, ids::EFFECT_SETUP).is_none());
-    assert!(matches!(
-        find(&entries, ids::SOUND_SETTINGS),
-        Some(Entry::Item { label, enabled: true, .. }) if label == "Open Sound settings"
-    ));
-    assert_eq!(
-        parse_action(ids::SOUND_SETTINGS),
-        Some(Action::SoundSettings)
-    );
-    assert_eq!(state.tooltip(), "Audio enhancements are off for Speakers.");
 }
 
 #[test]

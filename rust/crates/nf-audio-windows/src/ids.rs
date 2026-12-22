@@ -21,7 +21,8 @@ pub const EFFECT_SET: &str = "{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}";
 pub const MODE_SET: &str = "{d3993a3f-99c2-4402-b5ec-a92a0367664b}";
 
 /// Windows' "Audio enhancements" switch of one endpoint, in its FxProperties: a DWORD that is not
-/// 0 turns every effect off, ours too. A missing value means on.
+/// 0 means off. A missing value means on. Off does not prove that no effect runs: Windows 11 25H2
+/// (26200.8037) still loaded our endpoint effect, which corrected as before.
 pub const DISABLE_EFFECTS: &str = "{1da5d803-d492-4edd-8c23-e0c0ffee7f0e},5";
 
 pub const DLL_NAME: &str = "NeutrafiEffect.dll";

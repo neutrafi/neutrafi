@@ -11,6 +11,4 @@ mod status;
 pub use journal::Log;
 pub use remove::{remove, RemoveReport};
 pub use setup::{setup, SetupOutput, SetupReport};
-pub use status::{
-    enhancements_off, enhancements_off_text, render_text, status, OutputStatus, StatusReport,
-};
+pub use status::{enhancements_off, render_text, status, OutputStatus, StatusReport};

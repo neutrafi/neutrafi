@@ -456,33 +456,22 @@ fn an_unreadable_backup_is_a_warning_and_the_outputs_are_still_listed() {
 }
 
 #[test]
-fn audio_enhancements_that_are_off_are_named_by_setup_and_status() {
-    let text =
-        "Audio enhancements are off for Speakers. Turn them on in the Windows Sound settings to use Correction.";
+fn audio_enhancements_that_are_off_are_read_and_give_no_warning() {
     let mut host = machine();
-    let turn_off = |host: &mut nf_audio_windows::fake::FakeHost, off: u32| {
-        let value = RegValue::dword(ids::DISABLE_EFFECTS, off);
-        host.set_value(&fx(REALTEK_GUID), &value).expect("switch");
-    };
-    turn_off(&mut host, 1);
-    let report = setup(&mut host, &paths(), None).expect("setup");
-    assert_eq!(report.warnings, [text]);
-
-    let status_of =
-        |host: &nf_audio_windows::fake::FakeHost| status(host, &paths()).expect("status");
-    let off: Vec<bool> = status_of(&host)
-        .outputs
-        .iter()
-        .map(|output| output.enhancements_off)
-        .collect();
-    assert_eq!(off, [true, false]);
-    assert!(render_text(&status_of(&host)).contains(text));
+    let off = RegValue::dword(ids::DISABLE_EFFECTS, 1);
+    host.set_value(&fx(REALTEK_GUID), &off).expect("switch");
     assert!(enhancements_off(&host, REALTEK_ID).expect("read"));
     assert!(!enhancements_off(&host, CAPTURE_ID).expect("read"));
 
+    // The effect may well run then, so nobody is told to change the switch.
+    let report = setup(&mut host, &paths(), None).expect("setup");
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let text = render_text(&status(&host, &paths()).expect("status"));
+    assert!(!text.contains("Warning"), "{text}");
+
     // Windows writes 0 when the user turns them on again.
-    turn_off(&mut host, 0);
-    assert!(!render_text(&status_of(&host)).contains("Audio enhancements"));
+    let on = RegValue::dword(ids::DISABLE_EFFECTS, 0);
+    host.set_value(&fx(REALTEK_GUID), &on).expect("switch");
     assert!(!enhancements_off(&host, REALTEK_ID).expect("read"));
 }
 

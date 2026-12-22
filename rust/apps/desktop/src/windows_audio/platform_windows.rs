@@ -49,7 +49,6 @@ impl Platform for WindowsPlatform {
             return Ok(None);
         };
         Ok(Some(OutputInfo {
-            enhancements_off: self.enhancements_off(&uid),
             id: uid,
             name: device.name,
             sample_rate_hz: device.nominal_sample_rate.round() as u32,

@@ -73,14 +73,18 @@ pub(super) async fn gather(app: &AppHandle) -> TrayState {
             } else {
                 state.processing
             };
-            if let Some(id) = audio.setup_output_id {
-                let name = audio
-                    .setup_output_name
-                    .unwrap_or_else(|| "this output".to_string());
-                state.effect_message = Some(audio.message);
-                state.effect_setup_output = Some(Choice { id, name });
-            } else if audio.effect_state.as_deref() == Some("enhancements_off") {
-                state.effect_message = Some(audio.message);
+            if matches!(
+                audio.effect_state.as_deref(),
+                Some("not_set_up" | "not_installed")
+            ) {
+                if let Some(id) = audio.setup_output_id.clone() {
+                    let name = audio
+                        .setup_output_name
+                        .clone()
+                        .unwrap_or_else(|| "this output".to_string());
+                    state.effect_setup_message = Some(audio.message.clone());
+                    state.effect_setup_output = Some(Choice { id, name });
+                }
             }
         }
     }

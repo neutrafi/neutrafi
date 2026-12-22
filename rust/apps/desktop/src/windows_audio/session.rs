@@ -34,7 +34,8 @@ struct Core {
     /// Whether a locked report still counts.
     current: bool,
     state_error: Option<String>,
-    not_loaded: bool,
+    /// See [`Inputs::not_loaded`].
+    not_loaded: Option<bool>,
     activity_since: Option<Instant>,
     paths: Option<OutputPaths>,
     /// Bumped when the effect reports new clipped blocks; the tray watches it.
@@ -51,7 +52,7 @@ impl Core {
             seen_at: None,
             current: false,
             state_error: None,
-            not_loaded: false,
+            not_loaded: None,
             activity_since: None,
             paths: None,
             clips: Arc::default(),
@@ -86,12 +87,11 @@ impl Core {
         if !self.current {
             return;
         }
-        self.not_loaded = false;
+        self.not_loaded = None;
         self.activity_since = None;
         if let Some(output) = self.output.as_mut() {
             output.sample_rate_hz = effect.sample_rate.unwrap_or(output.sample_rate_hz);
             output.channels = effect.channels.map_or(output.channels, u32::from);
-            output.enhancements_off = false;
         }
     }
 }
@@ -155,7 +155,7 @@ fn idle(output: Option<&OutputInfo>, setup: &SetupState) -> LiveState {
         effect: None,
         state_error: None,
         writer_error: None,
-        not_loaded: false,
+        not_loaded: None,
     })
 }
 
@@ -453,7 +453,7 @@ fn stop_active(core: &mut Core) {
     core.paths = None;
     core.effect = None;
     core.state_error = None;
-    core.not_loaded = false;
+    core.not_loaded = None;
     core.activity_since = None;
 }
 
@@ -561,7 +561,7 @@ impl StateWatcher {
     }
 }
 
-fn changed_snapshot(shared: &Shared) -> (Option<EffectState>, Option<String>, bool) {
+fn changed_snapshot(shared: &Shared) -> (Option<EffectState>, Option<String>, Option<bool>) {
     let core = shared.lock_core();
     (
         core.report().cloned(),
@@ -570,8 +570,7 @@ fn changed_snapshot(shared: &Shared) -> (Option<EffectState>, Option<String>, bo
     )
 }
 
-/// One check while the effect is silent: whether its audio enhancements are off, which Windows
-/// sends no device event for, and whether sound plays. Sound with no effect lock for the grace
+/// One activity check: sound playing with no effect lock for the grace
 /// period becomes `NotLoaded`; silence clears it.
 fn tick_activity(shared: &Shared, now: Instant) -> bool {
     let (output, reported, changed) = {
@@ -590,25 +589,24 @@ fn tick_activity(shared: &Shared, now: Instant) -> bool {
     if reported || changed {
         return changed;
     }
-    let off = shared.platform.enhancements_off(&id);
     let playing = shared.platform.audio_activity(&id);
+    let enhancements_off = playing && shared.platform.enhancements_off(&id);
     let mut core = shared.lock_core();
-    let output = core.output.as_mut().filter(|output| output.id == id);
-    if let Some(output) = output.filter(|output| output.enhancements_off != off) {
-        output.enhancements_off = off;
-        return true;
-    }
     if !playing {
-        let changed = core.activity_since.is_some() || core.not_loaded;
+        let changed = core.activity_since.is_some() || core.not_loaded.is_some();
         core.activity_since = None;
-        core.not_loaded = false;
+        core.not_loaded = None;
         return changed;
     }
     let since = *core.activity_since.get_or_insert(now);
-    if core.not_loaded || now.duration_since(since) < shared.activity_grace {
+    if now.duration_since(since) < shared.activity_grace {
         return false;
     }
-    core.not_loaded = true;
+    let before = core.not_loaded.replace(enhancements_off);
+    if before.is_some() {
+        // Windows sends no device event for the switch.
+        return before != Some(enhancements_off);
+    }
     drop(core);
     // Windows sends no device event for a new format, which can be why the effect is silent.
     if let Ok(Some(output)) = shared.platform.default_output() {
