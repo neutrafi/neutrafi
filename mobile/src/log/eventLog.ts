@@ -7,6 +7,8 @@
  */
 import { File, Paths } from 'expo-file-system'
 
+import { utf8Length } from '../protocol/checks'
+
 export type LogLevel = 'info' | 'warn' | 'error'
 
 export const LOG_FILE_NAME = 'neutrafi-phone.log'
@@ -69,15 +71,6 @@ export function formatLine(at: Date, level: LogLevel, event: string, detail = ''
     .trim()
     .slice(0, 240)
   return `${at.toISOString()} ${level} ${name}${text ? ` ${text}` : ''}`
-}
-
-function utf8Length(text: string): number {
-  let bytes = 0
-  for (const character of text) {
-    const code = character.codePointAt(0) ?? 0
-    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4
-  }
-  return bytes
 }
 
 function lineTime(line: string): number {

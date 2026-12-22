@@ -122,6 +122,30 @@ describe('NFRP v1 fixtures', () => {
     expect(() => parseMessage(JSON.stringify(fixture))).toThrow(/outputs/)
   })
 
+  test('field limits match the cases shared with the desktop', () => {
+    const wrong: string[] = []
+    for (const line of fs.readFileSync(path.join(EXAMPLES, 'limits.jsonl'), 'utf8').split('\n')) {
+      if (line === '') continue
+      const limit = JSON.parse(line)
+      const message = JSON.parse(fs.readFileSync(path.join(EXAMPLES, limit.file), 'utf8'))
+      const last = limit.path.pop()
+      const owner = limit.path.reduce((at: never, key: string | number) => at[key], message)
+      if (limit.repeat) owner[last] = limit.repeat[0].repeat(limit.repeat[1])
+      else if (limit.items) owner[last] = Array(limit.items[1]).fill(limit.items[0])
+      else owner[last] = limit.value
+      // The schema cannot express a few rules; the desktop and the phone do.
+      if (!limit.beyondSchema && validate(message) !== limit.ok) wrong.push(`schema: ${line}`)
+      let accepted = true
+      try {
+        parseMessage(JSON.stringify(message))
+      } catch {
+        accepted = false
+      }
+      if (accepted !== limit.ok) wrong.push(`phone: ${line}`)
+    }
+    expect(wrong).toEqual([])
+  })
+
   test('phone_log requires text within the protocol limit', () => {
     const fixture = JSON.parse(fs.readFileSync(path.join(EXAMPLES, 'phone_log.json'), 'utf8'))
     expect(validate(fixture)).toBe(true)
