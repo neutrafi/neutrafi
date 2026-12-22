@@ -71,7 +71,8 @@ fn the_smoothed_curve_is_the_sixth_octave_average_of_a_reverberant_room() {
         let ir = reverberant_ir(seed);
         let spectrum = magnitude_spectrum(&ir, 48_000).expect("spectrum");
         let curve = smoothed_spectrum(&spectrum).expect("curve");
-        let reference = true_band_db(&ir, 1_000.0);
+        let reference =
+            nf_room::reference_level_db(|hz| Some(true_band_db(&ir, hz))).expect("reference");
         for index in [12, 40, 70, 95, 110, 125, 140, 155, 170, 180] {
             let point = curve[index];
             let want = true_band_db(&ir, point.hz) - reference;
@@ -124,28 +125,43 @@ fn interpolation_needs_at_least_two_points() {
 }
 
 #[test]
-fn normalize_curve_moves_the_reference_to_zero_db() {
-    let mut curve = vec![
-        point(100.0, 0.0),
-        point(1_000.0, 10.0),
-        point(10_000.0, 4.0),
+fn zero_db_is_the_mean_level_from_500_hz_to_2_khz() {
+    // A straight tilt keeps 0 dB at 1 kHz, the middle of the band.
+    let mut tilt = vec![
+        point(100.0, 3.0),
+        point(1_000.0, 0.0),
+        point(10_000.0, -3.0),
     ];
-    normalize_curve(&mut curve, 1_000.0).expect("normalized");
-    let db: Vec<f64> = curve.iter().map(|point| point.db).collect();
-    assert_eq!(db, vec![-10.0, 0.0, -6.0]);
+    normalize_curve(&mut tilt).expect("normalized");
+    for (point, want) in tilt.iter().zip([3.0, 0.0, -3.0]) {
+        assert!((point.db - want).abs() < 1e-9);
+    }
+    // A narrow dip at 1 kHz does not lift the rest of the curve by its depth.
+    let dip = |hz: f64| -10.0 * (-(hz / 1_000.0).log2().powi(2) / 0.005).exp();
+    let mut curve: Vec<RoomPoint> = nf_room::log_frequencies(20.0, 20_000.0, 960)
+        .into_iter()
+        .map(|hz| point(hz, 5.0 + dip(hz)))
+        .collect();
+    normalize_curve(&mut curve).expect("normalized");
+    assert!((0.0..1.0).contains(&curve[0].db), "{} dB", curve[0].db);
+    let settled = curve.clone();
+    normalize_curve(&mut curve).expect("again");
+    assert_eq!(curve, settled);
 }
 
 #[test]
 fn normalize_curve_refuses_a_reference_the_curve_does_not_cover() {
-    let original = vec![point(100.0, 1.0), point(1_000.0, 2.0)];
-    for reference in [50.0, 5_000.0, f64::NAN] {
+    for original in [
+        vec![point(100.0, 1.0), point(900.0, 2.0)],
+        vec![point(1_100.0, 1.0), point(9_000.0, 2.0)],
+    ] {
         let mut curve = original.clone();
-        let error = normalize_curve(&mut curve, reference).expect_err("refused");
+        let error = normalize_curve(&mut curve).expect_err("refused");
         let value = serde_json::to_value(&error).expect("serialize");
         assert_eq!(value["code"], "room.import.analysis");
         assert_eq!(
             value["message"],
-            format!("response does not cover the {reference} Hz reference")
+            "response does not cover the 1000 Hz reference"
         );
         assert_eq!(curve, original, "curve must not change on refusal");
     }

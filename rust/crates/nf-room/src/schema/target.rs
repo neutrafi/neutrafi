@@ -15,7 +15,7 @@ pub struct RoomTargetPoint {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RoomTarget {
-    /// Target curve, normally 1/48-octave and 0 dB at 1 kHz.
+    /// Target curve, normally 1/48-octave, 0 dB at the mean of 500 Hz to 2 kHz.
     pub curve: Vec<RoomTargetPoint>,
     /// Maximum positive gain allowed, in dB.
     #[serde(default = "default_max_boost")]

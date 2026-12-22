@@ -115,7 +115,7 @@ impl MagnitudeSpectrum {
         )
     }
 
-    /// Curve smoothed to `1/fraction` octave, 0 dB at `reference_hz`.
+    /// Curve smoothed to `1/fraction` octave, 0 dB at [`reference_level_db`].
     ///
     /// Each point is the mean power of every bin in its window. Single bins of
     /// a reverberant response differ by many dB, so neither the points nor the
@@ -127,13 +127,11 @@ impl MagnitudeSpectrum {
         max_hz: f64,
         points: usize,
         fraction: f64,
-        reference_hz: f64,
     ) -> Option<Vec<(f64, f64)>> {
         let grid = self.log_curve(min_hz, max_hz, points);
         if grid.is_empty() || self.bins_db.len() < 2 || !(1.0..=48.0).contains(&fraction) {
             return None;
         }
-        self.at(reference_hz)?;
         let power: Vec<f64> = self
             .bins_db
             .iter()
@@ -159,7 +157,7 @@ impl MagnitudeSpectrum {
             let to = position((hz * half).clamp(low * half, high));
             10.0 * ((integral(to) - integral(from)) / (to - from)).log10()
         };
-        let reference = level(reference_hz);
+        let reference = reference_level_db(|hz| self.at(hz).map(|_| level(hz)))?;
         Some(
             grid.into_iter()
                 .map(|(hz, _)| (hz, level(hz) - reference))
@@ -330,4 +328,16 @@ pub fn log_frequencies(min_hz: f64, max_hz: f64, points: usize) -> Vec<f64> {
             (low + (high - low) * t).exp()
         })
         .collect()
+}
+
+/// The level that is 0 dB on every room chart: the mean of `level` from 500 Hz
+/// to 2 kHz, evenly spaced on a log axis. A reference at one frequency would let
+/// a single reflection there move the whole curve against its target.
+///
+/// Frequencies where `level` is `None` are left out; `None` when all are.
+pub fn reference_level_db(level: impl Fn(f64) -> Option<f64>) -> Option<f64> {
+    let levels: Vec<f64> = (0..=48)
+        .filter_map(|step| level(500.0 * 2.0_f64.powf(f64::from(step) / 24.0)))
+        .collect();
+    (!levels.is_empty()).then(|| levels.iter().sum::<f64>() / levels.len() as f64)
 }

@@ -99,7 +99,7 @@ fn a_flat_system_measured_with_the_sweep_draws_flat_to_both_ends_of_the_chart() 
         let ir = sweep.deconvolve(&recording).expect("deconvolution");
         let spectrum = magnitude_spectrum(ir.aligned(), sample_rate).expect("spectrum");
         let curve = spectrum
-            .smoothed_log_curve(20.0, 20_000.0, 192, 6.0, 1_000.0)
+            .smoothed_log_curve(20.0, 20_000.0, 192, 6.0)
             .expect("curve");
         for (hz, db) in curve {
             assert!(db.abs() < 0.3, "{sample_rate}: {hz:.0} Hz reads {db:.2} dB");

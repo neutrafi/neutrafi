@@ -10,19 +10,17 @@ pub fn room_target_catalog() -> Vec<nf_target::room::CurveInfo> {
 }
 
 /// The room target response in dB on 96 log-spaced points from 20 Hz to
-/// 20 kHz, normalized to 0 dB at 1 kHz.
+/// 20 kHz, with 0 dB where measured curves have it.
 #[tauri::command]
 pub fn room_target_curve(room_target: RoomTargetSpec) -> Result<Vec<RoomPoint>, RoomCommandError> {
     room_target
         .validate()
         .map_err(|error| RoomCommandError::new("room.target.invalid", error.to_string()))?;
+    let curve = centred(|hz| room_target.response_db(hz));
     Ok((0..96)
         .map(|index| {
             let hz = 20.0 * 1_000f64.powf(index as f64 / 95.0);
-            RoomPoint {
-                hz,
-                db: room_target.response_db(hz),
-            }
+            RoomPoint { hz, db: curve(hz) }
         })
         .collect())
 }
@@ -45,6 +43,13 @@ pub fn room_target_export_curve(curve: CustomCurve) -> Result<String, RoomComman
         .validate()
         .map_err(|error| RoomCommandError::new("room.target.curve", error.to_string()))?;
     Ok(curve.to_rew_text())
+}
+
+/// A target moved so that its [`nf_room::reference_level_db`] is 0 dB, like that
+/// of the measured curves it is compared with. Its own 0 dB is at 1 kHz.
+pub(super) fn centred(target: impl Fn(f64) -> f64) -> impl Fn(f64) -> f64 {
+    let reference = nf_room::reference_level_db(|hz| Some(target(hz))).unwrap_or(0.0);
+    move |hz| target(hz) - reference
 }
 
 /// Room targets never carry the headphone ear-gain bell.

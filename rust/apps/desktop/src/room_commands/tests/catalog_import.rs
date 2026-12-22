@@ -100,8 +100,10 @@ fn target_curve_follows_a_custom_curve() {
         ..RoomTargetSpec::default()
     };
     let points = room_target_curve(spec).expect("curve");
-    assert!((points[0].db - 4.0).abs() < 1e-9);
-    assert!((points[95].db + 6.0).abs() < 1e-6);
+    // Its treble falls faster than its bass, so 0 dB is a little above 1 kHz's level.
+    let shift = points[0].db - 4.0;
+    assert!((0.17..0.18).contains(&shift), "{shift}");
+    assert!((points[95].db + 6.0 - shift).abs() < 1e-6);
 }
 
 #[test]
@@ -162,8 +164,8 @@ fn analyses_rew_fixture_as_magnitude_only() {
     assert!(analysis.rt60_bands.is_empty());
     assert!(analysis.magnitude.len() >= 2);
     assert!(analysis.magnitude.iter().all(|point| point.db.is_finite()));
-    let at_reference = interpolate_curve(&analysis.magnitude, 1_000.0).expect("reference");
-    assert!(at_reference.abs() < 1e-6);
+    let reference = nf_room::reference_level_db(|hz| interpolate_curve(&analysis.magnitude, hz));
+    assert!(reference.expect("reference").abs() < 1e-6);
 }
 
 #[test]

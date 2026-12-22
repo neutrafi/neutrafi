@@ -194,6 +194,7 @@ pub(super) fn analyze_captures_blocking(
                 // Outside the file's range the mic counts as flat.
                 point.db += mic.correction_db(point.hz).unwrap_or(0.0);
             }
+            normalize_curve(&mut curve)?;
         }
         curves.push(curve);
         analyses.push(analysis);

@@ -143,7 +143,7 @@ pub struct RoomAnalysis {
     pub snr_db: Option<f64>,
     pub rt60: Option<RoomRt60>,
     pub rt60_bands: Vec<RoomRt60Band>,
-    /// 1/6-octave smoothed magnitude, normalized to 0 dB at 1 kHz.
+    /// 1/6-octave smoothed magnitude, normalized to 0 dB at the mean of 500 Hz to 2 kHz.
     pub magnitude: Vec<RoomPoint>,
     pub modes: Vec<RoomMode>,
     /// False for a REW text export: it carries magnitude but no impulse.

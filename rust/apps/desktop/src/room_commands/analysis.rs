@@ -187,7 +187,7 @@ pub(super) fn analyze_rew_text(
     source: String,
 ) -> Result<RoomAnalysis, RoomCommandError> {
     let export = parse_rew_text(text).map_err(import_error)?;
-    let mut points: Vec<RoomPoint> = export
+    let points: Vec<RoomPoint> = export
         .points
         .iter()
         .map(|point| RoomPoint {
@@ -195,16 +195,16 @@ pub(super) fn analyze_rew_text(
             db: point.spl_db,
         })
         .collect();
-    normalize_curve(&mut points, 1_000.0)?;
     let frequencies: Vec<f64> = points.iter().map(|point| point.hz).collect();
     let raw: Vec<f64> = points.iter().map(|point| point.db).collect();
     let smoothed = fractional_octave_smoothing(&frequencies, &raw, 6.0)
         .map_err(|error| RoomCommandError::new("room.import.analysis", error.to_string()))?;
-    let magnitude: Vec<RoomPoint> = frequencies
+    let mut magnitude: Vec<RoomPoint> = frequencies
         .into_iter()
         .zip(smoothed)
         .map(|(hz, db)| RoomPoint { hz, db })
         .collect();
+    normalize_curve(&mut magnitude)?;
     let modes = detect_modes(&magnitude);
     Ok(RoomAnalysis {
         analysis_id: next_id("analysis"),

@@ -2,7 +2,8 @@
 //! public analysis API: validation errors, accessors and interpolation.
 
 use nf_room::analysis::{
-    fractional_octave_smoothing, log_frequencies, magnitude_spectrum, AnalysisError,
+    fractional_octave_smoothing, log_frequencies, magnitude_spectrum, reference_level_db,
+    AnalysisError,
 };
 
 const RATE: u32 = 48_000;
@@ -208,4 +209,19 @@ fn log_frequencies_span_the_range_with_geometric_steps() {
             "{min}..{max} x{points}"
         );
     }
+}
+
+#[test]
+fn the_reference_is_the_mean_level_from_500_hz_to_2_khz() {
+    let tilt = reference_level_db(|hz| Some(3.0 - (hz / 1_000.0).log2())).expect("tilt");
+    assert!((tilt - 3.0).abs() < 1e-9, "{tilt}");
+    // Half of the band counts for half, whatever lies outside it.
+    let step = reference_level_db(|hz| Some(if hz < 999.0 { 4.0 } else { 0.0 })).expect("step");
+    assert!((step - 2.0).abs() < 0.1, "{step}");
+    let outside = reference_level_db(|hz| Some(if hz < 499.0 || hz > 2_001.0 { 9.0 } else { 0.0 }));
+    assert_eq!(outside, Some(0.0));
+    // Only the part that was measured counts, and nothing gives nothing.
+    let covered = reference_level_db(|hz| (hz > 1_500.0).then_some(6.0)).expect("covered");
+    assert!((covered - 6.0).abs() < 1e-9);
+    assert_eq!(reference_level_db(|_| None), None);
 }

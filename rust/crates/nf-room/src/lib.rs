@@ -63,9 +63,9 @@ pub mod timing;
 
 pub use analysis::{
     analyze, band_snr, detect_direct, estimate_snr_db, fractional_octave_smoothing,
-    frequency_dependent_window, log_frequencies, magnitude_spectrum, rt60_bands, rt60_from_ir,
-    schroeder_edc_db, window_direct_sound, AnalysisError, BandSnr, DirectSound, IrAnalysis,
-    MagnitudeSpectrum, Rt60Band, Rt60Result, BAND_SNR_MIN_DB,
+    frequency_dependent_window, log_frequencies, magnitude_spectrum, reference_level_db,
+    rt60_bands, rt60_from_ir, schroeder_edc_db, window_direct_sound, AnalysisError, BandSnr,
+    DirectSound, IrAnalysis, MagnitudeSpectrum, Rt60Band, Rt60Result, BAND_SNR_MIN_DB,
 };
 pub use bands::{band_levels, BandLevel, BandLevels};
 pub use convergence::{spatial_convergence, Convergence, ConvergenceError};

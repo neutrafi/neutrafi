@@ -79,7 +79,7 @@ pub(super) fn cardinal(direction_deg: f64) -> &'static str {
 
 pub(super) fn response_preview(spectrum: Option<&MagnitudeSpectrum>) -> Option<Vec<ResponsePoint>> {
     let spectrum = spectrum?;
-    let curve = spectrum.smoothed_log_curve(60.0, 16_000.0, 24, 3.0, 1_000.0)?;
+    let curve = spectrum.smoothed_log_curve(60.0, 16_000.0, 24, 3.0)?;
     let points: Vec<ResponsePoint> = curve
         .into_iter()
         .map(|(frequency_hz, spl_db)| ResponsePoint {

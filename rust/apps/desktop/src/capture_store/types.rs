@@ -42,7 +42,7 @@ impl CaptureChannel {
 pub struct CapturePreviewPoint {
     /// Frequency in Hz.
     pub hz: f64,
-    /// Magnitude in dB, normalised to 0 dB at 1 kHz.
+    /// Magnitude in dB, normalised to 0 dB at the mean of 500 Hz to 2 kHz.
     pub db: f64,
 }
 

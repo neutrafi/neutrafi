@@ -36,9 +36,25 @@ pub(super) fn design_from_input_with(
     let DesignInput {
         analysis_id,
         sample_rate,
-        points,
-        analysis,
+        mut points,
+        mut analysis,
     } = input;
+    // Rooms saved by older versions have 0 dB at 1 kHz. A curve without that
+    // frequency has no level of its own to go by and is taken as it is.
+    let _ = normalize_curve(&mut points);
+    let channels = analysis
+        .as_mut()
+        .and_then(|summary| summary.channels.as_mut());
+    for channel in channels
+        .into_iter()
+        .flat_map(|c| [&mut c.left, &mut c.right])
+        .flatten()
+    {
+        let _ = normalize_curve(&mut channel.magnitude);
+        for spot in &mut channel.spots {
+            let _ = normalize_curve(&mut spot.magnitude);
+        }
+    }
     let seat = analysis.as_ref().and_then(seat_curves);
     let caps_input = caps.unwrap_or_default();
     if !caps_input.amount.is_finite() || !(0.1..=1.0).contains(&caps_input.amount) {
@@ -96,14 +112,14 @@ pub(super) fn design_from_input_with(
     };
     // Night follows the listening volume in the live Correction stage, so the
     // fixed filters are designed without it.
-    let target_curve = |hz: f64| match &room_target {
-        Some(room_target) => RoomTargetSpec {
-            night_amount: 0.0,
-            ..room_target.clone()
-        }
-        .response_db(hz),
+    let without_night = room_target.clone().map(|spec| RoomTargetSpec {
+        night_amount: 0.0,
+        ..spec
+    });
+    let target_curve = centred(move |hz: f64| match &without_night {
+        Some(spec) => spec.response_db(hz),
         None => room_target_db(&target, hz),
-    };
+    });
 
     let per_channel = analysis.as_ref().and_then(|summary| {
         let channels = summary.channels.as_ref()?;
@@ -497,7 +513,7 @@ fn channel_design(
     let mut correction_db =
         nf_room::predicted_correction_db(&design.bands, sample_rate, frequencies)
             .map_err(design_error)?;
-    // Each curve is drawn from its own 0 dB at 1 kHz, so the prediction leaves
+    // Each curve is drawn from its own 0 dB, so the prediction leaves
     // the level trim out: with it, a matched pair would look off target.
     let predicted_db: Vec<f64> = measured_db
         .iter()

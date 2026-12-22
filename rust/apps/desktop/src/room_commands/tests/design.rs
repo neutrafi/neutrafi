@@ -23,8 +23,9 @@ fn room_design_uses_the_room_target_curve() {
     )
     .expect("design");
     assert_eq!(result.room_target.as_ref(), Some(&room_target));
+    let want = centred(|hz| room_target.response_db(hz));
     for point in &result.target {
-        assert!((point.db - room_target.response_db(point.hz)).abs() < 1e-9);
+        assert!((point.db - want(point.hz)).abs() < 1e-9);
     }
 }
 
@@ -46,8 +47,9 @@ fn room_adaptive_fits_the_slope_from_the_measurement() {
     .expect("design");
     let used = result.room_target.expect("room target");
     assert!((used.adaptive_slope_db_per_oct - -1.0).abs() < 1e-6);
+    let want = centred(|hz| used.response_db(hz));
     for point in &result.target {
-        assert!((point.db - used.response_db(point.hz)).abs() < 1e-9);
+        assert!((point.db - want(point.hz)).abs() < 1e-9);
     }
 }
 
@@ -66,8 +68,9 @@ fn room_design_without_room_target_keeps_the_legacy_curve() {
     .expect("design");
     assert_eq!(result.room_target, None);
     assert!(!result.correct_level);
+    let want = centred(|hz| room_target_db(&params, hz));
     for point in &result.target {
-        assert!((point.db - room_target_db(&params, point.hz)).abs() < 1e-9);
+        assert!((point.db - want(point.hz)).abs() < 1e-9);
     }
 }
 
@@ -332,8 +335,9 @@ fn night_is_left_to_the_live_stage() {
     .expect("design");
     assert_eq!(result.room_target, Some(room_target));
     let without_night = RoomTargetSpec::default();
+    let want = centred(|hz| without_night.response_db(hz));
     for point in &result.target {
-        assert!((point.db - without_night.response_db(point.hz)).abs() < 1e-9);
+        assert!((point.db - want(point.hz)).abs() < 1e-9);
     }
 }
 
@@ -511,4 +515,35 @@ fn stereo_wav_import_keeps_each_channel_and_saves_without_activating() {
     assert_eq!(store.active_id().expect("pointer"), None);
     assert_eq!(saved.room_profile.measurements.len(), 2);
     assert_eq!(saved.ir_paths.len(), 2);
+}
+
+#[test]
+fn the_level_of_an_older_measurement_does_not_change_its_design() {
+    let room = |level: f64| -> Vec<RoomPoint> {
+        sloped_points(-1.0)
+            .into_iter()
+            .map(|point| RoomPoint {
+                hz: point.hz,
+                db: point.db + level + 5.0 * (-(point.hz / 80.0).log2().powi(2) / 0.1).exp(),
+            })
+            .collect()
+    };
+    let design = |points| {
+        design_blocking(
+            None,
+            Some(points),
+            TargetParams::default(),
+            None,
+            false,
+            None,
+            None,
+        )
+        .expect("design")
+    };
+    let (new, old) = (design(room(0.0)), design(room(3.0)));
+    assert!(!new.bands.is_empty());
+    assert_eq!(old.bands.len(), new.bands.len());
+    for (old, new) in old.bands.iter().zip(&new.bands) {
+        assert!((old.gain_db - new.gain_db).abs() < 1e-6 && old.hz == new.hz);
+    }
 }

@@ -66,7 +66,7 @@ pub(crate) fn takes_disagree(irs: &[&[f32]], sample_rate: u32) -> bool {
             let energy: f64 = ir.iter().map(|sample| sample * sample).sum();
             let curve = nf_room::magnitude_spectrum(&ir, sample_rate)
                 .ok()?
-                .smoothed_log_curve(200.0, 10_000.0, 48, 3.0, 1_000.0)?;
+                .smoothed_log_curve(200.0, 10_000.0, 48, 3.0)?;
             Some((10.0 * energy.max(1e-24).log10(), curve))
         })
         .collect();
@@ -80,7 +80,7 @@ pub(crate) fn takes_disagree(irs: &[&[f32]], sample_rate: u32) -> bool {
             .map(|(a, b)| a.1 - b.1)
             .collect();
         let count = differences.len().max(1) as f64;
-        // The curves meet at 1 kHz; what matters is how they differ around their mean.
+        // What matters is how the curves differ around their mean difference.
         let mean = differences.iter().sum::<f64>() / count;
         let spread = differences.iter().map(|d| (d - mean).powi(2)).sum::<f64>() / count;
         (first_level - level).abs() > MAX_CHANGE_DB || spread.sqrt() > MAX_CHANGE_DB

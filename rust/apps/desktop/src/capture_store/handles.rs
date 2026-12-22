@@ -24,7 +24,7 @@ pub(super) fn preview_curve(
     spectrum: &nf_room::MagnitudeSpectrum,
 ) -> Result<Vec<CapturePreviewPoint>, CaptureStoreError> {
     let curve = spectrum
-        .smoothed_log_curve(20.0, 20_000.0, PREVIEW_POINTS, 6.0, 1_000.0)
+        .smoothed_log_curve(20.0, 20_000.0, PREVIEW_POINTS, 6.0)
         .ok_or_else(|| {
             CaptureStoreError::Invalid(
                 "preview".to_string(),

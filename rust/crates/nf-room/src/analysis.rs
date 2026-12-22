@@ -18,7 +18,8 @@ pub use decay::{rt60_bands, rt60_from_ir, schroeder_edc_db, Rt60Band, Rt60Result
 pub use direct::{detect_direct, frequency_dependent_window, window_direct_sound, DirectSound};
 pub use snr::{band_snr, estimate_snr_db, BandSnr, BAND_SNR_MIN_DB};
 pub use spectrum::{
-    fractional_octave_smoothing, log_frequencies, magnitude_spectrum, MagnitudeSpectrum,
+    fractional_octave_smoothing, log_frequencies, magnitude_spectrum, reference_level_db,
+    MagnitudeSpectrum,
 };
 
 /// Combined analysis for the bench and UI preview.

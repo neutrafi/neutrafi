@@ -7,14 +7,16 @@ pub(super) fn smoothed_spectrum(
     spectrum: &MagnitudeSpectrum,
 ) -> Result<Vec<RoomPoint>, RoomCommandError> {
     let curve = spectrum
-        .smoothed_log_curve(20.0, 20_000.0, MAGNITUDE_POINTS, 6.0, 1_000.0)
+        .smoothed_log_curve(20.0, 20_000.0, MAGNITUDE_POINTS, 6.0)
         .ok_or_else(|| {
             RoomCommandError::new("room.import.analysis", "magnitude curve unavailable")
         })?;
-    Ok(curve
+    let mut points: Vec<RoomPoint> = curve
         .into_iter()
         .map(|(hz, db)| RoomPoint { hz, db })
-        .collect())
+        .collect();
+    normalize_curve(&mut points)?;
+    Ok(points)
 }
 
 pub(super) fn interpolate_curve(points: &[RoomPoint], hz: f64) -> Option<f64> {
@@ -46,18 +48,22 @@ pub(super) fn interpolate_curve(points: &[RoomPoint], hz: f64) -> Option<f64> {
     })
 }
 
-pub(super) fn normalize_curve(
-    points: &mut [RoomPoint],
-    reference_hz: f64,
-) -> Result<(), RoomCommandError> {
-    let reference = interpolate_curve(points, reference_hz).ok_or_else(|| {
-        RoomCommandError::new(
-            "room.import.analysis",
-            format!("response does not cover the {reference_hz} Hz reference"),
-        )
-    })?;
-    for point in points.iter_mut() {
-        point.db -= reference;
+/// Move a curve so that its [`nf_room::reference_level_db`] is 0 dB. A curve
+/// without 1 kHz, the middle of that band, is refused and stays as it is.
+pub(super) fn normalize_curve(points: &mut [RoomPoint]) -> Result<(), RoomCommandError> {
+    let reference = interpolate_curve(points, 1_000.0)
+        .and_then(|_| nf_room::reference_level_db(|hz| interpolate_curve(points, hz)))
+        .ok_or_else(|| {
+            RoomCommandError::new(
+                "room.import.analysis",
+                "response does not cover the 1000 Hz reference",
+            )
+        })?;
+    // Doing it twice changes nothing, not even by rounding.
+    if reference.abs() > 1e-9 {
+        for point in points.iter_mut() {
+            point.db -= reference;
+        }
     }
     Ok(())
 }

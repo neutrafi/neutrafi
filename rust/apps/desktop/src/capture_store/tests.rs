@@ -134,18 +134,15 @@ fn inserts_summarises_and_carries_a_small_preview() {
     assert!(summary.drift_warning.is_none());
     assert!((summary.preview.first().unwrap().hz - 20.0).abs() < 1e-9);
     assert!(summary.preview.last().unwrap().hz >= 19_000.0);
-    // The preview is normalised to 0 dB at 1 kHz.
-    let reference = summary
+    // The preview has 0 dB at its mean level from 500 Hz to 2 kHz.
+    let middle: Vec<f64> = summary
         .preview
         .iter()
-        .min_by(|left, right| {
-            (left.hz - 1_000.0)
-                .abs()
-                .partial_cmp(&(right.hz - 1_000.0).abs())
-                .unwrap()
-        })
-        .unwrap();
-    assert!(reference.db.abs() < 8.0);
+        .filter(|point| (500.0..=2_000.0).contains(&point.hz))
+        .map(|point| point.db)
+        .collect();
+    let mean = middle.iter().sum::<f64>() / middle.len() as f64;
+    assert!(mean.abs() < 1.0, "{mean} dB");
     assert_eq!(store.survey_len("survey-a"), 1);
     assert_eq!(store.stats().captures, 1);
 }

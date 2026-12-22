@@ -117,7 +117,7 @@ fn a_flat_system_measures_flat_in_the_bass() {
     let ir: Vec<f64> = result.takes[0].ir.iter().map(|s| f64::from(*s)).collect();
     let curve = nf_room::magnitude_spectrum(&ir, sample_rate)
         .unwrap()
-        .smoothed_log_curve(20.0, 20_000.0, 192, 6.0, 1_000.0)
+        .smoothed_log_curve(20.0, 20_000.0, 192, 6.0)
         .unwrap();
     for (hz, db) in curve {
         assert!(db.abs() < 0.5, "{hz:.1} Hz reads {db:.2} dB");

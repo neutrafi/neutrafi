@@ -194,6 +194,7 @@ pub use target::__tauri_command_name_room_target_catalog;
 pub use target::__tauri_command_name_room_target_curve;
 pub use target::__tauri_command_name_room_target_export_curve;
 pub use target::__tauri_command_name_room_target_parse_curve;
+use target::centred;
 pub use target::room_target_catalog;
 pub use target::room_target_curve;
 use target::room_target_db;
