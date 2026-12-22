@@ -1,5 +1,5 @@
 import { createMockSurveyEngine } from '@/lib/mock'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   createDraft,
@@ -84,7 +84,8 @@ describe('Confirm your setup', () => {
   })
 
   it('offers a file upload and an uncalibrated opt-out for a mic without a file', () => {
-    renderSetup(setupState({}, { input: 'Volt 2', inputUid: 'mock-volt-2', inputChannels: 2 }))
+    const volt = { input: 'Volt 2', inputUid: 'mock-volt-2', inputChannels: 2 }
+    const { engine } = renderSetup(setupState({}, volt))
 
     const mic = screen.getByTestId('setup-row-microphone')
     expect(mic).toHaveTextContent('Volt 2')
@@ -96,6 +97,9 @@ describe('Confirm your setup', () => {
     expect(screen.getByRole('button', { name: 'Continue uncalibrated' })).toBeEnabled()
 
     fireEvent.click(screen.getByRole('button', { name: 'Continue uncalibrated' }))
+    const { flatMicFor } = engine.getState().draft.setup
+    cleanup()
+    renderSetup(setupState({}, { ...volt, flatMicFor }))
     expect(screen.getByTestId('setup-row-microphone')).toHaveTextContent('Flat mic assumed')
     expect(
       screen.queryByRole('button', { name: 'Upload calibration file' }),

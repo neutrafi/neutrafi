@@ -1,13 +1,16 @@
 import { createMockSurveyEngine } from '@/lib/mock'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { useSyncExternalStore } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AppearanceProvider } from '@/components/AppearanceProvider'
+import { MIC_BY_DEVICE_KEY } from '@/lib/deviceHints'
 import { saveMicLibrary } from '@/lib/micLibrary'
 import {
   createDraft,
   createInitialState,
   STEP_INDEX,
   type ImportedMicInfo,
+  type SurveyEngine,
   type SurveyState,
 } from '@/lib/survey'
 import { SurveyStepBody } from './SurveySteps'
@@ -36,7 +39,46 @@ function renderMicStep() {
   return { engine, importMic }
 }
 
+/** The setup step of a running survey, which follows every change of its state. */
+function LiveStep({ engine }: { engine: SurveyEngine }) {
+  const state = useSyncExternalStore(engine.subscribe, engine.getState)
+  return (
+    <AppearanceProvider>
+      <SurveyStepBody state={state} engine={engine} onCancel={vi.fn()} />
+    </AppearanceProvider>
+  )
+}
+
+afterEach(() => window.localStorage.removeItem(MIC_BY_DEVICE_KEY))
+
 describe('survey calibration file panel', () => {
+  it('keeps the choice to measure without a file, also after leaving the step', async () => {
+    const calibrationText = CALIBRATION_TEXT
+    const saved = { ...importedMic, sensitivityDb: null, range: '20 Hz – 20 kHz', points: 3 }
+    const mic = { ...saved, id: 'mic-1', calibrationText, addedAt: '2026-01-01T00:00:00.000Z' }
+    saveMicLibrary({ mics: [mic], defaultId: mic.id })
+    // A resumed survey that already has the file.
+    const draft = { ...createDraft(), micId: 'imported' as const }
+    const engine = createMockSurveyEngine({
+      persist: false,
+      initialDraft: { ...draft, importedMic: { ...importedMic, calibrationText } },
+      providers: { importMic: async () => ({ ...importedMic, calibrationText }) },
+    })
+    const settled = () => new Promise((resolve) => setTimeout(resolve, 50))
+    const first = render(<LiveStep engine={engine} />)
+    fireEvent.click(screen.getByTestId('setup-change'))
+    fireEvent.click(screen.getByRole('radio', { name: /No calibration file/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    await settled()
+    expect(engine.getState().draft.micId).toBe('native')
+
+    first.unmount()
+    render(<LiveStep engine={engine} />)
+    await settled()
+    expect(engine.getState().draft.micId).toBe('native')
+    expect(screen.getByTestId('setup-row-microphone')).toHaveTextContent('Flat mic assumed')
+  })
+
   it('offers a saved mic as a radio option and no demo mics', async () => {
     saveMicLibrary({
       mics: [

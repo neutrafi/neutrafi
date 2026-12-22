@@ -91,6 +91,8 @@ export interface SurveySetup {
   timingMessage: string
   /** `phone` skips the computer microphone and level steps; defaults to `device`. */
   micSource?: MicSource
+  /** The input the person measures without a calibration file, by choice. */
+  flatMicFor?: string
   /**
    * Level of the test sound and of every sweep, in dBFS; -20 when absent.
    * It drops when a fixed-gain mic clips during the level check.

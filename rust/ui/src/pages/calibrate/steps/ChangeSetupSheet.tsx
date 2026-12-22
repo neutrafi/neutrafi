@@ -102,6 +102,7 @@ export function ChangeSetupSheet({
       if (draft.micId !== 'native') engine.setMic('native', draft.orientation)
     } else if (micChoice === 'native') {
       if (draft.micId !== 'native') engine.setMic('native', draft.orientation)
+      engine.setSetup({ flatMicFor: inputUid })
       rememberMicForDevice(inputUid, null)
     } else if (micChoice && micChoice.saved.id !== activeSaved?.id) {
       const ok = await micImport.importText(

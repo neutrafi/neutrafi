@@ -188,7 +188,6 @@ export function SetupStep({
         : 'Unknown'
   const phoneMic = draft.setup.micSource === 'phone'
   const [changeOpen, setChangeOpen] = useState(false)
-  const [uncalibratedFor, setUncalibratedFor] = useState<string | null>(null)
   const [phoneName, setPhoneName] = useState<string | null>(null)
   const micImport = useMicImport(state, engine)
   const host = useHostPermissions()
@@ -221,7 +220,7 @@ export function SetupStep({
     // The shipped phone-model table is empty; no approved model is listed.
     phoneApproved: false,
   })
-  const flat = uncalibratedFor !== null && uncalibratedFor === draft.setup.inputUid
+  const flat = draft.micId === 'native' && draft.setup.flatMicFor === draft.setup.inputUid
   const flatNote = MIC_FILES[0].note
   const fileOrientation = importedActive ? (imported?.orientation ?? 0) : 0
   const mismatch = importedActive && fileOrientation !== draft.orientation
@@ -287,7 +286,7 @@ export function SetupStep({
                   onClick={() => {
                     engine.setMic('native', draft.orientation)
                     if (draft.setup.inputUid) rememberMicForDevice(draft.setup.inputUid, null)
-                    setUncalibratedFor(draft.setup.inputUid)
+                    engine.setSetup({ flatMicFor: draft.setup.inputUid })
                   }}
                   data-testid="setup-mic-uncalibrated"
                 >

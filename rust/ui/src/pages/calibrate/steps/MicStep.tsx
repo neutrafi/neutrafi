@@ -93,10 +93,12 @@ export function useMicImport(state: SurveyState, engine: SurveyEngine): MicImpor
 
   // Opening the step with no file selected starts from the file the device
   // hints match (remembered or the only saved one), else the user's default.
+  // "No calibration file" is a choice too, and stays.
   useEffect(() => {
     if (
       autoImported.current ||
       state.draft.micId !== 'native' ||
+      state.draft.setup.flatMicFor === state.draft.setup.inputUid ||
       state.draft.setup.micSource === 'phone'
     )
       return
@@ -114,6 +116,7 @@ export function useMicImport(state: SurveyState, engine: SurveyEngine): MicImpor
     importText,
     library,
     state.draft.micId,
+    state.draft.setup.flatMicFor,
     state.draft.setup.inputUid,
     state.draft.setup.micSource,
     state.inputs,
