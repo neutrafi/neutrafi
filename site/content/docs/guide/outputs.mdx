@@ -75,6 +75,8 @@ Each row on Devices shows the <Ui>Correction</Ui>, <Ui>Target</Ui> and <Ui>EQ</U
 
 </Steps>
 
+<Clip name="output-forget" caption="On Outputs, press Forget this output on a row and confirm it in the dialog. The row then shows no correction, a flat Target and a flat EQ." />
+
 Outputs that are not connected now are listed under <Ui>Outputs used before</Ui>. Forget one there and it leaves the list. A forgotten group keeps its outputs, and they keep their own sound. The tray, the shortcuts, the command line and the phone always act on the output that plays.
 
 ## The signal path card
@@ -216,9 +218,35 @@ A change needs the `wireplumber.service` user service. If your session has none,
 
 The Routes & Compare and Groups views sit beside Devices. You can leave them unused.
 
-- **Routes** say how one device is used. Press <Ui>New route</Ui> to add one, and <Ui>Use</Ui> to play with it. See [What a route changes](#what-a-route-changes).
+- **Routes** say how one device is used. See [Make a route](#make-a-route) and [What a route changes](#what-a-route-changes).
 - **Compare pair** keeps up to two routes, saved as you tick them. Press <Ui>Switch</Ui> to move between them; it needs two routes and says so otherwise. A [shortcut](/docs/guide/shortcuts), <Ui>Compare: switch to…</Ui> in the tray menu and `neutrafi output switch-pair` do the same. Each keeps its own level. Two routes of the same output share its Correction and EQ, so you hear only what the routes change.
 - **Groups** play one mix on several devices at once, each with its own trim and mute. This is experimental and works on macOS only. Make a group from at least two routes, then press <Ui>Play</Ui>. A group uses the device and the channels of each route, not its mode, trim or balance. The devices must share a sample rate; otherwise the group shows <Ui>Blocked</Ui> and cannot start. Long-run stability is not qualified yet.
+
+### Make a route
+
+<Clip name="route-new" caption="On Routes & Compare, press New route, name it, choose the channels for left and right and save. Use on its row plays with it." />
+
+<Steps>
+
+<Step>
+
+**Open the editor.** On Outputs, choose <Ui>Routes & Compare</Ui> and press <Ui>New route</Ui>.
+
+</Step>
+
+<Step>
+
+**Say where it plays.** Give it a <Ui>Name</Ui>, choose the <Ui>Device</Ui>, and set the channels for left (<Ui>Channels L</Ui>) and right (<Ui>R</Ui>). A note shows when another route already uses the same channels.
+
+</Step>
+
+<Step>
+
+**Save it and use it.** Press <Ui>Save</Ui>, then <Ui>Use</Ui> on its row. The row then says <Ui>In use</Ui>. The pencil on a row changes or deletes a route.
+
+</Step>
+
+</Steps>
 
 ### What a route changes
 
