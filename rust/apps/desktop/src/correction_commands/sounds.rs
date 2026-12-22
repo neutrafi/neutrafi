@@ -309,6 +309,21 @@ impl CorrectionControl {
         self.remember();
     }
 
+    /// The EQ preamp that keeps `output` at full scale at full volume, from the
+    /// real peak of all it plays: its saved correction, target and EQ, not a
+    /// preview or an A/B. 0 when nothing goes over.
+    pub fn suggested_preamp_db(&self, output: &str) -> f32 {
+        let mut params = self.live_params_of(output);
+        if output == self.output {
+            params.correction = self.settings.clone();
+            params.target = target_layer(self.settings.source, &self.sound.target);
+            params.eq = self.sound.eq.clone();
+        }
+        params.night = None;
+        // Only settings that cannot play fail, and those are never stored.
+        nf_live::suggested_preamp_db(&params, self.sample_rate).unwrap_or(0.0)
+    }
+
     /// Give `to` the target and the EQ of `from`. A correction is made for one
     /// output, so it stays where it is.
     pub fn copy_sound(&mut self, from: &str, to: &str) {
@@ -399,8 +414,6 @@ impl CorrectionControl {
     /// plays also gets what the listener is doing right now: a preview, an A/B,
     /// a bypass, a comparison and the Check stage. Night follows the volume of
     /// the output that plays, so another one gets it for full volume.
-    // No production caller until the Windows engine task; tests call it.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn live_params_of(&self, output: &str) -> nf_live::LiveParams {
         if output == self.output {
             return self.live_params();

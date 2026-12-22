@@ -198,41 +198,6 @@ fn global_validation_rejects_too_many_bands_and_bad_preamp() {
 }
 
 #[test]
-fn suggested_preamp_ignores_disabled_sections_and_cuts() {
-    let boost = |enabled: bool, kind: FilterKind, gain: f32| {
-        let mut eq = GlobalEq::default();
-        eq.parametric.bands.push(ParametricBand {
-            enabled,
-            kind,
-            gain_db: gain,
-            ..ParametricBand::default()
-        });
-        eq
-    };
-    let table: [(GlobalEq, f32); 6] = [
-        (GlobalEq::default(), 0.0),
-        (boost(true, FilterKind::Peaking, 4.0), -4.0),
-        (boost(true, FilterKind::LowPass, 9.0), 0.0),
-        (boost(false, FilterKind::Peaking, 9.0), 0.0),
-        (boost(true, FilterKind::HighShelf, -6.0), 0.0),
-        (boost(true, FilterKind::Peaking, 40.0), MIN_PREAMP_DB),
-    ];
-    for (eq, expected) in table {
-        assert_eq!(eq.suggested_preamp_db(), expected, "{eq:?}");
-    }
-
-    let mut disabled = boost(true, FilterKind::Peaking, 6.0);
-    disabled.parametric.enabled = false;
-    assert_eq!(disabled.suggested_preamp_db(), 0.0);
-
-    let mut graphic = GlobalEq::default();
-    graphic.graphic.bands_db[2] = 5.0;
-    assert_eq!(graphic.suggested_preamp_db(), -5.0);
-    graphic.graphic.enabled = false;
-    assert_eq!(graphic.suggested_preamp_db(), 0.0);
-}
-
-#[test]
 fn flatness_ignores_disabled_and_non_gain_sections() {
     assert!(GlobalEq::default().is_flat());
     let mut eq = GlobalEq::default();

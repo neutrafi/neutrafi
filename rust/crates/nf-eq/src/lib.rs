@@ -318,25 +318,6 @@ impl GlobalEq {
         self.parametric.validate()
     }
 
-    /// A conservative automatic headroom suggestion: cancel the largest
-    /// positive boost with the preamp, without touching cuts.
-    pub fn suggested_preamp_db(&self) -> f32 {
-        let mut max_boost = 0.0_f32;
-        if self.graphic.enabled {
-            for gain in &self.graphic.bands_db {
-                max_boost = max_boost.max(*gain);
-            }
-        }
-        if self.parametric.enabled {
-            for band in &self.parametric.bands {
-                if band.enabled && band.kind.uses_gain() {
-                    max_boost = max_boost.max(band.gain_db);
-                }
-            }
-        }
-        (-max_boost).clamp(MIN_PREAMP_DB, 0.0)
-    }
-
     pub fn is_flat(&self) -> bool {
         let graphic_flat = !self.graphic.enabled
             || self

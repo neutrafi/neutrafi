@@ -212,20 +212,6 @@ fn validation_rejects_bad_values() {
 }
 
 #[test]
-fn suggested_preamp_cancels_largest_boost() {
-    let mut eq = graphic_band(1_000.0, 6.0);
-    eq.parametric.bands.push(ParametricBand {
-        enabled: true,
-        kind: FilterKind::Peaking,
-        frequency_hz: 2_000.0,
-        gain_db: 9.0,
-        q: 1.0,
-        channel: Channel::Both,
-    });
-    assert!((eq.suggested_preamp_db() + 9.0).abs() < 0.01);
-}
-
-#[test]
 fn cascade_keeps_f64_precision_between_stages() {
     let eq = GlobalEq {
         preamp_db: -3.0,

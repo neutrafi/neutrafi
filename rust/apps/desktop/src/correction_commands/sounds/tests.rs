@@ -481,3 +481,59 @@ fn the_target_is_heard_on_every_profile_and_never_twice() {
     control.set_correction(SPEAKERS, &room("den")).expect("den");
     assert!(control.live_params_of(SPEAKERS).target.is_empty());
 }
+
+#[test]
+fn the_suggested_preamp_covers_the_real_peak_of_every_layer() {
+    let mut rig = Rig::new("preamp");
+    rig.profiles.save(&headphones()).expect("save profile");
+    let control = &mut rig.control;
+    let boost = |gain_db: f32, count: usize| {
+        let mut boosted = GlobalEq {
+            preamp_db: -1.0,
+            ..GlobalEq::default()
+        };
+        boosted.parametric.bands = vec![
+            ParametricBand {
+                frequency_hz: 50.0,
+                gain_db,
+                ..ParametricBand::default()
+            };
+            count
+        ];
+        boosted
+    };
+    assert_eq!(control.suggested_preamp_db(SPEAKERS), 0.0);
+    control.set_eq_of(SPEAKERS, boost(6.0, 1));
+    assert_eq!(control.suggested_preamp_db(SPEAKERS), -6.0);
+    // Two bands on one frequency add up.
+    control.set_eq_of(SPEAKERS, boost(6.0, 2));
+    assert_eq!(control.suggested_preamp_db(SPEAKERS), -12.0);
+
+    // The target adds its bass, and the correction takes some out.
+    control.set_eq_of(SPEAKERS, boost(6.0, 1));
+    control.set_target_of(SPEAKERS, TargetRef::from_preset(TargetPreset::Preference));
+    let with_target = control.suggested_preamp_db(SPEAKERS);
+    assert!((-12.0..-10.5).contains(&with_target), "{with_target}");
+    control
+        .set_correction(SPEAKERS, &headphones())
+        .expect("headphones");
+    let corrected = control.suggested_preamp_db(SPEAKERS);
+    assert!((-9.0..-6.5).contains(&corrected), "{corrected}");
+
+    // Neither the switch nor an A/B changes what the saved sound needs, and a
+    // preamp that follows the advice leaves the automatic headroom nothing.
+    control.set_audition(Some(boost(12.0, 1)));
+    control.set_enabled(false).expect("off");
+    assert_eq!(control.suggested_preamp_db(SPEAKERS), corrected);
+    control.set_enabled(true).expect("on");
+    let mut followed = boost(6.0, 1);
+    followed.preamp_db = corrected;
+    control.set_eq_of(SPEAKERS, followed);
+    assert_eq!(control.suggested_preamp_db(SPEAKERS), corrected);
+    let headroom = control.snapshot().headroom_db;
+    assert!((-0.02..=0.0).contains(&headroom), "{headroom}");
+
+    // The same advice for an output that only waits.
+    control.play_on(HEADPHONES);
+    assert_eq!(control.suggested_preamp_db(SPEAKERS), corrected);
+}

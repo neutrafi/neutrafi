@@ -3,7 +3,7 @@ use super::{
     Emitter, EqEngine, GlobalEq, Manager, ParametricBand, ResponsePoint, UiState,
     GRAPHIC_BAND_COUNT, RESPONSE_POINTS, SAMPLE_RATE,
 };
-use crate::correction_commands::CORRECTION_EVENT;
+use crate::correction_commands::{OutputSound, CORRECTION_EVENT};
 
 /// Run blocking filesystem/parsing work off the async runtime.
 pub(crate) async fn offload<T, E, F>(task: F) -> Result<T, CommandError>
@@ -25,10 +25,13 @@ pub(crate) fn engine(settings: &GlobalEq) -> Result<EqEngine, CommandError> {
 
 pub(super) fn ui_state(
     output: String,
-    settings: GlobalEq,
-    entry_id: Option<String>,
+    OutputSound {
+        eq: settings,
+        eq_entry: entry_id,
+        ..
+    }: OutputSound,
+    suggested_preamp_db: f32,
 ) -> Result<UiState, CommandError> {
-    let suggested_preamp_db = settings.suggested_preamp_db();
     let engine = engine(&settings)?;
     let frequencies = response_frequencies(20.0, 20_000.0, RESPONSE_POINTS);
     let response = frequencies
@@ -52,18 +55,22 @@ pub(super) fn ui_state(
 }
 
 /// The EQ of `output`, or of the one that plays with `None`.
-fn eq_of(
-    app: &AppHandle,
-    output: Option<String>,
-) -> Result<(String, GlobalEq, Option<String>), CommandError> {
+fn eq_of(app: &AppHandle, output: Option<String>) -> Result<GlobalEq, CommandError> {
     let state = app.state::<AppState>();
     let control = state
         .correction
         .lock()
         .map_err(|_| CommandError::internal("correction state lock poisoned"))?;
     let output = output.unwrap_or_else(|| control.output().unwrap_or_default().to_string());
+    Ok(control.sound_of(&output).eq)
+}
+
+/// The EQ page of `control` for `output`, or for the one that plays.
+fn state_of(control: &CorrectionControl, output: Option<String>) -> Result<UiState, CommandError> {
+    let output = output.unwrap_or_else(|| control.output().unwrap_or_default().to_string());
     let sound = control.sound_of(&output);
-    Ok((output, sound.eq, sound.eq_entry))
+    let suggested_preamp_db = control.suggested_preamp_db(&output);
+    ui_state(output, sound, suggested_preamp_db)
 }
 
 fn validate(eq: &GlobalEq) -> Result<(), CommandError> {
@@ -80,24 +87,27 @@ fn change_eq(
     change: impl FnOnce(&mut CorrectionControl, &str),
 ) -> Result<UiState, CommandError> {
     let state = app.state::<AppState>();
-    let (output, sound, snapshot) = {
+    let (ui_state, snapshot) = {
         let mut control = state
             .correction
             .lock()
             .map_err(|_| CommandError::internal("correction state lock poisoned"))?;
         let output = output.unwrap_or_else(|| control.output().unwrap_or_default().to_string());
         change(&mut control, &output);
-        let sound = control.sound_of(&output);
-        (output, sound, control.snapshot())
+        (state_of(&control, Some(output))?, control.snapshot())
     };
     let _ = app.emit(CORRECTION_EVENT, &snapshot);
-    ui_state(output, sound.eq, sound.eq_entry)
+    Ok(ui_state)
 }
 
 #[tauri::command]
 pub(crate) fn get_state(output: Option<String>, app: AppHandle) -> Result<UiState, CommandError> {
-    let (output, eq, entry_id) = eq_of(&app, output)?;
-    ui_state(output, eq, entry_id)
+    let state = app.state::<AppState>();
+    let control = state
+        .correction
+        .lock()
+        .map_err(|_| CommandError::internal("correction state lock poisoned"))?;
+    state_of(&control, output)
 }
 
 #[tauri::command]
@@ -163,7 +173,7 @@ pub(super) fn apply_apo(
 
 #[tauri::command]
 pub(super) fn export_apo(output: Option<String>, app: AppHandle) -> Result<String, CommandError> {
-    Ok(export(&eq_of(&app, output)?.1))
+    Ok(export(&eq_of(&app, output)?))
 }
 
 #[tauri::command]
@@ -176,7 +186,7 @@ pub(super) fn preview_response(
     frequencies: Vec<f32>,
     app: AppHandle,
 ) -> Result<Vec<f32>, CommandError> {
-    let engine = engine(&eq_of(&app, None)?.1)?;
+    let engine = engine(&eq_of(&app, None)?)?;
     Ok(frequencies
         .into_iter()
         .map(|hz| engine.response_db(hz))

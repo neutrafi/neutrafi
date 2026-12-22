@@ -9,6 +9,13 @@ fn error_pair(error: &CommandError) -> (String, String) {
     )
 }
 
+fn with_eq(eq: GlobalEq) -> OutputSound {
+    OutputSound {
+        eq,
+        ..OutputSound::default()
+    }
+}
+
 #[test]
 fn make_band_maps_every_apo_name_and_short_alias_case_insensitively() {
     let cases = [
@@ -92,7 +99,7 @@ fn ui_state_refuses_settings_outside_the_documented_limits() {
         ..ParametricBand::default()
     });
     for settings in [bad_preamp, bad_band] {
-        let error = ui_state(String::new(), settings, None).expect_err("refused");
+        let error = ui_state(String::new(), with_eq(settings), 0.0).expect_err("refused");
         let (code, _) = error_pair(&error);
         assert_eq!(code, "eq.invalid");
     }
@@ -108,12 +115,12 @@ fn ui_state_reports_bands_and_a_response_curve_for_the_settings() {
         q: 1.0,
         ..ParametricBand::default()
     });
-    let state = ui_state(String::new(), settings.clone(), None).expect("ui state");
+    let state = ui_state(String::new(), with_eq(settings), -6.0).expect("ui state");
     assert_eq!(state.band_count, 1);
     assert_eq!(state.graphic_band_count, GRAPHIC_BAND_COUNT);
     assert_eq!(state.sample_rate, SAMPLE_RATE);
     assert_eq!(state.response.len(), RESPONSE_POINTS);
-    assert_eq!(state.suggested_preamp_db, settings.suggested_preamp_db());
+    assert_eq!(state.suggested_preamp_db, -6.0);
     assert!(state.stage_count >= 1);
     let peak = state
         .response

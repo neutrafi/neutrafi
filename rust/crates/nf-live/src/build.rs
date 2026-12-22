@@ -91,6 +91,20 @@ fn params_engine(params: &LiveParams, sample_rate: u32) -> Result<EqEngine, Stri
         .map_err(|error| error.to_string())
 }
 
+/// The EQ preamp in dB (<= 0, in 0.1 dB steps) that keeps a full-scale sound at
+/// full scale through everything `params` plays with the correction on, whatever
+/// preamp the EQ has now. Control-thread only.
+pub fn suggested_preamp_db(params: &LiveParams, sample_rate: u32) -> Result<f32, String> {
+    let mut params = params.clone();
+    params.correction.enabled = true;
+    params.eq.preamp_db = 0.0;
+    let bank = params_bank(&params, sample_rate)?;
+    let engine = params_engine(&params, sample_rate)?;
+    let headroom = chain_headroom(&bank, &engine).active_db;
+    // The search adds a margin of a few thousandths; a 6 dB boost asks for 6 dB.
+    Ok((((headroom + 0.01) * 10.0).floor() / 10.0).clamp(nf_eq::MIN_PREAMP_DB, 0.0))
+}
+
 /// Control-side handles of a chain built by [`build_live_chain`]. Publishing
 /// allocates, so it runs on a control thread; the audio thread only adopts.
 pub struct LiveChainPublisher {
