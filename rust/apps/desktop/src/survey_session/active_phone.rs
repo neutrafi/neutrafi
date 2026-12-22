@@ -10,9 +10,6 @@ impl ActiveSurvey {
         &mut self,
         ask: CaptureAsk,
     ) -> Result<(CaptureRequest, CaptureReply), SurveyError> {
-        if self.completed {
-            return Err(SurveyError::NotActive);
-        }
         if self.pending.is_some() {
             return Err(SurveyError::CaptureBusy);
         }
@@ -105,15 +102,15 @@ impl ActiveSurvey {
 
     /// What `auth_ok` tells a phone about this live survey.
     pub(super) fn resume_hint(&self, device_id: &str) -> Option<SurveyResume> {
-        if self.completed || self.authorize_phone(device_id).is_err() {
+        if self.authorize_phone(device_id).is_err() {
             return None;
         }
         Some(resume_hint_for(&self.survey_id, &self.points, true))
     }
 
     /// Rebuild the per-position state from restored recordings. The survey is
-    /// complete only when no speaker is missing: a phone cannot join a complete
-    /// survey, so it could not record the speaker that is missing.
+    /// complete when no speaker is missing. A phone can still join a complete
+    /// survey, because the user may redo a take until the desktop ends it.
     pub(super) fn restore_positions(&mut self, restored: &[CaptureSummary]) {
         let has = |id: &str, channel| {
             restored
@@ -174,9 +171,6 @@ impl ActiveSurvey {
         survey_id: Option<&str>,
         _role: SurveyRole,
     ) -> Result<SurveySession, BackendError> {
-        if self.completed {
-            return Err(BackendError::survey_not_active());
-        }
         if let Some(requested) = survey_id {
             if requested != self.survey_id {
                 return Err(BackendError::survey_not_active());

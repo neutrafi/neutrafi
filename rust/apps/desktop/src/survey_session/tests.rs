@@ -41,10 +41,6 @@ fn guidance_is_valid_for_every_point_and_completion() {
     survey.completed = true;
     let guidance = survey.guidance();
     assert_eq!(guidance.guidance.action, GuidanceAction::Done);
-    assert!(matches!(
-        survey.request(ask("p0", CaptureChannel::Left)),
-        Err(SurveyError::NotActive)
-    ));
 }
 
 fn ask(point_id: &str, channel: CaptureChannel) -> CaptureAsk {

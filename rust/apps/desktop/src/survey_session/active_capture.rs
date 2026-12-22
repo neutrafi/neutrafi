@@ -15,7 +15,7 @@ impl ActiveSurvey {
         survey_id: &str,
         point_id: &str,
     ) -> Result<Option<(SweepSettings, bool, SweepStop)>, BackendError> {
-        if survey_id != self.survey_id || self.completed {
+        if survey_id != self.survey_id {
             return Err(BackendError::survey_not_active());
         }
         let Some(pending) = self
@@ -79,7 +79,7 @@ impl ActiveSurvey {
         &mut self,
         capture: CapturedPoint,
     ) -> Result<CaptureOutcome, BackendError> {
-        if capture.survey_id != self.survey_id || self.completed {
+        if capture.survey_id != self.survey_id {
             return Err(BackendError::survey_not_active());
         }
         let pending = match self.pending.take() {

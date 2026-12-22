@@ -60,29 +60,62 @@ fn a_phone_leaving_fails_only_the_request_of_its_own_survey() {
 }
 
 #[test]
-fn a_completed_survey_refuses_new_phone_joins() {
+fn a_phone_can_redo_a_take_of_a_complete_restarted_survey() {
     let root = restart_root("completed");
+    let settings = SweepSettings {
+        duration_s: 1.0,
+        fade_s: 0.005,
+        tail_ms: 500,
+        ..SweepSettings::default()
+    };
     let hub = SurveyHub::new(&root);
-    let started = hub
-        .start_linked(
-            None,
-            Some(3),
-            SweepSettings::default(),
-            Some("draft-done".into()),
-            Some(PIN.into()),
-        )
-        .unwrap();
+    hub.start_linked(
+        None,
+        Some(3),
+        settings.clone(),
+        Some("draft-done".into()),
+        Some(PIN.into()),
+    )
+    .unwrap();
+    hub.join("dev_owner", None, SurveyRole::PhoneMic).unwrap();
     drop(hub);
     let hub = SurveyHub::new(&root);
     let link = survey_link::find_for_draft(&root, "draft-done").unwrap();
     let resumed = hub
         .resume(link, &[pt(1), pt(2), pt(3)], PIN)
         .expect("resume every position");
-    assert_eq!(resumed.survey_id, started.survey_id);
-    let error = hub
-        .join("dev_owner", None, SurveyRole::PhoneMic)
-        .expect_err("completed survey");
-    assert_eq!(error.code, ErrorCode::SurveyNotActive);
+    assert!(resumed.completed);
+
+    let hint = hub.resume_hint("dev_owner").expect("offered to the phone");
+    assert!(hint.active);
+    assert_eq!((hint.point_index, hint.point_count), (3, 3));
+    hub.join("dev_owner", None, SurveyRole::PhoneMic)
+        .expect("the phone may join a complete survey");
+
+    let mut slot = hub.current.lock().unwrap();
+    let survey = slot.as_mut().unwrap();
+    storing(survey, &root);
+    let (request, reply) = survey.request(ask("p1", CaptureChannel::Left)).unwrap();
+    assert!(survey
+        .capture_ready(&request.survey_id, &request.point_id)
+        .expect("the sweep plays")
+        .is_some());
+    let sweep = Sweep::new(settings.spec()).unwrap();
+    let recording = simulate_phone_capture(sweep.samples(), request.duration_ms, 60.0, 0.0, 7);
+    let outcome = survey
+        .capture_complete(CapturedPoint {
+            survey_id: request.survey_id.clone(),
+            point_id: request.point_id.clone(),
+            sample_rate_hz: CAPTURE_SAMPLE_RATE_HZ,
+            samples: recording,
+            sha256: "0".repeat(64),
+        })
+        .expect("the new take is accepted");
+    assert!(outcome.result.accepted);
+    let done = reply.recv().unwrap().expect("stored take");
+    assert_eq!(done.summary.point_id, "p1");
+    assert!(survey.completed(), "a redo leaves the survey complete");
+    drop(slot);
     let _ = std::fs::remove_dir_all(root);
 }
 

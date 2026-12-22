@@ -52,6 +52,15 @@ describe('phoneResumeNotice', () => {
     expect(phoneResumeNotice(statusWith({ phoneJoined: false }))?.tone).toBe('waiting')
   })
 
+  it('offers a redo when every position is already stored', () => {
+    expect(phoneResumeNotice(statusWith({ completed: true }))?.text).toBe(
+      'Every position is stored on this desktop. To redo one, join again on your phone.',
+    )
+    expect(phoneResumeNotice(statusWith({ completed: true, phoneJoined: true }))?.text).toBe(
+      'Phone reconnected. Every position is stored on this desktop.',
+    )
+  })
+
   it('shows the rejection reason when the desktop refused the phone', () => {
     expect(
       phoneResumeNotice(

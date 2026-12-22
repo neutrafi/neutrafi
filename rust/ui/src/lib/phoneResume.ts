@@ -21,7 +21,12 @@ export function phoneResumeNotice(
     return { tone: 'warning', text: `Phone not reconnected. ${survey.joinRejection}` }
   }
   if (survey.completed) {
-    return { tone: 'live', text: 'Measurement complete. Every position is stored on this desktop.' }
+    return survey.phoneJoined
+      ? { tone: 'live', text: 'Phone reconnected. Every position is stored on this desktop.' }
+      : {
+          tone: 'live',
+          text: 'Every position is stored on this desktop. To redo one, join again on your phone.',
+        }
   }
   if (survey.phoneJoined) {
     return { tone: 'live', text: `Phone reconnected — continuing at position ${survey.pointIndex}` }
