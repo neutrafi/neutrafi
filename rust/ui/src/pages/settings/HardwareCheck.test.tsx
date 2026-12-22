@@ -51,6 +51,21 @@ describe('HardwareCheck', () => {
     expect(release).toHaveBeenCalledTimes(1)
   })
 
+  it('says what to run first instead of claiming that nothing was found', async () => {
+    const user = userEvent.setup()
+    render(<HardwareCheck />)
+    const first = 'Run the Devices check first'
+    for (const label of ['Output device', 'Measurement input', 'Loopback output']) {
+      expect(screen.getByLabelText(label)).toHaveTextContent(first)
+    }
+    expect(screen.getByLabelText('App to check')).toHaveTextContent('List the apps first')
+
+    await user.click(within(cardFor('devices')).getByRole('button', { name: 'Run' }))
+    await waitFor(() =>
+      expect(screen.getByLabelText('Output device')).toHaveTextContent('Desk speakers'),
+    )
+  })
+
   it('runs the devices check, shows devices and a restored volume test', async () => {
     const user = userEvent.setup()
     render(<HardwareCheck />)

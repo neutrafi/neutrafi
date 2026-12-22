@@ -40,7 +40,7 @@ export function HardwareCheck() {
   const [sweepPlaying, setSweepPlaying] = useState<SweepRoute | null>(null)
   const [loopbackInput, setLoopbackInput] = useState('')
   const [loopbackOutput, setLoopbackOutput] = useState('')
-  const [appCandidates, setAppCandidates] = useState<diag.AppCandidate[]>([])
+  const [appCandidates, setAppCandidates] = useState<diag.AppCandidate[] | null>(null)
   const [appChoice, setAppChoice] = useState('')
   const [reportPath, setReportPath] = useState('')
   const [exported, setExported] = useState<ExportResult | null>(null)
@@ -57,6 +57,8 @@ export function HardwareCheck() {
   const setResult = (id: CheckId, result: Result) =>
     setResults((current) => ({ ...current, [id]: result }))
 
+  // The lists fill when their check runs, so before that nothing is missing yet.
+  const noDevice = results.devices ? 'None found' : 'Run the Devices check first'
   const outputs = devices.filter((device) => device.kind === 'output')
   const inputs = devices.filter((device) => device.kind === 'input')
   const sweepOutputUid = outputs.some((device) => device.uid === sweepOutput)
@@ -323,6 +325,7 @@ export function HardwareCheck() {
         <div className="mt-3 flex flex-wrap items-end gap-3">
           <SelectField
             label="Output device"
+            empty={noDevice}
             value={sweepOutputUid}
             options={outputs.map((device) => ({ value: device.uid, label: device.name }))}
             onChange={setSweepOutput}
@@ -395,12 +398,14 @@ export function HardwareCheck() {
         <div className="mt-3 flex flex-wrap items-end gap-3">
           <SelectField
             label="Measurement input"
+            empty={noDevice}
             value={loopbackInputUid}
             options={inputs.map((device) => ({ value: device.uid, label: device.name }))}
             onChange={setLoopbackInput}
           />
           <SelectField
             label="Loopback output"
+            empty={noDevice}
             value={loopbackOutputUid}
             options={outputs.map((device) => ({ value: device.uid, label: device.name }))}
             onChange={setLoopbackOutput}
@@ -459,7 +464,11 @@ export function HardwareCheck() {
           <SelectField
             label="App to check"
             value={appChoice}
-            options={appCandidates.map((app) => ({ value: app.identifier, label: app.name }))}
+            empty={appCandidates ? 'None found' : 'List the apps first'}
+            options={(appCandidates ?? []).map((app) => ({
+              value: app.identifier,
+              label: app.name,
+            }))}
             onChange={setAppChoice}
           />
         </div>

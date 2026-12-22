@@ -121,11 +121,14 @@ export function SelectField({
   label,
   value,
   options,
+  empty = 'None found',
   onChange,
 }: {
   label: string
   value: string
   options: Array<{ value: string; label: string }>
+  /** Shown while there is nothing to choose. */
+  empty?: string
   onChange: (value: string) => void
 }) {
   return (
@@ -137,7 +140,7 @@ export function SelectField({
         onChange={(event) => onChange(event.target.value)}
         className="nf-select h-8"
       >
-        {options.length === 0 && <option value="">None found</option>}
+        {options.length === 0 && <option value="">{empty}</option>}
         {options.map((option) => (
           <option key={option.value} value={option.value}>
             {option.label}
