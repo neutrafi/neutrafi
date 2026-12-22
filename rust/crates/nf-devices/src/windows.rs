@@ -8,28 +8,24 @@
 use crate::service::{AppMixer, DeviceBackend, DeviceMonitor};
 mod names;
 mod notifier;
+mod sessions;
 
-use names::{file_description, file_name, process_exe, session_display_name, without_exe};
 use notifier::{Control, Notifier, VolumeCallback};
+use sessions::for_each_session;
 
 use crate::types::{
     AudioDevice, AudioProcess, DeviceError, DeviceEvent, DeviceKind, DeviceMute, DeviceVolume,
     OutputFormat, Platform, ProcessAudioCapability, Transport,
 };
-use std::collections::BTreeMap;
 use std::sync::mpsc;
 use std::thread;
 use windows::core::{Interface, HRESULT, PCWSTR};
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
-use windows::Win32::Foundation::S_OK;
-use windows::Win32::Media::Audio::Endpoints::{
-    IAudioEndpointVolume, IAudioEndpointVolumeCallback, IAudioMeterInformation,
-};
+use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioEndpointVolumeCallback};
 use windows::Win32::Media::Audio::{
-    eConsole, eMultimedia, eRender, AudioSessionStateActive, AudioSessionStateExpired,
-    IAudioClient, IAudioSessionControl2, IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator,
-    IMMEndpoint, IMMNotificationClient, ISimpleAudioVolume, MMDeviceEnumerator,
-    DEVICE_STATE_ACTIVE, ENDPOINT_HARDWARE_SUPPORT_VOLUME,
+    eConsole, eMultimedia, eRender, IAudioClient, IMMDevice, IMMDeviceEnumerator, IMMEndpoint,
+    IMMNotificationClient, MMDeviceEnumerator, DEVICE_STATE_ACTIVE,
+    ENDPOINT_HARDWARE_SUPPORT_VOLUME,
 };
 use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PropVariantToBSTR};
 use windows::Win32::System::Com::{
@@ -250,124 +246,6 @@ fn read_mute(endpoint: &IAudioEndpointVolume) -> windows::core::Result<DeviceMut
     })
 }
 
-struct SessionInfo {
-    identifier: String,
-    name: String,
-    pid: u32,
-    active: bool,
-    level: u32,
-    muted: bool,
-    peak: f32,
-}
-
-/// Visits every live session on every active render endpoint.
-fn for_each_session(
-    enumerator: &IMMDeviceEnumerator,
-    mut visit: impl FnMut(&SessionInfo, &ISimpleAudioVolume) -> Result<(), DeviceError>,
-) -> Result<(), DeviceError> {
-    // SAFETY: `enumerator` is live on this thread. EnumAudioEndpoints returns an owned collection.
-    // The collection, devices, managers, enumerators and sessions made in this function are
-    // released before it returns, and before the caller uninitialises COM.
-    let collection =
-        unsafe { enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) }.map_err(os)?;
-    // SAFETY: GetCount writes one u32 through an out-pointer on the live collection.
-    let endpoint_count = unsafe { collection.GetCount() }.map_err(os)?;
-    for endpoint_index in 0..endpoint_count {
-        // SAFETY: index is below the count from GetCount on the same collection. Item returns an
-        // owned IMMDevice, and a failure is skipped by the `let ... else`.
-        let Ok(device) = (unsafe { collection.Item(endpoint_index) }) else {
-            continue;
-        };
-        // SAFETY: `device` is a live IMMDevice. Activate with CLSCTX_ALL and no activation
-        // parameters writes an owned IAudioSessionManager2. It is released at the end of this
-        // iteration.
-        let Ok(manager) = (unsafe { device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) })
-        else {
-            continue;
-        };
-        // SAFETY: `manager` is live. GetSessionEnumerator writes an owned enumerator through an
-        // out-pointer.
-        let Ok(sessions) = (unsafe { manager.GetSessionEnumerator() }) else {
-            continue;
-        };
-        // SAFETY: `sessions` is live. GetCount writes one count through an out-pointer.
-        let Ok(count) = (unsafe { sessions.GetCount() }) else {
-            continue;
-        };
-        for session_index in 0..count {
-            // SAFETY: index is in 0..count from the same enumerator, so it is in range. GetSession
-            // returns an owned IAudioSessionControl.
-            let Ok(control) = (unsafe { sessions.GetSession(session_index) }) else {
-                continue;
-            };
-            let Ok(control2) = control.cast::<IAudioSessionControl2>() else {
-                continue;
-            };
-            // SAFETY: `control2` is a live IAudioSessionControl2 from QueryInterface above.
-            // IsSystemSoundsSession takes no pointers and returns an HRESULT.
-            if unsafe { control2.IsSystemSoundsSession() } == S_OK {
-                continue;
-            }
-            // SAFETY: `control` is live. GetState writes one AudioSessionState through an
-            // out-pointer.
-            let Ok(state) = (unsafe { control.GetState() }) else {
-                continue;
-            };
-            if state == AudioSessionStateExpired {
-                continue;
-            }
-            // SAFETY: `control2` is live. GetProcessId writes one u32 through an out-pointer. A
-            // zero pid or our own pid is skipped next.
-            let Ok(pid) = (unsafe { control2.GetProcessId() }) else {
-                continue;
-            };
-            if pid == 0 || pid == std::process::id() {
-                continue;
-            }
-            let Some(path) = process_exe(pid) else {
-                continue;
-            };
-            let Some(identifier) = file_name(&path) else {
-                continue;
-            };
-            // SAFETY: `control` is a live IAudioSessionControl. The meter comes from QueryInterface
-            // and its GetPeakValue (in the closure below) writes one f32 through an out-pointer. A
-            // failed cast or call falls back to 0.0.
-            let peak = control
-                .cast::<IAudioMeterInformation>()
-                .ok()
-                .and_then(|meter| unsafe { meter.GetPeakValue() }.ok())
-                .unwrap_or(0.0);
-            let Ok(volume) = control.cast::<ISimpleAudioVolume>() else {
-                continue;
-            };
-            // SAFETY: `control` gave us a live ISimpleAudioVolume (`volume`). GetMasterVolume
-            // writes one f32 through an out-pointer.
-            let Ok(master) = (unsafe { volume.GetMasterVolume() }) else {
-                continue;
-            };
-            // SAFETY: `volume` is live. GetMute writes one BOOL through an out-pointer.
-            let Ok(muted) = (unsafe { volume.GetMute() }) else {
-                continue;
-            };
-            let name = session_display_name(&control)
-                .or_else(|| file_description(&path))
-                .unwrap_or_else(|| without_exe(identifier).to_string());
-            let info = SessionInfo {
-                identifier: identifier.to_string(),
-                name,
-                pid,
-                active: state == AudioSessionStateActive,
-                level: (master.clamp(0.0, 1.0) * 100.0).round() as u32,
-                muted: muted.as_bool(),
-                peak,
-            };
-            visit(&info, &volume)?;
-        }
-    }
-    Ok(())
-}
-
 fn default_render_id(enumerator: &IMMDeviceEnumerator) -> Result<Option<String>, DeviceError> {
     // SAFETY: `enumerator` is live on this thread. GetDefaultAudioEndpoint returns an owned
     // IMMDevice, which device_id consumes. E_NOTFOUND (no default endpoint) is handled as None;
@@ -382,36 +260,6 @@ fn default_render_id(enumerator: &IMMDeviceEnumerator) -> Result<Option<String>,
 impl WindowsBackend {
     pub fn new() -> Self {
         Self
-    }
-
-    fn update_app(
-        &self,
-        app: &str,
-        apply: impl Fn(&ISimpleAudioVolume) -> windows::core::Result<()>,
-    ) -> Result<(), DeviceError> {
-        with_enumerator(|enumerator| {
-            let mut matched = 0usize;
-            let mut succeeded = 0usize;
-            let mut last_error = None;
-            for_each_session(enumerator, |session, volume| {
-                if !session.identifier.eq_ignore_ascii_case(app) {
-                    return Ok(());
-                }
-                matched += 1;
-                match apply(volume) {
-                    Ok(()) => succeeded += 1,
-                    Err(error) => last_error = Some(os(error)),
-                }
-                Ok(())
-            })?;
-            if matched == 0 {
-                return Err(DeviceError::AppNotFound(app.to_string()));
-            }
-            if succeeded == 0 {
-                return Err(last_error.unwrap_or_else(|| DeviceError::AppNotFound(app.to_string())));
-            }
-            Ok(())
-        })
     }
 }
 
@@ -649,41 +497,6 @@ impl DeviceBackend for WindowsBackend {
             let _ = stop_commands.send(Control::Stop);
             let _ = thread.join();
         }))
-    }
-}
-
-impl AppMixer for WindowsBackend {
-    fn app_activity(&self) -> Result<Vec<(String, u32)>, DeviceError> {
-        with_enumerator(|enumerator| {
-            let mut peaks = BTreeMap::new();
-            for_each_session(enumerator, |session, _| {
-                let percent = (session.peak.clamp(0.0, 1.0) * 100.0).round() as u32;
-                let entry = peaks
-                    .entry(session.identifier.to_lowercase())
-                    .or_insert(0_u32);
-                *entry = (*entry).max(percent);
-                Ok(())
-            })?;
-            Ok(peaks.into_iter().collect())
-        })
-    }
-
-    fn set_app_level(&self, app: &str, percent: u32) -> Result<(), DeviceError> {
-        let level = f32::from(percent.min(APP_MAX_LEVEL) as u16) / 100.0;
-        // SAFETY: `volume` is the live ISimpleAudioVolume that for_each_session passes for the
-        // current session. `level` is in 0..=1 (percent is capped at APP_MAX_LEVEL above). The null
-        // event-context GUID is allowed.
-        self.update_app(app, |volume| unsafe {
-            volume.SetMasterVolume(level, std::ptr::null())
-        })
-    }
-
-    fn set_app_mute(&self, app: &str, muted: bool) -> Result<(), DeviceError> {
-        // SAFETY: `volume` is the live ISimpleAudioVolume passed for the current session. SetMute
-        // takes a BOOL and a null event-context GUID.
-        self.update_app(app, |volume| unsafe {
-            volume.SetMute(muted, std::ptr::null())
-        })
     }
 }
 
