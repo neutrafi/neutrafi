@@ -65,23 +65,19 @@ pub fn chain_headroom(correction: &CorrectionBank, eq: &EqEngine) -> ChainHeadro
     }
 }
 
-/// Fold the Listen-step compare offset into one branch gain. `offset_db` is
+/// Fold the Listen-step compare offset into the branch gains. `offset_db` is
 /// the gain the bypass (uncorrected) branch needs to play as loud as the
-/// active (corrected) one. Both branch gains must stay <= 0 dB, so the louder
-/// branch is turned down instead of boosting the quieter one.
+/// active (corrected) one, so the bypass gain ends exactly that far from the
+/// active one, whatever headroom each branch asked for. Neither gain rises
+/// above its headroom: the louder branch is turned down instead of boosting
+/// the quieter one. Zero means that no comparison runs.
 pub fn with_compare_offset(headroom: ChainHeadroom, offset_db: f32) -> ChainHeadroom {
-    if offset_db < 0.0 {
-        ChainHeadroom {
-            bypass_db: headroom.bypass_db + offset_db,
-            ..headroom
-        }
-    } else if offset_db > 0.0 {
-        ChainHeadroom {
-            active_db: headroom.active_db - offset_db,
-            ..headroom
-        }
-    } else {
-        headroom
+    if offset_db == 0.0 {
+        return headroom;
+    }
+    ChainHeadroom {
+        active_db: headroom.active_db.min(headroom.bypass_db - offset_db),
+        bypass_db: headroom.bypass_db.min(headroom.active_db + offset_db),
     }
 }
 
@@ -318,6 +314,33 @@ mod tests {
                 "{sample_rate} Hz: settles at {} dBFS",
                 20.0 * worst.log10()
             );
+        }
+    }
+
+    #[test]
+    fn a_comparison_plays_both_branches_at_the_matched_level() {
+        // A room correction that boosts, with an EQ that cuts there: the
+        // corrected branch needs headroom that the original does not.
+        let boost = [0.0, 6.0, 6.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        let eq_db = [0.0, 2.0, 4.0, 0.0, 0.0, 0.0, 0.0, 0.0, 3.0, 0.0];
+        let auto = chain_headroom(&correction_bank(48_000, &boost), &eq_engine(48_000, &eq_db));
+        assert!(auto.bypass_db - auto.active_db > 3.0, "{auto:?}");
+        let swapped = ChainHeadroom {
+            active_db: auto.bypass_db,
+            bypass_db: auto.active_db,
+        };
+        for headroom in [auto, swapped] {
+            for offset_db in [-9.0_f32, -1.2, 0.8, 9.0] {
+                let matched = with_compare_offset(headroom, offset_db);
+                let difference = matched.bypass_db - matched.active_db;
+                assert!(
+                    (difference - offset_db).abs() < 1e-4,
+                    "{offset_db} dB: {matched:?}"
+                );
+                assert!(matched.active_db <= headroom.active_db);
+                assert!(matched.bypass_db <= headroom.bypass_db);
+            }
+            assert_eq!(with_compare_offset(headroom, 0.0), headroom);
         }
     }
 

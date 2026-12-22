@@ -32,7 +32,8 @@ pub struct LiveParams {
     pub target: Vec<ParametricBand>,
     /// The user EQ.
     pub eq: GlobalEq,
-    /// Listen-step loudness offset folded into the headroom, in dB.
+    /// Listen-step loudness offset folded into the headroom, in dB. Zero while
+    /// nothing is compared.
     pub compare_offset_db: f32,
     /// The Check stage, or none while it is idle.
     pub check: Option<CheckParams>,
