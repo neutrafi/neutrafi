@@ -67,3 +67,25 @@ fn a_target_plays_at_its_own_level() {
         }
     }
 }
+
+#[test]
+fn a_boost_that_headroom_already_cancels_is_not_offered_again() {
+    let mut eq = GlobalEq::default();
+    eq.parametric.bands.push(ParametricBand {
+        gain_db: 6.0,
+        ..parametric_band()
+    });
+    let json = serde_json::to_string(&eq).expect("stored correction");
+    let mut runtime = ProfileRuntime::new(ProfileSelection::default());
+    let banks = runtime
+        .refresh(48_000, &json, None)
+        .expect("valid stored correction");
+    assert!(banks.applied_headroom().active_db < -5.9);
+
+    let snapshot = runtime.editor_snapshot(48_000, Vec::new(), TargetSettings::default());
+    assert!(
+        snapshot.max_boost_db < 0.1,
+        "Auto would cut {} dB that automatic headroom already cut",
+        snapshot.max_boost_db
+    );
+}

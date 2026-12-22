@@ -67,11 +67,9 @@ impl CurvePreview {
                     .clamp(-120.0, 48.0)
             })
             .collect();
-        let max_boost_db = correction_db
-            .iter()
-            .chain(result_db.iter())
-            .copied()
-            .fold(0.0_f32, f32::max);
+        // What Auto still has to cut: the result already carries the automatic
+        // headroom.
+        let max_boost_db = result_db.iter().copied().fold(0.0_f32, f32::max);
         Self {
             correction_db,
             target_db,
