@@ -119,6 +119,16 @@ describe('ImportSheet', () => {
     ).toBeInTheDocument()
   })
 
+  it('lists the graphic bands of our own export next to the filters', async () => {
+    const eq = defaultSettings()
+    eq.graphic.bandsDb[5] = 3
+    eq.parametric.bands = [defaultBand()]
+    vi.mocked(api.eqImportPreview).mockResolvedValue(previewWith({ eq }))
+    renderSheet({ initial: source, onClose: vi.fn(), onImport: vi.fn() })
+    await screen.findByTestId('eq-import-format')
+    expect(screen.getAllByText(/graphic band/)).toHaveLength(1)
+  })
+
   it('disables Correction when the file has no correction', async () => {
     vi.mocked(api.eqImportPreview).mockResolvedValue(previewWith({}))
     renderSheet({ initial: source, onClose: vi.fn(), onImport: vi.fn() })

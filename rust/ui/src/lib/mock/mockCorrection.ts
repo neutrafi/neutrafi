@@ -181,14 +181,13 @@ export function resetMockBackend(): void {
 export function exportApo(value: GlobalEq): string {
   const lines: string[] = []
   if (Math.abs(value.preampDb) > 0.0001) lines.push(`Preamp: ${value.preampDb.toFixed(1)} dB`)
-  lines.push(
-    `GraphicEQ: ${value.graphic.bandsDb
-      .map(
-        (gain, index) =>
-          `${[31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000][index]} ${gain.toFixed(1)}`,
-      )
-      .join('; ')}`,
-  )
+  if (value.graphic.bandsDb.some(Boolean)) lines.push('# Graphic bands')
+  value.graphic.bandsDb.forEach((gain, index) => {
+    if (gain) {
+      lines.push(`Filter: ON PK Fc ${GRAPHIC_FREQUENCIES[index]} Hz Gain ${gain.toFixed(1)} dB Q 1`)
+    }
+  })
+  if (value.parametric.bands.length > 0) lines.push('# Parametric bands')
   for (const band of value.parametric.bands) {
     const type = FILTER_TYPES.find((item) => item.value === band.kind)?.label ?? 'PK'
     lines.push(

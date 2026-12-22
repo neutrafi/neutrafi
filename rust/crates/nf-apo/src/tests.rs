@@ -141,11 +141,73 @@ fn a_graphic_eq_curve_plays_at_its_own_level() {
     }
 }
 
-#[test]
-fn graphic_eq_points_at_the_ten_centres_are_the_band_gains() {
+/// An EQ that fills both halves: ten graphic bands and sixteen filters.
+fn full_eq() -> GlobalEq {
     let mut eq = parse("").expect("flat");
-    eq.graphic.bands_db = vec![3.0, 3.0, 0.0, -2.0, -2.0, 0.0, 1.5, 0.0, 6.0, -12.0];
+    eq.preamp_db = -9.0;
+    eq.graphic.bands_db = vec![3.0, 3.0, 0.5, -2.0, -2.0, 1.0, 1.5, 4.0, 6.0, -12.0];
+    eq.parametric.bands = (0..MAX_PARAMETRIC_BANDS as u32)
+        .map(|index| ParametricBand {
+            // The first two sit on graphic centres, one exactly like a graphic band.
+            frequency_hz: [1_000.0, 2_000.0]
+                .get(index as usize)
+                .copied()
+                .unwrap_or(40.0 * 1.5_f32.powi(index as i32).round()),
+            gain_db: -2.0,
+            q: if index == 0 { 1.0 } else { 2.0 },
+            ..ParametricBand::default()
+        })
+        .collect();
+    eq
+}
+
+#[test]
+fn an_export_lists_single_filters_that_add_up_to_the_same_sound() {
+    let eq = full_eq();
+    let text = export(&eq);
+    assert!(!text.contains("GraphicEQ"), "{text}");
+    assert!(
+        text.contains("Filter: ON PK Fc 31 Hz Gain 3 dB Q 1\n"),
+        "{text}"
+    );
+    // Equalizer APO ignores comments and plays every line it is left with.
+    let filters: String = text
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    let mut played = parse_report(&filters).expect("valid").eq;
+    assert_eq!(played.parametric.bands.len(), 26);
+    // The engine holds sixteen, so play them in two halves.
+    let mut rest = parse("").expect("flat");
+    rest.parametric.bands = played.parametric.bands.split_off(MAX_PARAMETRIC_BANDS);
+    for step in 0..=60 {
+        let hz = 20.0 * 1_000.0_f32.powf(step as f32 / 60.0);
+        let both = response(&played, hz) + response(&rest, hz);
+        assert!((both - response(&eq, hz)).abs() < 0.01, "{hz} Hz");
+    }
+}
+
+#[test]
+fn our_own_export_gives_the_graphic_bands_back() {
+    let eq = full_eq();
     assert_eq!(parse(&export(&eq)).expect("reparse"), eq);
+
+    let mut graphic_only = full_eq();
+    graphic_only.parametric.bands.clear();
+    let text = export(&graphic_only);
+    assert_eq!(parse(&text).expect("reparse"), graphic_only);
+
+    // A line that was edited into another filter is one.
+    let edited = text.replace("Fc 31 Hz Gain 3 dB Q 1", "Fc 35 Hz Gain 3 dB Q 1");
+    let edited = parse(&edited).expect("edited");
+    assert_eq!(edited.graphic.bands_db[0], 0.0);
+    assert_eq!(edited.parametric.bands.len(), 1);
+    assert_eq!(edited.parametric.bands[0].frequency_hz, 35.0);
+
+    // The same filters in someone else's file stay filters.
+    let other = parse("Filter: ON PK Fc 1000 Hz Gain 2 dB Q 1").expect("parse");
+    assert_eq!(other.parametric.bands.len(), 1);
 }
 
 #[test]

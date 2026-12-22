@@ -9,9 +9,9 @@ import { Textarea } from '@/components/ui/textarea'
 import * as api from '@/lib/api'
 import { ApiError } from '@/lib/api'
 import type { ImportChoice, ImportSource, ImportTarget } from '@/lib/eqLibrary'
-import { formatDb, responsePoints, suggestedPreamp, usesGain } from '@/lib/eq'
+import { defaultBand, formatDb, responsePoints, suggestedPreamp, usesGain } from '@/lib/eq'
 import { cn } from '@/lib/utils'
-import { FILTER_TYPES, type EqImport } from '@/types'
+import { FILTER_TYPES, GRAPHIC_FREQUENCIES, type EqImport } from '@/types'
 import { OnlineSearch } from './OnlineSearch'
 
 interface ImportSheetProps {
@@ -322,8 +322,14 @@ function PreviewBody({
   autoPreamp: boolean
   onAutoPreamp: (value: boolean) => void
 }) {
-  const bands = preview.eq.parametric.bands
   const graphic = preview.pointCount > 0
+  // Our own export lists its graphic bands as filters; they go back to the sliders.
+  const graphicBands = graphic
+    ? []
+    : preview.eq.graphic.bandsDb.flatMap((gainDb, index) =>
+        gainDb ? [{ ...defaultBand(), frequencyHz: GRAPHIC_FREQUENCIES[index], gainDb }] : [],
+      )
+  const bands = [...graphicBands, ...preview.eq.parametric.bands]
   const filtersImported = preview.filterCount
   return (
     <div className="mt-4 flex flex-col gap-4" data-testid="eq-import-preview">
@@ -380,6 +386,7 @@ function PreviewBody({
                 {bands.map((band, index) => {
                   const over = index >= preview.maxFilters
                   const notes = [
+                    index < graphicBands.length ? 'graphic band' : '',
                     band.enabled ? '' : 'off',
                     band.channel === 'both' ? '' : band.channel,
                     over ? 'over budget' : '',

@@ -11,8 +11,8 @@
 
 use nf_eq::{
     graphic_gains_for_curve, Channel, EqError, FilterKind, GlobalEq, ParametricBand,
-    GRAPHIC_BAND_COUNT, GRAPHIC_FREQUENCIES_HZ, MAX_GRAPHIC_GAIN_DB, MAX_PARAMETRIC_BANDS,
-    MAX_PARAMETRIC_GAIN_DB, MAX_PREAMP_DB, MIN_PREAMP_DB,
+    GRAPHIC_BAND_COUNT, GRAPHIC_FREQUENCIES_HZ, GRAPHIC_Q, MAX_GRAPHIC_GAIN_DB,
+    MAX_PARAMETRIC_BANDS, MAX_PARAMETRIC_GAIN_DB, MAX_PREAMP_DB, MIN_PREAMP_DB,
 };
 use std::fmt::Write as _;
 
@@ -32,6 +32,12 @@ impl ApoError {
         }
     }
 }
+
+/// Comments [`export`] writes above the filters of the graphic bands and above
+/// the rest. Equalizer APO ignores them; [`ApoReport::restore_graphic_bands`]
+/// reads them back.
+const GRAPHIC_SECTION: &str = "# Graphic bands";
+const PARAMETRIC_SECTION: &str = "# Parametric bands";
 
 /// Most GraphicEQ points one line may carry (AutoEQ / Wavelet files use 127).
 pub const MAX_GRAPHIC_POINTS: usize = 1_024;
@@ -57,12 +63,42 @@ pub struct ApoReport {
     /// Points on the GraphicEQ lines (0 when there is none).
     pub graphic_points: usize,
     pub skipped: Vec<SkippedLine>,
+    /// Filters in the graphic section of our own export, by index.
+    graphic_section: Vec<usize>,
 }
 
 impl ApoReport {
     /// True when the file has more parametric filters than the engine holds.
     pub fn over_budget(&self) -> bool {
         self.eq.parametric.bands.len() > MAX_PARAMETRIC_BANDS
+    }
+
+    /// Move the filters of the graphic section of our own export back to the
+    /// graphic bands, which play exactly the same. One that was edited into
+    /// something else stays a parametric filter. Returns how many moved.
+    pub fn restore_graphic_bands(&mut self) -> usize {
+        let mut moved = 0;
+        for index in std::mem::take(&mut self.graphic_section).into_iter().rev() {
+            let band = &self.eq.parametric.bands[index];
+            if !band.enabled
+                || band.kind != FilterKind::Peaking
+                || band.q != GRAPHIC_Q
+                || band.gain_db.abs() > MAX_GRAPHIC_GAIN_DB
+            {
+                continue;
+            }
+            let slot = GRAPHIC_FREQUENCIES_HZ
+                .iter()
+                .zip(&mut self.eq.graphic.bands_db)
+                .find(|(hz, gain)| **hz == band.frequency_hz && **gain == 0.0);
+            if let Some((_, gain)) = slot {
+                *gain = band.gain_db;
+                self.eq.parametric.bands.remove(index);
+                self.filter_lines.remove(index);
+                moved += 1;
+            }
+        }
+        moved
     }
 }
 
@@ -86,7 +122,8 @@ fn skip_reason(command: &str) -> Option<&'static str> {
 /// Strict: a line [`parse_report`] would skip, or a filter past the band
 /// budget, is an error with that line's number.
 pub fn parse(input: &str) -> Result<GlobalEq, ApoError> {
-    let report = parse_report(input)?;
+    let mut report = parse_report(input)?;
+    report.restore_graphic_bands();
     let skipped = report.skipped.first().map(|skip| {
         (
             skip.line,
@@ -126,9 +163,16 @@ pub fn parse_report(input: &str) -> Result<ApoReport, ApoError> {
     let mut filter_lines = Vec::new();
     let mut graphic_points = 0;
     let mut skipped = Vec::new();
+    let mut in_graphic_section = false;
+    let mut graphic_section = Vec::new();
 
     for (line_index, raw_line) in input.lines().enumerate() {
         let line_number = line_index + 1;
+        match raw_line.trim() {
+            GRAPHIC_SECTION => in_graphic_section = true,
+            PARAMETRIC_SECTION => in_graphic_section = false,
+            _ => {}
+        }
         let line = strip_comment(raw_line).trim();
         if line.is_empty() {
             continue;
@@ -172,6 +216,9 @@ pub fn parse_report(input: &str) -> Result<ApoReport, ApoError> {
             current_channel = parse_channel(rest, line_number)?;
         } else if normalized == "filter" || normalized.starts_with("filter ") {
             if let Some(band) = parse_filter(rest, current_channel, line_number)? {
+                if in_graphic_section && band.channel == Channel::Both {
+                    graphic_section.push(eq.parametric.bands.len());
+                }
                 eq.parametric.bands.push(band);
                 filter_lines.push(line_number);
             }
@@ -202,31 +249,42 @@ pub fn parse_report(input: &str) -> Result<ApoReport, ApoError> {
         filter_lines,
         graphic_points,
         skipped,
+        graphic_section,
     })
 }
 
 /// Export the supported subset in a stable, readable Equalizer APO format.
+///
+/// Every band is a `Filter` line of its own, the graphic ones too: they are
+/// peaking filters that add up, while Equalizer APO's `GraphicEQ` draws one
+/// curve through its points and would sound different.
 pub fn export(eq: &GlobalEq) -> String {
     let mut output = String::new();
     if eq.preamp_db.abs() > 0.0001 {
         let _ = writeln!(output, "Preamp: {} dB", format_number(eq.preamp_db));
     }
 
-    if eq.graphic.enabled && eq.graphic.bands_db.iter().any(|gain| gain.abs() > 0.0001) {
-        output.push_str("GraphicEQ: ");
-        for (index, frequency) in GRAPHIC_FREQUENCIES_HZ.iter().enumerate() {
-            if index > 0 {
-                output.push_str("; ");
-            }
-            let gain = eq.graphic.bands_db.get(index).copied().unwrap_or(0.0);
-            let _ = write!(
+    let mut graphic = eq
+        .graphic
+        .bands_db
+        .iter()
+        .zip(GRAPHIC_FREQUENCIES_HZ)
+        .filter(|(gain, _)| eq.graphic.enabled && gain.abs() > 0.0001)
+        .peekable();
+    if graphic.peek().is_some() {
+        let _ = writeln!(output, "{GRAPHIC_SECTION}");
+        for (gain, frequency) in graphic {
+            let _ = writeln!(
                 output,
-                "{} {}",
-                format_number(*frequency),
-                format_number(gain)
+                "Filter: ON PK Fc {} Hz Gain {} dB Q {}",
+                format_number(frequency),
+                format_number(*gain),
+                format_number(GRAPHIC_Q)
             );
         }
-        output.push('\n');
+        if eq.parametric.enabled && !eq.parametric.bands.is_empty() {
+            let _ = writeln!(output, "{PARAMETRIC_SECTION}");
+        }
     }
 
     if eq.parametric.enabled {

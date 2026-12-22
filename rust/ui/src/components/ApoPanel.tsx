@@ -45,7 +45,7 @@ export function ApoPanel({ onApply, onExport }: ApoPanelProps) {
         spellCheck={false}
         value={text}
         placeholder={
-          'Preamp: -3 dB\nGraphicEQ: 31 0; 62 0; 125 0; ...\nFilter: ON PK Fc 1000 Hz Gain -2 dB Q 1.0'
+          'Preamp: -3 dB\nFilter: ON LS Fc 105 Hz Gain 3 dB Q 0.7\nFilter: ON PK Fc 1000 Hz Gain -2 dB Q 1.0'
         }
         onChange={(event) => setText(event.target.value)}
         className="mt-3 min-h-[180px] flex-1 resize-y rounded-panel bg-[var(--nf-color-surface-sunken)] font-[family-name:var(--nf-font-code)] text-[12px] leading-5 text-foreground shadow-[var(--nf-inset-recess)]"

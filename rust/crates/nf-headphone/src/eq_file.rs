@@ -56,6 +56,7 @@ pub struct EqImport {
     /// The file as an EQ. `parametric.bands` holds every filter, even past
     /// the budget; `over_budget` says when it does not fit.
     pub eq: GlobalEq,
+    /// Filters in the file, with those that become graphic bands again.
     pub filter_count: usize,
     /// GraphicEQ or table points (mapped onto the 10 graphic bands for EQ).
     pub point_count: usize,
@@ -170,6 +171,7 @@ pub fn import_eq_text(text: &str, source: &str) -> Result<EqImport, ImportError>
         model_name
     };
 
+    let mut graphic_filters = 0;
     let (eq, filter_lines, point_count, skipped, correction) = if format == EqFileFormat::Csv {
         let (points, _) = table_points(text)?;
         let curve: Vec<(f32, f32)> = points.iter().map(|point| (point.hz, point.db)).collect();
@@ -178,7 +180,7 @@ pub fn import_eq_text(text: &str, source: &str) -> Result<EqImport, ImportError>
         let correction = import_text(text, model_name, source, &sha256);
         (eq, Vec::new(), points.len(), Vec::new(), correction)
     } else {
-        let report = nf_apo::parse_report(&prepare_apo_text(text, format))?;
+        let mut report = nf_apo::parse_report(&prepare_apo_text(text, format))?;
         // Our own flat exports hold no filters. A file whose lines were all
         // skipped is not one of them.
         let flat = report.eq.is_flat() && report.skipped.is_empty();
@@ -199,6 +201,8 @@ pub fn import_eq_text(text: &str, source: &str) -> Result<EqImport, ImportError>
                 },
             )
         };
+        // A correction is a list of filters; an EQ has graphic bands as well.
+        graphic_filters = report.restore_graphic_bands();
         (
             report.eq,
             report.filter_lines,
@@ -217,9 +221,9 @@ pub fn import_eq_text(text: &str, source: &str) -> Result<EqImport, ImportError>
         format_label: format.label().to_string(),
         sha256,
         over_budget: filter_lines.len() > MAX_PARAMETRIC_BANDS,
-        filter_count: filter_lines.len(),
+        filter_count: filter_lines.len() + graphic_filters,
         point_count,
-        max_filters: MAX_PARAMETRIC_BANDS,
+        max_filters: MAX_PARAMETRIC_BANDS + graphic_filters,
         eq,
         skipped,
         correction,
@@ -227,7 +231,8 @@ pub fn import_eq_text(text: &str, source: &str) -> Result<EqImport, ImportError>
     })
 }
 
-/// Line-preserving rewrite before the APO parser: REW's header is dropped and
+/// Line-preserving rewrite before the APO parser, comments included, because
+/// our own export has some that mean something. REW's header is dropped and
 /// AutoEQ's `LSC`/`HSC` shelves map to the engine's shelves, as the headphone
 /// import does.
 fn prepare_apo_text(text: &str, format: EqFileFormat) -> String {
@@ -244,7 +249,7 @@ fn prepare_apo_text(text: &str, format: EqFileFormat) -> String {
             output.push_str(&if is_filter {
                 crate::rewrite_filter_aliases(line)
             } else {
-                line.to_string()
+                raw.to_string()
             });
         }
         output.push('\n');
@@ -539,6 +544,14 @@ mod tests {
                 assert!((a - b).abs() < 0.05, "{format:?} {hz} Hz: {a} vs {b}");
             }
         }
+        // Our own export comes back as it was, graphic bands and all.
+        let text = export_eq(&eq, EqExportFormat::Apo).expect("apo");
+        let import = import_eq_text(&text, "round trip.txt").expect("reimport");
+        assert_eq!(import.eq, eq);
+        assert_eq!((import.filter_count, import.over_budget), (4, false));
+        let correction = import.correction.expect("within the caps");
+        assert_eq!(correction.bands.len(), 4, "a correction is filters only");
+
         let autoeq = export_eq(&eq, EqExportFormat::AutoEq).expect("autoeq");
         assert!(autoeq.starts_with("Preamp: -3 dB\nFilter 1: ON PK Fc 1000 Hz Gain 2 dB Q 1\n"));
         assert!(autoeq.contains("Filter 2: ON LSC Fc 105 Hz Gain 4 dB Q 0.7"));

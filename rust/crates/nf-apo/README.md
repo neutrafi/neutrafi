@@ -9,7 +9,9 @@ run.
 - `parse_report` is the import entry point. Valid directives the engine cannot
   run (for example `Include`, `Convolution`, `Delay`) come back as
   `SkippedLine`s instead of failing the file.
-- `export` writes a `GlobalEq` back to Equalizer APO text.
+- `export` writes a `GlobalEq` back to Equalizer APO text. Each graphic band is
+  a `Filter` line of its own, because `GraphicEQ` would draw another curve. Two
+  comments mark the graphic bands, so our own export reads back as it was.
 
 ## Where it sits
 

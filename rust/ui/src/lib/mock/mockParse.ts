@@ -13,7 +13,10 @@ export function parseMockApo(text: string): GlobalEq {
   if (!text.trim()) throw new Error('APO config is empty')
   const next = defaultSettings()
   let found = false
+  let graphicSection = false
   for (const rawLine of text.split(/\r?\n/)) {
+    if (rawLine.trim() === '# Graphic bands') graphicSection = true
+    if (rawLine.trim() === '# Parametric bands') graphicSection = false
     const line = rawLine.replace(/#.*/, '').trim()
     if (!line) continue
     const preamp = /^preamp:\s*(-?\d+(?:\.\d+)?)/i.exec(line)
@@ -77,7 +80,9 @@ export function parseMockApo(text: string): GlobalEq {
         q: q ? Number(q[1]) : 0.707,
         channel: 'both',
       }
-      next.parametric.bands.push(band)
+      const slot = (GRAPHIC_FREQUENCIES as readonly number[]).indexOf(band.frequencyHz)
+      if (graphicSection && slot >= 0) next.graphic.bandsDb[slot] = band.gainDb
+      else next.parametric.bands.push(band)
       found = true
     }
   }
