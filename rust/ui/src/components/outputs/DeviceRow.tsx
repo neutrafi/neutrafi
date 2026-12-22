@@ -77,9 +77,11 @@ export function DeviceRow({
     input || device.volume === 'none' || device.capabilities?.volume === false
   const volumeWritable =
     !volumeUnsupported && (device.volumeWritable ?? device.volume === 'hardware')
-  const volumePercent = Math.round(
-    Math.max(0, Math.min(1, device.volumeLevel ?? (device.volume === 'hardware' ? 0.68 : 1))) * 100,
-  )
+  // Null when the device reports no level: an invented number would look like its own.
+  const volumePercent =
+    device.volumeLevel == null
+      ? null
+      : Math.round(Math.max(0, Math.min(1, device.volumeLevel)) * 100)
   const inputRef = useRef(onVolumeInput)
   useLayoutEffect(() => {
     inputRef.current = onVolumeInput
@@ -106,7 +108,7 @@ export function DeviceRow({
     // Clear right away once the device echoes the value back, otherwise
     // after 800 ms. Always deferred, so the effect never sets state
     // synchronously.
-    const settled = Math.abs(volumePercent - draft) <= 1
+    const settled = volumePercent !== null && Math.abs(volumePercent - draft) <= 1
     const timer = window.setTimeout(
       () => {
         if (!draggingRef.current) setDraft(null)
@@ -221,12 +223,12 @@ export function DeviceRow({
                     min={0}
                     max={100}
                     step={1}
-                    value={shownPercent}
+                    value={shownPercent ?? 0}
                     disabled={!volumeWritable}
                     aria-label={`${device.name} volume`}
                     aria-valuetext={volumeWritable ? `${shownPercent} percent` : volumeReason}
                     title={volumeWritable ? 'Device hardware volume' : volumeReason}
-                    style={{ '--range-progress': `${shownPercent}%` } as CSSProperties}
+                    style={{ '--range-progress': `${shownPercent ?? 0}%` } as CSSProperties}
                     onPointerDown={beginDrag}
                     onPointerUp={settleDrag}
                     onPointerCancel={settleDrag}
@@ -241,7 +243,7 @@ export function DeviceRow({
                     }}
                   />
                   <span className="w-10 text-right text-[13px] font-semibold tabular-nums">
-                    {shownPercent}%
+                    {shownPercent === null ? '–' : `${shownPercent}%`}
                   </span>
                   <button
                     type="button"

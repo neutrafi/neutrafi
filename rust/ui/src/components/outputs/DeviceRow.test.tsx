@@ -92,6 +92,34 @@ describe('DeviceRow volume drag', () => {
   })
 })
 
+describe('DeviceRow without a volume of its own', () => {
+  it('shows no level instead of 100 %', () => {
+    const props = {
+      selected: true,
+      platform: 'mac' as const,
+      surveyActive: false,
+      profiles: [],
+      onUse: vi.fn(),
+      onProfileChange: vi.fn(),
+      onSampleRate: vi.fn(),
+      onVolumeInput: vi.fn(),
+      onVolumeSettled: vi.fn(),
+      onMuteChange: vi.fn(),
+      onState: vi.fn(),
+      onNotice: vi.fn(),
+    }
+    const hdmi = { ...device(0), volume: 'none' as const, volumeLevel: null, volumeWritable: false }
+    render(
+      <ul>
+        <DeviceRow device={hdmi} {...props} />
+      </ul>,
+    )
+    expect(screen.queryByText('100%')).not.toBeInTheDocument()
+    expect(screen.getByText('–')).toBeInTheDocument()
+    expect(screen.getByRole('slider', { name: 'Main Output volume' })).toBeDisabled()
+  })
+})
+
 describe('DeviceRow sample rate', () => {
   it('disables the rate button up front and says why', () => {
     const reason =
