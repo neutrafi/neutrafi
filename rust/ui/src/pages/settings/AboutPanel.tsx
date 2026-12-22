@@ -41,7 +41,8 @@ export function AboutPanel() {
         </Row>
         <Row label="Licence">
           <span data-testid="about-licence">{info?.license ?? 'AGPL-3.0-only'}</span>
-          {' · '}You may use, study, share and change it under the GNU General Public Licence.
+          {' · '}You may use, study, share and change it under the GNU Affero General Public
+          Licence.
         </Row>
         <Row
           label="Source code"
