@@ -179,6 +179,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Keyboard focus stays inside dialogs and on the row you are editing.
 - Quick presses of the volume keys all count.
 - Open at login works again after the app was moved.
+- On Linux, Open at login shows off after the desktop's own settings switched the entry off.
 - On Linux, two quick starts open one copy, and shortcuts are set up again after the desktop portal failed.
 - The hardware check no longer fails outputs that change volume in coarse steps.
 - Rebinding a route uses the outputs that the dialog shows.
