@@ -175,6 +175,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Reporting a crash saves the report once, and on Windows the report is suggested in Documents.
 - Settings › General says why system audio did not start, and Diagnostics says which check to run first.
 - Home offers Measure until a room is measured.
+- Settings, the tabs and the survey steps stay readable and in reach with large text or a small window.
+- Keyboard focus stays inside dialogs and on the row you are editing.
+- Quick presses of the volume keys all count.
+- Open at login works again after the app was moved.
+- On Linux, two quick starts open one copy, and shortcuts are set up again after the desktop portal failed.
+- The hardware check no longer fails outputs that change volume in coarse steps.
+- Rebinding a route uses the outputs that the dialog shows.
+- `neutrafi effect` no longer crashes when its output is closed early.
 - A click beside the first-launch setup no longer ends it. Escape, Skip setup and the close button still do.
 - The phone says why measuring waits after a microphone or output was replaced. Its button did nothing then.
 - On macOS, checking a saved room no longer restarts live audio in the middle of the sweep when the output runs at another sample rate than the measurement did.
