@@ -40,6 +40,12 @@ pub(crate) use writer::Notify;
 /// while settings change, until the measurement restores processing.
 static MEASUREMENT_SUSPENDED: AtomicBool = AtomicBool::new(false);
 
+/// Pause before an output that could not be read is checked again.
+#[cfg(windows)]
+const RECHECK_AFTER: std::time::Duration = std::time::Duration::from_secs(2);
+#[cfg(windows)]
+static RECHECK_WAITS: AtomicBool = AtomicBool::new(false);
+
 /// Marks measurement suspension on or off. Set before the measurement
 /// publishes `process: false`; cleared before restore republishes.
 pub(crate) fn set_measurement_suspended(suspended: bool) {
@@ -108,9 +114,20 @@ pub(crate) fn on_device_event(app: &AppHandle) {
     let Ok(live) = state.live.lock() else {
         return;
     };
-    if let Some(session) = live.as_ref() {
-        session.refresh_output(params);
+    let Some(Err(error)) = live.as_ref().map(|session| session.refresh_output(params)) else {
+        return;
+    };
+    // No second event may come once Windows answers again, such as after its sound service starts.
+    if RECHECK_WAITS.swap(true, Ordering::AcqRel) {
+        return;
     }
+    tracing::warn!("Could not check the output for correction: {error}");
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(RECHECK_AFTER);
+        RECHECK_WAITS.store(false, Ordering::Release);
+        on_device_event(&app);
+    });
 }
 
 #[cfg(windows)]

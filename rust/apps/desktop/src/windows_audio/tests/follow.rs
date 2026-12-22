@@ -44,3 +44,40 @@ fn a_format_changed_while_running_is_followed() {
     session.stop();
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn a_failed_setup_check_is_shown_instead_of_a_missing_output() {
+    let dir = temp("idle-error");
+    let platform = FakePlatform::new(&dir);
+    *platform.setup_error.lock().unwrap() = Some("Access is denied. (os error 5)".to_string());
+    let message = WindowsLiveSession::idle_state_on(&platform).message();
+    assert!(
+        message.contains("Access is denied. (os error 5)"),
+        "{message}"
+    );
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_failed_setup_check_does_not_stop_a_running_session() {
+    let _guard = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+    let dir = temp("refresh-error");
+    let platform = Arc::new(FakePlatform::new(&dir));
+    let session = WindowsLiveSession::start_on(
+        platform.clone(),
+        params(-3.0),
+        platform.notify(),
+        Duration::from_secs(2),
+    )
+    .expect("start");
+    *platform.setup_error.lock().unwrap() = Some("the service is not running".to_string());
+    assert!(session.refresh_output(params(-3.0)).is_err());
+    assert_eq!(session.info().state, LiveState::Ready);
+    assert_eq!(
+        platform.releases.load(Ordering::SeqCst),
+        0,
+        "the lock is kept"
+    );
+    session.stop();
+    let _ = fs::remove_dir_all(dir);
+}

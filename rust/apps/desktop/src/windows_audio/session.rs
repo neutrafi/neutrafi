@@ -88,6 +88,28 @@ impl Shared {
     }
 }
 
+/// The default output and whether the effect is set up on it.
+fn look(platform: &dyn Platform) -> Result<(Option<OutputInfo>, SetupState), String> {
+    let Some(output) = platform.default_output()? else {
+        return Ok((None, SetupState::NoOutput));
+    };
+    let setup = platform.setup_state(&output)?;
+    Ok((Some(output), setup))
+}
+
+/// The state without a running session.
+fn idle(output: Option<&OutputInfo>, setup: &SetupState) -> LiveState {
+    classify(Inputs {
+        active: false,
+        output,
+        setup,
+        effect: None,
+        state_error: None,
+        writer_error: None,
+        not_loaded: false,
+    })
+}
+
 /// A running Windows live session. Dropping it releases the lock and stops
 /// the writer and watcher.
 pub struct WindowsLiveSession {
@@ -112,22 +134,10 @@ impl WindowsLiveSession {
     }
 
     pub(crate) fn probe_on(platform: &dyn Platform) -> Result<LiveInfo, String> {
-        let Some(output) = platform.default_output()? else {
-            return Err(LiveState::NoOutput.message());
+        let (output, setup) = look(platform)?;
+        let Some(output) = output.as_ref().filter(|_| setup.is_set_up()) else {
+            return Err(idle(output.as_ref(), &setup).message());
         };
-        let setup = platform.setup_state(&output)?;
-        let state = classify(Inputs {
-            active: false,
-            output: Some(&output),
-            setup: &setup,
-            effect: None,
-            state_error: None,
-            writer_error: None,
-            not_loaded: false,
-        });
-        if !setup.is_set_up() {
-            return Err(state.message());
-        }
         // A rate the effect passes through still starts: the session then says so.
         let sample_rate = if CORRECTED_RATES.contains(&output.sample_rate_hz) {
             output.sample_rate_hz
@@ -153,22 +163,10 @@ impl WindowsLiveSession {
         activity_grace: Duration,
     ) -> Result<Self, String> {
         let data_dir = platform.data_dir()?;
-        let Some(output) = platform.default_output()? else {
-            return Err(LiveState::NoOutput.message());
+        let (output, setup) = look(platform.as_ref())?;
+        let Some(output) = output.as_ref().filter(|_| setup.is_set_up()) else {
+            return Err(idle(output.as_ref(), &setup).message());
         };
-        let setup = platform.setup_state(&output)?;
-        if !setup.is_set_up() {
-            let state = classify(Inputs {
-                active: false,
-                output: Some(&output),
-                setup: &setup,
-                effect: None,
-                state_error: None,
-                writer_error: None,
-                not_loaded: false,
-            });
-            return Err(state.message());
-        }
         let paths = OutputPaths::new(&data_dir, &output.id)?;
         let bytes = settings_bytes(&params)?;
         platform.write_file(&paths.settings, &bytes)?;
@@ -185,7 +183,7 @@ impl WindowsLiveSession {
         let shared = Arc::new(Shared {
             core: Mutex::new(Core {
                 active: true,
-                output: Some(output),
+                output: Some(output.clone()),
                 setup,
                 state_path: Some(paths.state.clone()),
                 ..Core::new()
@@ -222,21 +220,12 @@ impl WindowsLiveSession {
     }
 
     pub(crate) fn idle_state_on(platform: &dyn Platform) -> LiveState {
-        let Some(output) = platform.default_output().ok().flatten() else {
-            return LiveState::NoOutput;
-        };
-        let setup = platform
-            .setup_state(&output)
-            .unwrap_or(SetupState::NoOutput);
-        classify(Inputs {
-            active: false,
-            output: Some(&output),
-            setup: &setup,
-            effect: None,
-            state_error: None,
-            writer_error: None,
-            not_loaded: false,
-        })
+        match look(platform) {
+            Ok((output, setup)) => idle(output.as_ref(), &setup),
+            Err(error) => LiveState::Fault {
+                detail: format!("Could not check the output for correction: {error}."),
+            },
+        }
     }
 
     pub fn info(&self) -> LiveInfo {
@@ -293,17 +282,14 @@ impl WindowsLiveSession {
     }
 
     /// Re-checks the default output after a device event: a changed output
-    /// gets the settings and its lock; the old one is let go.
-    pub(crate) fn refresh_output(&self, params: LiveParams) {
+    /// gets the settings and its lock; the old one is let go. When the output
+    /// cannot be read, everything stays as it is and the caller tries again.
+    pub(crate) fn refresh_output(&self, params: LiveParams) -> Result<(), String> {
         if self.stopped.load(Ordering::Acquire) {
-            return;
+            return Ok(());
         }
         let platform = Arc::clone(&self.shared.platform);
-        let next = platform.default_output().unwrap_or_default();
-        let setup = match &next {
-            Some(output) => platform.setup_state(output).unwrap_or(SetupState::NoOutput),
-            None => SetupState::NoOutput,
-        };
+        let (next, setup) = look(platform.as_ref())?;
         let (current_id, was_active) = {
             let core = self.shared.lock_core();
             (core.output.as_ref().map(|o| o.id.clone()), core.active)
@@ -330,7 +316,7 @@ impl WindowsLiveSession {
                 if changed {
                     self.shared.notify_changed();
                 }
-                return;
+                return Ok(());
             }
         }
         // A different output: let the old one go first, then arm the new one.
@@ -409,6 +395,7 @@ impl WindowsLiveSession {
         }
         reload_state(&self.shared);
         self.shared.notify_changed();
+        Ok(())
     }
 
     /// Stops the session: releases the lock, stops the writer and watcher.
