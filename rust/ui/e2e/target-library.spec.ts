@@ -123,3 +123,14 @@ test('keeps the focused control above the bar with Apply', async ({ page }) => {
   }
   expect(focused).toEqual(expect.arrayContaining(['Bass', 'Treble', 'Save as…', 'Apply']))
 })
+
+test('shows the tick of a list beside the chosen entry', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('tab', { name: 'EQ' }).click()
+  await page.getByRole('button', { name: 'Target', exact: true }).click()
+  await page.getByRole('combobox', { name: 'Compare with' }).click()
+  const chosen = page.getByRole('option', { name: 'Studio flat' })
+  const tick = await chosen.locator('svg').boundingBox()
+  const text = await chosen.getByText('Studio flat').boundingBox()
+  expect(tick && text && tick.x + tick.width).toBeLessThanOrEqual(text?.x ?? 0)
+})
