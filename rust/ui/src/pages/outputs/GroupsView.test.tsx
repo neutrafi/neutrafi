@@ -12,7 +12,6 @@ const deviceA: AudioDevice = {
   volume: 'hardware',
   connected: true,
   channels: 2,
-  defaultProfileId: null,
 }
 
 const deviceB: AudioDevice = {
@@ -24,7 +23,6 @@ const deviceB: AudioDevice = {
   volume: 'hardware',
   connected: true,
   channels: 2,
-  defaultProfileId: null,
 }
 
 const routes: OutputRoute[] = [

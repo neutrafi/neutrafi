@@ -112,7 +112,6 @@ function MainWindow() {
     snapshot: correctionSnapshot,
     setEnabled: setCorrectionEnabled,
     setBypass: setCorrectionBypass,
-    applyProfile: applyCorrectionProfile,
     refresh: refreshCorrection,
   } = correction
 
@@ -183,7 +182,7 @@ function MainWindow() {
         } else {
           applyProfile(profile)
         }
-        await applyCorrectionProfile(id)
+        await refreshCorrection()
       } catch (error) {
         if (!cancelled) setProfileError(errorMessage(error))
       }
@@ -191,7 +190,7 @@ function MainWindow() {
     return () => {
       cancelled = true
     }
-  }, [applyCorrectionProfile, applyProfile, profilesRevision])
+  }, [applyProfile, profilesRevision, refreshCorrection])
 
   const switchProfile = useCallback(
     async (profile: ProfileSummary) => {
@@ -199,7 +198,7 @@ function MainWindow() {
         const activated = await api.profileActivate(profile.id)
         applyProfile(activated)
         setProfiles((previous) => mergeProfileSummary(previous, activated))
-        await applyCorrectionProfile(profile.id)
+        await refreshCorrection()
         setProfileError(null)
         return activated
       } catch (error) {
@@ -207,7 +206,7 @@ function MainWindow() {
         return null
       }
     },
-    [applyCorrectionProfile, applyProfile],
+    [applyProfile, refreshCorrection],
   )
 
   const onProfileSelect = useCallback(
@@ -286,11 +285,11 @@ function MainWindow() {
       const activated = await api.profileActivate(saved.id)
       applyProfile(activated)
       setProfiles((previous) => mergeProfileSummary(previous, activated))
-      await applyCorrectionProfile(activated.id)
+      await refreshCorrection()
       setProfileError(null)
       return activated
     },
-    [applyCorrectionProfile, applyProfile],
+    [applyProfile, refreshCorrection],
   )
 
   const onMakeHeadphoneActive = useCallback(

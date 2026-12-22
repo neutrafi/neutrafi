@@ -87,6 +87,7 @@ export async function roomSaveProfile(input: RoomSaveInput): Promise<RoomSaveRes
       mic: input.mic ?? null,
       profileId: input.profileId ?? null,
       activate: input.activate ?? null,
+      output: input.output ?? null,
       allowMissingIr: input.allowMissingIr ?? null,
     },
   })

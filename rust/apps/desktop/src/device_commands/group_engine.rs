@@ -63,19 +63,30 @@ pub(super) fn start_group_engine(
         if resume_live {
             restore_live(app);
         }
+        // Without system audio nothing else brings back the output's own sound.
+        crate::correction_commands::load_output_in_use(
+            app,
+            crate::correction_commands::default_output(),
+        );
         error
     };
     let runtime = state
         .correction
         .lock()
-        .map_err(|_| fail(CommandError::internal("correction state lock poisoned")))
+        .map_err(|_| CommandError::internal("correction state lock poisoned"))
         .and_then(|mut control| {
             // A group mixes to several devices, so its level is the software volume.
             control.set_hardware_controls(false, false);
+            // A group is an output with a sound of its own.
+            if control.play_on(group_id) {
+                crate::correction_commands::announce_later(app);
+            }
             control
                 .prepare_session(sample_rate.round() as u32)
-                .map_err(|message| fail(CommandError::internal(message)))
-        })?;
+                .map_err(CommandError::internal)
+        })
+        // Only here is the control free again: starting system audio needs it.
+        .map_err(&fail)?;
     let destinations = targets
         .iter()
         .map(|target| GroupDestination {

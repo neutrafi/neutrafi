@@ -211,7 +211,7 @@ pub(super) fn a_wrong_params_version_is_refused() {
 pub(super) fn app_state_reports_the_correction_control_params() {
     let state = crate::AppState::default();
     assert_eq!(
-        state.live_params(),
+        state.live_params_of("speakers"),
         CorrectionControl::default().live_params()
     );
 }

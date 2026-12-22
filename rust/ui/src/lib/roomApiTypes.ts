@@ -88,6 +88,8 @@ export interface RoomSaveInput {
   design: RoomDesignResult
   /** Make the profile active; false leaves the current active profile alone. */
   activate?: boolean
+  /** The measured output, which gets the correction; absent is the playing one. */
+  output?: string
   /** Allow saving magnitude-only REW text without an IR sidecar. */
   allowMissingIr?: boolean
   mic?: {

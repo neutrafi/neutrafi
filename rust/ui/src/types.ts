@@ -37,6 +37,8 @@ export interface ResponsePoint {
 }
 
 export interface UiState {
+  /** The output this EQ belongs to: a device or group id, empty before the first one. */
+  output: string
   settings: GlobalEq
   /** Library entry the EQ was loaded from or last saved to. */
   entryId: string | null
@@ -96,7 +98,7 @@ export interface TargetShape {
   earGainDb: number
 }
 
-interface TargetRef {
+export interface TargetRef {
   preset: ProfileTargetPreset
   params?: TargetParams
   shape?: TargetShape
@@ -197,6 +199,29 @@ export interface CorrectionSnapshot {
   sampleRate: number
   /** Applied "Align arrival times" delay, (left, right) in milliseconds. */
   channelDelayMs: [number, number]
+  /** The output all of this belongs to, by device or group id. */
+  output: string | null
+  /** Why the correction of that output is left out of the sound, if it is. */
+  correctionError: string | null
+}
+
+/** What one output plays (correction_commands/sounds.rs). */
+export interface OutputSound {
+  /** What the output was called when it was last connected. */
+  name: string
+  /** The profile that holds its correction, or null. */
+  correction: string | null
+  target: TargetRef
+  eq: GlobalEq
+  /** Library entry the EQ was loaded from or last saved to. */
+  eqEntry: string | null
+}
+
+export interface OutputSounds {
+  /** Device or group id of the output that plays. */
+  playing: string | null
+  /** By device or group id. An output without an entry was never changed. */
+  sounds: Record<string, OutputSound>
 }
 
 /** Channel routing of the temporary Check stage (check_commands.rs). */

@@ -1,7 +1,7 @@
 use super::{
-    triple_buffer, Arc, AtomicBool, AtomicU32, ChainHeadroom, CheckControl, CorrectionBank,
-    CorrectionRuntime, CorrectionSettings, CorrectionSnapshot, CorrectionStage, CrossfadeSelfTest,
-    EqEngine, EqPacket, GlobalEq, Ordering, Producer, Profile, SoundStore, CROSSFADE_TOLERANCE,
+    triple_buffer, Arc, AtomicBool, AtomicU32, BTreeMap, ChainHeadroom, CheckControl,
+    CorrectionBank, CorrectionRuntime, CorrectionSettings, CorrectionSnapshot, CorrectionStage,
+    EqEngine, EqPacket, GlobalEq, Ordering, OutputSound, Producer, ProfileStore, SoundStore,
 };
 
 #[cfg(test)]
@@ -25,15 +25,23 @@ pub struct CorrectionControl {
     pub(super) compare: Arc<AtomicBool>,
     pub(super) producer: Option<Producer<CorrectionBank>>,
     pub(super) sample_rate: u32,
-    /// The user's EQ. This is its only owner; see `saved.rs`.
-    pub(super) eq: GlobalEq,
-    /// Library entry the EQ was loaded from or last saved to.
-    pub(super) eq_entry: Option<String>,
+    /// Uid of the output that plays, or group id. Empty before the first one.
+    pub(super) output: String,
+    /// The sound of that output. This is its only owner; see `sounds.rs`.
+    pub(super) sound: OutputSound,
+    /// The sound of every other output that has one.
+    pub(super) others: BTreeMap<String, OutputSound>,
+    /// Where the corrections of the outputs are read from.
+    pub(super) profiles: Option<ProfileStore>,
+    /// Why the correction of the output that plays is left out.
+    pub(super) correction_error: Option<String>,
+    /// Tells the live chain that the sound published last is another output's.
+    pub(super) new_output: Arc<AtomicBool>,
     /// Another EQ the editor's A/B plays in place of the user's, never saved.
     pub(super) audition: Option<GlobalEq>,
     /// Whether the EQ that plays has a filter or a preamp to apply.
     pub(super) eq_active: bool,
-    /// Where the switch and the EQ are kept over restarts.
+    /// Where the switch and the sounds are kept over restarts.
     pub(super) store: Option<SoundStore>,
     /// `safety.autoGain` of the active profile. On by default, as in the profile.
     pub(super) auto_headroom: bool,
@@ -102,8 +110,12 @@ impl Default for CorrectionControl {
             compare: Arc::new(AtomicBool::new(false)),
             producer: None,
             sample_rate,
-            eq: GlobalEq::default(),
-            eq_entry: None,
+            output: String::new(),
+            sound: OutputSound::default(),
+            others: BTreeMap::new(),
+            profiles: None,
+            correction_error: None,
+            new_output: Arc::new(AtomicBool::new(false)),
             audition: None,
             eq_active: false,
             store: None,
@@ -234,6 +246,8 @@ impl CorrectionControl {
             stage_count: self.bank.stage_count(),
             sample_rate: self.sample_rate,
             channel_delay_ms: played.delay_ms,
+            output: self.output().map(str::to_string),
+            correction_error: self.correction_error.clone(),
         }
     }
 
@@ -279,7 +293,10 @@ impl CorrectionControl {
 
     /// Change the design and publish it. A design the stage refuses leaves
     /// everything as it was.
-    fn change(&mut self, edit: impl FnOnce(&mut Self)) -> Result<CorrectionSnapshot, String> {
+    pub(super) fn change(
+        &mut self,
+        edit: impl FnOnce(&mut Self),
+    ) -> Result<CorrectionSnapshot, String> {
         self.sync_live_rate();
         let kept = (
             self.settings.clone(),
@@ -396,77 +413,6 @@ impl CorrectionControl {
         PUBLISHED.set(Some(self.live_params()));
     }
 
-    /// Offline self-test of the bypass crossfade on the live stage code.
-    ///
-    /// Runs a 1 kHz tone through a copy of the current bank: 100 ms wet, then
-    /// 100 ms with bypass held. The bypass path must settle onto the
-    /// level-matched, delay-aligned reference within the crossfade ramp.
-    pub(crate) fn bypass_crossfade_selftest(&self) -> CrossfadeSelfTest {
-        let sample_rate = self.sample_rate as usize;
-        let phase = sample_rate / 10;
-        let total = phase * 2;
-        let amplitude = 0.1_f32;
-        let omega = 2.0 * std::f32::consts::PI * 1_000.0 / self.sample_rate as f32;
-        let mut interleaved = vec![0.0_f32; total * 2];
-        for frame in 0..total {
-            let value = amplitude * (omega * frame as f32).sin();
-            interleaved[frame * 2] = value;
-            interleaved[frame * 2 + 1] = value;
-        }
-        let input = interleaved.clone();
-
-        let mut stage = CorrectionStage::with_bank(self.bank);
-        let (wet, dry) = interleaved.split_at_mut(phase * 2);
-        if stage.process_interleaved(wet, false).is_err()
-            || stage.process_interleaved(dry, true).is_err()
-        {
-            return CrossfadeSelfTest {
-                completed: false,
-                settle_ms: f64::NAN,
-                max_error: f64::NAN,
-            };
-        }
-
-        // Expected bypass output: the input, delayed per channel, at the
-        // designed preamp level. Delays are whole samples in this check.
-        let preamp = self.bank.preamp_linear();
-        let delays = self
-            .delay_ms
-            .map(|ms| ms * self.sample_rate as f32 / 1_000.0);
-        let bank_latency = self.bank.latency_samples();
-        let reference = |frame: usize, channel: usize| -> f32 {
-            let delay = bank_latency + delays[channel].round() as usize;
-            if frame < delay {
-                0.0
-            } else {
-                input[(frame - delay) * 2 + channel] * preamp
-            }
-        };
-        let mut last_bad: Option<usize> = None;
-        let mut max_error = 0.0_f64;
-        for frame in phase..total {
-            for channel in 0..2 {
-                let error =
-                    f64::from((interleaved[frame * 2 + channel] - reference(frame, channel)).abs());
-                max_error = max_error.max(error);
-                if error > CROSSFADE_TOLERANCE {
-                    last_bad = Some(frame);
-                }
-            }
-        }
-        let settle_frames = match last_bad {
-            Some(frame) => frame - phase + 1,
-            None => 0,
-        };
-        let settle_ms = settle_frames as f64 / sample_rate as f64 * 1_000.0;
-        CrossfadeSelfTest {
-            completed: settle_ms <= f64::from(nf_correction::BYPASS_CROSSFADE_MS) + 2.0
-                && max_error.is_finite(),
-            settle_ms,
-            max_error,
-        }
-    }
-
     /// Follow the listening volume for the Night add-on. Rebuilds and publishes
     /// the bank only when Night is on and its strength step changes.
     pub fn set_night_volume(&mut self, level: f32) -> bool {
@@ -577,45 +523,6 @@ impl CorrectionControl {
         Ok(self.snapshot())
     }
 
-    /// Load a profile's correction into the stage. The main switch stays as the
-    /// user left it: with a profile that has no correction and the switch on,
-    /// the EQ still plays.
-    pub fn apply_profile(&mut self, profile: &Profile) -> Result<CorrectionSnapshot, String> {
-        let settings =
-            CorrectionSettings::from_profile(profile).map_err(|error| error.to_string())?;
-        let delay_ms = match &profile.correction {
-            nf_profile::Correction::Room(room) => {
-                [room.channel_delay_ms.left, room.channel_delay_ms.right]
-            }
-            _ => [0.0; 2],
-        };
-        let night_amount = match &profile.correction {
-            nf_profile::Correction::Room(room) => room
-                .target
-                .as_ref()
-                .map_or(0.0, |target| target.night_amount as f32),
-            _ => 0.0,
-        };
-        let auto_headroom = std::mem::replace(&mut self.auto_headroom, profile.safety.auto_gain);
-        let applied = self.change(|control| {
-            control.settings = CorrectionSettings {
-                enabled: control.settings.enabled,
-                ..settings
-            };
-            control.delay_ms = delay_ms;
-            control.night_amount = night_amount;
-        });
-        if applied.is_err() {
-            self.auto_headroom = auto_headroom;
-            return applied;
-        }
-        let ceiling = nf_live::sanitize_limiter_ceiling_dbfs(profile.safety.limiter_ceiling_dbfs);
-        self.limiter_ceiling_dbfs
-            .store(ceiling.to_bits(), Ordering::Relaxed);
-        self.publish_live_params();
-        applied
-    }
-
     /// Build the audio-thread runtime at the session sample rate.
     ///
     /// This creates the triple buffer and keeps the producer on the control
@@ -624,6 +531,8 @@ impl CorrectionControl {
     pub fn prepare_session(&mut self, sample_rate: u32) -> Result<CorrectionRuntime, String> {
         self.sample_rate = sample_rate;
         self.live_rate.store(0, Ordering::Release);
+        // A chain of its own starts with nothing to fade from.
+        self.new_output.store(false, Ordering::Release);
         let bank = self.compile(sample_rate)?;
         self.bank = bank;
         self.refresh_headroom();
@@ -654,6 +563,7 @@ impl CorrectionControl {
             hardware_mute: Arc::clone(&self.hardware_mute),
             limiter_ceiling_dbfs: Arc::clone(&self.limiter_ceiling_dbfs),
             clip_blocks: self.clip_counter(),
+            new_output: Arc::clone(&self.new_output),
             check: self.check.attach(sample_rate, Arc::clone(&self.live_rate)),
         })
     }

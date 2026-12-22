@@ -334,14 +334,15 @@ impl RemoteBackend for DesktopRemoteBackend {
     }
 
     fn switch_profile(&self, profile_id: &str) -> Result<(), BackendError> {
-        // `activate` both validates the id and returns the document, so the
-        // same profile the store points at is applied to the live stage.
-        let profile = self.store.activate(profile_id).map_err(Self::store_error)?;
+        // The phone acts on the output that plays, as the tray does.
+        let profile = self.store.get(profile_id).map_err(Self::store_error)?;
         let snapshot = {
             let mut control = self.correction()?;
+            let output = control.output().unwrap_or_default().to_string();
             control
-                .apply_profile(&profile)
-                .map_err(BackendError::internal)?
+                .set_correction(&output, &profile)
+                .map_err(BackendError::internal)?;
+            control.snapshot()
         };
         self.emit_correction(&snapshot);
         if let Some(events) = &self.profile_events {
@@ -355,8 +356,8 @@ impl RemoteBackend for DesktopRemoteBackend {
             BackendError::not_available("This desktop cannot switch outputs in this session.")
         })?;
         self.wait_for_devices()?;
-        // Same path as picking an output in the Outputs page: the profile
-        // bound to the device, saved last choice and fallback rules apply.
+        // Same path as picking an output in the Outputs page: the sound of the
+        // device, the saved last choice and the fallback rules apply.
         crate::device_commands::select_output_blocking(
             app,
             self.store.clone(),

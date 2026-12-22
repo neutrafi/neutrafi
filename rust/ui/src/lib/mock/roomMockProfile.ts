@@ -120,7 +120,7 @@ export async function mockSaveProfile(input: RoomSaveInput): Promise<RoomSaveRes
   mockState.mockRoomSources.set(id, source)
   const saved = await api.profileSave(profile)
   const activate = input.activate !== false
-  if (activate) await api.profileActivate(saved.id)
+  if (activate) await api.profileActivate(saved.id, input.output)
   return {
     profile: saved,
     roomProfilePath: `room/${saved.id}/profile.json`,
@@ -287,7 +287,6 @@ export async function mockRestoreProfile(profileId: string, version: string): Pr
   const restored = await api.profileSave(structuredClone(target))
   slot[version === 'previous' ? 'refined' : 'previous'] = current
   delete slot[version]
-  await api.profileActivate(profileId)
   return restored
 }
 

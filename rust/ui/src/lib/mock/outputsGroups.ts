@@ -1,7 +1,15 @@
 import { groupsNote, supportsGroups } from '../platform'
 import type { OutputsState } from '../outputsApi'
 import { clone, ensureStore } from './outputsState'
-import { OutputsApiError, findRoute, newId, outputDevice, routeAvailable } from './outputsRoutes'
+import {
+  OutputsApiError,
+  findRoute,
+  newId,
+  outputDevice,
+  playDevice,
+  routeAvailable,
+} from './outputsRoutes'
+import { playOn } from './sounds'
 
 export async function setAbPair(ids: string[]): Promise<OutputsState> {
   const state = ensureStore()
@@ -30,6 +38,7 @@ export async function switchAb(): Promise<OutputsState> {
     )
   }
   state.activeRouteId = targetId
+  playDevice(state, target.deviceId)
   return clone(state)
 }
 
@@ -76,7 +85,9 @@ export async function setGroupPlaying(groupId: string, playing: boolean): Promis
       'Devices disagree on sample rate. Resolve the clock first.',
     )
   }
-  group.playing = playing
+  for (const entry of state.groups) entry.playing = playing && entry === group
+  if (playing) playOn(groupId)
+  else if (state.activeOutputId) playOn(state.activeOutputId)
   return clone(state)
 }
 
@@ -120,6 +131,7 @@ export async function deleteGroup(id: string): Promise<OutputsState> {
     state.activeRouteId !== null &&
     group.destinations.some((entry) => entry.routeId === state.activeRouteId)
   state.groups = state.groups.filter((entry) => entry.id !== id)
+  if (group.playing && state.activeOutputId) playOn(state.activeOutputId)
   if (ownedActive) {
     const fallback = state.routes.find((entry) => routeAvailable(state, entry))
     state.activeRouteId = fallback?.id ?? null

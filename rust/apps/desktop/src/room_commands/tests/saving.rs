@@ -86,10 +86,7 @@ fn saves_room_and_nf_profile_documents_into_a_temp_root() {
         result.room_profile.target.curve.len()
     );
     let listed = store.list().expect("list");
-    assert_eq!(
-        listed.active_id.as_deref(),
-        Some(result.profile.id.as_str())
-    );
+    assert!(result.activated);
     assert!(listed
         .profiles
         .iter()
@@ -205,7 +202,6 @@ fn a_refine_replaces_the_room_profile_in_place() {
     assert_eq!(refined.profile.id, first.profile.id);
     let listed = store.list().expect("list");
     assert_eq!(listed.profiles.len(), 1);
-    assert_eq!(listed.active_id.as_deref(), Some(first.profile.id.as_str()));
     let stored = store.get(&first.profile.id).expect("profile");
     assert_eq!(stored.name, "Den speakers");
     assert_eq!(stored.output.device_uid, "BuiltInSpeakerDevice");

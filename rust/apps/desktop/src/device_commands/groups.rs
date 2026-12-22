@@ -51,7 +51,7 @@ pub async fn outputs_switch_ab(
     app: AppHandle,
     profiles: State<'_, ProfileStore>,
 ) -> Result<OutputsState, CommandError> {
-    let state = output_command(app.clone(), profiles, move |service, settings, profiles| {
+    let state = output_command(app.clone(), profiles, move |service, settings, _| {
         if settings.ab_pair.len() != 2 {
             return Err(CommandError::new(
                 "outputs.ab_pair_size",
@@ -64,7 +64,7 @@ pub async fn outputs_switch_ab(
         } else {
             first
         };
-        apply_route_id(service, settings, profiles, &target)
+        apply_route_id(service, settings, &target)
     })
     .await?;
     crate::output_fallback::user_chose(&app);
@@ -284,10 +284,10 @@ pub async fn outputs_delete_group(
 ) -> Result<OutputsState, CommandError> {
     let switched = Arc::new(AtomicBool::new(false));
     let switched_flag = Arc::clone(&switched);
-    let state = output_command(app.clone(), profiles, move |service, settings, profiles| {
+    let state = output_command(app.clone(), profiles, move |service, settings, _| {
         let devices = service.backend().list_devices()?;
         if let Some(next) = delete_group(settings, &devices, &id)? {
-            apply_route_id(service, settings, profiles, &next)?;
+            apply_route_id(service, settings, &next)?;
             switched_flag.store(true, Ordering::Relaxed);
         }
         Ok(())

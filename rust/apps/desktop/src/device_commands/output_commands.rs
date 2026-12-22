@@ -1,4 +1,4 @@
-//! Tauri commands that change the active output, profile and sample rate.
+//! Tauri commands that change the active output and its sample rate.
 
 #[allow(clippy::wildcard_imports)]
 use super::*;
@@ -14,7 +14,6 @@ pub async fn outputs_state(
 fn select_output_in_change(
     service: &DeviceService,
     settings: &mut DeviceSettings,
-    profiles: &ProfileStore,
     id: &str,
 ) -> Result<(), CommandError> {
     let devices = service.backend().list_devices()?;
@@ -32,7 +31,6 @@ fn select_output_in_change(
     service.backend().set_default_output(&device.uid)?;
     let route_id = seed_route_for_device(settings, &device)?;
     settings.active_route_id = Some(route_id);
-    activate_device_profile(profiles, settings, &device.uid)?;
     Ok(())
 }
 
@@ -43,8 +41,8 @@ pub(crate) fn select_output_blocking(
     profiles: ProfileStore,
     id: String,
 ) -> Result<OutputsState, CommandError> {
-    let state = finish_output_change(app, &profiles, move |service, settings, profiles| {
-        select_output_in_change(service, settings, profiles, &id)
+    let state = finish_output_change(app, &profiles, move |service, settings, _| {
+        select_output_in_change(service, settings, &id)
     })?;
     crate::output_fallback::user_chose(app);
     Ok(state)
@@ -66,8 +64,8 @@ pub(crate) async fn select_output_automatic(
     profiles: ProfileStore,
     id: String,
 ) -> Result<OutputsState, CommandError> {
-    output_command_with_store(app, profiles, move |service, settings, profiles| {
-        select_output_in_change(service, settings, profiles, &id)
+    output_command_with_store(app, profiles, move |service, settings, _| {
+        select_output_in_change(service, settings, &id)
     })
     .await
 }
@@ -77,35 +75,33 @@ pub(crate) async fn step_output(
     profiles: ProfileStore,
     forward: bool,
 ) -> Result<OutputsState, CommandError> {
-    let state =
-        output_command_with_store(app.clone(), profiles, move |service, settings, profiles| {
-            let devices = service.backend().list_devices()?;
-            let connected: Vec<(String, String)> = devices
-                .iter()
-                .filter(|device| device.is_output() && device.alive)
-                .map(|device| (device.uid.clone(), device.name.clone()))
-                .collect();
-            if connected.is_empty() {
-                return Err(CommandError::new(
-                    "outputs.none_connected",
-                    "No output is connected.",
-                ));
-            }
-            let current = service
-                .backend()
-                .default_output_uid()
-                .ok()
-                .flatten()
-                .filter(|uid| connected.iter().any(|(id, _)| id == uid))
-                .or_else(|| connected.first().map(|(id, _)| id.clone()));
-            let target =
-                neighbor_output(&connected, current.as_deref(), if forward { 1 } else { -1 })
-                    .ok_or_else(|| {
-                        CommandError::new("outputs.none_connected", "No output is connected.")
-                    })?;
-            select_output_in_change(service, settings, profiles, &target)
-        })
-        .await?;
+    let state = output_command_with_store(app.clone(), profiles, move |service, settings, _| {
+        let devices = service.backend().list_devices()?;
+        let connected: Vec<(String, String)> = devices
+            .iter()
+            .filter(|device| device.is_output() && device.alive)
+            .map(|device| (device.uid.clone(), device.name.clone()))
+            .collect();
+        if connected.is_empty() {
+            return Err(CommandError::new(
+                "outputs.none_connected",
+                "No output is connected.",
+            ));
+        }
+        let current = service
+            .backend()
+            .default_output_uid()
+            .ok()
+            .flatten()
+            .filter(|uid| connected.iter().any(|(id, _)| id == uid))
+            .or_else(|| connected.first().map(|(id, _)| id.clone()));
+        let target = neighbor_output(&connected, current.as_deref(), if forward { 1 } else { -1 })
+            .ok_or_else(|| {
+                CommandError::new("outputs.none_connected", "No output is connected.")
+            })?;
+        select_output_in_change(service, settings, &target)
+    })
+    .await?;
     crate::output_fallback::user_chose(&app);
     Ok(state)
 }
@@ -117,40 +113,6 @@ pub async fn outputs_select_device(
     id: String,
 ) -> Result<OutputsState, CommandError> {
     select_output(app, profiles.inner().clone(), id).await
-}
-
-#[tauri::command]
-pub async fn outputs_set_default_profile(
-    app: AppHandle,
-    profiles: State<'_, ProfileStore>,
-    device_id: String,
-    profile_id: Option<String>,
-) -> Result<OutputsState, CommandError> {
-    output_command(app, profiles, move |service, settings, profiles| {
-        let devices = service.backend().list_devices()?;
-        if output_device(&devices, &device_id).is_none() {
-            return Err(CommandError::new(
-                "outputs.device_not_found",
-                "That output is not connected.",
-            ));
-        }
-        match profile_id {
-            Some(profile_id) => {
-                profiles.get(&profile_id)?;
-                settings
-                    .device_profiles
-                    .insert(device_id.clone(), Some(profile_id.clone()));
-                if service.backend().default_output_uid()?.as_deref() == Some(device_id.as_str()) {
-                    profiles.activate(&profile_id)?;
-                }
-            }
-            None => {
-                settings.device_profiles.remove(&device_id);
-            }
-        }
-        Ok(())
-    })
-    .await
 }
 
 async fn save_outputs_pref(
@@ -277,8 +239,8 @@ pub async fn outputs_set_active_route(
     profiles: State<'_, ProfileStore>,
     id: String,
 ) -> Result<OutputsState, CommandError> {
-    let state = output_command(app.clone(), profiles, move |service, settings, profiles| {
-        apply_route_id(service, settings, profiles, &id)
+    let state = output_command(app.clone(), profiles, move |service, settings, _| {
+        apply_route_id(service, settings, &id)
     })
     .await?;
     crate::output_fallback::user_chose(&app);

@@ -500,7 +500,7 @@ async fn activate_profile_action(app: &AppHandle, target: String) -> Result<Valu
         .map(|profile| (profile.id, profile.name))
         .collect();
     let id = resolve_target(&target, &items)?;
-    let profile: Profile = crate::activate_profile(app, store, id).await?;
+    let profile: Profile = crate::activate_profile(app, store, id, None).await?;
     Ok(json!({"profile": {"id": profile.id, "name": profile.name}}))
 }
 

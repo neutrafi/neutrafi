@@ -39,6 +39,7 @@ impl From<StoreError> for CommandError {
             StoreError::Io(_) => "io",
             StoreError::Json(_) => "profile.active_pointer",
             StoreError::Exists(_) => "profile.exists",
+            StoreError::InUse => "profile.in_use",
             StoreError::Import(_) => "profile.import.invalid",
         };
         Self::new(code, error.to_string())

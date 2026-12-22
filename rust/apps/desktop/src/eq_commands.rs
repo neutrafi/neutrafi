@@ -1,6 +1,6 @@
 use super::{
     export, parse, response_frequencies, AppHandle, AppState, CommandError, CorrectionControl,
-    Emitter, EqEngine, GlobalEq, Manager, ParametricBand, ResponsePoint, State, UiState,
+    Emitter, EqEngine, GlobalEq, Manager, ParametricBand, ResponsePoint, UiState,
     GRAPHIC_BAND_COUNT, RESPONSE_POINTS, SAMPLE_RATE,
 };
 use crate::correction_commands::CORRECTION_EVENT;
@@ -24,6 +24,7 @@ pub(crate) fn engine(settings: &GlobalEq) -> Result<EqEngine, CommandError> {
 }
 
 pub(super) fn ui_state(
+    output: String,
     settings: GlobalEq,
     entry_id: Option<String>,
 ) -> Result<UiState, CommandError> {
@@ -38,6 +39,7 @@ pub(super) fn ui_state(
         })
         .collect();
     Ok(UiState {
+        output,
         stage_count: engine.stage_count(),
         band_count: settings.parametric.bands.len(),
         graphic_band_count: GRAPHIC_BAND_COUNT,
@@ -49,12 +51,19 @@ pub(super) fn ui_state(
     })
 }
 
-fn current_eq(state: &State<'_, AppState>) -> Result<GlobalEq, CommandError> {
-    state
+/// The EQ of `output`, or of the one that plays with `None`.
+fn eq_of(
+    app: &AppHandle,
+    output: Option<String>,
+) -> Result<(String, GlobalEq, Option<String>), CommandError> {
+    let state = app.state::<AppState>();
+    let control = state
         .correction
         .lock()
-        .map_err(|_| CommandError::internal("correction state lock poisoned"))
-        .map(|control| control.eq().clone())
+        .map_err(|_| CommandError::internal("correction state lock poisoned"))?;
+    let output = output.unwrap_or_else(|| control.output().unwrap_or_default().to_string());
+    let sound = control.sound_of(&output);
+    Ok((output, sound.eq, sound.eq_entry))
 }
 
 fn validate(eq: &GlobalEq) -> Result<(), CommandError> {
@@ -62,45 +71,45 @@ fn validate(eq: &GlobalEq) -> Result<(), CommandError> {
         .map_err(|error| CommandError::new("eq.invalid", error.to_string()))
 }
 
-/// Change the EQ where it lives and tell every view. The headroom follows the
-/// EQ, so views of it learn about the change through the correction event.
+/// Change the EQ of `output`, or of the one that plays with `None`, where it
+/// lives, and tell every view. The headroom follows the EQ, so views of it
+/// learn about the change through the correction event.
 fn change_eq(
     app: &AppHandle,
-    change: impl FnOnce(&mut CorrectionControl),
+    output: Option<String>,
+    change: impl FnOnce(&mut CorrectionControl, &str),
 ) -> Result<UiState, CommandError> {
     let state = app.state::<AppState>();
-    let (eq, entry_id, snapshot) = {
+    let (output, sound, snapshot) = {
         let mut control = state
             .correction
             .lock()
             .map_err(|_| CommandError::internal("correction state lock poisoned"))?;
-        change(&mut control);
-        (
-            control.eq().clone(),
-            control.eq_entry().map(str::to_string),
-            control.snapshot(),
-        )
+        let output = output.unwrap_or_else(|| control.output().unwrap_or_default().to_string());
+        change(&mut control, &output);
+        let sound = control.sound_of(&output);
+        (output, sound, control.snapshot())
     };
     let _ = app.emit(CORRECTION_EVENT, &snapshot);
-    ui_state(eq, entry_id)
+    ui_state(output, sound.eq, sound.eq_entry)
 }
 
 #[tauri::command]
-pub(crate) fn get_state(state: State<'_, AppState>) -> Result<UiState, CommandError> {
-    let (eq, entry_id) = {
-        let control = state
-            .correction
-            .lock()
-            .map_err(|_| CommandError::internal("correction state lock poisoned"))?;
-        (control.eq().clone(), control.eq_entry().map(str::to_string))
-    };
-    ui_state(eq, entry_id)
+pub(crate) fn get_state(output: Option<String>, app: AppHandle) -> Result<UiState, CommandError> {
+    let (output, eq, entry_id) = eq_of(&app, output)?;
+    ui_state(output, eq, entry_id)
 }
 
 #[tauri::command]
-pub(crate) fn set_settings(settings: GlobalEq, app: AppHandle) -> Result<UiState, CommandError> {
+pub(crate) fn set_settings(
+    settings: GlobalEq,
+    output: Option<String>,
+    app: AppHandle,
+) -> Result<UiState, CommandError> {
     validate(&settings)?;
-    change_eq(&app, |control| control.set_eq(settings))
+    change_eq(&app, output, |control, output| {
+        control.set_eq_of(output, settings);
+    })
 }
 
 /// Load a library entry (or, with no entry, a new EQ) in place of the EQ.
@@ -108,12 +117,13 @@ pub(crate) fn set_settings(settings: GlobalEq, app: AppHandle) -> Result<UiState
 pub(super) fn eq_load(
     settings: GlobalEq,
     entry_id: Option<String>,
+    output: Option<String>,
     app: AppHandle,
 ) -> Result<UiState, CommandError> {
     validate(&settings)?;
-    change_eq(&app, |control| {
-        control.set_eq(settings);
-        control.set_eq_entry(entry_id);
+    change_eq(&app, output, |control, output| {
+        control.set_eq_of(output, settings);
+        control.set_eq_entry_of(output, entry_id);
     })
 }
 
@@ -122,45 +132,51 @@ pub(super) fn eq_load(
 #[tauri::command]
 pub(super) fn eq_set_entry(
     entry_id: Option<String>,
+    output: Option<String>,
     app: AppHandle,
 ) -> Result<UiState, CommandError> {
-    change_eq(&app, |control| control.set_eq_entry(entry_id))
+    change_eq(&app, output, |control, output| {
+        control.set_eq_entry_of(output, entry_id);
+    })
 }
 
-/// Play another EQ for the editor's A/B, or the user's again with `None`.
-/// Nothing is changed or saved.
+/// Play another EQ for the editor's A/B, or the user's again with `None`. It
+/// is heard on the output that plays. Nothing is changed or saved.
 #[tauri::command]
 pub(super) fn eq_audition(settings: Option<GlobalEq>, app: AppHandle) -> Result<(), CommandError> {
     if let Some(settings) = &settings {
         validate(settings)?;
     }
-    change_eq(&app, |control| control.set_audition(settings)).map(|_| ())
+    change_eq(&app, None, |control, _| control.set_audition(settings)).map(|_| ())
 }
 
 #[tauri::command]
-pub(super) fn apply_apo(text: String, app: AppHandle) -> Result<UiState, CommandError> {
+pub(super) fn apply_apo(
+    text: String,
+    output: Option<String>,
+    app: AppHandle,
+) -> Result<UiState, CommandError> {
     let parsed =
         parse(&text).map_err(|error| CommandError::new("eq.import.invalid", error.to_string()))?;
-    set_settings(parsed, app)
+    set_settings(parsed, output, app)
 }
 
 #[tauri::command]
-pub(super) fn export_apo(state: State<'_, AppState>) -> Result<String, CommandError> {
-    Ok(export(&current_eq(&state)?))
+pub(super) fn export_apo(output: Option<String>, app: AppHandle) -> Result<String, CommandError> {
+    Ok(export(&eq_of(&app, output)?.1))
 }
 
 #[tauri::command]
-pub(super) fn reset(app: AppHandle) -> Result<UiState, CommandError> {
-    set_settings(GlobalEq::default(), app)
+pub(super) fn reset(output: Option<String>, app: AppHandle) -> Result<UiState, CommandError> {
+    set_settings(GlobalEq::default(), output, app)
 }
 
 #[tauri::command]
 pub(super) fn preview_response(
     frequencies: Vec<f32>,
-    state: State<'_, AppState>,
+    app: AppHandle,
 ) -> Result<Vec<f32>, CommandError> {
-    let settings = current_eq(&state)?;
-    let engine = engine(&settings)?;
+    let engine = engine(&eq_of(&app, None)?.1)?;
     Ok(frequencies
         .into_iter()
         .map(|hz| engine.response_db(hz))

@@ -15,8 +15,6 @@ export const trayCommands: Record<string, (args: Record<string, unknown>) => unk
     }
   },
   tray_apply_profile: async (args) => {
-    const id = String(args.id)
-    await api.profileActivate(id)
-    await api.correctionApplyProfile(id)
+    await api.profileActivate(String(args.id))
   },
 }

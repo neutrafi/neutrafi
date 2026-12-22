@@ -94,10 +94,6 @@ fn restoring_previous_after_a_refine_brings_back_filters_target_and_room_files()
         sha256_hex(&old_room_bytes),
         "the restored document points at the restored room file"
     );
-    assert_eq!(
-        store.active_id().expect("active"),
-        Some(first.profile.id.clone())
-    );
 
     // The refined version is kept too, so Use new filter can switch back.
     let again = restore_profile_blocking(&temp.path, &store, &first.profile.id, "refined")

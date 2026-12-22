@@ -13,7 +13,6 @@ function device(volumeLevel: number): AudioDevice {
     volume: 'hardware',
     connected: true,
     channels: 2,
-    defaultProfileId: null,
     volumeLevel,
     volumeWritable: true,
     muteWritable: true,
@@ -31,9 +30,7 @@ function renderRow(level: number) {
     selected: true,
     platform: 'mac' as const,
     surveyActive: false,
-    profiles: [],
     onUse: vi.fn(),
-    onProfileChange: vi.fn(),
     onSampleRate: vi.fn(),
     onVolumeInput,
     onVolumeSettled,
@@ -136,9 +133,7 @@ describe('DeviceRow sample rate', () => {
           selected
           platform="linux"
           surveyActive={false}
-          profiles={[]}
           onUse={vi.fn()}
-          onProfileChange={vi.fn()}
           onSampleRate={vi.fn()}
           onVolumeInput={vi.fn()}
           onVolumeSettled={vi.fn()}

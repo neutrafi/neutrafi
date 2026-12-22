@@ -46,6 +46,9 @@ pub enum Command {
     SetVolume(SinkVolume),
 }
 
+/// Gets the node name of an output before the first block goes to it.
+pub type OutputCallback = Box<dyn Fn(&str) + Send>;
+
 /// Everything the session thread needs from the control side.
 pub struct Setup {
     pub processor: Box<dyn StereoProcessor>,
@@ -54,6 +57,7 @@ pub struct Setup {
     pub info: Arc<Mutex<LiveInfo>>,
     pub running: Arc<AtomicBool>,
     pub on_sink_volume: Option<Box<dyn Fn(SinkVolume) + Send>>,
+    pub on_output: Option<OutputCallback>,
     pub initial_volume: Option<SinkVolume>,
 }
 
@@ -88,6 +92,8 @@ struct State {
     rate: u32,
     /// The device volume to mirror at start, from the device or the caller.
     initial_volume: Option<SinkVolume>,
+    /// Told about each output before the playback stream connects to it.
+    on_output: Option<OutputCallback>,
     /// The sink volume, shared with the capture stream's param callback.
     volume: Rc<RefCell<sink_volume::Link>>,
     /// Application streams this session moved, by node id.
@@ -325,6 +331,7 @@ impl State {
             target: None,
             rate: FALLBACK_RATE,
             initial_volume: setup.initial_volume,
+            on_output: setup.on_output,
             volume: Rc::new(RefCell::new(sink_volume::Link::new(setup.on_sink_volume))),
             moves: BTreeMap::new(),
             live: false,
@@ -485,7 +492,8 @@ impl State {
     }
 
     /// Points the playback stream at `name` and connects it. The guard refuses
-    /// Neutrafi's own sink.
+    /// Neutrafi's own sink. The stream is disconnected here, so nothing plays
+    /// until the owner has loaded this output's sound.
     fn connect_playback(&mut self, name: &str) -> Result<(), LinuxAudioError> {
         check_target(name)?;
         let (full, description) = {
@@ -500,6 +508,9 @@ impl State {
             .playback
             .as_ref()
             .ok_or_else(|| LinuxAudioError::PipeWire("no playback stream".into()))?;
+        if let Some(on_output) = &self.on_output {
+            on_output(&full);
+        }
         let props = target_props(&full);
         // SAFETY: `playback` is a live stream owned by this thread, and the
         // dictionary is valid for the duration of the call.

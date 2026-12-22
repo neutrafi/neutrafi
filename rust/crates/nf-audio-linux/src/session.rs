@@ -3,7 +3,7 @@
 //! no session behind.
 
 use crate::conn::Conn;
-use crate::engine::{self, Command, Setup};
+use crate::engine::{self, Command, OutputCallback, Setup};
 use crate::graph::{base_name, choose_target, FALLBACK_QUANTUM, FALLBACK_RATE};
 use crate::rt::Shared;
 use crate::volume::SinkVolume;
@@ -25,11 +25,15 @@ const START_WAIT: Duration = Duration::from_secs(5);
 /// `initial_volume` is the device's volume to mirror when the engine cannot read
 /// it from the device itself. `on_sink_volume` gets every volume the user sets on
 /// the Neutrafi sink, on the engine's thread, so it must not block for long.
+/// `on_output` gets the node name of each output before the first block goes to
+/// it, on the same thread and while nothing plays, so the caller can load that
+/// output's sound.
 #[derive(Default)]
 pub struct SessionOptions {
     pub restore_file: PathBuf,
     pub initial_volume: Option<SinkVolume>,
     pub on_sink_volume: Option<Box<dyn Fn(SinkVolume) + Send>>,
+    pub on_output: Option<OutputCallback>,
 }
 
 /// A running live session. Dropping it, or calling [`stop`](Self::stop),
@@ -103,6 +107,7 @@ impl LinuxAudioSession {
             info: info.clone(),
             running: running.clone(),
             on_sink_volume: options.on_sink_volume,
+            on_output: options.on_output,
             initial_volume: options.initial_volume,
         };
         let thread = std::thread::Builder::new()

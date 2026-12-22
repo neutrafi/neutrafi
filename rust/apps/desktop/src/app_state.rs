@@ -38,14 +38,17 @@ impl Default for AppState {
 }
 
 impl AppState {
-    /// The live chain as plain params, for the engine that rebuilds it. Reading
+    /// What `output` plays, as plain params for an engine that runs one chain
+    /// per output: its own correction, target and EQ, and the main switch. Any
+    /// device uid or group id will do; one that was never used is flat. Reading
     /// a poisoned lock is safe here: nothing is written.
-    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-    pub fn live_params(&self) -> nf_live::LiveParams {
+    // The live engines play one output at a time; nothing but the tests asks yet.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn live_params_of(&self, output: &str) -> nf_live::LiveParams {
         self.correction
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .live_params()
+            .live_params_of(output)
     }
 }
 

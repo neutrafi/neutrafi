@@ -285,6 +285,8 @@ pub(super) fn every_change_is_published_for_the_windows_effect() {
     published(&control, "compare");
     control.set_enabled(false).expect("off");
     published(&control, "switch");
+    control.play_on("another output");
+    published(&control, "output");
 }
 
 #[test]

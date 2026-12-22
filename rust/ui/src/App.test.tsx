@@ -173,7 +173,7 @@ describe('App', () => {
     await editFlatTarget(user)
     expect(screen.getByTestId('target-state-chip')).toHaveTextContent('Auditioning')
 
-    const refresh = vi.spyOn(api, 'correctionApplyProfile')
+    const refresh = vi.spyOn(api, 'getCorrection')
     refresh.mockClear()
     act(() => {
       window.dispatchEvent(new Event('neutrafi:profiles-changed'))

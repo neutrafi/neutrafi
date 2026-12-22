@@ -33,6 +33,8 @@ function appsState(patch: Partial<AppsState> = {}): AppsState {
 
 function snapshot(patch: Partial<CorrectionSnapshot> = {}): CorrectionSnapshot {
   return {
+    output: 'out-main',
+    correctionError: null,
     settings: { enabled: true, source: 'room', bands: [], preampDb: 0 },
     bypassed: false,
     eqHeard: true,

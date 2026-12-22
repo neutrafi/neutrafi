@@ -200,46 +200,26 @@ pub async fn room_has_design_input(
 }
 
 /// Re-design toward `room_target`, save the new filters into the room and
-/// speaker profiles, and apply them now when this profile is active.
+/// speaker profiles, and play them now when the output that plays uses them.
 #[tauri::command]
 pub async fn room_apply_target(
     profile_id: String,
     room_target: RoomTargetSpec,
     app: AppHandle,
     store: State<'_, ProfileStore>,
-    state: State<'_, AppState>,
 ) -> Result<Profile, RoomCommandError> {
     let app_data = app
         .path()
         .app_data_dir()
         .map_err(|error| RoomCommandError::new("io", format!("app data directory: {error}")))?;
     let store = store.inner().clone();
-    let worker_store = store.clone();
     let saved = tauri::async_runtime::spawn_blocking(move || {
-        apply_target_blocking(&app_data, &worker_store, &profile_id, room_target)
+        apply_target_blocking(&app_data, &store, &profile_id, room_target)
     })
     .await
     .map_err(|error| RoomCommandError::internal(format!("worker failed: {error}")))??;
-    let active = store
-        .active_id()
-        .map_err(|error| RoomCommandError::new("room.redesign.profile", error.to_string()))?;
-    let snapshot = if active.as_deref() == Some(saved.id.as_str()) {
-        let snapshot = {
-            let mut control = state
-                .correction
-                .lock()
-                .map_err(|_| RoomCommandError::internal("correction state lock poisoned"))?;
-            control
-                .apply_profile(&saved)
-                .map_err(|message| RoomCommandError::new("room.redesign.correction", message))?
-        };
-        Some(snapshot)
-    } else {
-        None
-    };
-    if let Some(snapshot) = snapshot {
-        crate::correction_commands::emit_correction(&app, &snapshot);
-    }
+    crate::correction_commands::profile_changed(&app, &saved)
+        .map_err(|error| RoomCommandError::new("room.redesign.correction", error.message))?;
     // The menu bar ticks the saved target the correction now uses.
     crate::tray::refresh(&app);
     Ok(saved)

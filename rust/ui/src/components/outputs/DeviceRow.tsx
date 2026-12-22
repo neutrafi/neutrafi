@@ -33,9 +33,7 @@ export function DeviceRow({
   selected,
   platform,
   surveyActive,
-  profiles,
   onUse,
-  onProfileChange,
   onSampleRate,
   onVolumeInput,
   onVolumeSettled,
@@ -47,9 +45,7 @@ export function DeviceRow({
   selected: boolean
   platform: Platform
   surveyActive: boolean
-  profiles: ReadonlyArray<{ id: string; name: string }>
   onUse: () => void
-  onProfileChange: (profileId: string | null) => void
   onSampleRate: () => void
   /** Throttled during a drag; the parent should not replace its state here. */
   onVolumeInput: (percent: number) => void
@@ -178,23 +174,6 @@ export function DeviceRow({
                 Details
               </summary>
               <div className="nf-well mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-3 p-3.5">
-                <label className="flex items-center gap-2 text-[12px] text-[var(--nf-color-text-secondary)]">
-                  <span>Default profile</span>
-                  <select
-                    className="nf-select"
-                    aria-label={`Default profile for ${device.name}`}
-                    value={device.defaultProfileId ?? ''}
-                    disabled={!device.connected}
-                    onChange={(event) => onProfileChange(event.target.value || null)}
-                  >
-                    <option value="">No profile (Flat)</option>
-                    {profiles.map((profile) => (
-                      <option key={profile.id} value={profile.id}>
-                        {profile.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
                 <div className="flex items-center gap-2">
                   <Button
                     type="button"

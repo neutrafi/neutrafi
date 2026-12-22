@@ -34,6 +34,9 @@ pub struct CorrectionRuntime {
     pub limiter_ceiling_dbfs: Arc<AtomicU32>,
     /// Bumped once per output block with a sample at or past 0 dBFS.
     pub clip_blocks: Arc<AtomicU32>,
+    /// Set by the control side when what it published last is the sound of
+    /// another output, which must start without a fade from the old one.
+    pub new_output: Arc<AtomicBool>,
     /// Check-stage packets (mix, gain, emulation), adopted after the EQ.
     pub check: Consumer<CheckPacket>,
 }

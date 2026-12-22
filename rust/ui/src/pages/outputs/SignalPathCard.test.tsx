@@ -32,7 +32,6 @@ const device: AudioDevice = {
   volume: 'hardware',
   connected: true,
   channels: 2,
-  defaultProfileId: null,
   sampleRates: [44_100, 48_000, 96_000],
   capabilities: { volume: true, mute: true, sampleRate: true, defaultOutput: true },
 }
@@ -50,6 +49,8 @@ const format: OutputFormat = {
 
 function snapshot(enabled: boolean): CorrectionSnapshot {
   return {
+    output: 'out-main',
+    correctionError: null,
     settings: { enabled, source: 'room', bands: [], preampDb: 0 },
     bypassed: false,
     compareOffsetDb: 0,
@@ -62,7 +63,7 @@ function snapshot(enabled: boolean): CorrectionSnapshot {
     stageCount: 9,
     sampleRate: 48_000,
     channelDelayMs: [0, 0],
-  } as CorrectionSnapshot
+  }
 }
 
 function renderCard(

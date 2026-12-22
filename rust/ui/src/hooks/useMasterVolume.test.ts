@@ -37,7 +37,6 @@ function output(overrides: Partial<AudioDevice>): AudioDevice {
     volume: 'hardware',
     connected: true,
     channels: 2,
-    defaultProfileId: null,
     volumeLevel: 0.5,
     volumeWritable: true,
     ...overrides,

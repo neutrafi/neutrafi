@@ -74,28 +74,39 @@ export async function call<T>(command: string, args?: Record<string, unknown>): 
 export const subscribe = <T>(event: string, onEvent: (payload: T) => void) =>
   transport.listen<T>(event, onEvent)
 
-export const getState = (): Promise<UiState> => call<UiState>('get_state')
+// The EQ commands take an output, by device or group id. Null is the one that plays.
 
-export const setSettings = (settings: GlobalEq): Promise<UiState> =>
-  call<UiState>('set_settings', { settings })
+export const getState = (output: string | null = null): Promise<UiState> =>
+  call<UiState>('get_state', { output })
+
+export const setSettings = (settings: GlobalEq, output: string | null = null): Promise<UiState> =>
+  call<UiState>('set_settings', { settings, output })
 
 /** Load a library entry, or a new EQ for a null entry, in place of the EQ. */
-export const eqLoad = (settings: GlobalEq, entryId: string | null): Promise<UiState> =>
-  call<UiState>('eq_load', { settings, entryId })
+export const eqLoad = (
+  settings: GlobalEq,
+  entryId: string | null,
+  output: string | null = null,
+): Promise<UiState> => call<UiState>('eq_load', { settings, entryId, output })
 
 /** Record which library entry the EQ belongs to. The sound does not change. */
-export const eqSetEntry = (entryId: string | null): Promise<UiState> =>
-  call<UiState>('eq_set_entry', { entryId })
+export const eqSetEntry = (
+  entryId: string | null,
+  output: string | null = null,
+): Promise<UiState> => call<UiState>('eq_set_entry', { entryId, output })
 
 /** Play another EQ for the A/B, or the user's again for null. Changes and saves nothing. */
 export const eqAudition = (settings: GlobalEq | null): Promise<void> =>
   call<void>('eq_audition', { settings })
 
-export const applyApo = (text: string): Promise<UiState> => call<UiState>('apply_apo', { text })
+export const applyApo = (text: string, output: string | null = null): Promise<UiState> =>
+  call<UiState>('apply_apo', { text, output })
 
-export const exportApo = (): Promise<string> => call<string>('export_apo')
+export const exportApo = (output: string | null = null): Promise<string> =>
+  call<string>('export_apo', { output })
 
-export const reset = (): Promise<UiState> => call<UiState>('reset')
+export const reset = (output: string | null = null): Promise<UiState> =>
+  call<UiState>('reset', { output })
 
 export const audioStatus = (): Promise<AudioStatus> => call<AudioStatus>('audio_status')
 
@@ -122,10 +133,11 @@ export const profileSave = (profile: Profile): Promise<Profile> =>
 export const profileDelete = (id: string): Promise<ProfileList> =>
   call<ProfileList>('profile_delete', { id })
 
-export const profileActivate = (id: string): Promise<Profile> =>
-  call<Profile>('profile_activate', { id })
+/** Give an output, or with null the one that plays, the correction of a profile. */
+export const profileActivate = (id: string, output: string | null = null): Promise<Profile> =>
+  call<Profile>('profile_activate', { id, output })
 
-/** Restore the saved earlier or refined filter of a room profile and activate it. */
+/** Restore the saved earlier or refined filter of a room profile. Its outputs play it. */
 export const restoreProfileVersion = (
   profileId: string,
   version: 'previous' | 'refined',
@@ -184,9 +196,6 @@ export const correctionCompareOffsetDb = (
   afterDb: number[],
 ): Promise<number> =>
   call<number>('correction_compare_offset_db', { frequenciesHz, beforeDb, afterDb })
-
-export const correctionApplyProfile = (id: string): Promise<CorrectionSnapshot> =>
-  call<CorrectionSnapshot>('correction_apply_profile', { id })
 
 export const checkGet = (): Promise<CheckSnapshot> => call<CheckSnapshot>('check_get')
 

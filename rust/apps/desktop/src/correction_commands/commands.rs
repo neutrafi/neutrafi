@@ -1,7 +1,9 @@
 use super::{
-    emit_correction, AppHandle, AppState, CommandError, CorrectionSettings, CorrectionSnapshot,
-    Manager, Profile, ProfileStore, State,
+    emit_correction, AppHandle, AppState, BTreeMap, CommandError, CorrectionControl,
+    CorrectionSettings, CorrectionSnapshot, Emitter, Manager, OutputSound, Profile, Serialize,
+    State,
 };
+use nf_profile::TargetRef;
 
 #[tauri::command]
 pub fn get_correction(state: State<'_, AppState>) -> Result<CorrectionSnapshot, CommandError> {
@@ -106,23 +108,171 @@ pub fn correction_compare_offset_db(
         .map_err(|error| CommandError::new("correction.compare_offset", error.to_string()))
 }
 
-/// Apply a Profile document to the live Correction stage and notify listeners.
-pub fn apply_profile_document(
+/// Work with the control. Only a panic while it was held makes this fail.
+fn with_control<T>(
     app: &AppHandle,
+    work: impl FnOnce(&mut CorrectionControl) -> T,
+) -> Result<T, CommandError> {
+    app.state::<AppState>()
+        .correction
+        .lock()
+        .map(|mut control| work(&mut control))
+        .map_err(|_| CommandError::internal("correction state lock poisoned"))
+}
+
+/// Tell every view what plays after another output or another correction was
+/// loaded.
+fn announce_sound(app: &AppHandle) {
+    if let Ok(snapshot) = with_control(app, |control| control.snapshot()) {
+        emit_correction(app, &snapshot);
+    }
+    crate::profile_commands::notify_profile_activated(app);
+}
+
+/// The system's default output, which plays unless a group does.
+pub(crate) fn default_output() -> Option<String> {
+    crate::device_commands::service()
+        .backend()
+        .default_output_uid()
+        .ok()
+        .flatten()
+}
+
+/// Load the sound of the output in use: a running group, or `output`. A live
+/// session does this itself at the moment it moves to an output, so that
+/// nothing plays with the wrong sound; without one, nothing plays through
+/// Neutrafi and any moment is right.
+pub(crate) fn load_output_in_use(app: &AppHandle, output: Option<String>) {
+    if crate::live_tap_running(&app.state::<AppState>()) {
+        return;
+    }
+    if let Some(output) = crate::device_commands::running_group_id().or(output) {
+        output_starts(app, &output);
+    }
+}
+
+/// Load the sound of `output`, which starts to play now.
+pub(crate) fn output_starts(app: &AppHandle, output: &str) {
+    if with_control(app, |control| control.play_on(output)).unwrap_or(false) {
+        announce_later(app);
+    }
+}
+
+/// As [`announce_sound`], on another thread: the engine may be the caller, and
+/// a view may ask the engine something.
+pub(crate) fn announce_later(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || announce_sound(&app));
+}
+
+/// Give an output, or with `None` the one that plays, the correction of a
+/// profile. One without a correction, such as Flat, takes it away.
+pub(crate) fn set_output_correction(
+    app: &AppHandle,
+    output: Option<&str>,
     profile: &Profile,
-) -> Result<CorrectionSnapshot, CommandError> {
-    let state = app.state::<AppState>();
-    let snapshot = {
-        let mut control = state
-            .correction
-            .lock()
-            .map_err(|_| CommandError::internal("correction state lock poisoned"))?;
-        control
-            .apply_profile(profile)
-            .map_err(|message| CommandError::new("correction.invalid", message))?
+) -> Result<(), CommandError> {
+    with_control(app, |control| {
+        let output = output.unwrap_or(&control.output).to_string();
+        control.set_correction(&output, profile)
+    })?
+    .map_err(|message| CommandError::new("correction.invalid", message))?;
+    announce_sound(app);
+    Ok(())
+}
+
+/// Play a profile again whose document changed, if it plays now.
+pub(crate) fn profile_changed(app: &AppHandle, profile: &Profile) -> Result<(), CommandError> {
+    let plays = with_control(app, |control| control.profile_changed(profile))?
+        .map_err(|message| CommandError::new("correction.invalid", message))?;
+    if plays {
+        announce_sound(app);
+    }
+    Ok(())
+}
+
+/// A profile was deleted: take it from the outputs that used it and say so.
+pub(crate) fn profile_deleted(app: &AppHandle, id: &str, name: &str) {
+    let outputs = with_control(app, |control| control.forget_profile(id)).unwrap_or_default();
+    if outputs.is_empty() {
+        return;
+    }
+    announce_sound(app);
+    let _ = app.emit(
+        crate::output_fallback::OUTPUT_NOTICE_EVENT,
+        deleted_notice(name, &outputs),
+    );
+}
+
+/// "Studio room was deleted. Speakers and Headphones have no correction now."
+pub(super) fn deleted_notice(name: &str, outputs: &[String]) -> String {
+    let Some((last, others)) = outputs.split_last() else {
+        return format!("{name} was deleted.");
     };
+    if others.is_empty() {
+        format!("{name} was deleted. {last} has no correction now.")
+    } else {
+        format!(
+            "{name} was deleted. {} and {last} have no correction now.",
+            others.join(", ")
+        )
+    }
+}
+
+/// The sound of every output that has one, and which output plays.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutputSounds {
+    /// Device uid or group id of the output that plays.
+    pub playing: Option<String>,
+    pub sounds: BTreeMap<String, OutputSound>,
+}
+
+fn output_sounds(app: &AppHandle) -> Result<OutputSounds, CommandError> {
+    with_control(app, |control| OutputSounds {
+        playing: control.output().map(str::to_string),
+        sounds: control.sounds(),
+    })
+}
+
+#[tauri::command]
+pub fn outputs_sounds(app: AppHandle) -> Result<OutputSounds, CommandError> {
+    output_sounds(&app)
+}
+
+/// Set the preference target of an output.
+#[tauri::command]
+pub fn outputs_set_target(
+    output: String,
+    target: TargetRef,
+    app: AppHandle,
+) -> Result<OutputSounds, CommandError> {
+    target
+        .validate()
+        .map_err(|error| CommandError::new("target.invalid", error.to_string()))?;
+    change_sound(&app, |control| control.set_target_of(&output, target))
+}
+
+/// Give an output the target and the EQ of another one.
+#[tauri::command]
+pub fn outputs_copy_sound(
+    from: String,
+    to: String,
+    app: AppHandle,
+) -> Result<OutputSounds, CommandError> {
+    change_sound(&app, |control| control.copy_sound(&from, &to))
+}
+
+fn change_sound(
+    app: &AppHandle,
+    change: impl FnOnce(&mut CorrectionControl),
+) -> Result<OutputSounds, CommandError> {
+    let snapshot = with_control(app, |control| {
+        change(control);
+        control.snapshot()
+    })?;
     emit_correction(app, &snapshot);
-    Ok(snapshot)
+    output_sounds(app)
 }
 
 /// Turn the Correction stage on or off and notify listeners, the same state
@@ -141,18 +291,4 @@ pub fn set_correction_enabled(
     };
     emit_correction(app, &snapshot);
     Ok(snapshot)
-}
-
-#[tauri::command]
-pub async fn correction_apply_profile(
-    id: String,
-    store: State<'_, ProfileStore>,
-    app: AppHandle,
-) -> Result<CorrectionSnapshot, CommandError> {
-    let store = store.inner().clone();
-    let profile = tauri::async_runtime::spawn_blocking(move || store.get(&id))
-        .await
-        .map_err(|error| CommandError::internal(format!("profile worker failed: {error}")))?
-        .map_err(CommandError::from)?;
-    apply_profile_document(&app, &profile)
 }

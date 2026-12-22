@@ -264,10 +264,7 @@ fn analyses_live_captures_per_channel_and_caches_the_average() {
         .measurements
         .iter()
         .any(|measurement| measurement.channel == RoomChannel::Right));
-    assert_eq!(
-        profile_store.list().expect("list").active_id.as_deref(),
-        Some(saved.profile.id.as_str())
-    );
+    assert!(saved.activated);
 
     let loaded =
         RoomProfile::load(temp.path.join(&saved.room_profile_path)).expect("load room profile");

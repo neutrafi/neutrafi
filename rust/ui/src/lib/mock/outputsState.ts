@@ -5,6 +5,7 @@ import type { VolumeChange } from '../volumeApi'
 import { mockState } from './mockState'
 import { OutputsApiError, outputDevice } from './outputsRoutes'
 import { seed } from './outputs'
+import { playOn } from './sounds'
 
 let store: OutputsState | null = null
 let storeScenario: OutputsScenario = 'default'
@@ -35,6 +36,7 @@ export function resetOutputsMock(
   scenario: OutputsScenario = outputsScenario(),
 ): void {
   store = seed(platform, scenario)
+  if (store.activeOutputId) playOn(store.activeOutputId)
   storeScenario = scenario
   firstLoadFailed = false
   mockSoftwareLevel = 1

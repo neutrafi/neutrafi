@@ -318,15 +318,9 @@ pub(super) async fn apply_saved_target(app: &AppHandle, index: String) -> Result
     })
     .await
     .map_err(|error| format!("profile worker failed: {error}"))??;
-    crate::room_commands::room_apply_target(
-        profile_id,
-        target,
-        app.clone(),
-        app.state(),
-        app.state(),
-    )
-    .await
-    .map_err(|error| error.message().to_string())?;
+    crate::room_commands::room_apply_target(profile_id, target, app.clone(), app.state())
+        .await
+        .map_err(|error| error.message().to_string())?;
     if let Ok(control) = app.state::<AppState>().correction.lock() {
         emit_correction(app, &control.snapshot());
     }
@@ -339,7 +333,9 @@ pub(super) async fn apply_saved_target(app: &AppHandle, index: String) -> Result
 /// the shared profile activation, so the same `correction://changed` event fires.
 pub async fn apply_profile(app: &AppHandle, id: String) -> Result<(), CommandError> {
     let store = app.state::<ProfileStore>().inner().clone();
-    crate::activate_profile(app, store, id).await.map(|_| ())
+    crate::activate_profile(app, store, id, None)
+        .await
+        .map(|_| ())
 }
 
 /// Run an output command and report a refusal. The shared output path has

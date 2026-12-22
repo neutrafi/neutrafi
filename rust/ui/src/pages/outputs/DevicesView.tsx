@@ -12,7 +12,6 @@ import { Switch } from '@/components/ui/switch'
 import {
   changeSampleRate,
   selectOutput,
-  setDefaultProfile,
   setDeviceMute,
   setDeviceVolume,
   setFallback,
@@ -178,12 +177,8 @@ export function DevicesView({
               selected={device.id === state.activeOutputId}
               platform={state.platform}
               surveyActive={state.surveyActive}
-              profiles={state.profiles}
               onUse={() =>
                 void run(() => selectOutput(device.id), `Default output is now ${device.name}.`)
-              }
-              onProfileChange={(profileId) =>
-                void run(() => setDefaultProfile(device.id, profileId))
               }
               onSampleRate={() => setSampleRateDevice(device)}
               onVolumeInput={(percent) => {

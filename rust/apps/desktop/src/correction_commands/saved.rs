@@ -1,11 +1,16 @@
-//! The sound of the last run: the main switch, the EQ and the library entry it
-//! came from. Kept in one file in the app data folder, so a restart or a crash
-//! brings back what was heard, unsaved edits included.
+//! The sound of the last run: the main switch, and for each output its
+//! correction, its target and its EQ. Kept in one file in the app data folder,
+//! so a restart or a crash brings back what was heard, unsaved edits included.
 
-use super::CorrectionControl;
+use super::{CorrectionControl, OutputSound};
 use crate::config::write_atomic;
+use crate::profile_store::ProfileStore;
 use nf_eq::GlobalEq;
-use serde::{Deserialize, Serialize};
+use nf_profile::{Correction, TargetRef};
+use serde::de::DeserializeOwned;
+use serde::Serialize;
+use serde_json::Value;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -14,23 +19,57 @@ use std::time::Duration;
 /// per step.
 const WRITE_DELAY: Duration = Duration::from_millis(300);
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct SavedSound {
-    /// The main switch.
+    /// The main switch, one for the whole app.
     pub(super) on: bool,
-    pub(super) eq: GlobalEq,
-    /// Library entry the EQ was loaded from or last saved to.
-    pub(super) eq_entry: Option<String>,
+    /// By device uid, or group id. The empty key holds what was set while no
+    /// output was known.
+    pub(super) outputs: BTreeMap<String, OutputSound>,
 }
 
 impl Default for SavedSound {
     fn default() -> Self {
         Self {
             on: true,
-            eq: GlobalEq::default(),
-            eq_entry: None,
+            outputs: BTreeMap::new(),
         }
+    }
+}
+
+/// What the app kept before every output had its own sound.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OldSound {
+    /// The profile each output was given on the Outputs page, by device uid.
+    pub corrections: BTreeMap<String, String>,
+}
+
+/// One field of a saved sound. A field that cannot be used starts new again
+/// and leaves the others alone.
+fn field<T: DeserializeOwned>(saved: &Value, output: &str, name: &str) -> Option<T> {
+    let value = saved.get(name).filter(|value| !value.is_null())?;
+    serde_json::from_value(value.clone())
+        .map_err(|error| tracing::warn!("The saved {name} of {output} is damaged: {error}"))
+        .ok()
+}
+
+fn read_sound(output: &str, saved: &Value) -> OutputSound {
+    let new = OutputSound::default();
+    let eq: Option<GlobalEq> = field(saved, output, "eq").filter(|eq: &GlobalEq| {
+        eq.validate()
+            .map_err(|error| tracing::warn!("The saved EQ of {output} is not valid: {error}"))
+            .is_ok()
+    });
+    let target: Option<TargetRef> =
+        field(saved, output, "target").filter(|target: &TargetRef| target.validate().is_ok());
+    OutputSound {
+        name: field(saved, output, "name").unwrap_or_default(),
+        correction: field(saved, output, "correction"),
+        target: target.unwrap_or(new.target),
+        // The entry says where the EQ came from, so it goes with it.
+        eq_entry: eq.as_ref().and_then(|_| field(saved, output, "eqEntry")),
+        eq: eq.unwrap_or_default(),
     }
 }
 
@@ -65,36 +104,40 @@ impl SoundStore {
         }))
     }
 
-    /// The saved sound. A file that is missing or cannot be used gives a flat
-    /// EQ with the switch on, as on a fresh install.
-    pub(super) fn load(&self) -> SavedSound {
+    /// The saved sound, and whether the file already holds one per output. A
+    /// file that is missing or cannot be read gives nothing with the switch on,
+    /// as on a fresh install.
+    fn load(&self) -> (SavedSound, bool) {
         let path = self.0.path.display();
         let text = match std::fs::read_to_string(&self.0.path) {
             Ok(text) => text,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                tracing::info!("No saved EQ yet, so the EQ starts flat.");
-                return SavedSound::default();
+                tracing::info!("No saved sound yet, so every output starts flat.");
+                return (SavedSound::default(), false);
             }
             Err(error) => {
-                tracing::warn!("Could not read {path}, so the EQ starts flat: {error}");
-                return SavedSound::default();
+                tracing::warn!("Could not read {path}, so every output starts flat: {error}");
+                return (SavedSound::default(), false);
             }
         };
-        let saved: SavedSound = match serde_json::from_str(&text) {
+        let saved: Value = match serde_json::from_str(&text) {
             Ok(saved) => saved,
             Err(error) => {
-                tracing::warn!("{path} is damaged, so the EQ starts flat: {error}");
-                return SavedSound::default();
+                tracing::warn!("{path} is damaged, so every output starts flat: {error}");
+                return (SavedSound::default(), false);
             }
         };
-        if let Err(error) = saved.eq.validate() {
-            tracing::warn!("The EQ in {path} is not valid, so the EQ starts flat: {error}");
-            return SavedSound {
-                on: saved.on,
-                ..SavedSound::default()
-            };
-        }
-        saved
+        let on = saved.get("on").and_then(Value::as_bool).unwrap_or(true);
+        let Some(outputs) = saved.get("outputs").and_then(Value::as_object) else {
+            // Written before every output had its own sound: one EQ for all.
+            let outputs = BTreeMap::from([(String::new(), read_sound("the app", &saved))]);
+            return (SavedSound { on, outputs }, false);
+        };
+        let outputs = outputs
+            .iter()
+            .map(|(output, saved)| (output.clone(), read_sound(output, saved)))
+            .collect();
+        (SavedSound { on, outputs }, true)
     }
 
     /// Queue `sound` for the next write. Never waits for the disk.
@@ -130,7 +173,7 @@ impl SoundStore {
             .map_err(std::io::Error::other)
             .and_then(|text| write_atomic(&self.0.path, &text));
         if let Err(error) = written {
-            tracing::warn!("Could not save the EQ and the Correction switch: {error}");
+            tracing::warn!("Could not save the sound of the outputs: {error}");
             // The next change or the quit tries again.
             lock(&self.0.queue).unwritten.get_or_insert(sound);
         }
@@ -139,23 +182,57 @@ impl SoundStore {
 
 impl CorrectionControl {
     /// Bring back the sound of the last run, and keep it saved from now on.
-    pub fn restore(&mut self, store: SoundStore) {
-        let saved = store.load();
+    /// `output` is the one that plays, if any does. When the file is from
+    /// before every output had its own sound, the EQ and the correction in use
+    /// go to that output and `old` gives the others theirs.
+    pub fn restore(
+        &mut self,
+        store: SoundStore,
+        profiles: ProfileStore,
+        output: Option<&str>,
+        old: impl FnOnce() -> OldSound,
+    ) {
+        let (saved, per_output) = store.load();
         self.settings.enabled = saved.on;
-        self.eq = saved.eq;
-        self.eq_entry = saved.eq_entry;
-        self.refresh_headroom();
+        self.others = saved.outputs;
+        self.sound = self.others.remove("").unwrap_or_default();
+        if !per_output {
+            // Flat is a profile file without a correction.
+            let corrects = |id: &String| {
+                profiles
+                    .get(id)
+                    .is_ok_and(|profile| !matches!(profile.correction, Correction::None))
+            };
+            self.sound.correction = profiles.active_id().ok().flatten().filter(corrects);
+            for (output, id) in old().corrections {
+                if corrects(&id) {
+                    self.others.entry(output).or_default().correction = Some(id);
+                }
+            }
+            // What was heard last wins over what was only set for later.
+            if let Some(output) = output {
+                self.others.remove(output);
+            }
+        }
+        self.profiles = Some(profiles);
         self.store = Some(store);
+        if !output.is_some_and(|output| self.play_on(output)) {
+            self.load_correction();
+        }
+        if !per_output {
+            // At once: the old places are gone after this start.
+            self.remember();
+            self.flush_saved();
+        }
     }
 
-    /// Save the switch and the EQ as they are now. A control without a store
-    /// (the self-check's, the tests') saves nothing.
+    /// Save the switch and every sound as they are now. A control without a
+    /// store (the self-check's, the tests') saves nothing.
     pub(super) fn remember(&self) {
         if let Some(store) = &self.store {
             store.save(SavedSound {
                 on: self.settings.enabled,
-                eq: self.eq.clone(),
-                eq_entry: self.eq_entry.clone(),
+                outputs: self.sounds(),
             });
         }
     }
@@ -167,28 +244,24 @@ impl CorrectionControl {
         }
     }
 
-    /// The user's EQ, as the editor shows it.
+    /// The EQ of the output that plays, as the editor shows it.
+    #[cfg(test)]
     pub fn eq(&self) -> &GlobalEq {
-        &self.eq
+        &self.sound.eq
     }
 
     /// Library entry the EQ was loaded from or last saved to.
+    #[cfg(test)]
     pub fn eq_entry(&self) -> Option<&str> {
-        self.eq_entry.as_deref()
+        self.sound.eq_entry.as_deref()
     }
 
     /// Change the EQ the app plays. The caller has validated it. Ends an
     /// audition, because an edit is always heard.
     pub fn set_eq(&mut self, eq: GlobalEq) {
-        self.eq = eq;
+        self.sound.eq = eq;
         self.audition = None;
         self.play_eq();
-        self.remember();
-    }
-
-    /// Record which library entry the EQ belongs to; `None` when it has none.
-    pub fn set_eq_entry(&mut self, entry: Option<String>) {
-        self.eq_entry = entry;
         self.remember();
     }
 
@@ -207,7 +280,7 @@ impl CorrectionControl {
 
     /// The EQ the live chain plays.
     pub(super) fn played_eq(&self) -> &GlobalEq {
-        self.audition.as_ref().unwrap_or(&self.eq)
+        self.audition.as_ref().unwrap_or(&self.sound.eq)
     }
 }
 

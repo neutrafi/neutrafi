@@ -14,7 +14,6 @@
     "allow-audio-status",
     "allow-config-get",
     "allow-config-set-section",
-    "allow-correction-apply-profile",
     "allow-correction-set-bypass",
     "allow-get-correction",
     "allow-host-permissions",

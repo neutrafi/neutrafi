@@ -1,4 +1,4 @@
-import { mockState } from './mockState'
+import { MOCK_OUTPUT_ID, mockState } from './mockState'
 import { resolvePlatform } from '../platform'
 import { defaultSettings, usesGain } from '../eq'
 import { DEFAULT_PROFILE_ID, seedProfiles } from '../profiles'
@@ -63,11 +63,13 @@ export function correctionSnapshot(): CorrectionSnapshot {
     sampleRate: 48000,
     // The browser mock does not model the Align arrival times delay.
     channelDelayMs: [0, 0],
+    output: mockState.playing,
+    correctionError: null,
   }
 }
 
-export function correctionSettingsFromProfile(profile: Profile): CorrectionSettings {
-  if (profile.correction.mode === 'none') {
+export function correctionSettingsFromProfile(profile: Profile | null): CorrectionSettings {
+  if (!profile || profile.correction.mode === 'none') {
     return { enabled: false, source: 'none', bands: [], preampDb: 0 }
   }
   if (profile.correction.mode === 'room') {
@@ -122,9 +124,7 @@ export function initialCorrection(): typeof mockState.correction {
   const active = mockState.profiles.find((profile) => profile.id === mockState.activeProfileId)
   return {
     on: true,
-    design: active
-      ? correctionSettingsFromProfile(active)
-      : { enabled: false, source: 'none', bands: [], preampDb: 0 },
+    design: correctionSettingsFromProfile(active ?? null),
     preview: null,
     bypassed: false,
     keepEq: false,
@@ -135,6 +135,10 @@ export function initialCorrection(): typeof mockState.correction {
 /** Reset all in-memory backend state (used by Vitest between cases). */
 export function resetMockBackend(): void {
   resetMockEvents()
+  mockState.playing = MOCK_OUTPUT_ID
+  mockState.playingName = ''
+  mockState.target = { preset: 'flat' }
+  mockState.otherSounds = {}
   mockState.settings = defaultSettings()
   mockState.eqEntryId = null
   mockState.eqAudition = null

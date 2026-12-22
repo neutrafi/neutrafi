@@ -18,7 +18,6 @@ import {
   saveRoute,
   selectOutput,
   setActiveRoute,
-  setDefaultProfile,
   setFallback,
   setFollowSystemOutput,
   setPriority,
@@ -68,7 +67,6 @@ function devicesFor(platform: Platform): DeviceSet {
         volume: 'hardware',
         connected: true,
         channels: 8,
-        defaultProfileId: 'studio',
         volumeLevel: 0.68,
         volumeWritable: true,
         muteWritable: true,
@@ -86,7 +84,6 @@ function devicesFor(platform: Platform): DeviceSet {
         volume: 'software',
         connected: true,
         channels: 2,
-        defaultProfileId: null,
         volumeLevel: 0.5,
         volumeWritable: false,
         muteWritable: false,
@@ -104,7 +101,6 @@ function devicesFor(platform: Platform): DeviceSet {
         volume: 'software',
         connected: true,
         channels: 2,
-        defaultProfileId: null,
         volumeLevel: 0.4,
         volumeWritable: false,
         muteWritable: false,
@@ -122,7 +118,6 @@ function devicesFor(platform: Platform): DeviceSet {
         volume: 'software',
         connected: true,
         channels: 2,
-        defaultProfileId: null,
         capabilities: { volume: false, mute: false, sampleRate: false, defaultOutput: false },
       },
     ],
@@ -177,7 +172,7 @@ function seedGroups(scenario: OutputsScenario): OutputGroup[] {
         { routeId: 'route-main', muted: false, trimDb: 0 },
         { routeId: 'route-near', muted: false, trimDb: -1 },
       ],
-      playing: true,
+      playing: false,
       ...(scenario === 'group-error'
         ? { error: { rates: [48_000, 44_100] as [number, number] } }
         : {}),
@@ -249,8 +244,6 @@ function setBitPerfectWhenOff(enabled: boolean): void {
 export const outputsCommands: Record<string, (args: Record<string, unknown>) => unknown> = {
   outputs_state: () => getOutputsState(),
   outputs_select_device: (args) => selectOutput(String(args.id)),
-  outputs_set_default_profile: (args) =>
-    setDefaultProfile(String(args.deviceId), (args.profileId as string | null) ?? null),
   outputs_set_follow_system: (args) => setFollowSystemOutput(Boolean(args.enabled)),
   outputs_set_fallback: (args) => setFallback(args.policy as FallbackPolicy),
   outputs_set_priority: (args) => setPriority(args.priority as PriorityOutput[]),

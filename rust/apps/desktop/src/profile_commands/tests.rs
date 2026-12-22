@@ -135,28 +135,31 @@ fn a_profile_list_change_is_announced_only_when_it_succeeded() {
     assert!(!announced.get());
 }
 
+/// A store with a second profile, because Flat cannot be deleted.
+fn store_with_den(store: &ProfileStore) {
+    store.ensure_seeded().expect("seed");
+    let mut den = store.get("flat").expect("flat");
+    den.id = "den".to_string();
+    store.save(&den).expect("save");
+}
+
 #[test]
 fn deleting_a_profile_removes_only_its_saved_room_versions() {
     let temp = TempDir::new();
     let store = ProfileStore::new(temp.path.join("profiles"));
-    store.ensure_seeded().expect("seed");
+    store_with_den(&store);
     let room = temp.path.join("room");
-    for folder in [
-        "flat.previous",
-        "flat.refined",
-        "room-other.previous",
-        "flat",
-    ] {
+    for folder in ["den.previous", "den.refined", "room-other.previous", "den"] {
         fs::create_dir_all(room.join(folder)).expect("folder");
         fs::write(room.join(folder).join("profile.json"), b"{}").expect("file");
     }
 
-    let list = delete_profile_blocking(&store, Some(&temp.path), "flat").expect("delete");
-    assert!(!list.profiles.iter().any(|row| row.id == "flat"));
-    assert!(!room.join("flat.previous").exists());
-    assert!(!room.join("flat.refined").exists());
+    let list = delete_profile_blocking(&store, Some(&temp.path), "den").expect("delete");
+    assert!(!list.profiles.iter().any(|row| row.id == "den"));
+    assert!(!room.join("den.previous").exists());
+    assert!(!room.join("den.refined").exists());
     assert!(
-        room.join("flat").is_dir(),
+        room.join("den").is_dir(),
         "the live room folder may belong to a duplicated profile"
     );
     assert!(room.join("room-other.previous").is_dir());
@@ -166,15 +169,15 @@ fn deleting_a_profile_removes_only_its_saved_room_versions() {
 fn a_failed_backup_removal_does_not_fail_the_delete() {
     let temp = TempDir::new();
     let store = ProfileStore::new(temp.path.join("profiles"));
-    store.ensure_seeded().expect("seed");
+    store_with_den(&store);
     let room = temp.path.join("room");
-    fs::create_dir_all(room.join("flat.refined")).expect("refined folder");
-    fs::write(room.join("flat.previous"), b"not a folder").expect("block previous");
-    fs::create_dir_all(room.join("flat")).expect("live folder");
+    fs::create_dir_all(room.join("den.refined")).expect("refined folder");
+    fs::write(room.join("den.previous"), b"not a folder").expect("block previous");
+    fs::create_dir_all(room.join("den")).expect("live folder");
 
-    let list = delete_profile_blocking(&store, Some(&temp.path), "flat").expect("delete");
-    assert!(!list.profiles.iter().any(|row| row.id == "flat"));
-    assert!(room.join("flat.previous").is_file());
-    assert!(!room.join("flat.refined").exists());
-    assert!(room.join("flat").is_dir());
+    let list = delete_profile_blocking(&store, Some(&temp.path), "den").expect("delete");
+    assert!(!list.profiles.iter().any(|row| row.id == "den"));
+    assert!(room.join("den.previous").is_file());
+    assert!(!room.join("den.refined").exists());
+    assert!(room.join("den").is_dir());
 }

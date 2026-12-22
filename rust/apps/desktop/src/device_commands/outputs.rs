@@ -82,7 +82,6 @@ pub(super) fn build_outputs_state(
                 } else {
                     device.input_channels
                 },
-                default_profile_id: settings.device_profiles.get(&device.uid).cloned().flatten(),
                 volume_level: device.volume.as_ref().map(|volume| volume.level),
                 volume_writable: device.volume.as_ref().is_some_and(|volume| volume.writable),
                 mute_writable: device.mute.as_ref().is_some_and(|mute| mute.writable),
@@ -224,27 +223,6 @@ where
     output_command_with_store(app, profiles.inner().clone(), change).await
 }
 
-/// Apply the newly active Profile after an output change, then tell the tray
-/// and every window. `notify` runs only when applying the document succeeded.
-pub(super) fn finish_profile_switch(
-    profiles: &ProfileStore,
-    before: Option<&str>,
-    apply: impl FnOnce(&nf_profile::Profile) -> Result<(), CommandError>,
-    notify: impl FnOnce(),
-) -> Result<(), CommandError> {
-    let after = profiles.active_id()?;
-    if after.as_deref() == before {
-        return Ok(());
-    }
-    let Some(id) = after else {
-        return Ok(());
-    };
-    let profile = profiles.get(&id)?;
-    apply(&profile)?;
-    notify();
-    Ok(())
-}
-
 pub(super) fn finish_output_change<F>(
     app: &AppHandle,
     profiles: &ProfileStore,
@@ -256,26 +234,35 @@ where
     let path = device_settings_path(app)?;
     let config = crate::config::manager(app);
     let _guard = settings_guard();
-    let before = profiles.active_id()?;
     let outputs_config = config.config().outputs;
     let mut settings = DeviceSettings::load(&path)?;
     if let Ok(Some(uid)) = service().backend().default_output_uid() {
         follow_output_in_use(&mut settings, &uid);
     }
+    let mut deleted: Vec<String> = settings.groups.iter().map(|g| g.id.clone()).collect();
     change(service(), &mut settings, profiles)?;
+    deleted.retain(|id| settings.groups.iter().all(|group| group.id != *id));
     reconcile_group_playback(app, service(), &mut settings);
     let state = build_outputs_state(service(), &mut settings, profiles, &outputs_config)?;
     settings.save(&path)?;
     drop(_guard);
-    finish_profile_switch(
-        profiles,
-        before.as_deref(),
-        |profile| crate::correction_commands::apply_profile_document(app, profile).map(|_| ()),
-        || {
-            let _ = app.emit(crate::tray::PROFILE_EVENT, ());
-            crate::tray::refresh(app);
-        },
-    )?;
+    crate::correction_commands::load_output_in_use(app, state.active_output_id.clone());
+    if let Ok(mut control) = app.state::<AppState>().correction.lock() {
+        // A new group can get the id of a deleted one, and it starts flat.
+        for id in &deleted {
+            control.forget_output(id);
+        }
+        let devices = state
+            .devices
+            .iter()
+            .filter(|device| device.kind == "output");
+        let groups = state.groups.iter();
+        control.name_outputs(
+            devices
+                .map(|device| (device.id.as_str(), device.name.as_str()))
+                .chain(groups.map(|group| (group.id.as_str(), group.name.as_str()))),
+        );
+    }
     Ok(state)
 }
 

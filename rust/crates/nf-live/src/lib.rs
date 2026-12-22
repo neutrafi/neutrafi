@@ -108,6 +108,8 @@ pub struct LiveChain {
     limiter_ceiling_dbfs: Arc<AtomicU32>,
     volume: SoftwareVolume,
     clip_blocks: Arc<AtomicU32>,
+    /// What was published last is the sound of another output.
+    new_output: Arc<AtomicBool>,
     /// False passes the input through unchanged. Shared with the publisher.
     process_enabled: Arc<AtomicBool>,
     /// Share of the chain in the output: 1.0 processed, 0.0 dry input.
@@ -149,6 +151,7 @@ impl LiveChain {
                 runtime.hardware_mute,
             ),
             clip_blocks: runtime.clip_blocks,
+            new_output: runtime.new_output,
             process_enabled: Arc::new(AtomicBool::new(true)),
             process_mix: 1.0,
             process_step: 1.0,
@@ -261,12 +264,26 @@ impl LiveChain {
         self.dry.snap(self.listening());
     }
 
+    /// Take the published sound at once, without a fade from the one before:
+    /// that one belongs to an output this chain no longer plays on. Real-time
+    /// safe.
+    fn start_on_new_output(&mut self) {
+        self.reset_memory();
+        // The adoption above starts the fades of an ordinary change.
+        self.eq_mix = 1.0;
+        self.eq.reset_state();
+        self.correction.reset();
+    }
+
     /// The process switch: while on, the output is the chain; while off, the
     /// dry input. Each change crossfades linearly over `PROCESS_FADE_MS`. The
     /// chain is idle while fully dry, and turning it on clears its memory
     /// before the fade-in, so no stale state is heard. Real-time safe.
     pub fn process(&mut self, input: &[f32], output: &mut [f32], frames: usize) {
         let count = frames * 2;
+        if self.new_output.swap(false, Ordering::Acquire) {
+            self.start_on_new_output();
+        }
         let on = self.process_enabled.load(Ordering::Relaxed);
         if self.process_mix == 0.0 {
             if !on {

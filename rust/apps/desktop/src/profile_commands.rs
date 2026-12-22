@@ -48,7 +48,9 @@ pub(super) async fn profile_save(
         let _ = app.emit(tray::PROFILE_EVENT, ());
     });
     tray::refresh(&app);
-    saved
+    let saved = saved?;
+    crate::correction_commands::profile_changed(&app, &saved)?;
+    Ok(saved)
 }
 
 /// Remove the saved room versions kept for "Keep previous filter". The live
@@ -90,22 +92,33 @@ pub(super) async fn profile_delete(
 ) -> Result<ProfileList, CommandError> {
     let store = store.inner().clone();
     let app_data = app.path().app_data_dir().ok();
-    let list = offload(move || delete_profile_blocking(&store, app_data.as_deref(), &id)).await;
-    let list = announce_list_change(list, || {
+    let deleted = id.clone();
+    let worker_store = store.clone();
+    let list = offload(move || {
+        // A damaged profile can be deleted too; it has no name to show.
+        let name = worker_store.get(&id).map_or(id.clone(), |found| found.name);
+        delete_profile_blocking(&worker_store, app_data.as_deref(), &id).map(|_| name)
+    })
+    .await;
+    let name = announce_list_change(list, || {
         let _ = app.emit(tray::PROFILE_EVENT, ());
     });
     tray::refresh(&app);
-    list
+    crate::correction_commands::profile_deleted(&app, &deleted, &name?);
+    // Read again: without a correction the output that plays uses Flat now.
+    offload(move || store.list()).await
 }
 
+/// Give an output, or with `None` the one that plays, the correction of a
+/// profile.
 pub(crate) async fn activate_profile(
     app: &AppHandle,
     store: ProfileStore,
     id: String,
+    output: Option<String>,
 ) -> Result<Profile, CommandError> {
-    let profile = offload(move || store.activate(&id)).await?;
-    crate::correction_commands::apply_profile_document(app, &profile)?;
-    notify_profile_activated(app);
+    let profile = offload(move || store.get(&id)).await?;
+    crate::correction_commands::set_output_correction(app, output.as_deref(), &profile)?;
     Ok(profile)
 }
 
@@ -118,10 +131,11 @@ pub(crate) fn notify_profile_activated(app: &AppHandle) {
 #[tauri::command]
 pub(super) async fn profile_activate(
     id: String,
+    output: Option<String>,
     store: State<'_, ProfileStore>,
     app: AppHandle,
 ) -> Result<Profile, CommandError> {
-    activate_profile(&app, store.inner().clone(), id).await
+    activate_profile(&app, store.inner().clone(), id, output).await
 }
 
 /// Write a stored profile to the file the user chose in the Save panel.

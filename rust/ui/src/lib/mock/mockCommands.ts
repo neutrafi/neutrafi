@@ -8,11 +8,16 @@ import { phoneCommands } from './phone'
 import { trayCommands } from './tray'
 import { measureCommands } from './measure'
 import { eqOnlineCommands } from './eqOnline'
+import { editSound, forgetProfile, setCorrection, soundCommands } from './sounds'
 import { mockState } from './mockState'
-import { emitMockAudio, emitMockCorrection, emitMockRemoteStatus } from './mockEvents'
+import {
+  emitMockAudio,
+  emitMockCorrection,
+  emitMockProfiles,
+  emitMockRemoteStatus,
+} from './mockEvents'
 import { activeVolume } from './outputsState'
 import { approximateResponse, defaultBand, defaultSettings } from '../eq'
-import { DEFAULT_PROFILE_ID } from '../profiles'
 import { targetResponseDb } from '../target'
 import type { PhoneCaptureRequest } from '../api'
 import { IDLE_CHECK } from '../check'
@@ -26,6 +31,7 @@ import type {
   CorrectionSettings,
   FilterKind,
   GlobalEq,
+  OutputSound,
   ParametricBand,
   Profile,
   TargetParams,
@@ -74,11 +80,18 @@ const FILTER_SHORT_NAMES = new Map<string, FilterKind>([
   ['ap', 'allPass'],
 ])
 
-/** The user's EQ, as every EQ command changes it: an edit ends an audition. */
-function setMockEq(eq: GlobalEq): void {
-  mockState.settings = clone(eq)
-  mockState.eqAudition = null
-  emitMockCorrection()
+/** The output a command names, or null for the one that plays. */
+const outputOf = (args?: Record<string, unknown>) => (args?.output as string | null) ?? null
+
+/** The EQ of an output, as every EQ command changes it: an edit to what plays ends an audition. */
+function setMockEq(
+  args: Record<string, unknown> | undefined,
+  patch: Partial<Pick<OutputSound, 'eq' | 'eqEntry'>>,
+) {
+  const output = outputOf(args) ?? mockState.playing
+  if (patch.eq && output === mockState.playing) mockState.eqAudition = null
+  editSound(output, patch)
+  return state(output)
 }
 
 /** make_band: a default band of the named type; numbers not given keep the default. */
@@ -109,6 +122,7 @@ const domainCommandMaps = [
   trayCommands,
   measureCommands,
   eqOnlineCommands,
+  soundCommands,
 ]
 
 const domainCommand = (command: string) =>
@@ -222,7 +236,7 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
     case 'config_open':
       return undefined as T
     case 'get_state':
-      return state() as T
+      return state(outputOf(args)) as T
     case 'set_settings': {
       const next = args?.settings
       // Test hook: lets e2e assert how often the apply API is hit.
@@ -230,24 +244,22 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
         const w = window as unknown as { __nfSetSettingsCalls?: number }
         w.__nfSetSettingsCalls = (w.__nfSetSettingsCalls ?? 0) + 1
       }
-      if (next) setMockEq(next as GlobalEq)
-      return state() as T
+      return (next ? setMockEq(args, { eq: next as GlobalEq }) : state(outputOf(args))) as T
     }
     case 'eq_load':
-      setMockEq(args?.settings as GlobalEq)
-      mockState.eqEntryId = (args?.entryId as string | null) ?? null
-      return state() as T
+      return setMockEq(args, {
+        eq: args?.settings as GlobalEq,
+        eqEntry: (args?.entryId as string | null) ?? null,
+      }) as T
     case 'eq_set_entry':
-      mockState.eqEntryId = (args?.entryId as string | null) ?? null
-      return state() as T
+      return setMockEq(args, { eqEntry: (args?.entryId as string | null) ?? null }) as T
     case 'eq_audition':
       mockState.eqAudition = clone((args?.settings as GlobalEq | null) ?? null)
       return undefined as T
     case 'reset':
-      setMockEq(defaultSettings())
-      return state() as T
+      return setMockEq(args, { eq: defaultSettings() }) as T
     case 'export_apo':
-      return exportApo(mockState.settings) as T
+      return exportApo(state(outputOf(args)).settings) as T
     case 'preview_response': {
       const frequencies = (args?.frequencies as number[] | undefined) ?? []
       return frequencies.map((hz) => approximateResponse(mockState.settings, hz)) as T
@@ -285,13 +297,15 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
     case 'check_clear':
       mockState.checkSettings = IDLE_CHECK
       return checkSnapshot() as T
-    case 'apply_apo':
+    case 'apply_apo': {
+      let eq: GlobalEq
       try {
-        setMockEq(parseMockApo(String(args?.text ?? '')))
+        eq = parseMockApo(String(args?.text ?? ''))
       } catch (error) {
         mockError('eq.import.invalid', error instanceof Error ? error.message : String(error))
       }
-      return state() as T
+      return setMockEq(args, { eq }) as T
+    }
     case 'profile_list':
       return profileList() as T
     case 'profile_get':
@@ -303,24 +317,30 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
       const saved = clone(profile)
       if (index >= 0) mockState.profiles[index] = saved
       else mockState.profiles = [...mockState.profiles, saved]
+      // The output that plays it hears the change.
+      if (mockState.activeProfileId === saved.id) {
+        mockState.correction.design = correctionSettingsFromProfile(saved)
+        emitMockCorrection(correctionSnapshot())
+      }
       return clone(saved) as T
     }
     case 'profile_delete': {
       const id = String(args?.id ?? '')
       findProfile(id)
-      mockState.profiles = mockState.profiles.filter((profile) => profile.id !== id)
-      if (mockState.activeProfileId === id) {
-        mockState.activeProfileId =
-          mockState.profiles.find((profile) => profile.id === DEFAULT_PROFILE_ID)?.id ??
-          mockState.profiles[0]?.id ??
-          null
+      if (id === 'flat') {
+        mockError(
+          'profile.in_use',
+          'Flat is what an output without a correction uses, so it cannot be deleted.',
+        )
       }
+      forgetProfile(id)
+      mockState.profiles = mockState.profiles.filter((profile) => profile.id !== id)
+      emitMockProfiles()
       return profileList() as T
     }
     case 'profile_activate': {
-      const id = String(args?.id ?? '')
-      const profile = findProfile(id)
-      mockState.activeProfileId = id
+      const profile = findProfile(String(args?.id ?? ''))
+      setCorrection(outputOf(args), profile)
       return clone(profile) as T
     }
     case 'profile_export': {
@@ -369,11 +389,6 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
         beforeDb.reduce((sum, before, index) => sum + (afterDb[index] - before), 0) /
         beforeDb.length
       return (Math.round(mean * 10) / 10) as T
-    }
-    case 'correction_apply_profile': {
-      const profile = findProfile(String(args?.id ?? ''))
-      mockState.correction.design = correctionSettingsFromProfile(profile)
-      return correctionSnapshot() as T
     }
     case 'target_sample': {
       const params = (args?.params as TargetParams | undefined) ?? {

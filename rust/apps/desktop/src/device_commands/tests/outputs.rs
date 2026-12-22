@@ -10,6 +10,22 @@ fn settings_without_software_volume_load_at_unity() {
 }
 
 #[test]
+fn the_old_profile_of_each_output_is_read_once_for_its_correction() {
+    let old = read_old_corrections(
+        r#"{"routes":[],"deviceProfiles":{"dev-a":"room","dev-b":null,"dev-c":"flat"}}"#,
+    );
+    let expected = [("dev-a", "room"), ("dev-c", "flat")];
+    assert_eq!(
+        old,
+        expected
+            .map(|(output, id)| (output.to_string(), id.to_string()))
+            .into()
+    );
+    assert!(read_old_corrections("{}").is_empty());
+    assert!(read_old_corrections("not json").is_empty());
+}
+
+#[test]
 fn settings_round_trip_and_corrupt_files_stay_put() {
     let temp = TempDir::new();
     let path = temp.path.join("devices").join("state.json");
@@ -25,21 +41,9 @@ fn settings_round_trip_and_corrupt_files_stay_put() {
         balance: 0,
         extra: BTreeMap::new(),
     });
-    settings
-        .device_profiles
-        .insert("dev-a".to_string(), Some("flat".to_string()));
     settings.save(&path).expect("save");
     let loaded = DeviceSettings::load(&path).expect("load");
     assert_eq!(loaded.routes.len(), 1);
-    assert_eq!(
-        loaded
-            .device_profiles
-            .get("dev-a")
-            .cloned()
-            .flatten()
-            .as_deref(),
-        Some("flat")
-    );
 
     fs::write(&path, "not json").expect("corrupt");
     let fallback = DeviceSettings::load(&path).expect("corrupt is non-fatal");
@@ -83,7 +87,7 @@ fn outputs_state_seeds_a_route_and_reports_capabilities() {
 }
 
 #[test]
-fn applying_a_route_switches_output_and_activates_its_profile() {
+fn applying_a_route_switches_the_output() {
     let temp = TempDir::new();
     let profiles = profiles(&temp);
     let service = service_with(
@@ -115,9 +119,6 @@ fn applying_a_route_switches_output_and_activates_its_profile() {
         &crate::config::OutputsConfig::default(),
     )
     .expect("state");
-    settings
-        .device_profiles
-        .insert("dev-b".to_string(), Some("flat".to_string()));
     let route_b = settings
         .routes
         .iter()
@@ -125,12 +126,11 @@ fn applying_a_route_switches_output_and_activates_its_profile() {
         .expect("route b")
         .id
         .clone();
-    apply_route_id(&service, &mut settings, &profiles, &route_b).expect("apply");
+    apply_route_id(&service, &mut settings, &route_b).expect("apply");
     assert_eq!(
         service.backend().default_output_uid().unwrap().as_deref(),
         Some("dev-b")
     );
-    assert_eq!(profiles.list().unwrap().active_id.as_deref(), Some("flat"));
     assert_eq!(settings.active_route_id.as_deref(), Some(route_b.as_str()));
 }
 
@@ -148,56 +148,6 @@ fn an_unplugged_device_marks_its_routes_unavailable() {
     assert!(state.devices.is_empty());
     assert!(state.routes.iter().all(|route| route.unavailable));
     assert!(state.active_output_id.is_none());
-}
-
-#[test]
-fn an_output_change_applies_and_announces_a_newly_active_profile() {
-    let temp = TempDir::new();
-    let store = profiles(&temp);
-    let mut room = store.get("flat").expect("flat");
-    room.id = "room".to_string();
-    room.name = "Room".to_string();
-    store.save(&room).expect("save room");
-    let before = store.active_id().expect("active");
-    store.activate("room").expect("activate room");
-
-    let applied = std::cell::RefCell::new(Vec::new());
-    let notified = std::cell::Cell::new(false);
-    finish_profile_switch(
-        &store,
-        before.as_deref(),
-        |profile| {
-            applied.borrow_mut().push(profile.id.clone());
-            Ok(())
-        },
-        || notified.set(true),
-    )
-    .expect("switch");
-    assert_eq!(*applied.borrow(), vec!["room".to_string()]);
-    assert!(notified.get());
-
-    // No profile change means no apply and no event.
-    let notified = std::cell::Cell::new(false);
-    finish_profile_switch(
-        &store,
-        Some("room"),
-        |_| panic!("unchanged profile must not apply"),
-        || notified.set(true),
-    )
-    .expect("same profile");
-    assert!(!notified.get());
-
-    // A failed apply must not announce the change.
-    let notified = std::cell::Cell::new(false);
-    let error = finish_profile_switch(
-        &store,
-        Some("flat"),
-        |_| Err(CommandError::new("correction.invalid", "broken profile")),
-        || notified.set(true),
-    )
-    .expect_err("apply failed");
-    assert_eq!(error.code, "correction.invalid");
-    assert!(!notified.get());
 }
 
 #[test]

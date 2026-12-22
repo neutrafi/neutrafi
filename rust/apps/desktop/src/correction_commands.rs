@@ -9,7 +9,7 @@
 //! correction_set_enabled  -> the main switch, never changed by a profile
 //! correction_set_preview  -> play an unsaved design from the Listen step
 //! correction_set_bypass   -> atomic hold-to-bypass, no recompile
-//! correction_apply_profile-> load a profile's correction into the stage
+//! outputs_sounds          -> correction, target and EQ of every output
 //! ```
 //!
 //! Parameter updates use the lock-free triple buffer from `nf-correction`: the
@@ -26,6 +26,7 @@ use nf_correction::{
 use nf_eq::{EqEngine, GlobalEq};
 use nf_profile::Profile;
 use serde::Serialize;
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -40,8 +41,13 @@ pub use snapshot::*;
 mod control;
 pub use control::*;
 
+mod selftest;
+
+mod sounds;
+pub use sounds::OutputSound;
+
 mod saved;
-pub use saved::SoundStore;
+pub use saved::{OldSound, SoundStore};
 
 mod commands;
 pub use commands::*;

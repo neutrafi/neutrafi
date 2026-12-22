@@ -45,7 +45,6 @@ export interface AudioDevice {
   volume: VolumeCapability
   connected: boolean
   channels: number
-  defaultProfileId: string | null
   /** 0.0–1.0 when the device reports a master level. */
   volumeLevel?: number | null
   volumeWritable?: boolean
@@ -157,13 +156,6 @@ export async function getOutputsState(): Promise<OutputsState> {
 
 export async function selectOutput(id: string): Promise<OutputsState> {
   return call<OutputsState>('outputs_select_device', { id })
-}
-
-export async function setDefaultProfile(
-  deviceId: string,
-  profileId: string | null,
-): Promise<OutputsState> {
-  return call<OutputsState>('outputs_set_default_profile', { deviceId, profileId })
 }
 
 export async function setFollowSystemOutput(enabled: boolean): Promise<OutputsState> {

@@ -43,6 +43,11 @@ pub struct CorrectionSnapshot {
     pub sample_rate: u32,
     /// Applied "Align arrival times" delay, (left, right) in milliseconds.
     pub channel_delay_ms: [f32; 2],
+    /// The output all of this belongs to: the one that plays, by device uid or
+    /// group id. `None` before the first one.
+    pub output: Option<String>,
+    /// Why the correction of that output is left out of the sound, if it is.
+    pub correction_error: Option<String>,
 }
 
 /// Result of [`CorrectionControl::bypass_crossfade_selftest`].

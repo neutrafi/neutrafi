@@ -173,6 +173,10 @@ pub fn devices_watch_start(app: AppHandle) -> Result<(), CommandError> {
             move |latest| {
                 reconcile_after_device_change(&event_app);
                 crate::audio_commands::follow_output(&event_app);
+                crate::correction_commands::load_output_in_use(
+                    &event_app,
+                    crate::correction_commands::default_output(),
+                );
                 crate::volume_control::emit_current_from_watcher(&volume_app);
                 // Linux: the Neutrafi sink shows the device's volume too.
                 #[cfg(target_os = "linux")]

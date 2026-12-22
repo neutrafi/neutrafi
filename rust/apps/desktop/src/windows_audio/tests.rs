@@ -366,7 +366,7 @@ fn a_new_default_output_gets_the_settings_and_the_old_lock_is_released() {
     assert!(old_paths.lock.exists());
 
     platform.set_output(Some(output(OUT_B, "USB DAC")));
-    session.refresh_output(params(-8.0)).expect("refresh");
+    session.refresh_output(|_| params(-8.0)).expect("refresh");
     assert_eq!(platform.releases.load(Ordering::SeqCst), 1);
     let bytes = fs::read(&new_paths.settings).expect("new settings");
     assert_eq!(NeutrafiEffect::parse(&bytes).expect("valid"), params(-8.0));
@@ -393,7 +393,7 @@ fn a_new_default_output_gets_the_settings_and_the_old_lock_is_released() {
         },
     );
     platform.set_output(Some(output(OUT_C, "Headphones")));
-    session.refresh_output(params(-8.0)).expect("refresh");
+    session.refresh_output(|_| params(-8.0)).expect("refresh");
     assert!(session.info().state.code() == "not_set_up");
     assert_eq!(
         session.info().state.message(),
@@ -407,7 +407,7 @@ fn a_new_default_output_gets_the_settings_and_the_old_lock_is_released() {
 
     // After setup finishes on the new output, the next check arms it.
     platform.set_setup(OUT_C, SetupState::SetUp);
-    session.refresh_output(params(-8.0)).expect("refresh");
+    session.refresh_output(|_| params(-8.0)).expect("refresh");
     assert_eq!(session.info().state, LiveState::Ready);
     let third = paths_for(&dir, OUT_C);
     assert!(third.settings.exists() && third.lock.exists());
@@ -625,7 +625,7 @@ fn a_writer_error_after_an_output_change_shows_in_the_session_state() {
     )
     .expect("start");
     platform.set_output(Some(output(OUT_B, "USB DAC")));
-    session.refresh_output(params(-8.0)).expect("refresh");
+    session.refresh_output(|_| params(-8.0)).expect("refresh");
     assert_eq!(session.info().state, LiveState::Ready);
     let new_paths = paths_for(&dir, OUT_B);
     // Block the new output's settings path so the next write fails.

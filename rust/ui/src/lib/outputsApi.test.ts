@@ -11,7 +11,6 @@ import {
   selectOutput,
   setAbPair,
   setActiveRoute,
-  setDefaultProfile,
   setGroupDestinationMuted,
   setGroupDestinationTrim,
   setGroupPlaying,
@@ -114,7 +113,7 @@ describe('outputs mock', () => {
       'Cue Mix',
     ])
     expect(state.abPair).toEqual(['route-main', 'route-near'])
-    expect(state.groups[0]).toMatchObject({ name: 'Studio pair', playing: true })
+    expect(state.groups[0]).toMatchObject({ name: 'Studio pair', playing: false })
   })
 
   it('selects an output and auto-creates a stereo 1–2 route when needed', async () => {
@@ -123,15 +122,6 @@ describe('outputs mock', () => {
     const created = state.routes.find((route) => route.deviceId === 'out-builtin')
     expect(created).toMatchObject({ leftChannel: 1, rightChannel: 2, mode: 'stereo' })
     expect(state.activeRouteId).toBe(created?.id)
-  })
-
-  it('stores a per-output default profile and allows Flat', async () => {
-    const withProfile = await setDefaultProfile('out-builtin', 'studio')
-    expect(
-      withProfile.devices.find((device) => device.id === 'out-builtin')?.defaultProfileId,
-    ).toBe('studio')
-    const flat = await setDefaultProfile('out-builtin', null)
-    expect(flat.devices.find((device) => device.id === 'out-builtin')?.defaultProfileId).toBeNull()
   })
 
   it('changes the sample rate on macOS only', async () => {

@@ -81,7 +81,13 @@ pub(crate) fn start_session(
     runtime: CorrectionRuntime,
 ) -> Result<WindowsLiveSession, String> {
     let state = app.state::<crate::AppState>();
-    let params = unless_measuring(state.live_params());
+    let params = unless_measuring(
+        state
+            .correction
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .live_params(),
+    );
     let notify = notify_for(app);
     WindowsLiveSession::start(params, notify)
         .map(|session| session.count_clips(runtime.clip_blocks))
@@ -118,20 +124,22 @@ pub(crate) fn stop_on_exit(app: &AppHandle) {
     }
 }
 
-/// Follows the default output with the settings of `correction`. A change made
-/// while the output moves finds no writer, so the newest settings go out again.
+/// Follows the default output with the sound that `correction` has for it.
+/// Returns whether another output plays now. A change made while the output
+/// moves finds no writer, so the newest settings go out again.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn follow_output(
     session: &session::WindowsLiveSession,
     correction: &Mutex<CorrectionControl>,
-) -> Result<(), String> {
-    let params = correction
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .live_params();
-    let followed = session.refresh_output(unless_measuring(params));
+) -> Result<bool, String> {
+    let mut moved = false;
+    let followed = session.refresh_output(|output| {
+        let mut control = correction.lock().unwrap_or_else(PoisonError::into_inner);
+        moved = control.play_on(output);
+        unless_measuring(control.live_params())
+    });
     publish_current(correction);
-    followed
+    followed.map(|()| moved)
 }
 
 #[cfg(windows)]
@@ -143,11 +151,13 @@ pub(crate) fn on_device_event(app: &AppHandle) {
     let Ok(live) = state.live.lock() else {
         return;
     };
-    let Some(Err(error)) = live
+    let error = match live
         .as_ref()
         .map(|session| follow_output(session, &state.correction))
-    else {
-        return;
+    {
+        Some(Err(error)) => error,
+        Some(Ok(true)) => return crate::correction_commands::announce_later(app),
+        _ => return,
     };
     // No second event may come once Windows answers again, such as after its sound service starts.
     if RECHECK_WAITS.swap(true, Ordering::AcqRel) {

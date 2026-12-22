@@ -366,7 +366,13 @@ pub(super) fn backend_switches_profiles_and_applies_their_correction() {
     });
     store.save(&headphone).unwrap();
 
-    let (backend, control, events) = backend_with_correction(&root, store);
+    let (backend, control, events) = backend_with_correction(&root, store.clone());
+    control.lock().unwrap().restore(
+        crate::correction_commands::SoundStore::new(root.join("sound.json")),
+        store,
+        Some("dac"),
+        Default::default,
+    );
     let switched = Arc::new(Mutex::new(0_usize));
     let count = Arc::clone(&switched);
     let backend = backend.with_profile_events(Arc::new(move || {

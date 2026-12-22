@@ -5,16 +5,21 @@ import type {
   CorrectionSettings,
   EqLibraryEntry,
   GlobalEq,
+  OutputSound,
   Profile,
   RemoteDevice,
   RemotePairing,
   RemoteSurveySnapshot,
+  TargetRef,
 } from '../../types'
 import type { ConfigProblem, UserConfig } from '../configTypes'
 import { IDLE_CHECK } from '../check'
 import { defaultSettings } from '../eq'
 import { DEFAULT_PROFILE_ID, seedProfiles } from '../profiles'
 import { seedRemoteDevices } from './mockFixtures'
+
+/** The output that plays when the preview starts (`outputs.ts`). */
+export const MOCK_OUTPUT_ID = 'out-main'
 
 /** What the desktop's `CorrectionControl` holds; the snapshot is derived from it. */
 interface MockCorrection {
@@ -30,6 +35,12 @@ interface MockCorrection {
 }
 
 export interface MockState {
+  /** The output that plays. Its sound is the fields up to `activeProfileId`. */
+  playing: string
+  playingName: string
+  target: TargetRef
+  /** The sound of every other output that has one. */
+  otherSounds: Record<string, OutputSound>
   settings: ReturnType<typeof defaultSettings>
   eqEntryId: string | null
   /** The EQ the A/B plays in place of `settings`. */
@@ -63,6 +74,10 @@ export interface MockState {
 }
 
 export const mockState: MockState = {
+  playing: MOCK_OUTPUT_ID,
+  playingName: '',
+  target: { preset: 'flat' },
+  otherSounds: {},
   settings: defaultSettings(),
   eqEntryId: null,
   eqAudition: null,

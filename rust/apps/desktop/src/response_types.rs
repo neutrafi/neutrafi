@@ -10,6 +10,8 @@ pub(crate) struct ResponsePoint {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct UiState {
+    /// The output this EQ belongs to, by device uid or group id.
+    pub(super) output: String,
     pub(super) settings: GlobalEq,
     /// Library entry the EQ was loaded from or last saved to.
     pub(super) entry_id: Option<String>,

@@ -105,7 +105,7 @@ fn a_failed_setup_check_does_not_stop_a_running_session() {
     )
     .expect("start");
     *platform.setup_error.lock().unwrap() = Some("the service is not running".to_string());
-    assert!(session.refresh_output(params(-3.0)).is_err());
+    assert!(session.refresh_output(|_| params(-3.0)).is_err());
     assert_eq!(session.info().state, LiveState::Ready);
     assert_eq!(
         platform.releases.load(Ordering::SeqCst),
@@ -199,7 +199,7 @@ fn a_second_neutrafi_leaves_the_settings_of_the_first_alone() {
     let session = start().expect("start");
     platform.busy.store(true, Ordering::SeqCst);
     platform.set_output(Some(output(OUT_B, "USB DAC")));
-    session.refresh_output(params(-3.0)).expect("refresh");
+    session.refresh_output(|_| params(-3.0)).expect("refresh");
     super::super::writer::publish_live(params(-9.0));
     std::thread::sleep(Duration::from_millis(100));
     assert_eq!(fs::read(paths_for(&dir, OUT_B).settings).unwrap(), theirs);
@@ -231,7 +231,7 @@ fn an_effect_removed_while_correction_runs_offers_the_setup_again() {
             output_name: "Speakers".to_string(),
         },
     );
-    session.refresh_output(params(-3.0)).expect("refresh");
+    session.refresh_output(|_| params(-3.0)).expect("refresh");
     assert_eq!(session.info().state.code(), "not_set_up");
     assert_eq!(
         platform.releases.load(Ordering::SeqCst),

@@ -342,9 +342,15 @@ impl WindowsLiveSession {
     }
 
     /// Re-checks the default output after a device event: a changed output
-    /// gets the settings and its lock; the old one is let go. When the output
+    /// gets its settings and its lock; the old one is let go. When the output
     /// cannot be read, everything stays as it is and the caller tries again.
-    pub(crate) fn refresh_output(&self, params: LiveParams) -> Result<(), String> {
+    ///
+    /// `sound` gives the settings of the output with the id it gets. It is asked
+    /// after the old output is let go, so no settings of one reach the other.
+    pub(crate) fn refresh_output(
+        &self,
+        sound: impl FnOnce(&str) -> LiveParams,
+    ) -> Result<(), String> {
         if self.stopped.load(Ordering::Acquire) {
             return Ok(());
         }
@@ -356,9 +362,13 @@ impl WindowsLiveSession {
             let same = core.output.as_ref().map(|o| &o.id) == next.as_ref().map(|o| &o.id);
             if same && core.active == set_up {
                 let changed = core.output != next || core.setup != setup;
-                core.output = next;
+                core.output.clone_from(&next);
                 core.setup = setup;
                 drop(core);
+                // The session can have started just after the output changed.
+                if let Some(output) = next {
+                    sound(&output.id);
+                }
                 if changed {
                     self.shared.notify_changed();
                 }
@@ -375,7 +385,8 @@ impl WindowsLiveSession {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .take();
 
-        if let (Some(output), true) = (next, set_up) {
+        let params = next.as_ref().map(|output| sound(&output.id));
+        if let (Some(output), Some(params), true) = (next, params, set_up) {
             let armed = self.arm(&output, params);
             let mut core = self.shared.lock_core();
             core.active = true;

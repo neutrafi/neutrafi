@@ -11,22 +11,43 @@ const initialAudio: AudioStatus = {
   message: 'Preview only',
 }
 
+const LOADING: ToastMessage = { text: 'Loading…', tone: 'muted' }
+const READY: ToastMessage = {
+  text: api.isTauri ? 'EQ engine ready' : 'Preview mode — open the desktop app',
+  tone: 'muted',
+}
+
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-export function useEq() {
+/** An edit the backend does not have yet, with the output it was made for. */
+interface PendingEdit {
+  output: string
+  settings: GlobalEq
+}
+
+/**
+ * The EQ of one output: `viewed`, or for null the one that plays, also when
+ * another one starts to play. An edit always goes to the output it was made for.
+ */
+export function useEq(viewed: string | null = null) {
   const [snapshot, setSnapshot] = useState<UiState>(defaultUiState)
   /** Set when the saved EQ could not be read; the editor must not be used then. */
   const [loadError, setLoadError] = useState<string | null>(null)
   const [audio, setAudio] = useState<AudioStatus>(initialAudio)
-  const [toast, setToast] = useState<ToastMessage>({ text: 'Loading…', tone: 'muted' })
+  const [toast, setToast] = useState<ToastMessage>(LOADING)
   const [busy, setBusy] = useState(false)
   const settingsRef = useRef<GlobalEq>(snapshot.settings)
   const audioRef = useRef<AudioStatus>(initialAudio)
-  const pending = useRef<GlobalEq | null>(null)
+  const pending = useRef<PendingEdit | null>(null)
   const timer = useRef<number | null>(null)
+  /** Counts local changes; an answer to an older one is dropped. */
   const generation = useRef(0)
+  const loads = useRef(0)
+  /** The output in `snapshot`. Callbacks made for another one change nothing. */
+  const shown = useRef('')
+  const { output } = snapshot
 
   useEffect(() => {
     settingsRef.current = snapshot.settings
@@ -36,76 +57,100 @@ export function useEq() {
     audioRef.current = audio
   }, [audio])
 
-  const load = useCallback(async () => {
-    try {
-      const state = await api.getState()
-      setSnapshot(state)
-      settingsRef.current = state.settings
-      setLoadError(null)
-      try {
-        const status = await api.audioStatus()
-        setAudio(status)
-        audioRef.current = status
-      } catch {
-        // Older backends may not expose audio_status; keep preview mode.
-      }
-      setToast({
-        text: api.isTauri ? 'EQ engine ready' : 'Preview mode — open the desktop app',
-        tone: 'muted',
-      })
-    } catch (error) {
-      setLoadError(messageOf(error))
-    }
+  const adopt = useCallback((state: UiState) => {
+    shown.current = state.output
+    settingsRef.current = state.settings
+    setSnapshot(state)
   }, [])
 
-  useEffect(() => {
-    const handle = window.setTimeout(() => {
-      void load()
-    }, 0)
-    return () => window.clearTimeout(handle)
-  }, [load])
+  const clearTimer = useCallback(() => {
+    if (timer.current !== null) window.clearTimeout(timer.current)
+    timer.current = null
+  }, [])
 
   const flush = useCallback(async () => {
-    if (timer.current !== null) {
-      window.clearTimeout(timer.current)
-      timer.current = null
-    }
-    const next = pending.current
-    if (!next) return
+    clearTimer()
+    const edit = pending.current
+    if (!edit) return
     pending.current = null
-    const requestGeneration = generation.current
+    const request = generation.current
     try {
-      const state = await api.setSettings(next)
-      if (requestGeneration !== generation.current) return
-      setSnapshot(state)
-      settingsRef.current = state.settings
-      setToast({
-        text: 'Applied',
-        tone: 'good',
-      })
+      const state = await api.setSettings(edit.settings, edit.output || null)
+      if (request !== generation.current || edit.output !== shown.current) return
+      adopt(state)
+      setToast({ text: 'Applied', tone: 'good' })
     } catch (error) {
-      if (requestGeneration !== generation.current) return
+      if (request !== generation.current && edit.output === shown.current) return
       setToast({ text: messageOf(error), tone: 'error' })
     }
+  }, [adopt, clearTimer])
+
+  /** Read the EQ again. Edits it does not have yet stay, unless it is another output's. */
+  const read = useCallback(async () => {
+    const request = ++loads.current
+    const edits = generation.current
+    try {
+      const state = await api.getState(viewed)
+      if (request !== loads.current) return
+      setLoadError(null)
+      setToast((current) => (current === LOADING ? READY : current))
+      if (state.output === shown.current) {
+        if (pending.current || edits !== generation.current) return
+      } else {
+        void flush()
+        generation.current += 1
+      }
+      adopt(state)
+    } catch (error) {
+      if (request === loads.current) setLoadError(messageOf(error))
+    }
+  }, [adopt, flush, viewed])
+
+  useEffect(() => {
+    const handle = window.setTimeout(() => void read(), 0)
+    return () => window.clearTimeout(handle)
+  }, [read])
+
+  useEffect(() => {
+    api.audioStatus().then(setAudio, () => {
+      // Older backends may not expose audio_status; keep preview mode.
+    })
   }, [])
 
+  // The sound of an output, or the output that plays, changed.
+  useEffect(() => {
+    let disposed = false
+    let unlisten: (() => void) | undefined
+    api
+      .subscribe('correction://changed', () => void read())
+      .then((off) => {
+        if (disposed) off()
+        else unlisten = off
+      })
+      .catch(() => {
+        // Tests without an event bridge read the EQ once.
+      })
+    return () => {
+      disposed = true
+      unlisten?.()
+    }
+  }, [read])
+
   const schedule = useCallback(() => {
-    if (timer.current !== null) window.clearTimeout(timer.current)
-    timer.current = window.setTimeout(() => {
-      timer.current = null
-      void flush()
-    }, 140)
-  }, [flush])
+    clearTimer()
+    timer.current = window.setTimeout(() => void flush(), 140)
+  }, [clearTimer, flush])
 
   const mutate = useCallback(
     (
       updater: (settings: GlobalEq) => GlobalEq,
       mode: 'debounce' | 'immediate' | 'local' = 'debounce',
     ) => {
+      if (output !== shown.current) return
       const next = updater(settingsRef.current)
       settingsRef.current = next
       generation.current += 1
-      pending.current = next
+      pending.current = { output, settings: next }
       setSnapshot((previous) => ({
         ...previous,
         settings: next,
@@ -116,13 +161,10 @@ export function useEq() {
       else if (mode === 'local') {
         // Live preview while dragging: update the curve, hold the engine call
         // until `commitBands` so the apply API is hit once per gesture.
-        if (timer.current !== null) {
-          window.clearTimeout(timer.current)
-          timer.current = null
-        }
+        clearTimer()
       } else schedule()
     },
-    [flush, schedule],
+    [clearTimer, flush, output, schedule],
   )
 
   const setPreamp = useCallback(
@@ -215,69 +257,55 @@ export function useEq() {
     [mutate],
   )
 
-  const applyApoText = useCallback(async (text: string) => {
-    generation.current += 1
-    pending.current = null
-    if (timer.current !== null) {
-      window.clearTimeout(timer.current)
-      timer.current = null
-    }
-    try {
-      const state = await api.applyApo(text)
-      setSnapshot(state)
-      settingsRef.current = state.settings
-      setToast({ text: 'Equalizer APO config applied.', tone: 'good' })
-    } catch (error) {
-      setToast({ text: messageOf(error), tone: 'error' })
-      throw error
-    }
-  }, [])
+  /** Replace the whole EQ of the shown output, unsent edits included. */
+  const replace = useCallback(
+    async (command: (output: string | null) => Promise<UiState>, message: string) => {
+      if (output === shown.current) {
+        generation.current += 1
+        pending.current = null
+        clearTimer()
+      }
+      const request = generation.current
+      try {
+        const state = await command(output || null)
+        if (request !== generation.current || output !== shown.current) return
+        adopt(state)
+        setToast({ text: message, tone: 'good' })
+      } catch (error) {
+        setToast({ text: messageOf(error), tone: 'error' })
+        throw error
+      }
+    },
+    [adopt, clearTimer, output],
+  )
+
+  const applyApoText = useCallback(
+    (text: string) =>
+      replace((target) => api.applyApo(text, target), 'Equalizer APO config applied.'),
+    [replace],
+  )
 
   const exportApoText = useCallback(async () => {
     await flush()
     try {
-      return await api.exportApo()
+      return await api.exportApo(output || null)
     } catch (error) {
       setToast({ text: messageOf(error), tone: 'error' })
       return ''
     }
-  }, [flush])
+  }, [flush, output])
 
   const resetAll = useCallback(async () => {
-    generation.current += 1
-    pending.current = null
-    if (timer.current !== null) {
-      window.clearTimeout(timer.current)
-      timer.current = null
-    }
-    try {
-      const state = await api.reset()
-      setSnapshot(state)
-      settingsRef.current = state.settings
-      setToast({ text: 'Reset to flat.', tone: 'good' })
-    } catch (error) {
-      setToast({ text: messageOf(error), tone: 'error' })
-    }
-  }, [])
+    // The dock shows a failure.
+    await replace(api.reset, 'Reset to flat.').catch(() => {})
+  }, [replace])
 
   /** Load a library entry, or a new EQ for a null entry, into the editor and engine. */
-  const loadEntry = useCallback(async (next: GlobalEq, entryId: string | null, message: string) => {
-    generation.current += 1
-    pending.current = null
-    if (timer.current !== null) {
-      window.clearTimeout(timer.current)
-      timer.current = null
-    }
-    try {
-      const state = await api.eqLoad(next, entryId)
-      setSnapshot(state)
-      settingsRef.current = state.settings
-      setToast({ text: message, tone: 'good' })
-    } catch (error) {
-      setToast({ text: messageOf(error), tone: 'error' })
-      throw error
-    }
-  }, [])
+  const loadEntry = useCallback(
+    (next: GlobalEq, entryId: string | null, message: string) =>
+      replace((target) => api.eqLoad(next, entryId, target), message),
+    [replace],
+  )
 
   /**
    * Compare A/B: play `other` without changing the editor, or the editor's
@@ -293,10 +321,14 @@ export function useEq() {
   )
 
   /** The library entry the EQ now belongs to; edits made meanwhile stay. */
-  const setEntry = useCallback(async (entryId: string | null) => {
-    const state = await api.eqSetEntry(entryId)
-    setSnapshot((previous) => ({ ...previous, entryId: state.entryId }))
-  }, [])
+  const setEntry = useCallback(
+    async (entryId: string | null) => {
+      const state = await api.eqSetEntry(entryId, output || null)
+      if (state.output !== shown.current) return
+      setSnapshot((previous) => ({ ...previous, entryId: state.entryId }))
+    },
+    [output],
+  )
 
   const toggleAudio = useCallback(async () => {
     if (busy) return
@@ -322,12 +354,7 @@ export function useEq() {
     }
   }, [audio.running, busy])
 
-  useEffect(
-    () => () => {
-      if (timer.current !== null) window.clearTimeout(timer.current)
-    },
-    [],
-  )
+  useEffect(() => clearTimer, [clearTimer])
 
   return {
     snapshot,
@@ -347,7 +374,7 @@ export function useEq() {
     exportApoText,
     resetAll,
     toggleAudio,
-    refresh: load,
+    refresh: read,
     loadEntry,
     setEntry,
     audition,

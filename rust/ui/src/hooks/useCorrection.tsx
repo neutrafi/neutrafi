@@ -407,18 +407,5 @@ export function useCorrectionStage() {
     [adopt, load],
   )
 
-  const applyProfile = useCallback(
-    async (id: string) => {
-      const request = ++generation.current
-      try {
-        const next = await api.correctionApplyProfile(id)
-        if (request === generation.current) adopt(next)
-      } catch (cause) {
-        setError(cause instanceof Error ? cause.message : String(cause))
-      }
-    },
-    [adopt],
-  )
-
-  return { snapshot, error, setEnabled, setBypass, applyProfile, refresh: load }
+  return { snapshot, error, setEnabled, setBypass, refresh: load }
 }

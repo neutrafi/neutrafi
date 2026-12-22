@@ -9,6 +9,7 @@ import type {
 import type { FallbackPolicy } from '../outputsApi'
 import { clone, ensureStore } from './outputsState'
 import { SAMPLE_RATES } from '../outputsApi'
+import { playOn } from './sounds'
 
 export function outputDevice(state: OutputsState, id: string): AudioDevice {
   const device = state.devices.find((entry) => entry.id === id)
@@ -44,13 +45,20 @@ export class OutputsApiError extends Error {
   }
 }
 
+/** Sound plays on this device from now on, and on no group. */
+export function playDevice(state: OutputsState, id: string): void {
+  state.activeOutputId = id
+  for (const group of state.groups) group.playing = false
+  playOn(id)
+}
+
 export async function selectOutput(id: string): Promise<OutputsState> {
   const state = ensureStore()
   const device = outputDevice(state, id)
   if (!device.connected) {
     throw new OutputsApiError('outputs.device_missing', 'That output is disconnected.')
   }
-  state.activeOutputId = id
+  playDevice(state, id)
 
   let route = state.routes.find((entry) => entry.deviceId === id && !entry.unavailable)
   if (!route) {
@@ -67,19 +75,6 @@ export async function selectOutput(id: string): Promise<OutputsState> {
     state.routes.push(route)
   }
   state.activeRouteId = route.id
-  return clone(state)
-}
-
-export async function setDefaultProfile(
-  deviceId: string,
-  profileId: string | null,
-): Promise<OutputsState> {
-  const state = ensureStore()
-  const device = outputDevice(state, deviceId)
-  if (profileId && !state.profiles.some((entry) => entry.id === profileId)) {
-    throw new OutputsApiError('outputs.profile_not_found', 'That profile no longer exists.')
-  }
-  device.defaultProfileId = profileId
   return clone(state)
 }
 
@@ -138,6 +133,7 @@ export async function setActiveRoute(id: string): Promise<OutputsState> {
     )
   }
   state.activeRouteId = id
+  playDevice(state, route.deviceId)
   return clone(state)
 }
 

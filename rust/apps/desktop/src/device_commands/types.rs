@@ -23,7 +23,6 @@ pub struct UiDevice {
     pub(super) volume: String,
     pub(super) connected: bool,
     pub(super) channels: u32,
-    pub(super) default_profile_id: Option<String>,
     pub(super) volume_level: Option<f32>,
     pub(super) volume_writable: bool,
     pub(super) mute_writable: bool,

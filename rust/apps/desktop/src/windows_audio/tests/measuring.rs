@@ -90,6 +90,36 @@ fn a_change_made_while_the_output_moves_plays_on_the_new_output() {
 }
 
 #[test]
+fn each_output_gets_its_own_sound() {
+    let _guard = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+    let dir = temp("own-sound");
+    let platform = Arc::new(FakePlatform::new(&dir));
+    platform.set_setup(OUT_B, SetupState::SetUp);
+    let (session, control) = session_with_control(&platform);
+    // The session started just after the output changed: no other output now.
+    assert!(follow_output(&session, &control).expect("follow"));
+    assert!(!follow_output(&session, &control).expect("follow"));
+    control.lock().unwrap().set_eq_of(OUT_B, eq(-9.0));
+    let preamp =
+        |id| read_settings(&paths_for(&dir, id).settings).map(|params| params.eq.preamp_db);
+    assert_eq!((preamp(OUT_A), preamp(OUT_B)), (Some(-3.0), None));
+
+    platform.set_output(Some(output(OUT_B, "USB DAC")));
+    assert!(follow_output(&session, &control).expect("follow"));
+    assert_eq!((preamp(OUT_A), preamp(OUT_B)), (Some(-3.0), Some(-9.0)));
+
+    // An output that is not set up plays its own sound as soon as it is.
+    platform.set_output(Some(output(OUT_C, "Headphones")));
+    assert!(follow_output(&session, &control).expect("follow"));
+    assert_eq!((preamp(OUT_B), preamp(OUT_C)), (Some(-9.0), None));
+    platform.set_setup(OUT_C, SetupState::SetUp);
+    assert!(!follow_output(&session, &control).expect("follow"));
+    assert_eq!((preamp(OUT_B), preamp(OUT_C)), (Some(-9.0), Some(0.0)));
+    session.stop();
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn an_output_that_appears_during_a_measurement_stays_uncorrected() {
     let _guard = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
     let _reset = ResetSuspend;

@@ -1,7 +1,7 @@
 //! Real Apps and Outputs plumbing for the Tauri shell.
 //!
 //! `nf-devices` owns CoreAudio. This module owns the product model the two
-//! pages need: persisted routes, groups, per-output default profiles, the
+//! pages need: persisted routes, groups, the
 //! per-app exclusion list and the saved app/ducking preferences. Every command
 //! returns the same complete state shape the browser mock uses, so the React
 //! layer switches between mock and host without branching its rendering.
@@ -171,7 +171,6 @@ use groups::GroupTarget;
 pub use output_commands::__cmd__outputs_change_sample_rate;
 pub use output_commands::__cmd__outputs_select_device;
 pub use output_commands::__cmd__outputs_set_active_route;
-pub use output_commands::__cmd__outputs_set_default_profile;
 pub use output_commands::__cmd__outputs_set_fallback;
 pub use output_commands::__cmd__outputs_set_follow_system;
 pub use output_commands::__cmd__outputs_set_priority;
@@ -180,7 +179,6 @@ pub use output_commands::__cmd__outputs_state;
 pub use output_commands::__tauri_command_name_outputs_change_sample_rate;
 pub use output_commands::__tauri_command_name_outputs_select_device;
 pub use output_commands::__tauri_command_name_outputs_set_active_route;
-pub use output_commands::__tauri_command_name_outputs_set_default_profile;
 pub use output_commands::__tauri_command_name_outputs_set_fallback;
 pub use output_commands::__tauri_command_name_outputs_set_follow_system;
 pub use output_commands::__tauri_command_name_outputs_set_priority;
@@ -189,7 +187,6 @@ pub use output_commands::__tauri_command_name_outputs_state;
 pub use output_commands::outputs_change_sample_rate;
 pub use output_commands::outputs_select_device;
 pub use output_commands::outputs_set_active_route;
-pub use output_commands::outputs_set_default_profile;
 pub use output_commands::outputs_set_fallback;
 pub use output_commands::outputs_set_follow_system;
 pub use output_commands::outputs_set_priority;
@@ -202,8 +199,6 @@ pub(crate) use output_commands::step_output;
 #[cfg(test)]
 use outputs::build_outputs_state;
 use outputs::finish_output_change;
-#[cfg(test)]
-use outputs::finish_profile_switch;
 pub(crate) use outputs::neighbor_output;
 use outputs::output_command;
 use outputs::output_command_with_store;
@@ -216,7 +211,6 @@ pub use route_commands::outputs_delete_route;
 pub use route_commands::outputs_save_route;
 #[cfg(test)]
 use route_commands::route_was_active;
-use routes::activate_device_profile;
 use routes::apply_route_id;
 use routes::default_route_for;
 use routes::follow_output_in_use;
@@ -239,6 +233,9 @@ use service::BackendVolumeSink;
 use service::SettingsError;
 use settings::apps_settings_path;
 use settings::device_settings_path;
+pub(crate) use settings::old_corrections;
+#[cfg(test)]
+use settings::read_old_corrections;
 use settings::AppsSettings;
 use settings::DeviceSettings;
 use settings::StoredAppLevel;

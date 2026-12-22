@@ -30,6 +30,8 @@ use std::time::SystemTime;
 
 /// File name of the active-profile pointer inside the profiles directory.
 pub const ACTIVE_FILE: &str = "active.json";
+/// The profile without a correction. An output with none uses it.
+pub const FLAT_ID: &str = "flat";
 /// Largest file a profile import reads. Real documents are a few KiB.
 const MAX_IMPORT_BYTES: u64 = 1024 * 1024;
 
@@ -48,6 +50,8 @@ pub enum StoreError {
     Json(#[from] serde_json::Error),
     #[error("a profile with id `{0}` already exists")]
     Exists(String),
+    #[error("Flat is what an output without a correction uses, so it cannot be deleted.")]
+    InUse,
     /// A profile file that cannot be imported, with a message for the user.
     #[error("{0}")]
     Import(String),
@@ -104,19 +108,13 @@ impl ProfileStore {
         &self.root
     }
 
-    /// Create the directory, the Flat profile and an active pointer on a fresh
-    /// install. Existing files are never overwritten.
+    /// Create the directory, the Flat profile and an active pointer where one
+    /// is missing. Existing files are never overwritten.
     pub fn ensure_seeded(&self) -> Result<(), StoreError> {
         self.ensure_root()?;
-        let list = self.list()?;
-        if list.profiles.is_empty() {
-            self.save(&seed_profile("flat", "Flat", TargetPreset::Flat))?;
-        }
-        let list = self.list()?;
-        if list.active_id.is_none() {
-            if let Some(id) = preferred_active_id(&list.profiles) {
-                self.activate(id)?;
-            }
+        self.ensure_flat()?;
+        if self.list()?.active_id.is_none() {
+            self.set_active(FLAT_ID)?;
         }
         Ok(())
     }
@@ -213,23 +211,26 @@ impl ProfileStore {
     }
 
     pub fn delete(&self, id: &str) -> Result<(), StoreError> {
+        if id == FLAT_ID {
+            return Err(StoreError::InUse);
+        }
         let path = self.profile_path(id)?;
         if !path.exists() {
             return Err(StoreError::NotFound(id.to_string()));
         }
         fs::remove_file(path)?;
-        if self.active_id()?.as_deref() == Some(id) {
-            let remaining = self.list()?.profiles;
-            self.set_active(preferred_active_id(&remaining))?;
-        }
         Ok(())
     }
 
-    /// Point `active.json` at an existing profile and return that document.
-    pub fn activate(&self, id: &str) -> Result<Profile, StoreError> {
-        let profile = self.get(id)?;
-        self.set_active(Some(id))?;
-        Ok(profile)
+    /// Tell the plug-in, through `active.json`, which profile the output that
+    /// plays uses: the one that holds its correction, or Flat with `None`.
+    /// The outputs keep their corrections in `sound.json`; this is a copy.
+    pub fn publish_active(&self, id: Option<&str>) -> Result<(), StoreError> {
+        if id.is_none() {
+            self.ensure_root()?;
+            self.ensure_flat()?;
+        }
+        self.set_active(id.unwrap_or(FLAT_ID))
     }
 
     /// Raw pointer contents. A missing or malformed pointer counts as none.
@@ -243,20 +244,21 @@ impl ProfileStore {
         }
     }
 
-    fn set_active(&self, id: Option<&str>) -> Result<(), StoreError> {
+    fn set_active(&self, id: &str) -> Result<(), StoreError> {
+        validate_id(id)?;
+        if self.active_id().ok().flatten().as_deref() == Some(id) {
+            return Ok(());
+        }
         self.ensure_root()?;
-        let path = self.root.join(ACTIVE_FILE);
-        match id {
-            Some(id) => {
-                validate_id(id)?;
-                let text = serde_json::to_string_pretty(&ActivePointer { id: id.to_string() })?;
-                write_atomic(&path, &format!("{text}\n"))?;
-            }
-            None => match fs::remove_file(path) {
-                Ok(()) => {}
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                Err(error) => return Err(StoreError::Io(error)),
-            },
+        let text = serde_json::to_string_pretty(&ActivePointer { id: id.to_string() })?;
+        write_atomic(&self.root.join(ACTIVE_FILE), &format!("{text}\n"))?;
+        Ok(())
+    }
+
+    /// Flat stands for "no correction", so there is always one.
+    fn ensure_flat(&self) -> Result<(), StoreError> {
+        if !self.profile_path(FLAT_ID)?.exists() {
+            self.save(&seed_profile(FLAT_ID, "Flat", TargetPreset::Flat))?;
         }
         Ok(())
     }
@@ -322,14 +324,6 @@ pub fn read_import(path: &Path) -> Result<Profile, StoreError> {
 
 fn document_text(profile: &Profile) -> Result<String, ProfileError> {
     Ok(format!("{}\n", profile.to_json_pretty()?))
-}
-
-fn preferred_active_id(profiles: &[ProfileSummary]) -> Option<&str> {
-    profiles
-        .iter()
-        .find(|profile| profile.id == "studio-room")
-        .or_else(|| profiles.first())
-        .map(|profile| profile.id.as_str())
 }
 
 fn validate_id(id: &str) -> Result<(), StoreError> {
@@ -478,8 +472,7 @@ mod tests {
             .iter()
             .any(|row| row.id == "my-room"));
 
-        let activated = store.activate("my-room").expect("activate");
-        assert_eq!(activated.id, "my-room");
+        store.publish_active(Some("my-room")).expect("activate");
         assert_eq!(
             store.list().expect("list").active_id.as_deref(),
             Some("my-room")
@@ -491,6 +484,8 @@ mod tests {
 
         store.delete("my-room").expect("delete");
         assert!(matches!(store.get("my-room"), Err(StoreError::NotFound(_))));
+        assert_eq!(store.list().expect("list").active_id, None);
+        store.publish_active(None).expect("no correction");
         assert_eq!(
             store.list().expect("list").active_id.as_deref(),
             Some("flat")
@@ -531,14 +526,14 @@ mod tests {
     }
 
     #[test]
-    fn activation_of_unknown_profile_fails_without_moving_the_pointer() {
+    fn flat_cannot_be_deleted_and_comes_back_when_its_file_is_gone() {
         let (_temp, store) = temp_store();
         store.ensure_seeded().expect("seed");
+        assert!(matches!(store.delete("flat"), Err(StoreError::InUse)));
 
-        assert!(matches!(
-            store.activate("missing"),
-            Err(StoreError::NotFound(_))
-        ));
+        fs::remove_file(store.root().join("flat.json")).expect("remove outside the app");
+        store.publish_active(None).expect("no correction");
+        assert_eq!(store.get("flat").expect("flat again").name, "Flat");
         assert_eq!(store.active_id().expect("pointer").as_deref(), Some("flat"));
     }
 
@@ -651,7 +646,7 @@ mod tests {
         store.save(&profile).expect("save");
         profile.id = "second".to_string();
         store.create(&profile).expect("create");
-        store.activate("second").expect("activate");
+        store.publish_active(Some("second")).expect("activate");
 
         for (text, kept) in before {
             assert_eq!(fs::read_to_string(&kept).expect("read"), text, "{kept:?}");

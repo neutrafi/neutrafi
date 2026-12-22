@@ -188,18 +188,22 @@ fn run_gui(hidden: bool) {
                 captures: Arc::new(captures),
                 ..Default::default()
             });
+            let store = ProfileStore::new(data_dir.join("profiles"));
+            store.ensure_seeded()?;
+            app.manage(store.clone());
             // Before anything can play or read the sound.
             if let Ok(mut control) = app.state::<AppState>().correction.lock() {
-                control.restore(correction_commands::SoundStore::new(
-                    data_dir.join("sound.json"),
-                ));
+                control.restore(
+                    correction_commands::SoundStore::new(data_dir.join("sound.json")),
+                    store.clone(),
+                    correction_commands::default_output().as_deref(),
+                    || correction_commands::OldSound {
+                        corrections: device_commands::old_corrections(app.handle()),
+                    },
+                );
             }
             device_commands::restore_software_volume(app.handle(), &app.state::<AppState>());
             bit_perfect::sync(app.handle());
-            let root = app.path().app_data_dir()?.join("profiles");
-            let store = ProfileStore::new(root);
-            store.ensure_seeded()?;
-            app.manage(store.clone());
             remote_commands::start_on_launch(app.handle());
             app.manage(wired_tracking::WiredTracking::default());
             app.manage(eq_library_commands::EqLibraryStore::new(
@@ -325,7 +329,9 @@ fn run_gui(hidden: bool) {
             correction_commands::correction_set_bypass,
             correction_commands::correction_set_compare_offset,
             correction_commands::correction_compare_offset_db,
-            correction_commands::correction_apply_profile,
+            correction_commands::outputs_sounds,
+            correction_commands::outputs_set_target,
+            correction_commands::outputs_copy_sound,
             check_commands::check_get,
             check_commands::check_set,
             check_commands::check_clear,
@@ -399,7 +405,6 @@ fn run_gui(hidden: bool) {
             dropout_counters::diagnostics_dropouts,
             device_commands::outputs_state,
             device_commands::outputs_select_device,
-            device_commands::outputs_set_default_profile,
             device_commands::outputs_set_follow_system,
             device_commands::outputs_set_fallback,
             device_commands::outputs_set_priority,

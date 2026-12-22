@@ -8,10 +8,11 @@ mod common;
 
 use common::client::{self, Client};
 use common::pipe;
-use common::session::{await_graph, restore_path, start_session, wait_for_sinks, WAIT};
+use common::session::{await_graph, options, restore_path, start_session, wait_for_sinks, WAIT};
 use nf_audio_linux::{
     available, restore_after_crash, LinuxAudioError, LinuxAudioSession, SessionOptions,
 };
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 #[test]
@@ -114,6 +115,32 @@ fn a_user_default_change_moves_the_output_and_neutrafi_takes_the_default_back() 
         },
     );
     assert_eq!(session.info().target, "fake-headphones");
+    session.stop();
+}
+
+#[test]
+fn each_output_is_named_once_before_it_plays() {
+    let Some(pipe) = pipe::start() else { return };
+    wait_for_sinks();
+    let client = Client::connect();
+    client.set_configured(None);
+    let named = Arc::new(Mutex::new(Vec::new()));
+    let seen = named.clone();
+    let mut options = options(&pipe);
+    options.on_output = Some(Box::new(move |name| {
+        seen.lock().expect("names").push(name.to_string());
+    }));
+    let session = LinuxAudioSession::start(Box::new(common::session::Gain(1.0)), options)
+        .expect("start the session");
+    assert_eq!(*named.lock().expect("names"), ["fake-speakers"]);
+    client.set_configured(Some("fake-headphones"));
+    await_graph("the output moved to fake-headphones", |snap| {
+        snap.linked("neutrafi-output", "fake-headphones")
+    });
+    assert_eq!(
+        *named.lock().expect("names"),
+        ["fake-speakers", "fake-headphones"]
+    );
     session.stop();
 }
 

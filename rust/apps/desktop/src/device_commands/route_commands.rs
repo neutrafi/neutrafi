@@ -74,7 +74,7 @@ pub async fn outputs_save_route(
     profiles: State<'_, ProfileStore>,
     draft: RouteDraft,
 ) -> Result<OutputsState, CommandError> {
-    output_command(app, profiles, move |service, settings, profiles| {
+    output_command(app, profiles, move |service, settings, _| {
         let devices = service.backend().list_devices()?;
         validate_route(&draft, &devices)?;
         let trim_db = (draft.trim_db.clamp(-24.0, 12.0) * 10.0).round() / 10.0;
@@ -118,7 +118,7 @@ pub async fn outputs_save_route(
             }
         };
         if settings.active_route_id.as_deref() == Some(route_id.as_str()) {
-            apply_route_id(service, settings, profiles, &route_id)?;
+            apply_route_id(service, settings, &route_id)?;
         }
         Ok(())
     })
@@ -133,7 +133,7 @@ pub async fn outputs_delete_route(
 ) -> Result<OutputsState, CommandError> {
     let switched = Arc::new(AtomicBool::new(false));
     let switched_flag = Arc::clone(&switched);
-    let state = output_command(app.clone(), profiles, move |service, settings, profiles| {
+    let state = output_command(app.clone(), profiles, move |service, settings, _| {
         if settings.routes.len() <= 1 {
             return Err(CommandError::new(
                 "outputs.last_route",
@@ -166,7 +166,7 @@ pub async fn outputs_delete_route(
                 .map(|route| route.id.clone());
             settings.active_route_id = next.clone();
             if let Some(next) = next {
-                apply_route_id(service, settings, profiles, &next)?;
+                apply_route_id(service, settings, &next)?;
             }
         }
         Ok(())

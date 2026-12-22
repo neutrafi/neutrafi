@@ -286,11 +286,6 @@ pub(super) fn save_room_profile_blocking(
         }
         other => RoomCommandError::new("room.save.profile", other.to_string()),
     })?;
-    if request.activate {
-        store
-            .activate(&saved.id)
-            .map_err(|error| RoomCommandError::new("room.save.profile", error.to_string()))?;
-    }
     let ir_paths: Vec<String> = room_profile
         .measurements
         .iter()
@@ -325,11 +320,14 @@ pub struct RoomSaveCommand {
     pub mic: Option<RoomMicInput>,
     pub profile_id: Option<String>,
     pub activate: Option<bool>,
+    /// The output that was measured, which gets the correction. `None` is the
+    /// one that plays.
+    pub output: Option<String>,
     pub allow_missing_ir: Option<bool>,
 }
 
-/// Persist a room profile + IR sidecar and create/activate the matching
-/// `nf-profile` document.
+/// Persist a room profile + IR sidecar and create the matching `nf-profile`
+/// document. With `activate` the measured output uses it from now on.
 #[tauri::command]
 pub async fn room_save_profile(
     request: RoomSaveCommand,
@@ -356,6 +354,7 @@ pub async fn room_save_profile(
             .resolve(&request.analysis.survey_id, &handles)
             .map_err(capture_error)?
     };
+    let output = request.output;
     let saved = tauri::async_runtime::spawn_blocking(move || {
         save_room_profile_blocking(
             app_data,
@@ -377,20 +376,12 @@ pub async fn room_save_profile(
     // The captures stay in the store so the survey can be refined later. The
     // UI releases them with `room_release_survey` when the survey is
     // discarded, a newer refine replaces it, or the profile is deleted.
-    // Apply the new profile's dedicated correction bands immediately only when
-    // this save made it active.
-    if saved.activated {
-        let snapshot = {
-            let mut control = state
-                .correction
-                .lock()
-                .map_err(|_| RoomCommandError::internal("correction state lock poisoned"))?;
-            control
-                .apply_profile(&saved.profile)
-                .map_err(|message| RoomCommandError::new("room.save.correction", message))?
-        };
-        crate::correction_commands::emit_correction(&app, &snapshot);
-    }
+    let applied = if saved.activated {
+        crate::correction_commands::set_output_correction(&app, output.as_deref(), &saved.profile)
+    } else {
+        crate::correction_commands::profile_changed(&app, &saved.profile)
+    };
+    applied.map_err(|error| RoomCommandError::new("room.save.correction", error.message))?;
     let _ = app.emit(crate::tray::PROFILE_EVENT, ());
     crate::tray::refresh(&app);
     Ok(saved)

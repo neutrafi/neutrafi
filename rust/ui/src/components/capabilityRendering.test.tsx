@@ -14,7 +14,6 @@ const readonlyDevice: AudioDevice = {
   volume: 'read-only',
   connected: true,
   channels: 2,
-  defaultProfileId: null,
   volumeLevel: 0.42,
   volumeWritable: false,
   muteWritable: false,
@@ -47,9 +46,7 @@ describe('capability rendering', () => {
           selected
           platform="mac"
           surveyActive={false}
-          profiles={[]}
           onUse={vi.fn()}
-          onProfileChange={vi.fn()}
           onSampleRate={vi.fn()}
           onVolumeInput={vi.fn()}
           onVolumeSettled={vi.fn()}

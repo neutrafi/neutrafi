@@ -2,6 +2,7 @@ use super::{AppHandle, AppState, AudioStatus, CommandError, Manager, State};
 #[cfg(target_os = "macos")]
 use crate::app_state::LiveEqProcessor;
 use crate::app_state::LiveSession;
+use crate::correction_commands::default_output;
 use crate::tray;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -69,19 +70,11 @@ pub(crate) fn follow_output(app: &AppHandle) {
         return;
     }
     let waiting = retry_after().clone();
-    if !must_restart(stale, waiting, output_in_use) {
+    if !must_restart(stale, waiting, default_output) {
         return;
     }
     tracing::info!("The output in use changed. Starting system audio on it.");
     start_unasked(app);
-}
-
-fn output_in_use() -> Option<String> {
-    crate::device_commands::service()
-        .backend()
-        .default_output_uid()
-        .ok()
-        .flatten()
 }
 
 /// Start audio on the output in use without a click. Blocking. A failure stays
@@ -90,7 +83,7 @@ fn start_unasked(app: &AppHandle) {
     let started = tauri::async_runtime::block_on(restart_audio(app.clone(), app.state()));
     if let Err(error) = started {
         tracing::warn!("Could not start system audio: {}", error.message);
-        *retry_after() = Some(output_in_use());
+        *retry_after() = Some(default_output());
     }
 }
 
@@ -98,7 +91,7 @@ fn start_unasked(app: &AppHandle) {
 /// another output.
 pub(crate) fn note_start(error: Option<&str>) {
     *start_error() = error.map(str::to_string);
-    *retry_after() = error.map(|_| output_in_use());
+    *retry_after() = error.map(|_| default_output());
 }
 
 /// The main switch.
@@ -340,16 +333,21 @@ async fn start_live(
     {
         *retry_after() = Some(None);
     }
-    let probe = tauri::async_runtime::spawn_blocking(LiveSession::probe)
-        .await
-        .map_err(|error| CommandError::internal(format!("audio worker failed: {error}")))?
-        .map_err(|error| CommandError::new("audio.start", error.to_string()))?;
+    let (probe, output) =
+        tauri::async_runtime::spawn_blocking(|| (LiveSession::probe(), default_output()))
+            .await
+            .map_err(|error| CommandError::internal(format!("audio worker failed: {error}")))?;
+    let probe = probe.map_err(|error| CommandError::new("audio.start", error.to_string()))?;
     let sample_rate = probe.sample_rate.round() as u32;
     let runtime = {
         let mut control = state
             .correction
             .lock()
             .map_err(|_| CommandError::internal("correction state lock poisoned"))?;
+        // Before the first block: the old output's sound must not play here.
+        if output.is_some_and(|output| control.play_on(&output)) {
+            crate::correction_commands::announce_later(app);
+        }
         control
             .prepare_session(sample_rate)
             .map_err(|message| CommandError::new("audio.start", message))?

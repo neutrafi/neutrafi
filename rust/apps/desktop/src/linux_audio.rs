@@ -240,11 +240,16 @@ pub(crate) fn start_session(
     let initial = device_sink_volume();
     *bridge() = VolumeBridge::new(initial.clone());
     let callback_app = app.clone();
+    let output_app = app.clone();
     let options = SessionOptions {
         restore_file: restore_file(app)?,
         initial_volume: initial,
         on_sink_volume: Some(Box::new(move |volume| {
             from_sink(&callback_app, volume);
+        })),
+        // Called between two outputs, while nothing plays.
+        on_output: Some(Box::new(move |output| {
+            crate::correction_commands::output_starts(&output_app, output);
         })),
     };
     match LinuxAudioSession::start(Box::new(LiveEqProcessor::new(runtime)), options) {

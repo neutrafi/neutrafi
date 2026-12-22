@@ -192,6 +192,7 @@ pub fn build_live_chain(
         hardware_mute: Arc::new(AtomicBool::new(true)),
         limiter_ceiling_dbfs: Arc::clone(&limiter_ceiling_dbfs),
         clip_blocks: Arc::new(AtomicU32::new(0)),
+        new_output: Arc::new(AtomicBool::new(false)),
         check: check_consumer,
     };
     let chain = LiveChain::new(runtime);

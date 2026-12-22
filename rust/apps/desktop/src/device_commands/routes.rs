@@ -163,30 +163,9 @@ pub(super) fn profile_choices(profiles: &ProfileStore) -> Result<Vec<ProfileChoi
         .collect())
 }
 
-pub(super) fn activate_device_profile(
-    profiles: &ProfileStore,
-    settings: &mut DeviceSettings,
-    device_uid: &str,
-) -> Result<(), CommandError> {
-    let profile_id = settings.device_profiles.get(device_uid).cloned().flatten();
-    let Some(profile_id) = profile_id else {
-        return Ok(());
-    };
-    match profiles.activate(&profile_id) {
-        Ok(_) => Ok(()),
-        Err(crate::profile_store::StoreError::NotFound(_)) => {
-            // A profile deleted since it was bound must not block audio.
-            settings.device_profiles.remove(device_uid);
-            Ok(())
-        }
-        Err(error) => Err(error.into()),
-    }
-}
-
 pub(super) fn apply_route_id(
     service: &DeviceService,
     settings: &mut DeviceSettings,
-    profiles: &ProfileStore,
     route_id: &str,
 ) -> Result<(), CommandError> {
     let route = route_with_id(&settings.routes, route_id)
@@ -203,6 +182,5 @@ pub(super) fn apply_route_id(
     }
     service.backend().set_default_output(&route.device_id)?;
     settings.active_route_id = Some(route.id);
-    activate_device_profile(profiles, settings, &route.device_id)?;
     Ok(())
 }

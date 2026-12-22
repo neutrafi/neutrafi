@@ -2,18 +2,22 @@ import { mockState } from './mockState'
 import { responsePoints, suggestedPreamp } from '../eq'
 import type { UiState } from '../../types'
 import { initialCorrection } from './mockCorrection'
+import { soundOf } from './sounds'
 
 mockState.correction = initialCorrection()
 
-export function state(): UiState {
+/** The EQ of an output, or with null of the one that plays. */
+export function state(output: string | null = null): UiState {
+  const { eq, eqEntry } = soundOf(output ?? mockState.playing)
   return {
-    settings: mockState.settings,
-    entryId: mockState.eqEntryId,
-    suggestedPreampDb: suggestedPreamp(mockState.settings),
+    output: output ?? mockState.playing,
+    settings: eq,
+    entryId: eqEntry,
+    suggestedPreampDb: suggestedPreamp(eq),
     sampleRate: 48000,
-    response: responsePoints(mockState.settings),
-    stageCount: mockState.settings.parametric.bands.filter((band) => band.enabled).length,
-    bandCount: mockState.settings.parametric.bands.length,
+    response: responsePoints(eq),
+    stageCount: eq.parametric.bands.filter((band) => band.enabled).length,
+    bandCount: eq.parametric.bands.length,
     graphicBandCount: 10,
   }
 }

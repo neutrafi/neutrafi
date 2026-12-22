@@ -303,8 +303,9 @@ pub(super) fn restore_profile_blocking(
     Ok(saved)
 }
 
-/// Restore the saved previous or refined filter of a room profile and make it
-/// active. Used when a refine checks worse and the person keeps the old filter.
+/// Restore the saved previous or refined filter of a room profile. The outputs
+/// that use the profile play it. Used when a refine checks worse and the person
+/// keeps the old filter.
 #[tauri::command]
 pub async fn room_restore_profile(
     profile_id: String,
@@ -317,14 +318,13 @@ pub async fn room_restore_profile(
         .app_data_dir()
         .map_err(|error| RoomCommandError::new("io", format!("app data directory: {error}")))?;
     let store = store.inner().clone();
-    let worker_store = store.clone();
-    let id = profile_id.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        restore_profile_blocking(&app_data, &worker_store, &id, &version)
+    let restored = tauri::async_runtime::spawn_blocking(move || {
+        restore_profile_blocking(&app_data, &store, &profile_id, &version)
     })
     .await
     .map_err(|error| RoomCommandError::internal(format!("worker failed: {error}")))??;
-    crate::profile_commands::activate_profile(&app, store, profile_id)
-        .await
-        .map_err(|error| RoomCommandError::new(error.code, error.message))
+    crate::correction_commands::profile_changed(&app, &restored)
+        .map_err(|error| RoomCommandError::new(error.code, error.message))?;
+    crate::profile_commands::notify_profile_activated(&app);
+    Ok(restored)
 }

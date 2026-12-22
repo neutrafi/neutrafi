@@ -1,0 +1,390 @@
+use super::*;
+use crate::correction_commands::tests::{night_room_profile, room_profile};
+use crate::correction_commands::{OldSound, SoundStore};
+use crate::profile_store::ProfileStore;
+use nf_eq::{EqEngine, ParametricBand};
+use std::path::PathBuf;
+
+const SPEAKERS: &str = "usb-speakers";
+const HEADPHONES: &str = "bt-headphones";
+
+/// A control as the app has it, with two room profiles, "den" and "booth".
+struct Rig {
+    folder: PathBuf,
+    profiles: ProfileStore,
+    control: CorrectionControl,
+}
+
+impl Rig {
+    fn new(name: &str) -> Self {
+        let folder = std::env::temp_dir().join(format!("nf-sounds-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let profiles = ProfileStore::new(folder.join("profiles"));
+        profiles.ensure_seeded().expect("seed");
+        for id in ["den", "booth"] {
+            profiles.save(&room(id)).expect("save profile");
+        }
+        let mut control = CorrectionControl::default();
+        control.restore(
+            SoundStore::new(folder.join("sound.json")),
+            profiles.clone(),
+            Some(SPEAKERS),
+            OldSound::default,
+        );
+        Self {
+            folder,
+            profiles,
+            control,
+        }
+    }
+
+    fn published(&self) -> Option<String> {
+        self.profiles.active_id().expect("pointer")
+    }
+}
+
+impl Drop for Rig {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.folder);
+    }
+}
+
+/// "booth" has one filter less than "den", so the two sound different.
+fn room(id: &str) -> Profile {
+    let mut profile = room_profile(id);
+    profile.id = id.to_string();
+    if let Correction::Room(room) = &mut profile.correction {
+        if id == "booth" {
+            room.bands.pop();
+        }
+    }
+    profile
+}
+
+fn eq(gain_db: f32) -> GlobalEq {
+    let mut eq = GlobalEq::default();
+    eq.parametric.bands = vec![ParametricBand {
+        frequency_hz: 1_000.0,
+        gain_db,
+        ..ParametricBand::default()
+    }];
+    eq
+}
+
+fn at_1_khz(eq: &GlobalEq) -> f32 {
+    EqEngine::new(48_000, 2, eq.clone())
+        .expect("engine")
+        .response_db(1_000.0)
+}
+
+#[test]
+fn each_output_plays_its_own_correction_and_eq() {
+    let mut rig = Rig::new("own");
+    let control = &mut rig.control;
+    control.set_correction(SPEAKERS, &room("den")).expect("den");
+    control.set_eq_of(SPEAKERS, eq(-6.0));
+    control
+        .set_correction(HEADPHONES, &room("booth"))
+        .expect("booth");
+    control.set_eq_of(HEADPHONES, eq(3.0));
+    assert_eq!(control.live_params().correction.bands.len(), 2);
+    assert_eq!(control.live_params().eq, eq(-6.0));
+
+    assert!(control.play_on(HEADPHONES));
+    assert_eq!(control.output(), Some(HEADPHONES));
+    assert_eq!(control.live_params().correction.bands.len(), 1);
+    assert_eq!(control.live_params().eq, eq(3.0));
+    assert!(!control.play_on(HEADPHONES), "it plays already");
+
+    assert!(control.play_on(SPEAKERS));
+    assert_eq!(control.live_params().correction.bands.len(), 2);
+    assert_eq!(control.live_params().eq, eq(-6.0));
+}
+
+#[test]
+fn a_new_output_starts_flat_and_two_with_one_name_stay_apart() {
+    let mut rig = Rig::new("new");
+    let control = &mut rig.control;
+    control.set_correction(SPEAKERS, &room("den")).expect("den");
+    control.set_eq(eq(-6.0));
+
+    // The same model twice: one name, two uids.
+    control.play_on("dac-1");
+    assert_eq!(control.live_params().correction.bands.len(), 0);
+    assert_eq!(control.eq(), &GlobalEq::default());
+    control.set_eq(eq(2.0));
+    control.play_on("dac-2");
+    let named = [("dac-1", "USB DAC"), ("dac-2", "USB DAC")];
+    control.name_outputs(named.into_iter());
+    assert_eq!(control.sound_of("dac-2").eq, GlobalEq::default());
+    assert_eq!(control.sound_of("dac-1").eq, eq(2.0));
+    assert_eq!(control.sound_of("dac-1").name, "USB DAC");
+    assert_eq!(control.sound_of("dac-2").name, "USB DAC");
+}
+
+#[test]
+fn an_edit_to_another_output_is_saved_and_not_heard() {
+    let mut rig = Rig::new("viewed");
+    let control = &mut rig.control;
+    let mut runtime = control.prepare_session(48_000).expect("session");
+    let before = runtime.eq_consumer.read().seq;
+
+    control.set_eq_of(HEADPHONES, eq(-9.0));
+    control.set_eq_entry_of(HEADPHONES, Some("eq_1".to_string()));
+    let target = TargetRef::from_preset(TargetPreset::GentleTilt);
+    control.set_target_of(HEADPHONES, target.clone());
+    control
+        .set_correction(HEADPHONES, &room("den"))
+        .expect("den");
+
+    let now = runtime.eq_consumer.read().seq;
+    assert_eq!(now, before, "nothing reaches the chain");
+    assert_eq!(control.eq(), &GlobalEq::default());
+    assert_eq!(control.snapshot().stage_count, 0);
+    let saved = control.sound_of(HEADPHONES);
+    assert_eq!((saved.eq, saved.target), (eq(-9.0), target));
+    assert_eq!(saved.eq_entry.as_deref(), Some("eq_1"));
+    assert_eq!(saved.correction.as_deref(), Some("den"));
+}
+
+#[test]
+fn an_edit_that_arrives_after_an_unplug_lands_on_the_output_it_was_made_for() {
+    let mut rig = Rig::new("drag");
+    let control = &mut rig.control;
+    control.set_eq_of(SPEAKERS, eq(-1.0));
+    // The speakers are unplugged in the middle of a drag.
+    control.play_on(HEADPHONES);
+    control.set_eq_of(SPEAKERS, eq(-2.0));
+    assert_eq!(control.eq(), &GlobalEq::default());
+    assert_eq!(control.sound_of(SPEAKERS).eq, eq(-2.0));
+}
+
+#[test]
+fn an_output_change_ends_what_belongs_to_the_old_output() {
+    let mut rig = Rig::new("ends");
+    let control = &mut rig.control;
+    control
+        .set_preview(Some(
+            CorrectionSettings::from_profile(&room("den")).expect("settings"),
+        ))
+        .expect("preview");
+    control.set_audition(Some(eq(-3.0)));
+    control.set_compare_offset(Some(2.0)).expect("offset");
+    control.set_compare(true);
+
+    control.play_on(HEADPHONES);
+    let snapshot = control.snapshot();
+    assert_eq!(snapshot.stage_count, 0, "no preview");
+    assert_eq!(control.live_params().eq, GlobalEq::default(), "no A/B");
+    assert_eq!(snapshot.compare_offset_db, 0.0);
+    assert!(!snapshot.bypassed, "no comparison");
+
+    // Bypass is held with a key, so it lasts until the key is released.
+    control.set_bypass(true);
+    control.play_on(SPEAKERS);
+    assert!(control.snapshot().bypassed);
+}
+
+#[test]
+fn an_output_change_with_the_main_switch_off_stays_silent_about_it() {
+    let mut rig = Rig::new("off");
+    let control = &mut rig.control;
+    control
+        .set_correction(HEADPHONES, &room("den"))
+        .expect("den");
+    control.set_eq_of(HEADPHONES, eq(-6.0));
+    control.set_enabled(false).expect("off");
+    control.play_on(HEADPHONES);
+    let snapshot = control.snapshot();
+    assert!(!snapshot.settings.enabled);
+    assert!(!snapshot.eq_heard);
+    assert_eq!(snapshot.headroom_db, 0.0);
+    // On again: the sound of the output that plays now.
+    let snapshot = control.set_enabled(true).expect("on");
+    assert_eq!(snapshot.stage_count, 2);
+    assert!((at_1_khz(control.eq()) + 6.0).abs() < 0.01);
+}
+
+#[test]
+fn the_chain_is_told_when_the_sound_is_another_outputs() {
+    let mut rig = Rig::new("told");
+    let control = &mut rig.control;
+    let runtime = control.prepare_session(48_000).expect("session");
+    let told = || runtime.new_output.swap(false, Ordering::AcqRel);
+    control.set_eq(eq(-1.0));
+    assert!(!told(), "an edit fades");
+    control.play_on(HEADPHONES);
+    assert!(told());
+    control.play_on(HEADPHONES);
+    assert!(!told());
+}
+
+#[test]
+fn a_group_has_its_own_sound_beside_its_members() {
+    let mut rig = Rig::new("group");
+    let control = &mut rig.control;
+    control.set_eq_of(SPEAKERS, eq(-6.0));
+    control.play_on("group-both");
+    assert_eq!(control.eq(), &GlobalEq::default());
+    control.set_eq(eq(4.0));
+    control.play_on(SPEAKERS);
+    assert_eq!(control.eq(), &eq(-6.0));
+    assert_eq!(control.sound_of("group-both").eq, eq(4.0));
+
+    // A deleted group leaves nothing for a new one with the same id.
+    control.forget_output("group-both");
+    assert_eq!(control.sound_of("group-both"), OutputSound::default());
+}
+
+#[test]
+fn copying_takes_the_target_and_the_eq_but_not_the_correction() {
+    let mut rig = Rig::new("copy");
+    let control = &mut rig.control;
+    let target = TargetRef::from_preset(TargetPreset::BassForward);
+    control.set_correction(SPEAKERS, &room("den")).expect("den");
+    control.set_eq_of(SPEAKERS, eq(-6.0));
+    control.set_eq_entry_of(SPEAKERS, Some("eq_1".to_string()));
+    control.set_target_of(SPEAKERS, target.clone());
+    control.name_outputs([(SPEAKERS, "Speakers")].into_iter());
+
+    control.copy_sound(SPEAKERS, HEADPHONES);
+    assert_eq!(
+        control.sound_of(HEADPHONES),
+        OutputSound {
+            target,
+            eq: eq(-6.0),
+            eq_entry: Some("eq_1".to_string()),
+            ..OutputSound::default()
+        }
+    );
+}
+
+#[test]
+fn deleting_a_profile_names_the_outputs_that_lose_their_correction() {
+    let mut rig = Rig::new("delete");
+    let control = &mut rig.control;
+    control.set_correction(SPEAKERS, &room("den")).expect("den");
+    control
+        .set_correction(HEADPHONES, &room("den"))
+        .expect("den");
+    control.set_correction("tv", &room("booth")).expect("booth");
+    control.name_outputs([(SPEAKERS, "Speakers")].into_iter());
+
+    let mut names = control.forget_profile("den");
+    names.sort();
+    assert_eq!(names, ["Speakers", HEADPHONES]);
+    assert_eq!(control.snapshot().stage_count, 0, "it plays no more");
+    assert_eq!(control.sound_of(HEADPHONES).correction, None);
+    assert_eq!(control.sound_of("tv").correction.as_deref(), Some("booth"));
+    assert!(control.forget_profile("den").is_empty());
+}
+
+#[test]
+fn the_notice_about_a_deleted_profile_reads_well() {
+    let names = |names: &[&str]| names.iter().map(ToString::to_string).collect::<Vec<_>>();
+    let notice = crate::correction_commands::commands::deleted_notice;
+    assert_eq!(
+        notice("Den", &names(&["Speakers"])),
+        "Den was deleted. Speakers has no correction now."
+    );
+    assert_eq!(
+        notice("Den", &names(&["Speakers", "TV", "Buds"])),
+        "Den was deleted. Speakers, TV and Buds have no correction now."
+    );
+}
+
+#[test]
+fn the_plugin_is_told_the_correction_that_plays() {
+    let mut rig = Rig::new("plugin");
+    assert_eq!(rig.published().as_deref(), Some("flat"));
+    rig.control
+        .set_correction(SPEAKERS, &room("den"))
+        .expect("den");
+    assert_eq!(rig.published().as_deref(), Some("den"));
+    rig.control
+        .set_correction(HEADPHONES, &room("booth"))
+        .expect("booth");
+    assert_eq!(rig.published().as_deref(), Some("den"), "not heard yet");
+    rig.control.play_on(HEADPHONES);
+    assert_eq!(rig.published().as_deref(), Some("booth"));
+    // Flat stands for no correction.
+    let flat = rig.profiles.get("flat").expect("flat");
+    rig.control.set_correction(HEADPHONES, &flat).expect("flat");
+    assert_eq!(rig.control.sound_of(HEADPHONES).correction, None);
+    assert_eq!(rig.published().as_deref(), Some("flat"));
+}
+
+#[test]
+fn a_correction_that_cannot_be_read_is_left_out_and_says_why() {
+    let mut rig = Rig::new("unreadable");
+    rig.control
+        .set_correction(HEADPHONES, &room("den"))
+        .expect("den");
+    rig.control.set_eq_of(HEADPHONES, eq(-6.0));
+    let file = rig.profiles.root().join("den.json");
+    let good = std::fs::read(&file).expect("read");
+    std::fs::write(&file, "half a prof").expect("damage");
+
+    rig.control.play_on(HEADPHONES);
+    let snapshot = rig.control.snapshot();
+    assert_eq!(snapshot.stage_count, 0);
+    assert!(snapshot.correction_error.is_some());
+    assert_eq!(rig.control.eq(), &eq(-6.0), "the EQ still plays");
+    assert_eq!(rig.published().as_deref(), Some("flat"));
+    let sound = rig.control.sound_of(HEADPHONES);
+    assert_eq!(sound.correction.as_deref(), Some("den"), "it is not lost");
+
+    std::fs::write(&file, good).expect("repair");
+    rig.control.play_on(SPEAKERS);
+    rig.control.play_on(HEADPHONES);
+    let snapshot = rig.control.snapshot();
+    assert_eq!((snapshot.stage_count, snapshot.correction_error), (2, None));
+}
+
+#[test]
+fn a_changed_profile_is_heard_only_where_it_plays() {
+    let mut rig = Rig::new("changed");
+    let control = &mut rig.control;
+    control
+        .set_correction(HEADPHONES, &room("den"))
+        .expect("den");
+    let mut changed = room("booth");
+    changed.id = "den".to_string();
+    assert!(!control.profile_changed(&changed).expect("waits"));
+    assert_eq!(control.snapshot().stage_count, 0);
+
+    rig.profiles.save(&changed).expect("save");
+    rig.control.play_on(HEADPHONES);
+    assert_eq!(rig.control.snapshot().stage_count, 1);
+    assert!(rig.control.profile_changed(&room("den")).expect("plays"));
+    assert_eq!(rig.control.snapshot().stage_count, 2);
+}
+
+#[test]
+fn any_output_can_be_resolved_for_a_chain_of_its_own() {
+    let mut rig = Rig::new("resolved");
+    let mut night = night_room_profile(1.0);
+    night.id = "night".to_string();
+    rig.profiles.save(&night).expect("save");
+    let control = &mut rig.control;
+    control.set_eq_of(SPEAKERS, eq(-6.0));
+    control.set_correction(HEADPHONES, &night).expect("night");
+    control.set_eq_of(HEADPHONES, eq(2.0));
+    control.set_bypass(true);
+
+    // As it waits, and as it plays: the same but for what the listener does.
+    let waiting = control.live_params_of(HEADPHONES);
+    assert_eq!(waiting.eq, eq(2.0));
+    assert!(!waiting.bypassed, "the bypass is on the speakers");
+    assert!(control.live_params_of(SPEAKERS).bypassed);
+    control.set_bypass(false);
+    control.play_on(HEADPHONES);
+    assert_eq!(waiting, control.live_params_of(HEADPHONES));
+    assert_eq!(control.live_params_of(HEADPHONES), control.live_params());
+
+    control.set_enabled(false).expect("off");
+    assert!(!control.live_params_of(SPEAKERS).correction.enabled);
+    let mut unused = CorrectionControl::default().live_params();
+    unused.correction.enabled = false;
+    assert_eq!(control.live_params_of("never used"), unused);
+}

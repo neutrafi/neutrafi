@@ -28,7 +28,6 @@ const device: AudioDevice = {
   volume: 'hardware',
   connected: true,
   channels: 2,
-  defaultProfileId: null,
   sampleRates: [44_100, 48_000, 88_200, 96_000, 192_000],
   capabilities: { volume: true, mute: true, sampleRate: true, defaultOutput: true },
 }
