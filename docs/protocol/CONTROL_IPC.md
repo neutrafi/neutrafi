@@ -129,7 +129,7 @@ stable id used by the CLI and by system-wide shortcuts.
 | `mute.on` | none | same |
 | `mute.off` | none | same |
 | `mute.toggle` | none | same |
-| `correction.on` | none | `{ "enabled": boolean, "bypassed": boolean }` |
+| `correction.on` | none | `{ "enabled": boolean, "bypassed": boolean, "running": boolean }`; `running` says whether system audio passes through Neutrafi |
 | `correction.off` | none | same |
 | `correction.toggle` | none | same |
 | `profile.use` | `target`: Profile name or id | `{ "profile": { "id", "name" } }` |
@@ -151,8 +151,8 @@ exact identifier. The platform maximum is 200 percent on macOS, 150 on Linux and
 without Neutrafi's limiter. Changes outside the app emit `apps://changed`. `output.next` and `output.previous` walk the
 connected outputs in backend listing order and wrap around. `window.show`
 shows and focuses the main window. `app.quit` uses the same quit path as the
-tray, including the survey confirmation dialog when a survey is running; the
-control reply is sent first.
+tray, including the survey confirmation dialog when a survey is running. The
+control reply comes after the person has answered, just before the app exits.
 
 The actions call the same shared desktop functions as the matching Tauri
 commands. Output switches emit the existing device and profile events; volume
@@ -163,8 +163,8 @@ Correction changes emit `correction://changed`; Profile activation emits
 The Correction switch is the main switch: off also takes the EQ out of the
 sound, and `profile.use` never changes it.
 
-On macOS, turning Correction on also starts system audio when it is idle, as
-the tray item does. A refused start replies with `audio.start`.
+Where live Correction is available, turning it on also starts system audio when
+it is idle, as the tray item does. A refused start replies with `audio.start`.
 
 ---
 
