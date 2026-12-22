@@ -352,8 +352,16 @@ fn app_change_result(
                 .find(|(row_id, _, _, _, _)| row_id == &id)
         })
         .ok_or_else(|| CommandError::new("apps.not_found", "That app is no longer in the list."))?;
-    let (id, name, level, muted, _) = row;
-    Ok(json!({"app": {"id": id, "name": name, "level": level, "muted": muted}}))
+    let (id, name, level, muted, status) = row;
+    let note = if status == "excluded" {
+        Some("The app is excluded, so Neutrafi does not change its sound.".to_string())
+    } else {
+        state.levels_wait()
+    };
+    Ok(json!({
+        "app": {"id": id, "name": name, "level": level, "muted": muted},
+        "note": note,
+    }))
 }
 
 async fn status_report(app: &AppHandle) -> Result<StatusReport, CommandError> {

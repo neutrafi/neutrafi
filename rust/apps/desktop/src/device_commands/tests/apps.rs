@@ -299,6 +299,20 @@ fn levels_wait_with_a_reason_while_nothing_applies_them() {
         Vec::new(),
         ProcessAudioCapability::system_mixer(150, "mixer"),
     );
+    let waits = |service: &DeviceService, live, group, correction_on| {
+        let mut state = build_apps_state(service, &AppsSettings::default(), &config).unwrap();
+        show_waiting_levels(&mut state, live, group, correction_on);
+        state.levels_wait()
+    };
+    assert_eq!(waits(&taps, true, false, true), None);
+    assert!(waits(&taps, false, false, false)
+        .unwrap()
+        .starts_with("Correction is off."));
+    assert!(waits(&taps, false, false, true)
+        .unwrap()
+        .contains("not processing audio"));
+    assert_eq!(waits(&mixer, false, false, false), None);
+
     let system = (true, true, true, "mixer".to_string());
     assert_eq!(state_of(&mixer, false, false, false), system);
     assert_eq!(state_of(&mixer, false, false, true), system);

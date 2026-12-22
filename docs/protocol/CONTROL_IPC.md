@@ -132,7 +132,7 @@ stable id used by the CLI and by future global shortcuts.
 | `correction.off` | none | same |
 | `correction.toggle` | none | same |
 | `profile.use` | `target`: Profile name or id | `{ "profile": { "id", "name" } }` |
-| `app.volume` | `app`: app name or identifier, `percent`: 0–200 (clamped to the platform maximum) | `{ "app": { "id", "name", "level", "muted" } }` |
+| `app.volume` | `app`: app name or identifier, `percent`: 0–200 (clamped to the platform maximum) | `{ "app": { "id", "name", "level", "muted" }, "note": string \| null }`; `note` says why the saved change is not heard now |
 | `app.mute.on` | `app`: app name or identifier | same |
 | `app.mute.off` | `app`: app name or identifier | same |
 | `app.mute.toggle` | `app`: app name or identifier | same |

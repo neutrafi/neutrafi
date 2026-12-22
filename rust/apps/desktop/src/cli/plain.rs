@@ -250,14 +250,13 @@ pub(super) fn plain_app_change(
     };
     let name = app.get("name").and_then(Value::as_str).unwrap_or(target);
     let id = app.get("id").and_then(Value::as_str).unwrap_or("");
-    if requested.is_some() {
+    let change = if requested.is_some() {
         let level = app.get("level").and_then(Value::as_u64).unwrap_or(0);
-        Ok(vec![format!("{name} ({id}): volume {level}%")])
+        format!("{name} ({id}): volume {level}%")
     } else {
         let muted = app.get("muted").and_then(Value::as_bool).unwrap_or(false);
-        Ok(vec![format!(
-            "{name} ({id}): mute {}",
-            if muted { "on" } else { "off" }
-        )])
-    }
+        format!("{name} ({id}): mute {}", if muted { "on" } else { "off" })
+    };
+    let note = value_str(value, "note").map(str::to_string);
+    Ok(std::iter::once(change).chain(note).collect())
 }

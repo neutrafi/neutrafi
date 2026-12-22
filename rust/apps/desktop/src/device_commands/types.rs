@@ -215,6 +215,17 @@ impl AppsState {
         self.hidden_apps.iter().map(app_row).collect()
     }
 
+    /// Why app levels and mutes are saved but not heard now. `None` while they apply.
+    pub(crate) fn levels_wait(&self) -> Option<String> {
+        if !self.processing_enabled {
+            Some("Correction is off. Saved levels apply when you turn it on.".to_string())
+        } else if !self.capabilities.per_app_volume {
+            self.capabilities.detail.clone()
+        } else {
+            None
+        }
+    }
+
     /// `(per-app volume, per-app mute, unsupported detail)`.
     pub(crate) fn capability_summary(&self) -> (bool, bool, Option<String>) {
         (

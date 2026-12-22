@@ -284,6 +284,12 @@ fn plain_app_change_uses_the_reported_name_and_level() {
         plain_app_change(&value, "spotify", Some(50)).unwrap(),
         vec!["Spotify (sp): volume 50%"]
     );
+    let mut waiting = value.clone();
+    waiting["note"] = json!("Correction is off.");
+    assert_eq!(
+        plain_app_change(&waiting, "spotify", Some(50)).unwrap(),
+        vec!["Spotify (sp): volume 50%", "Correction is off."]
+    );
     assert_eq!(
         plain_app_change(&json!({}), "spotify", None).unwrap(),
         vec!["spotify: mute changed."]

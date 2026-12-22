@@ -183,7 +183,7 @@ neutrafi profile use flat
 
 ## Control apps
 
-`app list` shows the Apps list: playing apps, pinned apps and apps with a saved level or mute, sorted by name. `app volume` sets a level from `0` to the platform maximum: 200 on macOS, 150 on Linux and 100 on Windows (use `up`/`down` for master volume, 0 to 100). `app mute` takes `on`, `off` or `toggle`. App names match by exact identifier or unique name; a hidden app is still reachable by its exact identifier. Identifiers are 1 to 256 characters with no control characters and no space at either end, such as `spotify.exe`, `firefox` or `Some App.exe`. On Linux the system mixer applies a boost above 100 percent itself, without Neutrafi's limiter. On platforms without per-app audio these commands return the same unsupported error as the app.
+`app list` shows the Apps list: playing apps, pinned apps and apps with a saved level or mute, sorted by name. `app volume` sets a level from `0` to the platform maximum: 200 on macOS, 150 on Linux and 100 on Windows (use `up`/`down` for master volume, 0 to 100). `app mute` takes `on`, `off` or `toggle`. App names match by exact identifier or unique name; a hidden app is still reachable by its exact identifier. Identifiers are 1 to 256 characters with no control characters and no space at either end, such as `spotify.exe`, `firefox` or `Some App.exe`. On Linux the system mixer applies a boost above 100 percent itself, without Neutrafi's limiter. When a change is saved but nothing applies it now, for example on macOS while Correction is off, a second line says why. On platforms without per-app audio these commands return the same unsupported error as the app.
 
 <Steps>
 
