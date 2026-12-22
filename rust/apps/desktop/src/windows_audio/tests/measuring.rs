@@ -1,8 +1,8 @@
 //! Settings that change while the output moves or a measurement runs.
 
+use super::each_output::{eq, session_of, settings_of};
 use super::*;
-use crate::correction_commands::CorrectionControl;
-use crate::windows_audio::{follow_output, publish_live, set_measurement_suspended};
+use crate::windows_audio::{follow_output, set_measurement_suspended};
 
 struct ResetSuspend;
 
@@ -13,55 +13,31 @@ impl Drop for ResetSuspend {
 }
 
 #[test]
-fn a_publish_while_measurement_is_suspended_stays_off_until_restored() {
+fn a_change_while_measurement_is_suspended_stays_off_until_restored() {
     let _guard = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
     let _reset = ResetSuspend;
-    set_measurement_suspended(false);
     let dir = temp("suspend");
     let platform = Arc::new(FakePlatform::new(&dir));
-    let session = WindowsLiveSession::start_on(
-        platform.clone(),
-        params(-6.0),
-        platform.notify(),
-        Duration::from_secs(2),
-    )
-    .expect("start");
-    let settings_path = paths_for(&dir, OUT_A).settings;
+    platform.set_setup(OUT_B, SetupState::SetUp);
+    let (session, state) = session_of(&platform);
+    state.correction.lock().unwrap().set_eq_of(OUT_B, eq(-4.0));
     set_measurement_suspended(true);
-    publish_live(params(-9.0));
-    assert!(wait_for(1500, || {
-        read_settings(&settings_path).is_some_and(|params| !params.process)
-    }));
-    let suspended = read_settings(&settings_path).expect("suspended settings");
-    assert_eq!(suspended.eq.preamp_db, -9.0);
+    state.correction.lock().unwrap().set_eq(eq(-9.0));
+    session.wait_passing(Duration::from_secs(1));
+    for (id, preamp_db) in [(OUT_A, -9.0), (OUT_B, -4.0)] {
+        let suspended = settings_of(&dir, id).expect("settings");
+        assert!(!suspended.process, "a sweep can play on any output");
+        assert_eq!(suspended.eq.preamp_db, preamp_db);
+    }
 
     set_measurement_suspended(false);
-    publish_live(params(-9.0));
-    assert!(wait_for(1500, || {
-        read_settings(&settings_path).is_some_and(|params| params.process)
-    }));
+    for id in [OUT_A, OUT_B] {
+        assert!(wait_for(1500, || {
+            settings_of(&dir, id).is_some_and(|settings| settings.process)
+        }));
+    }
     session.stop();
     let _ = fs::remove_dir_all(dir);
-}
-
-fn eq(preamp_db: f32) -> nf_eq::GlobalEq {
-    params(preamp_db).eq
-}
-
-/// A session on the first output, and the control side its settings come from.
-fn session_with_control(
-    platform: &Arc<FakePlatform>,
-) -> (WindowsLiveSession, Arc<Mutex<CorrectionControl>>) {
-    let mut control = CorrectionControl::default();
-    control.set_eq(eq(-3.0));
-    let session = WindowsLiveSession::start_on(
-        platform.clone(),
-        control.live_params(),
-        platform.notify(),
-        Duration::from_secs(2),
-    )
-    .expect("start");
-    (session, Arc::new(Mutex::new(control)))
 }
 
 #[test]
@@ -69,52 +45,17 @@ fn a_change_made_while_the_output_moves_plays_on_the_new_output() {
     let _guard = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
     let dir = temp("change-while-moving");
     let platform = Arc::new(FakePlatform::new(&dir));
-    platform.set_setup(OUT_B, SetupState::SetUp);
-    let (session, control) = session_with_control(&platform);
+    let (session, state) = session_of(&platform);
 
+    platform.set_setup(OUT_B, SetupState::SetUp);
     platform.set_output(Some(output(OUT_B, "USB DAC")));
-    let changed = Arc::clone(&control);
+    let changed = Arc::clone(&state);
     *platform.during_look.lock().unwrap() = Some(Box::new(move || {
-        changed.lock().unwrap().set_eq(eq(-9.0));
+        let mut control = changed.correction.lock().unwrap();
+        control.set_eq_of(OUT_B, eq(-9.0));
     }));
-    follow_output(&session, &control).expect("follow");
-    let settings = paths_for(&dir, OUT_B).settings;
-    assert!(
-        wait_for(1500, || {
-            read_settings(&settings).is_some_and(|params| params.eq.preamp_db == -9.0)
-        }),
-        "the newest settings must reach the new output"
-    );
-    session.stop();
-    let _ = fs::remove_dir_all(dir);
-}
-
-#[test]
-fn each_output_gets_its_own_sound() {
-    let _guard = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
-    let dir = temp("own-sound");
-    let platform = Arc::new(FakePlatform::new(&dir));
-    platform.set_setup(OUT_B, SetupState::SetUp);
-    let (session, control) = session_with_control(&platform);
-    // The session started just after the output changed: no other output now.
-    assert!(follow_output(&session, &control).expect("follow"));
-    assert!(!follow_output(&session, &control).expect("follow"));
-    control.lock().unwrap().set_eq_of(OUT_B, eq(-9.0));
-    let preamp =
-        |id| read_settings(&paths_for(&dir, id).settings).map(|params| params.eq.preamp_db);
-    assert_eq!((preamp(OUT_A), preamp(OUT_B)), (Some(-3.0), None));
-
-    platform.set_output(Some(output(OUT_B, "USB DAC")));
-    assert!(follow_output(&session, &control).expect("follow"));
-    assert_eq!((preamp(OUT_A), preamp(OUT_B)), (Some(-3.0), Some(-9.0)));
-
-    // An output that is not set up plays its own sound as soon as it is.
-    platform.set_output(Some(output(OUT_C, "Headphones")));
-    assert!(follow_output(&session, &control).expect("follow"));
-    assert_eq!((preamp(OUT_B), preamp(OUT_C)), (Some(-9.0), None));
-    platform.set_setup(OUT_C, SetupState::SetUp);
-    assert!(!follow_output(&session, &control).expect("follow"));
-    assert_eq!((preamp(OUT_B), preamp(OUT_C)), (Some(-9.0), Some(0.0)));
+    follow_output(&session, &state.correction).expect("follow");
+    assert_eq!(settings_of(&dir, OUT_B).expect("settings").eq, eq(-9.0));
     session.stop();
     let _ = fs::remove_dir_all(dir);
 }
@@ -125,49 +66,51 @@ fn an_output_that_appears_during_a_measurement_stays_uncorrected() {
     let _reset = ResetSuspend;
     let dir = temp("move-while-measuring");
     let platform = Arc::new(FakePlatform::new(&dir));
-    platform.set_setup(OUT_B, SetupState::SetUp);
-    let (session, control) = session_with_control(&platform);
+    let (session, state) = session_of(&platform);
+    state.correction.lock().unwrap().set_eq_of(OUT_B, eq(-9.0));
 
     set_measurement_suspended(true);
+    platform.set_setup(OUT_B, SetupState::SetUp);
     platform.set_output(Some(output(OUT_B, "USB DAC")));
-    follow_output(&session, &control).expect("follow");
-    let written = read_settings(&paths_for(&dir, OUT_B).settings).expect("settings");
+    follow_output(&session, &state.correction).expect("follow");
+    let written = settings_of(&dir, OUT_B).expect("settings");
     assert!(!written.process, "the sweep must not pass the correction");
     session.stop();
     let _ = fs::remove_dir_all(dir);
 }
 
 #[test]
-fn a_measurement_on_a_silent_output_waits_for_the_settings_only() {
+fn a_measurement_waits_for_every_effect_that_plays() {
     let _guard = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
     let _reset = ResetSuspend;
     let dir = temp("silent-output");
     let platform = Arc::new(FakePlatform::new(&dir));
-    let (session, control) = session_with_control(&platform);
-    let paths = paths_for(&dir, OUT_A);
-    // The effect ran before and unlocked when the last sound ended.
-    fs::write(&paths.state, EffectState::unlocked().to_bytes().unwrap()).expect("state");
-
-    set_measurement_suspended(true);
-    crate::windows_audio::publish_current(&control);
-    let started = Instant::now();
-    session.wait_processing(false, Duration::from_secs(1));
-    assert!(
-        started.elapsed() < Duration::from_millis(700),
-        "nothing plays, so nothing has to stop: {:?}",
+    platform.set_setup(OUT_B, SetupState::SetUp);
+    let (session, _state) = session_of(&platform);
+    let report = |id: &str, effect: EffectState| {
+        fs::write(paths_for(&dir, id).state, effect.to_bytes().unwrap()).expect("state");
+    };
+    let waited = || {
+        let started = Instant::now();
+        session.wait_passing(Duration::from_secs(1));
         started.elapsed()
-    );
-
-    // An effect that loads for the sweep reads this file, so it must be written by now.
-    set_measurement_suspended(false);
-    crate::windows_audio::publish_current(&control);
-    session.wait_processing(true, Duration::from_secs(1));
-    assert!(read_settings(&paths.settings).expect("settings").process);
-    fs::remove_file(&paths.state).expect("no report");
+    };
+    // The effect ran before and unlocked when the last sound ended.
+    report(OUT_A, EffectState::unlocked());
     set_measurement_suspended(true);
-    crate::windows_audio::publish_current(&control);
-    session.wait_processing(false, Duration::from_secs(1));
-    assert!(!read_settings(&paths.settings).expect("settings").process);
+    let silent = waited();
+    assert!(
+        silent < Duration::from_millis(700),
+        "nothing plays, so nothing has to stop: {silent:?}"
+    );
+    // An effect that loads for the sweep reads this file, so it must be written by now.
+    assert!(!settings_of(&dir, OUT_A).expect("settings").process);
+
+    // An app plays on the other output, and its effect has not stopped yet.
+    report(OUT_B, state(true, true, SettingsStatus::Accepted));
+    assert!(waited() >= Duration::from_secs(1));
+    report(OUT_B, state(true, false, SettingsStatus::Accepted));
+    assert!(waited() < Duration::from_millis(700));
     session.stop();
     let _ = fs::remove_dir_all(dir);
 }

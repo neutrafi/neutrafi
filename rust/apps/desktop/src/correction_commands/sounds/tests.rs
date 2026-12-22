@@ -387,6 +387,7 @@ fn any_output_can_be_resolved_for_a_chain_of_its_own() {
     assert!(!control.live_params_of(SPEAKERS).correction.enabled);
     let mut unused = CorrectionControl::default().live_params();
     unused.correction.enabled = false;
+    unused.process = false;
     assert_eq!(control.live_params_of("never used"), unused);
 }
 

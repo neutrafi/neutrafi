@@ -143,8 +143,8 @@ export function EffectSetupNotice({ missed = '' }: { missed?: string }) {
           }
         >
           <p className="text-[12px] leading-5 text-[var(--nf-color-text-secondary)]">
-            The effect runs inside the Windows audio service for the default output. You can remove
-            it later with <code>neutrafi effect remove</code>.
+            The effect runs inside the Windows audio service. You can remove it from every output
+            later with <code>neutrafi effect remove</code>.
           </p>
         </AccessibleDialog>
       )}

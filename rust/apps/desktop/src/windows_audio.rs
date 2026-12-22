@@ -1,12 +1,13 @@
-//! Live correction on Windows: the app writes each output's settings file,
-//! holds its lock open and follows the effect's state file. The DLL corrects
-//! the default render output; when the app stops, the lock closes and sound
-//! passes through within about a second.
+//! Live correction on Windows. Every output that has the effect plays its own
+//! sound: the app writes the settings file of each one and holds its lock open.
+//! It shows the state of the default output, from that effect's state file. When
+//! the app stops, the locks close and sound passes through within about a second.
 //!
 //! The platform-neutral state machine, writer and file handling compile and
 //! are tested on Linux; only `platform_windows` calls Windows.
 
 pub(crate) mod model;
+mod outputs;
 mod platform;
 #[cfg(windows)]
 pub(crate) mod platform_windows;
@@ -17,6 +18,7 @@ mod writer;
 #[cfg(test)]
 mod tests;
 
+use crate::app_state::AppState;
 use crate::correction_commands::CorrectionControl;
 #[cfg(windows)]
 use crate::correction_commands::CorrectionRuntime;
@@ -35,6 +37,7 @@ use tauri::{Emitter, Manager};
 
 #[cfg(windows)]
 pub(crate) use session::LiveInfo;
+pub(crate) use writer::changed as sound_changed;
 #[cfg(any(windows, test))]
 pub(crate) use writer::Notify;
 
@@ -48,48 +51,29 @@ const RECHECK_AFTER: std::time::Duration = std::time::Duration::from_secs(2);
 #[cfg(windows)]
 static RECHECK_WAITS: AtomicBool = AtomicBool::new(false);
 
-/// Marks measurement suspension on or off. Set before the measurement
-/// publishes `process: false`; cleared before restore republishes.
+/// Makes every effect pass sound through while a measurement runs, on whatever
+/// output it plays, and play again after it.
 pub(crate) fn set_measurement_suspended(suspended: bool) {
     MEASUREMENT_SUSPENDED.store(suspended, Ordering::Release);
+    sound_changed(None);
 }
 
-/// Hands changed correction settings to the writer thread. Called from
-/// `CorrectionControl` while its lock is held, so this only sends a message.
-pub(crate) fn publish_live(params: nf_live::LiveParams) {
-    writer::publish_live(unless_measuring(params));
-}
-
-/// Turns processing off in `params` while a measurement runs.
-fn unless_measuring(mut params: nf_live::LiveParams) -> nf_live::LiveParams {
+/// What the effect of `output` is to play now.
+fn sound_of(state: &AppState, output: &str) -> nf_live::LiveParams {
+    let mut params = state.live_params_of(output);
     params.process &= !MEASUREMENT_SUSPENDED.load(Ordering::Acquire);
     params
 }
 
-/// Publishes the settings as they are now. The correction lock stays held until
-/// they are sent, so they cannot overtake or undo a change made meanwhile.
-#[cfg_attr(not(windows), allow(dead_code))]
-pub(crate) fn publish_current(correction: &Mutex<CorrectionControl>) {
-    let control = correction.lock().unwrap_or_else(PoisonError::into_inner);
-    publish_live(control.live_params());
-}
-
 #[cfg(windows)]
-/// Starts the Windows live session for the current default output.
+/// Starts the Windows live session.
 pub(crate) fn start_session(
     app: &AppHandle,
     runtime: CorrectionRuntime,
 ) -> Result<WindowsLiveSession, String> {
-    let state = app.state::<crate::AppState>();
-    let params = unless_measuring(
-        state
-            .correction
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .live_params(),
-    );
-    let notify = notify_for(app);
-    WindowsLiveSession::start(params, notify)
+    let handle = app.clone();
+    let sound = Arc::new(move |output: &str| sound_of(&handle.state::<AppState>(), output));
+    WindowsLiveSession::start(sound, notify_for(app))
         .map(|session| session.count_clips(runtime.clip_blocks))
 }
 
@@ -117,37 +101,33 @@ pub(crate) fn live_message(info: &LiveInfo) -> String {
 #[cfg(windows)]
 /// Stops the session when the app quits, releasing the output's lock.
 pub(crate) fn stop_on_exit(app: &AppHandle) {
-    let state = app.state::<crate::AppState>();
+    let state = app.state::<AppState>();
     let session = state.live.lock().ok().and_then(|mut live| live.take());
     if let Some(session) = session {
         session.stop();
     }
 }
 
-/// Follows the default output with the sound that `correction` has for it.
-/// Returns whether another output plays now. A change made while the output
-/// moves finds no writer, so the newest settings go out again.
+/// Follows the outputs, and loads the sound of the default one in `correction`.
+/// Returns whether another output is the default now.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn follow_output(
     session: &session::WindowsLiveSession,
     correction: &Mutex<CorrectionControl>,
 ) -> Result<bool, String> {
     let mut moved = false;
-    let followed = session.refresh_output(|output| {
+    session.refresh_output(|output| {
         let mut control = correction.lock().unwrap_or_else(PoisonError::into_inner);
         moved = control.play_on(output);
-        unless_measuring(control.live_params())
-    });
-    publish_current(correction);
-    followed.map(|()| moved)
+    })?;
+    Ok(moved)
 }
 
 #[cfg(windows)]
-/// Device event: if the default output changed, move settings and lock to the
-/// new output and let the old one go. Format changes reach the app through
-/// the DLL's state file, not through this path.
+/// Device event: an output came or went, or another one is the default. Format
+/// changes reach the app through the DLL's state file, not through this path.
 pub(crate) fn on_device_event(app: &AppHandle) {
-    let state = app.state::<crate::AppState>();
+    let state = app.state::<AppState>();
     let Ok(live) = state.live.lock() else {
         return;
     };

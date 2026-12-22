@@ -42,8 +42,8 @@ impl AppState {
     /// per output: its own correction, target and EQ, and the main switch. Any
     /// device uid or group id will do; one that was never used is flat. Reading
     /// a poisoned lock is safe here: nothing is written.
-    // The live engines play one output at a time; nothing but the tests asks yet.
-    #[cfg_attr(not(test), allow(dead_code))]
+    // Only Windows runs a chain for each output.
+    #[cfg_attr(not(any(target_os = "windows", test)), allow(dead_code))]
     pub fn live_params_of(&self, output: &str) -> nf_live::LiveParams {
         self.correction
             .lock()

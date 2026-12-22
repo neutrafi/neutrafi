@@ -8,7 +8,7 @@ use nf_eq::ParametricBand;
 
 #[cfg(test)]
 thread_local! {
-    /// What `publish_live_params` sent last, in place of the Windows writer.
+    /// What played when `publish_live_params` was called last.
     pub(super) static PUBLISHED: std::cell::Cell<Option<nf_live::LiveParams>> =
         const { std::cell::Cell::new(None) };
 }
@@ -433,13 +433,22 @@ impl CorrectionControl {
         self.publish_live_params();
     }
 
-    /// Hands the latest plain settings to the Windows settings writer. On
-    /// other platforms the chain publishes directly and this does nothing.
+    /// Says that the output that plays sounds different now, see
+    /// [`sound_changed`](Self::sound_changed).
     pub(crate) fn publish_live_params(&self) {
-        #[cfg(all(target_os = "windows", not(test)))]
-        crate::windows_audio::publish_live(self.live_params());
+        self.sound_changed(Some(&self.output));
         #[cfg(test)]
         PUBLISHED.set(Some(self.live_params()));
+    }
+
+    /// Says that `output`, or every output with `None`, sounds different now. On
+    /// Windows each output has a chain of its own, which then gets its new
+    /// [`live_params_of`](Self::live_params_of). The other engines have one
+    /// chain, and changes reach it directly.
+    #[cfg_attr(not(any(target_os = "windows", test)), allow(unused_variables))]
+    pub(super) fn sound_changed(&self, output: Option<&str>) {
+        #[cfg(any(target_os = "windows", test))]
+        crate::windows_audio::sound_changed(output);
     }
 
     /// Follow the listening volume for the Night add-on. Rebuilds and publishes
@@ -498,6 +507,7 @@ impl CorrectionControl {
     /// bypass stays, as the phone protocol asks.
     pub fn switch(&mut self, enabled: bool) -> Result<CorrectionSnapshot, String> {
         let snapshot = self.change(|control| control.settings.enabled = enabled)?;
+        self.sound_changed(None);
         self.remember();
         Ok(snapshot)
     }

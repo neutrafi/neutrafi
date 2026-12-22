@@ -82,6 +82,13 @@ impl Platform for WindowsPlatform {
         }
     }
 
+    fn set_up_outputs(&self) -> Result<Vec<String>, String> {
+        let report = nf_audio_windows::status(&WindowsHost, &effect_paths()?)
+            .map_err(|error| error.to_string())?;
+        let set_up = report.outputs.into_iter().filter(|output| output.set_up);
+        Ok(set_up.map(|output| output.id).collect())
+    }
+
     fn try_lock(&self, path: &Path) -> LockAttempt {
         let opened = OpenOptions::new()
             .write(true)

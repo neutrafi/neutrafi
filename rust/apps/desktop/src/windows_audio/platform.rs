@@ -44,6 +44,9 @@ pub trait Platform: Send + Sync {
     fn data_dir(&self) -> Result<PathBuf, String>;
     fn default_output(&self) -> Result<Option<OutputInfo>, String>;
     fn setup_state(&self, output: &OutputInfo) -> Result<SetupState, String>;
+    /// The ids of all outputs that have the effect. Windows also names one with an
+    /// empty jack, so it is ready before something is plugged in.
+    fn set_up_outputs(&self) -> Result<Vec<String>, String>;
     fn try_lock(&self, path: &Path) -> LockAttempt;
     fn write_file(&self, path: &Path, bytes: &[u8]) -> Result<(), String> {
         write_atomic(path, bytes)
@@ -123,6 +126,9 @@ impl Platform for StubPlatform {
     fn setup_state(&self, _output: &OutputInfo) -> Result<SetupState, String> {
         Ok(SetupState::NoOutput)
     }
+    fn set_up_outputs(&self) -> Result<Vec<String>, String> {
+        Ok(Vec::new())
+    }
     fn try_lock(&self, _path: &Path) -> LockAttempt {
         LockAttempt::Failed("Windows audio is not available on this platform.".to_string())
     }
@@ -157,6 +163,9 @@ mod tests {
         }
         fn setup_state(&self, _output: &OutputInfo) -> Result<SetupState, String> {
             Ok(SetupState::NoOutput)
+        }
+        fn set_up_outputs(&self) -> Result<Vec<String>, String> {
+            Ok(Vec::new())
         }
         fn try_lock(&self, _path: &Path) -> LockAttempt {
             let attempt = self.attempts.fetch_add(1, Ordering::SeqCst);

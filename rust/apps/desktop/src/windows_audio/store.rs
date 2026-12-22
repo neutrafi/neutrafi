@@ -42,10 +42,11 @@ impl OutputPaths {
             state: effect_state_path(data_dir, guid),
         })
     }
+}
 
-    pub fn state_dir(&self) -> Option<&Path> {
-        self.state.parent()
-    }
+/// The folder the effect of every output writes its state file to.
+pub fn state_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("state")
 }
 
 /// Replaces the settings file in one step, creating its folder when missing.

@@ -19,6 +19,10 @@ impl Platform for TempWindowsPlatform {
         Ok(SetupState::SetUp)
     }
 
+    fn set_up_outputs(&self) -> Result<Vec<String>, String> {
+        Ok(vec![self.output.id.clone()])
+    }
+
     fn try_lock(&self, path: &Path) -> LockAttempt {
         WindowsPlatform.try_lock(path)
     }
@@ -51,7 +55,7 @@ fn the_session_writes_and_locks_in_a_temporary_data_folder_on_windows() {
     let notify: crate::windows_audio::Notify = Arc::new(|| {});
     let session = WindowsLiveSession::start_on(
         platform.clone(),
-        params(-6.0),
+        Arc::new(|_| params(-6.0)),
         notify,
         Duration::from_secs(2),
     )

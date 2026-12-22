@@ -210,8 +210,8 @@ pub(super) fn a_wrong_params_version_is_refused() {
 #[test]
 pub(super) fn app_state_reports_the_correction_control_params() {
     let state = crate::AppState::default();
-    assert_eq!(
-        state.live_params_of("speakers"),
-        CorrectionControl::default().live_params()
-    );
+    // Nobody changed this output, so its sound passes untouched.
+    let mut untouched = CorrectionControl::default().live_params();
+    untouched.process = false;
+    assert_eq!(state.live_params_of("speakers"), untouched);
 }

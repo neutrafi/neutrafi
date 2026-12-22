@@ -61,12 +61,9 @@ impl LiveTapHook for DesktopLiveTapHook {
             set_extras(&state.correction, None, volume);
             return;
         }
+        // Also after a stop meanwhile: the next session must process sound.
         #[cfg(target_os = "windows")]
-        {
-            // Also after a stop meanwhile: the next session must process sound.
-            crate::windows_audio::set_measurement_suspended(false);
-            crate::windows_audio::publish_current(&state.correction);
-        }
+        crate::windows_audio::set_measurement_suspended(false);
         let stopped = self.stopped.swap(false, Ordering::AcqRel);
         let switch_on = crate::audio_commands::switch_is_on(&state);
         if crate::audio_start::test_sound_ended(stopped, switch_on) {
@@ -143,16 +140,15 @@ impl DesktopLiveTapHook {
         true
     }
 
-    /// The session stays: its effect only passes sound through for the sweep.
+    /// The session stays: its effects only pass sound through for the sweep.
     #[cfg(target_os = "windows")]
     fn stop_live(&self) -> bool {
         crate::windows_audio::set_measurement_suspended(true);
         let state = self.app.state::<AppState>();
-        crate::windows_audio::publish_current(&state.correction);
         let live = state.live.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(session) = live.as_ref() {
-            // Wait until the effect's state file confirms the switch, at most 1 s.
-            session.wait_processing(false, Duration::from_secs(1));
+            // Wait until the state files confirm the switch, at most 1 s.
+            session.wait_passing(Duration::from_secs(1));
         }
         live.is_some()
     }

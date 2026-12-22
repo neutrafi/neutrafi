@@ -1,10 +1,11 @@
-//! The one worker thread that writes settings files. `CorrectionControl` only
-//! sends the newest [`LiveParams`]; the thread serializes and writes them:
-//! latest value wins, at most one write per 30 ms, unchanged content is not
+//! The one worker thread that writes settings files, one for each output. A
+//! change only names the output; the thread asks for its newest settings and
+//! writes them: at most one write per output in 30 ms, unchanged content is not
 //! written again, and a failed write leaves an error state and is retried.
 
-use super::store::{settings_bytes, write_atomic, OutputPaths};
+use super::store::{settings_bytes, write_atomic};
 use nf_live::LiveParams;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -29,29 +30,32 @@ impl WriterStatus {
 }
 
 pub type Notify = Arc<dyn Fn() + Send + Sync>;
+/// What an output, given by its id, plays at the moment of the call.
+pub type Sound = Arc<dyn Fn(&str) -> LiveParams + Send + Sync>;
 
-pub enum Command {
-    Start {
-        paths: OutputPaths,
-        params: LiveParams,
-        /// Bytes the session already wrote itself.
-        written: Option<Vec<u8>>,
-        status: Arc<Mutex<WriterStatus>>,
-        notify: Notify,
-    },
-    Publish(LiveParams),
-    Stop,
+/// One output that has the effect, and where its settings go.
+pub struct Target {
+    pub output: String,
+    pub path: PathBuf,
+    pub sound: Sound,
+    /// Bytes the session already wrote itself.
+    pub written: Option<Vec<u8>>,
+    pub status: Arc<Mutex<WriterStatus>>,
+    pub notify: Notify,
 }
 
-struct Active {
-    path: PathBuf,
-    latest: LiveParams,
-    last_written: Option<Vec<u8>>,
-    dirty: bool,
-    status: Arc<Mutex<WriterStatus>>,
-    notify: Notify,
-    earliest: Option<Instant>,
-    retry_at: Option<Instant>,
+pub enum Command {
+    Start(Target),
+    /// This output, or every one with `None`, plays something else now.
+    Changed(Option<String>),
+    Stop(String),
+}
+
+struct Entry {
+    target: Target,
+    changed: bool,
+    /// The next write waits until then.
+    not_before: Instant,
 }
 
 /// Starts the writer loop on its own thread. Tests keep the join handle;
@@ -61,32 +65,28 @@ pub fn spawn_writer() -> (Sender<Command>, JoinHandle<()>) {
     let handle = thread::Builder::new()
         .name("neutrafi-windows-writer".to_string())
         .spawn(move || {
-            let mut active: Option<Active> = None;
+            let mut entries = BTreeMap::new();
             loop {
-                let wait = wait_time(active.as_ref(), Instant::now());
-                match wait {
-                    Wait::Forever => match receiver.recv() {
-                        Ok(command) => {
-                            if !apply(&mut active, command) {
-                                break;
+                let due = entries.values().filter_map(Entry::due).min();
+                let command = match due {
+                    None => receiver
+                        .recv()
+                        .map_err(|_| mpsc::RecvTimeoutError::Disconnected),
+                    Some(due) => {
+                        receiver.recv_timeout(due.saturating_duration_since(Instant::now()))
+                    }
+                };
+                match command {
+                    Ok(command) => apply(&mut entries, command),
+                    Err(mpsc::RecvTimeoutError::Timeout) => {
+                        let now = Instant::now();
+                        for entry in entries.values_mut() {
+                            if entry.due().is_some_and(|due| due <= now) {
+                                write_due(entry, now);
                             }
-                        }
-                        Err(_) => break,
-                    },
-                    Wait::Until(wait) => match receiver.recv_timeout(wait) {
-                        Ok(command) => {
-                            if !apply(&mut active, command) {
-                                break;
-                            }
-                        }
-                        Err(mpsc::RecvTimeoutError::Timeout) => {}
-                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                    },
-                    Wait::Now => {
-                        if let Some(entry) = active.as_mut() {
-                            write_due(entry);
                         }
                     }
+                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
                 }
             }
         })
@@ -94,114 +94,62 @@ pub fn spawn_writer() -> (Sender<Command>, JoinHandle<()>) {
     (sender, handle)
 }
 
-fn apply(active: &mut Option<Active>, command: Command) -> bool {
+fn apply(entries: &mut BTreeMap<String, Entry>, command: Command) {
     match command {
-        Command::Start {
-            paths,
-            params,
-            written,
-            status,
-            notify,
-        } => {
-            if let Ok(mut slot) = status.lock() {
-                slot.error = None;
-            }
-            *active = Some(Active {
-                path: paths.settings,
-                latest: params,
-                dirty: written.is_none(),
-                last_written: written,
-                status,
-                notify,
-                earliest: None,
-                retry_at: None,
-            });
-            true
+        Command::Start(target) => {
+            let entry = Entry {
+                target,
+                // A change after the session's own write found no entry here.
+                changed: true,
+                not_before: Instant::now(),
+            };
+            entries.insert(entry.target.output.clone(), entry);
         }
-        Command::Publish(params) => {
-            if let Some(entry) = active.as_mut() {
-                entry.latest = params;
-                entry.dirty = true;
+        Command::Changed(output) => {
+            for (id, entry) in entries.iter_mut() {
+                entry.changed |= output.as_ref().is_none_or(|output| output == id);
             }
-            true
         }
-        Command::Stop => {
-            if let Some(entry) = active.take() {
-                set_error(&entry.status, &entry.notify, None);
+        Command::Stop(output) => {
+            if let Some(entry) = entries.remove(&output) {
+                set_error(&entry.target, None);
             }
-            true
         }
     }
 }
 
-enum Wait {
-    Forever,
-    Until(Duration),
-    Now,
-}
-
-fn wait_time(active: Option<&Active>, now: Instant) -> Wait {
-    let Some(entry) = active else {
-        return Wait::Forever;
-    };
-    if !entry.dirty {
-        return Wait::Forever;
-    }
-    let due = match (entry.retry_at, entry.earliest) {
-        (Some(retry), Some(earliest)) => retry.max(earliest),
-        (Some(retry), None) => retry,
-        (None, Some(earliest)) => earliest,
-        (None, None) => now,
-    };
-    if due <= now {
-        Wait::Now
-    } else {
-        Wait::Until(due - now)
+impl Entry {
+    /// When this output needs its next write, if it needs one.
+    fn due(&self) -> Option<Instant> {
+        self.changed.then_some(self.not_before)
     }
 }
 
-fn write_due(entry: &mut Active) {
-    let now = Instant::now();
-    let bytes = match settings_bytes(&entry.latest) {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            set_error(&entry.status, &entry.notify, Some(error));
-            entry.retry_at = Some(now + RETRY_EVERY);
-            return;
-        }
-    };
-    let previous_error = entry
+fn write_due(entry: &mut Entry, now: Instant) {
+    let target = &mut entry.target;
+    let failed = target
         .status
         .lock()
-        .ok()
-        .and_then(|status| status.error.clone());
-    if previous_error.is_none()
-        && entry
-            .last_written
-            .as_ref()
-            .is_some_and(|written| written == &bytes)
-    {
-        entry.dirty = false;
-        return;
-    }
-    match write_atomic(&entry.path, &bytes) {
-        Ok(()) => {
-            entry.last_written = Some(bytes);
-            entry.dirty = false;
-            entry.retry_at = None;
-            entry.earliest = Some(now + WRITE_EVERY);
-            set_error(&entry.status, &entry.notify, None);
+        .is_ok_and(|status| status.error.is_some());
+    let written = settings_bytes(&(target.sound)(&target.output)).and_then(|bytes| {
+        if failed || target.written.as_ref() != Some(&bytes) {
+            write_atomic(&target.path, &bytes)?;
+            target.written = Some(bytes);
         }
-        Err(error) => {
-            entry.earliest = Some(now + WRITE_EVERY);
-            entry.retry_at = Some(now + RETRY_EVERY);
-            set_error(&entry.status, &entry.notify, Some(error));
-        }
-    }
+        Ok(())
+    });
+    entry.changed = written.is_err();
+    entry.not_before = now
+        + if entry.changed {
+            RETRY_EVERY
+        } else {
+            WRITE_EVERY
+        };
+    set_error(&entry.target, written.err());
 }
 
-fn set_error(status: &Arc<Mutex<WriterStatus>>, notify: &Notify, error: Option<String>) {
-    let changed = match status.lock() {
+fn set_error(target: &Target, error: Option<String>) {
+    let changed = match target.status.lock() {
         Ok(mut slot) => {
             let changed = slot.error != error;
             slot.error = error;
@@ -210,43 +158,32 @@ fn set_error(status: &Arc<Mutex<WriterStatus>>, notify: &Notify, error: Option<S
         Err(_) => false,
     };
     if changed {
-        notify();
+        (target.notify)();
     }
 }
 
 static GLOBAL: OnceLock<Sender<Command>> = OnceLock::new();
 
-fn global_sender() -> &'static Sender<Command> {
-    GLOBAL.get_or_init(|| spawn_writer().0)
+/// Starts to keep the settings file of one output up to date.
+pub fn start(target: Target) {
+    let _ = GLOBAL
+        .get_or_init(|| spawn_writer().0)
+        .send(Command::Start(target));
 }
 
-/// Hands the newest settings to the writer thread. Called while the
-/// correction lock is held, so it only sends on a channel.
-pub fn publish_live(params: LiveParams) {
-    let _ = global_sender().send(Command::Publish(params));
+/// The sound of `output`, or of every output with `None`, changed. Called while
+/// the correction lock is held, so it only sends on a channel. The writer waits
+/// for that lock, so it never sees half of a change.
+pub fn changed(output: Option<&str>) {
+    if let Some(writer) = GLOBAL.get() {
+        let _ = writer.send(Command::Changed(output.map(str::to_string)));
+    }
 }
 
-/// Starts the writer for one session output, reporting into `status`.
-pub fn start(
-    paths: OutputPaths,
-    params: LiveParams,
-    written: Option<Vec<u8>>,
-    status: Arc<Mutex<WriterStatus>>,
-    notify: Notify,
-) {
-    let _ = global_sender().send(Command::Start {
-        paths,
-        params,
-        written,
-        status,
-        notify,
-    });
-}
-
-/// Stops writing; the lock is being released.
-pub fn stop() {
-    if GLOBAL.get().is_some() {
-        let _ = global_sender().send(Command::Stop);
+/// Stops writing for `output`; its lock is being released.
+pub fn stop(output: &str) {
+    if let Some(writer) = GLOBAL.get() {
+        let _ = writer.send(Command::Stop(output.to_string()));
     }
 }
 
@@ -268,11 +205,16 @@ mod tests {
         dir
     }
 
-    fn paths(dir: &std::path::Path) -> OutputPaths {
-        OutputPaths {
-            settings: dir.join("live.json"),
-            lock: dir.join("live.lock"),
-            state: dir.join("state.json"),
+    /// What the writer is given for one output, whose preamp is `preamp`.
+    fn target(path: &std::path::Path, preamp: &Arc<Mutex<f32>>, notify: Notify) -> Target {
+        let preamp = Arc::clone(preamp);
+        Target {
+            output: "out".to_string(),
+            path: path.to_path_buf(),
+            sound: Arc::new(move |_| params(*preamp.lock().unwrap())),
+            written: None,
+            status: Arc::default(),
+            notify,
         }
     }
 
@@ -313,12 +255,11 @@ mod tests {
     #[test]
     fn latest_value_wins_and_unchanged_content_is_not_rewritten() {
         let dir = temp("coalesce");
-        let p = paths(&dir);
-        let first = params(-1.0);
-        let bytes = settings_bytes(&first).expect("bytes");
-        write(&p.settings, &bytes).expect("initial write");
+        let path = dir.join("live.json");
+        let preamp = Arc::new(Mutex::new(-1.0));
+        let bytes = settings_bytes(&params(-1.0)).expect("bytes");
+        write(&path, &bytes).expect("initial write");
         let (tx, handle) = spawn_writer();
-        let status = Arc::new(Mutex::new(WriterStatus::default()));
         let notified = Arc::new(Mutex::new(0_u32));
         let notify_count = Arc::clone(&notified);
         let notify: Notify = Arc::new(move || {
@@ -326,47 +267,44 @@ mod tests {
                 *count += 1;
             }
         });
-        tx.send(Command::Start {
-            paths: p.clone(),
-            params: first.clone(),
-            written: Some(bytes.clone()),
-            status: Arc::clone(&status),
-            notify: Arc::clone(&notify),
-        })
+        let modified = || {
+            fs::metadata(&path)
+                .and_then(|meta| meta.modified())
+                .expect("mtime")
+        };
+        let first = modified();
+        tx.send(Command::Start(Target {
+            written: Some(bytes),
+            ..target(&path, &preamp, notify)
+        }))
         .expect("start");
         thread::sleep(Duration::from_millis(60));
-        assert_eq!(fs::read(&p.settings).expect("read"), bytes);
-        assert_eq!(
-            *notified.lock().unwrap(),
-            0,
-            "unchanged content is not written"
-        );
+        assert_eq!(modified(), first, "unchanged content is not written");
+        assert_eq!(*notified.lock().unwrap(), 0);
 
-        let modified = fs::metadata(&p.settings)
-            .and_then(|m| m.modified())
-            .expect("mtime");
-        // A burst of publishes settles on the last value within the throttle.
+        // A burst of changes settles on the last value within the throttle.
         for step in 0..20 {
-            tx.send(Command::Publish(params(-(step as f32) - 1.0)))
-                .expect("publish");
+            *preamp.lock().unwrap() = -(step as f32) - 1.0;
+            tx.send(Command::Changed(Some("out".to_string())))
+                .expect("changed");
         }
         let wanted = settings_bytes(&params(-20.0)).expect("wanted");
         assert!(wait_until(500, || {
-            fs::read(&p.settings).ok().as_deref() == Some(wanted.as_slice())
+            fs::read(&path).ok().as_deref() == Some(wanted.as_slice())
         }));
-        assert!(
-            fs::metadata(&p.settings)
-                .and_then(|m| m.modified())
-                .expect("mtime")
-                >= modified
-        );
 
-        // Same value again: no new write and no notification.
-        let before = fs::read(&p.settings).expect("read");
-        tx.send(Command::Publish(params(-20.0))).expect("publish");
+        // The same value again, and a change of another output: no new write.
         thread::sleep(Duration::from_millis(60));
-        assert_eq!(fs::read(&p.settings).expect("read"), before);
-        tx.send(Command::Stop).expect("stop");
+        let last = modified();
+        tx.send(Command::Changed(None)).expect("changed");
+        thread::sleep(Duration::from_millis(60));
+        assert_eq!(modified(), last);
+        *preamp.lock().unwrap() = -3.0;
+        tx.send(Command::Changed(Some("another".to_string())))
+            .expect("changed");
+        thread::sleep(Duration::from_millis(60));
+        assert_eq!(modified(), last);
+        tx.send(Command::Stop("out".to_string())).expect("stop");
         drop(tx);
         handle.join().expect("join");
         let _ = fs::remove_dir_all(dir);
@@ -375,25 +313,18 @@ mod tests {
     #[test]
     fn writes_are_spaced_by_thirty_milliseconds() {
         let dir = temp("spacing");
-        let p = paths(&dir);
+        let path = dir.join("live.json");
+        let preamp = Arc::new(Mutex::new(-1.0));
         let (tx, handle) = spawn_writer();
-        let status = Arc::new(Mutex::new(WriterStatus::default()));
-        let notify: Notify = Arc::new(|| {});
-        tx.send(Command::Start {
-            paths: p.clone(),
-            params: params(-1.0),
-            written: None,
-            status: Arc::clone(&status),
-            notify: Arc::clone(&notify),
-        })
-        .expect("start");
+        tx.send(Command::Start(target(&path, &preamp, Arc::new(|| {}))))
+            .expect("start");
         let mut stamps = Vec::new();
         let deadline = Instant::now() + Duration::from_secs(1);
         let mut previous = None;
         while stamps.len() < 4 && Instant::now() < deadline {
-            tx.send(Command::Publish(params(-(stamps.len() as f32 + 2.0))))
-                .expect("publish");
-            if let Ok(meta) = fs::metadata(&p.settings) {
+            *preamp.lock().unwrap() = -(stamps.len() as f32 + 2.0);
+            tx.send(Command::Changed(None)).expect("changed");
+            if let Ok(meta) = fs::metadata(&path) {
                 if let Ok(modified) = meta.modified() {
                     if previous != Some(modified) {
                         stamps.push(Instant::now());
@@ -411,7 +342,6 @@ mod tests {
                 pair[1].duration_since(pair[0])
             );
         }
-        tx.send(Command::Stop).expect("stop");
         drop(tx);
         handle.join().expect("join");
         let _ = fs::remove_dir_all(dir);
@@ -420,11 +350,10 @@ mod tests {
     #[test]
     fn a_failed_write_shows_an_error_and_is_retried() {
         let dir = temp("retry");
-        let p = paths(&dir);
+        let path = dir.join("live.json");
         // A folder in place of the settings file makes the replacement fail.
-        fs::create_dir(&p.settings).expect("blocking folder");
+        fs::create_dir(&path).expect("blocking folder");
         let (tx, handle) = spawn_writer();
-        let status = Arc::new(Mutex::new(WriterStatus::default()));
         let notifications = Arc::new(Mutex::new(0_u32));
         let notify_count = Arc::clone(&notifications);
         let notify: Notify = Arc::new(move || {
@@ -432,27 +361,29 @@ mod tests {
                 *count += 1;
             }
         });
-        tx.send(Command::Start {
-            paths: p.clone(),
-            params: params(-3.0),
-            written: None,
-            status: Arc::clone(&status),
-            notify,
-        })
-        .expect("start");
+        let blocked = target(&path, &Arc::new(Mutex::new(-3.0)), notify);
+        let status = Arc::clone(&blocked.status);
+        tx.send(Command::Start(blocked)).expect("start");
         assert!(wait_until(500, || status.lock().unwrap().error.is_some()));
-        let first_count = *notifications.lock().unwrap();
-        assert!(first_count >= 1);
+        // Another output is written all the same.
+        let other = dir.join("other.json");
+        let preamp = Arc::new(Mutex::new(-4.0));
+        tx.send(Command::Start(Target {
+            output: "other".to_string(),
+            ..target(&other, &preamp, Arc::new(|| {}))
+        }))
+        .expect("start");
+        assert!(wait_until(500, || other.is_file()));
         // Retrying the same failing write does not notify on every retry.
         thread::sleep(Duration::from_millis(250));
+        assert_eq!(*notifications.lock().unwrap(), 1);
         assert!(status.lock().unwrap().error.is_some());
-        fs::remove_dir(&p.settings).expect("remove blocker");
+        fs::remove_dir(&path).expect("remove blocker");
         assert!(wait_until(1000, || {
-            status.lock().unwrap().error.is_none() && p.settings.is_file()
+            status.lock().unwrap().error.is_none() && path.is_file()
         }));
         let expected = settings_bytes(&params(-3.0)).expect("bytes");
-        assert_eq!(fs::read(&p.settings).expect("read"), expected);
-        tx.send(Command::Stop).expect("stop");
+        assert_eq!(fs::read(&path).expect("read"), expected);
         drop(tx);
         handle.join().expect("join");
         let _ = fs::remove_dir_all(dir);

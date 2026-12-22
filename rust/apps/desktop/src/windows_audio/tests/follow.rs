@@ -10,7 +10,7 @@ fn a_format_changed_while_running_is_followed() {
     let platform = Arc::new(FakePlatform::new(&dir));
     let session = WindowsLiveSession::start_on(
         platform.clone(),
-        params(-3.0),
+        platform.plays(-3.0),
         platform.notify(),
         Duration::from_millis(80),
     )
@@ -53,7 +53,7 @@ fn audio_enhancements_that_are_off_only_explain_a_missing_effect() {
     platform.enhancements_off.store(true, Ordering::SeqCst);
     let session = WindowsLiveSession::start_on(
         platform.clone(),
-        params(-3.0),
+        platform.plays(-3.0),
         platform.notify(),
         Duration::from_millis(80),
     )
@@ -99,13 +99,13 @@ fn a_failed_setup_check_does_not_stop_a_running_session() {
     let platform = Arc::new(FakePlatform::new(&dir));
     let session = WindowsLiveSession::start_on(
         platform.clone(),
-        params(-3.0),
+        platform.plays(-3.0),
         platform.notify(),
         Duration::from_secs(2),
     )
     .expect("start");
     *platform.setup_error.lock().unwrap() = Some("the service is not running".to_string());
-    assert!(session.refresh_output(|_| params(-3.0)).is_err());
+    assert!(session.refresh_output(|_| {}).is_err());
     assert_eq!(session.info().state, LiveState::Ready);
     assert_eq!(
         platform.releases.load(Ordering::SeqCst),
@@ -127,7 +127,7 @@ fn a_report_left_behind_by_the_last_run_is_not_live() {
     let platform = Arc::new(FakePlatform::new(&dir));
     let session = WindowsLiveSession::start_on(
         platform.clone(),
-        params(-3.0),
+        platform.plays(-3.0),
         platform.notify(),
         Duration::from_millis(80),
     )
@@ -146,7 +146,7 @@ fn an_effect_that_ignores_new_settings_is_no_longer_live() {
     let platform = Arc::new(FakePlatform::new(&dir));
     let session = WindowsLiveSession::start_on(
         platform.clone(),
-        params(-3.0),
+        platform.plays(-3.0),
         platform.notify(),
         Duration::from_millis(80),
     )
@@ -163,7 +163,7 @@ fn an_effect_that_ignores_new_settings_is_no_longer_live() {
     );
 
     // Windows ended its sound process: the new settings get no answer.
-    super::super::writer::publish_live(params(-9.0));
+    platform.plays(-9.0);
     assert!(wait_for(1500, || session.info().state == LiveState::Ready));
     session.stop();
     let _ = fs::remove_dir_all(dir);
@@ -182,11 +182,11 @@ fn a_second_neutrafi_leaves_the_settings_of_the_first_alone() {
         fs::write(settings, theirs).expect("their settings");
     }
 
-    platform.busy.store(true, Ordering::SeqCst);
+    *platform.busy.lock().unwrap() = vec![OUT_A, OUT_B];
     let start = || {
         WindowsLiveSession::start_on(
             platform.clone(),
-            params(-3.0),
+            platform.plays(-3.0),
             platform.notify(),
             Duration::from_secs(2),
         )
@@ -194,13 +194,12 @@ fn a_second_neutrafi_leaves_the_settings_of_the_first_alone() {
     assert!(start().is_err());
     assert_eq!(fs::read(paths_for(&dir, OUT_A).settings).unwrap(), theirs);
 
-    // The same when the default output moves to one the other Neutrafi corrects.
-    platform.busy.store(false, Ordering::SeqCst);
+    // The same for an output beside the default one, and when it becomes that.
+    *platform.busy.lock().unwrap() = vec![OUT_B];
     let session = start().expect("start");
-    platform.busy.store(true, Ordering::SeqCst);
     platform.set_output(Some(output(OUT_B, "USB DAC")));
-    session.refresh_output(|_| params(-3.0)).expect("refresh");
-    super::super::writer::publish_live(params(-9.0));
+    session.refresh_output(|_| {}).expect("refresh");
+    platform.plays(-9.0);
     std::thread::sleep(Duration::from_millis(100));
     assert_eq!(fs::read(paths_for(&dir, OUT_B).settings).unwrap(), theirs);
     assert_eq!(session.info().state.code(), "fault");
@@ -208,6 +207,13 @@ fn a_second_neutrafi_leaves_the_settings_of_the_first_alone() {
         session.info().state.message(),
         "Could not start live correction: Another Neutrafi is already running for this output. Restart correction to try again."
     );
+
+    // The other one quit.
+    platform.busy.lock().unwrap().clear();
+    session.refresh_output(|_| {}).expect("refresh");
+    assert_eq!(session.info().state, LiveState::Ready);
+    let written = read_settings(&paths_for(&dir, OUT_B).settings).expect("settings");
+    assert_eq!(written, params(-9.0));
     session.stop();
     let _ = fs::remove_dir_all(dir);
 }
@@ -219,7 +225,7 @@ fn an_effect_removed_while_correction_runs_offers_the_setup_again() {
     let platform = Arc::new(FakePlatform::new(&dir));
     let session = WindowsLiveSession::start_on(
         platform.clone(),
-        params(-3.0),
+        platform.plays(-3.0),
         platform.notify(),
         Duration::from_secs(2),
     )
@@ -231,7 +237,7 @@ fn an_effect_removed_while_correction_runs_offers_the_setup_again() {
             output_name: "Speakers".to_string(),
         },
     );
-    session.refresh_output(|_| params(-3.0)).expect("refresh");
+    session.refresh_output(|_| {}).expect("refresh");
     assert_eq!(session.info().state.code(), "not_set_up");
     assert_eq!(
         platform.releases.load(Ordering::SeqCst),
@@ -258,7 +264,7 @@ fn clips_that_the_effect_reports_are_counted_for_the_tray() {
     let counter = Arc::new(AtomicU32::new(0));
     let session = WindowsLiveSession::start_on(
         platform.clone(),
-        params(-3.0),
+        platform.plays(-3.0),
         platform.notify(),
         Duration::from_secs(2),
     )

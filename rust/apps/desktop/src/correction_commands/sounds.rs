@@ -166,6 +166,8 @@ impl CorrectionControl {
         self.play_route();
         self.load_correction();
         self.new_output.store(true, Ordering::Release);
+        // Also the output that was left: what ended here ends there.
+        self.sound_changed(None);
         self.remember();
         true
     }
@@ -234,10 +236,8 @@ impl CorrectionControl {
             self.sound.correction = correction;
             self.tell_plugin();
         } else {
-            self.others
-                .entry(output.to_string())
-                .or_default()
-                .correction = correction;
+            self.stored(output).correction = correction;
+            self.sound_changed(Some(output));
         }
         self.remember();
         Ok(())
@@ -246,6 +246,8 @@ impl CorrectionControl {
     /// The document of a profile changed: play it again if it plays now.
     /// Returns whether it does.
     pub fn profile_changed(&mut self, profile: &Profile) -> Result<bool, String> {
+        // Any other output can use it too.
+        self.sound_changed(None);
         if self.sound.correction.as_deref() != Some(profile.id.as_str()) {
             return Ok(false);
         }
@@ -277,6 +279,7 @@ impl CorrectionControl {
             self.load_correction();
         }
         if !names.is_empty() {
+            self.sound_changed(None);
             self.remember();
         }
         names
@@ -289,7 +292,8 @@ impl CorrectionControl {
         if output == self.output {
             self.set_eq(eq);
         } else {
-            self.others.entry(output.to_string()).or_default().eq = eq;
+            self.stored(output).eq = eq;
+            self.sound_changed(Some(output));
             self.remember();
         }
     }
@@ -306,6 +310,8 @@ impl CorrectionControl {
         self.stored(output).target = target;
         if output == self.output {
             self.play_eq();
+        } else {
+            self.sound_changed(Some(output));
         }
         self.remember();
     }
@@ -426,7 +432,8 @@ impl CorrectionControl {
         });
         nf_live::LiveParams {
             version: nf_live::LIVE_PARAMS_VERSION,
-            process: true,
+            // Nothing to play: the sound passes untouched, also by the limiter.
+            process: self.is_enabled() && !sound.is_new(),
             night: nf_live::night_bands_for(&design.settings, design.night_amount, 1.0),
             target: target_layer(design.settings.source, &sound.target),
             correction: CorrectionSettings {

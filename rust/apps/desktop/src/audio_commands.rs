@@ -348,7 +348,7 @@ async fn start_live(
             .map_err(|_| CommandError::internal("live audio lock poisoned"))?;
         if live.as_ref().is_some_and(|session| !has_ended(session)) {
             drop(live);
-            return live_audio_status(state.inner());
+            return status_after_start(state.inner());
         }
         live.take()
     };
@@ -413,7 +413,18 @@ async fn start_live(
         .map_err(|_| CommandError::internal("live audio lock poisoned"))? = Some(session);
     *retry_after() = None;
     tray::audio_changed(app);
-    live_audio_status(state.inner())
+    status_after_start(state.inner())
+}
+
+/// The status after a start. On Windows the session runs for every output that
+/// has the effect; when the output in use has none, the start did not do what
+/// the user asked for, and the error says so.
+fn status_after_start(state: &AppState) -> Result<AudioStatus, CommandError> {
+    let status = live_audio_status(state)?;
+    if status.setup_output_id.is_some() {
+        return Err(CommandError::new("audio.start", status.message));
+    }
+    Ok(status)
 }
 
 /// The error code while Neutrafi keeps out of the audio path on purpose.

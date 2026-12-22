@@ -4,6 +4,7 @@ use super::model::{LiveState, OutputInfo, SetupState};
 use super::platform::{HeldLock, LockAttempt, Platform};
 use super::session::WindowsLiveSession;
 use super::store::{read_state_file, OutputPaths};
+use super::writer::Sound;
 use nf_audio_windows::state::{EffectState, SettingsStatus, STATE_VERSION};
 use nf_live::LiveParams;
 use std::collections::HashMap;
@@ -98,13 +99,15 @@ struct FakePlatform {
     playing_on: Mutex<String>,
     enhancements_off: AtomicBool,
     fail_write: Arc<AtomicBool>,
-    /// Another Neutrafi holds every lock.
-    busy: AtomicBool,
+    /// The outputs whose lock another Neutrafi holds.
+    busy: Mutex<Vec<&'static str>>,
     /// Runs once, while the output is read.
     during_look: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     /// What reading the setup of any output fails with.
     setup_error: Mutex<Option<String>>,
     notifications: Arc<AtomicUsize>,
+    /// The preamp every output plays with, unless a test asks an `AppState`.
+    preamp_db: Arc<Mutex<f32>>,
 }
 
 impl FakePlatform {
@@ -126,11 +129,20 @@ impl FakePlatform {
             playing_on: Mutex::new(OUT_A.to_string()),
             enhancements_off: AtomicBool::new(false),
             fail_write: Arc::new(AtomicBool::new(false)),
-            busy: AtomicBool::new(false),
+            busy: Mutex::default(),
             during_look: Mutex::new(None),
             setup_error: Mutex::new(None),
             notifications: Arc::new(AtomicUsize::new(0)),
+            preamp_db: Arc::default(),
         }
+    }
+
+    /// Every output plays with this preamp from now on.
+    fn plays(&self, preamp_db: f32) -> Sound {
+        let now = Arc::clone(&self.preamp_db);
+        *now.lock().expect("preamp") = preamp_db;
+        super::sound_changed(None);
+        Arc::new(move |_| params(*now.lock().expect("preamp")))
     }
 
     fn notify(&self) -> super::Notify {
@@ -177,8 +189,18 @@ impl Platform for FakePlatform {
             .unwrap_or(SetupState::NoOutput))
     }
 
+    fn set_up_outputs(&self) -> Result<Vec<String>, String> {
+        let setup = self.setup.lock().expect("setup");
+        let set_up = setup.iter().filter(|(_, setup)| setup.is_set_up());
+        Ok(set_up.map(|(id, _)| id.clone()).collect())
+    }
+
     fn try_lock(&self, path: &Path) -> LockAttempt {
-        if self.busy.load(Ordering::SeqCst) {
+        let busy = self.busy.lock().expect("busy");
+        if busy
+            .iter()
+            .any(|id| paths_for(&self.data_dir, id).lock == path)
+        {
             return LockAttempt::Busy;
         }
         if let Some(parent) = path.parent() {
@@ -245,7 +267,7 @@ fn a_session_writes_settings_and_lock_then_follows_the_state_file() {
     let platform = Arc::new(FakePlatform::new(&dir));
     let session = WindowsLiveSession::start_on(
         platform.clone(),
-        params(-6.0),
+        platform.plays(-6.0),
         platform.notify(),
         Duration::from_millis(80),
     )
@@ -316,7 +338,7 @@ fn a_changed_setting_reaches_the_file_and_unchanged_is_not_rewritten() {
     let platform = Arc::new(FakePlatform::new(&dir));
     let session = WindowsLiveSession::start_on(
         platform.clone(),
-        params(-6.0),
+        platform.plays(-6.0),
         platform.notify(),
         Duration::from_secs(2),
     )
@@ -326,7 +348,7 @@ fn a_changed_setting_reaches_the_file_and_unchanged_is_not_rewritten() {
         .expect("meta")
         .modified()
         .expect("mtime");
-    super::writer::publish_live(params(-9.0));
+    platform.plays(-9.0);
     let wanted = super::store::settings_bytes(&params(-9.0)).expect("bytes");
     assert!(wait_for(500, || fs::read(&path).ok().as_deref()
         == Some(wanted.as_slice())));
@@ -335,7 +357,7 @@ fn a_changed_setting_reaches_the_file_and_unchanged_is_not_rewritten() {
         .modified()
         .expect("mtime");
     assert!(second >= first);
-    super::writer::publish_live(params(-9.0));
+    platform.plays(-9.0);
     std::thread::sleep(Duration::from_millis(80));
     assert_eq!(fs::read(&path).expect("read"), wanted);
     assert_eq!(
@@ -351,42 +373,31 @@ fn a_changed_setting_reaches_the_file_and_unchanged_is_not_rewritten() {
 }
 
 #[test]
-fn a_new_default_output_gets_the_settings_and_the_old_lock_is_released() {
+fn the_state_follows_the_default_output() {
     let _guard = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
     let dir = temp("switch");
     let platform = Arc::new(FakePlatform::new(&dir));
     platform.set_setup(OUT_B, SetupState::SetUp);
     let session = WindowsLiveSession::start_on(
         platform.clone(),
-        params(-3.0),
+        platform.plays(-3.0),
         platform.notify(),
         Duration::from_secs(2),
     )
     .expect("start");
-    let old_paths = paths_for(&dir, OUT_A);
-    let new_paths = paths_for(&dir, OUT_B);
-    assert!(old_paths.lock.exists());
+    // An app plays on an output that is not the default one.
+    let playing = paths_for(&dir, OUT_B);
+    let mut live = state(true, true, SettingsStatus::Accepted);
+    live.settings_stamp = super::store::settings_stamp(&playing.settings);
+    fs::write(&playing.state, live.to_bytes().unwrap()).expect("state");
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(session.info().state, LiveState::Ready);
 
     platform.set_output(Some(output(OUT_B, "USB DAC")));
-    session.refresh_output(|_| params(-8.0)).expect("refresh");
-    assert_eq!(platform.releases.load(Ordering::SeqCst), 1);
-    let bytes = fs::read(&new_paths.settings).expect("new settings");
-    assert_eq!(NeutrafiEffect::parse(&bytes).expect("valid"), params(-8.0));
-    assert!(new_paths.lock.exists());
-    assert_eq!(session.info().state, LiveState::Ready);
-    fs::write(
-        &new_paths.state,
-        state(true, true, SettingsStatus::Accepted)
-            .to_bytes()
-            .unwrap(),
-    )
-    .expect("state");
-    assert!(wait_for(1500, || matches!(
-        session.info().state,
-        LiveState::Live { .. }
-    )));
+    session.refresh_output(|_| {}).expect("refresh");
+    assert!(session.info().state.is_live(), "{:?}", session.info().state);
 
-    // The new output has no effect set up: let the old output go and show the setup message.
+    // The new output has no effect set up: show the setup message.
     platform.set_setup(
         OUT_C,
         SetupState::NotSetUp {
@@ -395,7 +406,7 @@ fn a_new_default_output_gets_the_settings_and_the_old_lock_is_released() {
         },
     );
     platform.set_output(Some(output(OUT_C, "Headphones")));
-    session.refresh_output(|_| params(-8.0)).expect("refresh");
+    session.refresh_output(|_| {}).expect("refresh");
     assert!(session.info().state.code() == "not_set_up");
     assert_eq!(
         session.info().state.message(),
@@ -405,14 +416,14 @@ fn a_new_default_output_gets_the_settings_and_the_old_lock_is_released() {
         session.info().state.setup_target(),
         Some((OUT_C, "Headphones"))
     );
-    assert_eq!(platform.releases.load(Ordering::SeqCst), 2);
 
     // After setup finishes on the new output, the next check arms it.
     platform.set_setup(OUT_C, SetupState::SetUp);
-    session.refresh_output(|_| params(-8.0)).expect("refresh");
+    session.refresh_output(|_| {}).expect("refresh");
     assert_eq!(session.info().state, LiveState::Ready);
     let third = paths_for(&dir, OUT_C);
     assert!(third.settings.exists() && third.lock.exists());
+    assert_eq!(platform.releases.load(Ordering::SeqCst), 0);
     session.stop();
     assert_eq!(platform.releases.load(Ordering::SeqCst), 3);
     let _ = fs::remove_dir_all(dir);
@@ -426,7 +437,7 @@ fn activity_without_any_effect_report_shows_not_loaded() {
     platform.activity.store(true, Ordering::SeqCst);
     let session = WindowsLiveSession::start_on(
         platform.clone(),
-        params(-3.0),
+        platform.plays(-3.0),
         platform.notify(),
         Duration::from_millis(80),
     )
@@ -455,7 +466,7 @@ fn invalid_or_oversized_state_is_a_fault_and_missing_is_ready() {
     let platform = Arc::new(FakePlatform::new(&dir));
     let session = WindowsLiveSession::start_on(
         platform.clone(),
-        params(-3.0),
+        platform.plays(-3.0),
         platform.notify(),
         Duration::from_secs(2),
     )
@@ -477,7 +488,7 @@ fn a_failing_initial_write_refuses_to_start_and_lets_the_lock_go() {
     platform.fail_write.store(true, Ordering::SeqCst);
     let result = WindowsLiveSession::start_on(
         platform.clone(),
-        params(-3.0),
+        platform.plays(-3.0),
         platform.notify(),
         Duration::from_secs(2),
     );
@@ -623,19 +634,19 @@ fn a_writer_error_after_an_output_change_shows_in_the_session_state() {
     platform.set_setup(OUT_B, SetupState::SetUp);
     let session = WindowsLiveSession::start_on(
         platform.clone(),
-        params(-3.0),
+        platform.plays(-3.0),
         platform.notify(),
         Duration::from_secs(2),
     )
     .expect("start");
     platform.set_output(Some(output(OUT_B, "USB DAC")));
-    session.refresh_output(|_| params(-8.0)).expect("refresh");
+    session.refresh_output(|_| {}).expect("refresh");
     assert_eq!(session.info().state, LiveState::Ready);
     let new_paths = paths_for(&dir, OUT_B);
     // Block the new output's settings path so the next write fails.
     fs::remove_file(&new_paths.settings).expect("remove settings");
     fs::create_dir(&new_paths.settings).expect("block settings");
-    super::writer::publish_live(params(-12.0));
+    platform.plays(-12.0);
     assert!(
         wait_for(1500, || session.info().state.code() == "fault"),
         "writer error after output change must show: {:?}",
@@ -654,6 +665,7 @@ fn a_writer_error_after_an_output_change_shows_in_the_session_state() {
     let _ = fs::remove_dir_all(dir);
 }
 
+mod each_output;
 mod follow;
 mod measuring;
 #[cfg(windows)]
