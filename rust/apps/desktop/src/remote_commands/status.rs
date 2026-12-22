@@ -146,6 +146,27 @@ pub(crate) fn computer_name_from(raw: &str) -> String {
 }
 
 pub(crate) fn computer_name() -> String {
+    #[cfg(target_os = "macos")]
+    if let Some(name) = mac_computer_name() {
+        return computer_name_from(&name);
+    }
     let raw = gethostname::gethostname().to_string_lossy().into_owned();
     computer_name_from(&raw)
+}
+
+/// The name from System Settings, such as "Anna's MacBook Air".
+#[cfg(target_os = "macos")]
+pub(super) fn mac_computer_name() -> Option<String> {
+    use std::ffi::{c_char, CStr};
+    extern "C" {
+        fn nf_computer_name(out: *mut c_char, length: isize) -> bool;
+    }
+    let mut out = [0 as c_char; 512];
+    // SAFETY: the shim writes at most `out.len()` bytes, NUL included.
+    if !unsafe { nf_computer_name(out.as_mut_ptr(), out.len() as isize) } {
+        return None;
+    }
+    // SAFETY: the shim returned true, so the array holds a NUL-ended string.
+    let name = unsafe { CStr::from_ptr(out.as_ptr()) };
+    Some(name.to_string_lossy().into_owned())
 }

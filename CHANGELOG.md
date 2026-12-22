@@ -425,3 +425,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - An output chosen on the Outputs page or in the tray completes "Choose your output" on Home. Only the setup wizard did.
 - The curve on Home is named after what bends it: Correction, EQ or both. An EQ over a flat correction was called Correction.
 - The numbered room map no longer draws the seat marker over the 1 of the first spot.
+- On macOS, phones see the computer's own name from System Settings instead of the network name.

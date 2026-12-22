@@ -217,6 +217,8 @@ pub(super) fn computer_name_fits_the_protocol_limit_and_falls_back() {
     assert_eq!(fitted, format!("{}-{}", "a".repeat(120), "bbbbbbb"));
     assert!(!computer_name().is_empty());
     assert!(computer_name().len() <= 128);
+    #[cfg(target_os = "macos")]
+    assert!(!mac_computer_name().unwrap().ends_with(".local"));
 }
 
 #[test]
