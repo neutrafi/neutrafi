@@ -83,6 +83,23 @@ export function RoutesView({
 
   const nonStereo = state.routes.filter((route) => route.mode !== 'stereo')
   const active = state.routes.find((route) => route.id === state.activeRouteId) ?? null
+  const suggested = rebinding
+    ? state.devices.find(
+        (device) =>
+          device.kind === 'output' && device.connected && device.id !== rebinding.deviceId,
+      )
+    : undefined
+  // The route keeps its channels on a device that has them.
+  const suggestion =
+    rebinding && suggested
+      ? {
+          device: suggested,
+          channels:
+            Math.max(rebinding.leftChannel, rebinding.rightChannel) <= suggested.channels
+              ? ([rebinding.leftChannel, rebinding.rightChannel] as const)
+              : ([1, Math.min(2, suggested.channels)] as const),
+        }
+      : null
   const pairMissing = state.routes.some(
     (route) => route.unavailable && state.abPair.includes(route.id),
   )
@@ -270,32 +287,24 @@ export function RoutesView({
         <RebindDialog
           route={rebinding}
           device={state.devices.find((device) => device.id === rebinding.deviceId) ?? null}
-          suggestion={
-            state.devices.find(
-              (device) =>
-                device.kind === 'output' && device.connected && device.id !== rebinding.deviceId,
-            ) ?? null
-          }
+          suggestion={suggestion}
           onClose={() => setRebinding(null)}
           onUseSuggestion={() => {
-            const suggestion = state.devices.find(
-              (device) =>
-                device.kind === 'output' && device.connected && device.id !== rebinding.deviceId,
-            )
             if (!suggestion) return
+            const { device, channels } = suggestion
             void run(
               () =>
                 saveRoute({
                   id: rebinding.id,
                   name: rebinding.name,
-                  deviceId: suggestion.id,
-                  leftChannel: 1,
-                  rightChannel: Math.min(2, suggestion.channels),
+                  deviceId: device.id,
+                  leftChannel: channels[0],
+                  rightChannel: channels[1],
                   mode: rebinding.mode,
                   trimDb: rebinding.trimDb,
                   balance: rebinding.balance,
                 }),
-              `${rebinding.name} is rebound to ${suggestion.name} outputs 1–2.`,
+              `${rebinding.name} is rebound to ${device.name} outputs ${channels.join('–')}.`,
             )
             setRebinding(null)
           }}

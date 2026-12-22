@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetOutputsMock } from '@/lib/mock'
 import type { OutputsState } from '@/lib/outputsApi'
@@ -108,5 +108,19 @@ describe('RoutesView compare pair', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'New route' }))
     expect(screen.getByRole('dialog', { name: 'New route' })).toBeVisible()
     expect(screen.queryByRole('button', { name: 'Delete route' })).not.toBeInTheDocument()
+  })
+
+  it('rebinds a route to the channels it shows', async () => {
+    resetOutputsMock('mac', 'missing')
+    render(<OutputsPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Routes & Compare' }))
+    // Outputs 3–4 do not exist on the two-channel device that is suggested.
+    fireEvent.click(await screen.findByRole('button', { name: 'Rebind Nearfields' }))
+    const dialog = screen.getByRole('dialog')
+    expect(dialog).toHaveTextContent(/· outputs 1–2/)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Use this output' }))
+    await waitFor(() =>
+      expect(screen.getByTestId('route-row-route-near')).toHaveTextContent('Outputs 1–2'),
+    )
   })
 })

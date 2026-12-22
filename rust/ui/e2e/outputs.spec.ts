@@ -60,7 +60,7 @@ test('device-lost state opens the recovery dialog and routes can be rebound', as
     name: 'This route was made for a different output',
   })
   await expect(rebind).toBeVisible()
-  await expect(rebind).toContainText('Never guesses channel numbers')
+  await expect(rebind).toContainText('The route keeps its mode, trim and balance.')
   await rebind.getByRole('button', { name: 'Cancel' }).click()
 })
 
