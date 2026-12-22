@@ -460,8 +460,9 @@ impl RemoteServer {
         {
             return HandleOutcome::Close;
         }
+        let seq = self.next_seq();
         let mut state = self.inner.backend.state();
-        state.seq = self.next_seq();
+        state.seq = seq;
         state.survey = connection.joined_status();
         if state.updated_at.is_none() {
             state.updated_at = Some(format_unix_ms(now_unix_ms()));

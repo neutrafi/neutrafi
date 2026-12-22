@@ -10,8 +10,11 @@ impl RemoteServer {
     /// Send a fresh `state` to every authenticated phone. The desktop calls
     /// this after a change that did not come from a phone command.
     pub fn publish_state(&self) {
+        // Number first, read second: the highest number then never carries an
+        // older snapshot, whichever of two publishers finishes first.
+        let seq = self.next_seq();
         let mut state = self.inner.backend.state();
-        state.seq = self.next_seq();
+        state.seq = seq;
         if state.updated_at.is_none() {
             state.updated_at = Some(format_unix_ms(now_unix_ms()));
         }
