@@ -11,7 +11,7 @@ directory are licensed `MIT OR Apache-2.0` (SPDX:
 the Neutrafi project; the licence grants are for the artefacts here.
 
 The mobile companion is a separate MIT/Apache-2.0 client. Nothing in this
-protocol requires or permits linking GPL-3.0 desktop code into the companion.
+protocol requires or permits linking AGPL-3.0 desktop code into the companion.
 
 ---
 
@@ -311,7 +311,7 @@ Phone                                          Desktop
 
 1. Open `wss://<host>:<port><path>` with SNI `<host>` (or the IP). Validate the
    leaf certificate SHA-256 against the pin before sending anything. See §4.2
-   and §12.3 for TOFU fallback.
+   and §12.3.
 2. Send `hello`. It announces client name, version, platform and capabilities.
 3. Receive `hello_ack`. Verify `protocolVersion` is supported and that the
    capabilities you need are present.
@@ -423,7 +423,9 @@ exclusivity; otherwise it succeeds and release restores enabled state.
 
 Momentary A/B. Bypasses Correction and the user's EQ while held; it MUST NOT set
 `correctionEnabled` to false. Idempotent: a second hold while already held is
-`ack`ed and does not extend beyond the release.
+`ack`ed and does not extend beyond the release. When the phone that started the
+bypass disconnects, the desktop ends it. A bypass that the desktop or another
+phone started goes on.
 
 #### `bypass_release`
 
@@ -609,7 +611,8 @@ from the next `remote_view`). Rate: counts as a control command (§11.2).
 Since v1.3; only when `mic_stream` is in the session's capabilities.
 
 `{ surveyId, streamNo, reason? }`. The sender stops at once; the receiver
-discards later frames for that stream. Also sent server → client (§7.2).
+discards later frames for that stream without an error, because they can still
+be on their way. Also sent server → client (§7.2).
 
 #### `motion_state`
 
@@ -830,7 +833,10 @@ permission_denied` when the mic permission is off.
 
 Since v1.3; only when `mic_stream` is in the session's capabilities.
 
-Same payload as the client message in §7.1.
+Same payload as the client message in §7.1. The desktop also sends it, with
+`reason: "no_answer"`, when the phone does not answer a request within 5 s, for
+example because the microphone prompt is still open. An answer after that is
+ignored, and the phone must not stream.
 
 #### `position_update`
 
@@ -1079,7 +1085,9 @@ file paths or PCM. `details` may include `retryAfterMs`, `field`, `surveyId` or
 | WebSocket text message | 256 KiB |
 | WebSocket binary frame | 1 MiB (reserved) |
 | `capture_upload` decoded bytes | `min(maxChunkBytes, 128 KiB)` |
-| Capture duration | 30 s |
+| Capture duration | 30 s, and at most 1 % more than `durationMs` asks for |
+| Captures uploading at once per connection | 1; a chunk for another point drops the first |
+| Open connections | 16 per source address, 64 in total; the desktop closes any more at once |
 | Points per survey | 64 |
 | `clientName` | 64 chars |
 | Token length | 16–512 chars |
@@ -1115,7 +1123,9 @@ abuse MAY close with WebSocket code `1013` (Try Again Later).
 
 | Step | Timeout |
 |---|---|
-| TLS handshake | 10 s |
+| TLS handshake and WebSocket request together | 10 s |
+| Signing in after that | 10 s, or the desktop closes the connection |
+| Sending one frame to a phone that does not read | 30 s, then the desktop closes the connection |
 | `hello_ack` | 10 s |
 | `auth_ok` | 10 s |
 | Idle keepalive (WebSocket ping) | 10 s interval; close after 30 s with no inbound frame (either direction for client ping/pong) |
@@ -1123,6 +1133,7 @@ abuse MAY close with WebSocket code `1013` (Try Again Later).
 | Capture chunk gap | 5 s (desktop aborts the point) |
 | Pairing window | 120 s |
 | Session token | 600 s (renewable by pairing token) |
+| Mic stream answer | 5 s (desktop stops the stream with `reason: "no_answer"`) |
 | Mic stream frame gap | 2 s (desktop stops the stream with `reason: "timeout"`) |
 
 ---
@@ -1140,15 +1151,16 @@ abuse MAY close with WebSocket code `1013` (Try Again Later).
 | Replay of a QR token | One-time token, burned on success, short window. |
 | Stolen phone | Tokens in Keychain/Keystore; desktop can Forget; session tokens expire. |
 | Malicious client sends huge/odd JSON | Size limits, schema validation, unknown-field tolerance, rate limits. |
-| Desktop compromised / cert changed | Pin mismatch; require explicit re-pair, no silent TOFU. |
+| Desktop compromised / cert changed | Pin mismatch; require explicit re-pair. |
 | Cross-origin browser attack | Not a browser API; server rejects `Origin` headers and non-`wss` schemes. |
 | Data exfiltration | LAN only; no cloud endpoints; no telemetry; captures never leave the LAN. |
 
 ### 12.2 TLS and pinning
 
 * The desktop generates a self-signed ECDSA P-256 (or RSA-3072) key pair on
-  first run, stores the private key in the OS keychain, and exposes only the
-  SHA-256 of the DER leaf certificate in `fp` and the QR.
+  first run, stores the private key in its data folder in a file only the user
+  can read, and exposes only the SHA-256 of the DER leaf certificate in `fp`
+  and the QR.
 * The phone computes SHA-256 over the **DER-encoded leaf certificate** and
   compares in constant time to the pinned hex.
 * Certificate validity dates are checked, but a self-signed CA chain is
@@ -1158,18 +1170,12 @@ abuse MAY close with WebSocket code `1013` (Try Again Later).
 * The certificate is rotated only with an explicit **Re-pair** flow on the
   desktop. A pin change must invalidate saved tokens on the phone.
 
-### 12.3 TOFU fallback (manual pairing only)
+### 12.3 No connection without a pin
 
-QR and mDNS carry a pin. If a user cannot scan and the network's mDNS is
-blocked, manual entry can use Trust On First Use:
-
-1. The phone connects without a known pin and shows the certificate
-   fingerprint (grouped hex) and desktop name.
-2. The user compares it with the fingerprint shown on the desktop.
-3. Only an explicit confirmation stores the pin; a later different certificate
-   is a hard failure with a **Re-pair** action.
-
-TOFU is never automatic and never downgrades an existing pin.
+QR and mDNS carry the pin. If a user cannot scan and the network's mDNS is
+blocked, they type the fingerprint that the desktop shows next to the address.
+A phone never trusts a certificate on first use, and a different certificate
+later is a hard failure with a **Re-pair** action.
 
 ### 12.4 Pairing-code handling
 
