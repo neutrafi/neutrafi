@@ -43,11 +43,10 @@ fn fix_macos_bundle_metadata() -> nice_plug_xtask::Result<()> {
     let status = Command::new("codesign")
         .args(["--force", "--deep", "--sign", "-"])
         .arg(&bundle)
-        .status();
-    if let Ok(status) = status {
-        if !status.success() {
-            eprintln!("warning: could not re-sign '{}'", bundle.display());
-        }
+        .status()?;
+    if !status.success() {
+        let message = format!("could not re-sign '{}'", bundle.display());
+        return Err(std::io::Error::other(message).into());
     }
 
     Ok(())

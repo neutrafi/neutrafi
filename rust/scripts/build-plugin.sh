@@ -28,7 +28,6 @@ wrapper_dir="${rust_root}/target/plugin-wrapper"
 vst3_bundle="${wrapper_dir}/bundled/${plugin_name}.vst3"
 au_bundle="${wrapper_dir}/bundled/${plugin_name}.component"
 
-export CARGO_HOME="${CARGO_HOME:-/tmp/nf-cargo}"
 cmake_bin="${CMAKE_BIN:-cmake}"
 
 run_auval=0
@@ -132,6 +131,10 @@ if [[ "${run_auval}" -eq 1 ]]; then
     mkdir -p "${components}"
     cp -R "${au_bundle}" "${components}/"
     cleanup_installed=1
+  elif [[ "${install}" -eq 0 ]]; then
+    echo "auval would test the copy already in '${components}', not this build." >&2
+    echo "Add --install to replace that copy first." >&2
+    exit 1
   fi
   # Refresh the AudioComponent registrar so it notices the newly copied bundle.
   killall -9 AudioComponentRegistrar 2>/dev/null || true
