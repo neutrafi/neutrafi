@@ -404,7 +404,8 @@ export function EqWorkspace({
                 <EqGraphHelp />
               </div>
               <span className="nf-meta whitespace-nowrap">
-                {snapshot.stageCount} stages · {(snapshot.sampleRate / 1000).toFixed(0)} kHz
+                {snapshot.stageCount} {snapshot.stageCount === 1 ? 'stage' : 'stages'} ·{' '}
+                {(snapshot.sampleRate / 1000).toFixed(0)} kHz
               </span>
             </div>
             <div className="mt-4">
