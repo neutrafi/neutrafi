@@ -182,6 +182,35 @@ fn files_that_cannot_be_deleted_do_not_fail_a_removal_that_restored_everything()
 }
 
 #[test]
+fn an_unreadable_backup_does_not_block_the_removal() {
+    let mut host = machine();
+    let initial = host.snapshot();
+    setup(&mut host, &paths(), None).expect("setup");
+    host.put_file(&paths().backup_file(REALTEK_GUID), "{");
+
+    let report = remove(&mut host, &paths()).expect("remove");
+
+    assert_eq!(report.restored, vec![USB_ID.to_string()]);
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    assert!(report.warnings[0].contains(REALTEK_GUID.trim_matches(['{', '}'])));
+    let now = host.snapshot();
+    assert_eq!(now.len(), initial.len(), "no registration is left");
+    let speakers = &now[&fx(REALTEK_GUID).to_ascii_lowercase()];
+    let text = format!("{speakers:?}");
+    for clsid in [
+        ids::ENDPOINT_EFFECT_CLSID,
+        ids::STREAM_HOST_CLSID,
+        ids::MODE_HOST_CLSID,
+    ] {
+        assert!(!text.contains(clsid), "{text}");
+    }
+    assert!(
+        text.contains("{9c119480-ddc2-4954-a150-5bd240d454ad},7"),
+        "values that are not the effect's stay: {text}"
+    );
+}
+
+#[test]
 fn remove_starts_audio_again_when_a_service_does_not_stop() {
     let mut host = machine();
     setup(&mut host, &paths(), None).expect("setup");

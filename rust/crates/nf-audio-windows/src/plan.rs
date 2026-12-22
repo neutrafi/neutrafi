@@ -6,7 +6,7 @@ use crate::ids::{
     self, index, DEFAULT_PROCESSING_MODE, ENDPOINT_EFFECT_CLSID, MODE_HOST_CLSID,
     STREAM_HOST_CLSID, ZERO_GUID,
 };
-use crate::value::{find, RegValue};
+use crate::value::{find, RegData, RegValue};
 use serde::Serialize;
 
 /// Which kinds of the maker's effects one output had.
@@ -112,6 +112,46 @@ pub fn plan_setup(values: &[RegValue]) -> Plan {
         writes,
         deletes,
     }
+}
+
+/// Plans taking our effects out of an output whose backup is lost. Values that name no
+/// effect of ours stay as they are.
+pub fn plan_strip(values: &[RegValue]) -> Plan {
+    let mut plan = Plan {
+        maker: maker_effects(values),
+        writes: Vec::new(),
+        deletes: Vec::new(),
+    };
+    for (list, mode) in [
+        (index::COMPOSITE_STREAM, index::SINGLE_STREAM),
+        (index::COMPOSITE_MODE, index::SINGLE_MODE),
+        (index::COMPOSITE_ENDPOINT, index::SINGLE_ENDPOINT),
+    ] {
+        let name = ids::effect_value(list);
+        let Some(RegData::MultiString(items)) = find(values, &name).map(|value| &value.data) else {
+            continue;
+        };
+        let others: Vec<&str> = items
+            .iter()
+            .map(String::as_str)
+            .filter(|item| !is_ours(item))
+            .collect();
+        if others.len() == items.len() {
+            continue;
+        }
+        if others.is_empty() {
+            plan.deletes.extend([name, ids::mode_value(mode)]);
+        } else {
+            plan.writes.push(RegValue::multi(name, &others));
+        }
+    }
+    plan
+}
+
+fn is_ours(clsid: &str) -> bool {
+    ids::EFFECT_CLSIDS
+        .iter()
+        .any(|(ours, _)| ours.eq_ignore_ascii_case(clsid))
 }
 
 fn composite(index: u32, clsids: &[&str]) -> RegValue {

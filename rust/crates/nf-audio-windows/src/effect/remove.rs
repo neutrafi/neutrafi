@@ -3,11 +3,12 @@
 
 use super::journal::Log;
 use super::register::registration_roots;
-use super::restore::restore_output;
+use super::restore::{apply_plan, restore_output};
 use crate::backup::BackupFile;
 use crate::error::{EffectError, Result};
 use crate::host::Host;
 use crate::ids::{self, EffectPaths};
+use crate::plan::plan_strip;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -88,7 +89,10 @@ fn restore_from<H: Host>(
     report: &mut RemoveReport,
 ) -> Result<()> {
     let text = host.read_text(path)?;
-    let backup = BackupFile::parse(path, &text)?;
+    let backup = match BackupFile::parse(path, &text) {
+        Ok(backup) => backup,
+        Err(error) => return strip_from(host, path, log, report, &error),
+    };
     let guid =
         ids::render_guid(&backup.endpoint_id).ok_or_else(|| EffectError::InvalidOutputId {
             id: backup.endpoint_id.clone(),
@@ -110,6 +114,31 @@ fn restore_from<H: Host>(
     host.remove_file(path)?;
     note(host, log, &format!("restored {}", backup.endpoint_id));
     report.restored.push(backup.endpoint_id);
+    Ok(())
+}
+
+/// Takes our effects out of the output of a backup that cannot be parsed. Its original
+/// values are lost, but the output must not name an effect that is gone.
+fn strip_from<H: Host>(
+    host: &mut H,
+    path: &Path,
+    log: &Log,
+    report: &mut RemoveReport,
+    error: &EffectError,
+) -> Result<()> {
+    let guid = path.file_stem().unwrap_or_default().to_string_lossy();
+    let key = ids::fx_key(&format!("{{{guid}}}"));
+    if let Some(values) = host.read_values(&key)? {
+        let sddl = host.security(&key)?;
+        apply_plan(host, &key, &sddl, &plan_strip(&values))?;
+    }
+    host.remove_file(path)?;
+    let warning = format!(
+        "{error}. The Windows effect is off this output; reinstall the output's audio driver \
+         to get the maker's effects back."
+    );
+    note(host, log, &warning);
+    report.warnings.push(warning);
     Ok(())
 }
 

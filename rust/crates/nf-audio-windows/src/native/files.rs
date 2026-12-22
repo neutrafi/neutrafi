@@ -23,8 +23,12 @@ pub fn exists(path: &Path) -> Result<bool> {
         .map_err(|error| file_error("check", path, error))
 }
 
+/// Text of a file. Bytes that are not UTF-8 become replacement characters, so damaged
+/// content fails where it is parsed and not as a file that cannot be read.
 pub fn read_text(path: &Path) -> Result<String> {
-    fs::read_to_string(path).map_err(|error| file_error("read", path, error))
+    fs::read(path)
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+        .map_err(|error| file_error("read", path, error))
 }
 
 pub fn write_text(path: &Path, text: &str) -> Result<()> {
