@@ -121,6 +121,8 @@ export function VolumeKnob({
   const startDrag = (event: React.PointerEvent<HTMLDivElement>) => {
     if (disabled || event.button !== 0) return
     event.currentTarget.focus()
+    // The ring is for the keyboard; a browser may count this focus() as one.
+    setFocused(false)
     event.currentTarget.setPointerCapture(event.pointerId)
     dragRef.current = { startY: event.clientY, startValue: safeValue }
     setDragging(true)
@@ -169,6 +171,7 @@ export function VolumeKnob({
 
   const handleSliderKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (disabled) return
+    setFocused(true)
     const step = event.shiftKey ? 10 : 1
     switch (event.key) {
       case 'ArrowUp':
@@ -260,7 +263,7 @@ export function VolumeKnob({
           dialClassName,
           disabled ? 'cursor-not-allowed opacity-45' : 'cursor-grab active:cursor-grabbing',
         )}
-        onFocus={() => setFocused(true)}
+        onFocus={(event) => setFocused(event.currentTarget.matches(':focus-visible'))}
         onBlur={() => setFocused(false)}
         onKeyDown={handleSliderKeyDown}
         onPointerDown={startDrag}

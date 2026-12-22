@@ -89,6 +89,7 @@ export function SoundTab({
   headroomDb: number | null
 }) {
   const profiles = useProfiles()
+  const { enabled } = useCorrection()
   const room = useMemo(() => loadRoomProfile(), [])
   return (
     <>
@@ -102,13 +103,13 @@ export function SoundTab({
       {profiles.error && (
         <p
           role="alert"
-          className="mt-1 text-[11px] leading-[14px] text-[var(--nf-color-feedback-danger)]"
+          className="mt-1 shrink-0 text-[11px] leading-[14px] text-[var(--nf-color-feedback-danger)]"
         >
           {profiles.error}
         </p>
       )}
-      <p
-        className="mt-[10px] flex h-4 shrink-0 items-center gap-2 text-[12.5px] leading-4 text-[var(--nf-color-text-secondary)]"
+      <div
+        className="mt-1 flex h-7 shrink-0 items-center gap-2 text-[12.5px] leading-4 text-[var(--nf-color-text-secondary)]"
         data-testid="popover-output"
       >
         <OutputDeviceIcon className="shrink-0" />
@@ -119,81 +120,95 @@ export function SoundTab({
               ? outputLine(master.device.name, master.path)
               : 'Reading output…'}
         </span>
-      </p>
-
-      <div className="mt-4 flex min-h-0 flex-1 gap-5">
-        <div className="nf-pop-knob flex w-[152px] shrink-0 flex-col items-center">
-          <VolumeKnob
-            value={master.value ?? 0}
-            onChange={master.setValue}
-            disabled={!master.writable || outputMissing}
-            size="md"
-            dialClassName="w-[146px]"
-            label=""
-            ariaLabel="Master volume"
-            hint=""
-            className="mt-[3px]"
-          />
-          {master.muted && (
-            <div className="mt-1 flex items-center gap-2">
-              <span className="text-[11px] leading-[14px] text-[var(--nf-color-text-tertiary)]">
-                Muted
-              </span>
-              <Button size="sm" variant="secondary" onClick={master.toggleMute}>
-                Unmute
-              </Button>
-            </div>
-          )}
-          {master.reason && (
-            <p className="mt-1 text-center text-[11px] leading-[14px] text-[var(--nf-color-text-tertiary)]">
-              {master.reason}
-            </p>
-          )}
-          {master.writeError && (
-            <p
-              role="alert"
-              className="mt-1 text-center text-[11px] leading-[14px] text-[var(--nf-color-feedback-warning)]"
+        {master.muted && (
+          <>
+            <span className="ml-auto shrink-0 font-semibold text-foreground">Muted</span>
+            <Button
+              size="sm"
+              variant="secondary"
+              className="h-7 shrink-0"
+              onClick={master.toggleMute}
             >
-              {master.writeError}
-            </p>
-          )}
-        </div>
-
-        <div className="flex w-[156px] min-w-0 flex-col pt-[6px]">
-          <PopoverCorrection />
-          <div className="nf-pop-headroom mt-5">
-            <HeadroomMeter compact headroomDb={headroomDb} />
-          </div>
-          <div className="mt-3 flex items-center gap-1.5" aria-hidden="true">
-            <span className="nf-keycap">B</span>
-            <span className="text-[11.5px] leading-4 text-[var(--nf-color-text-tertiary)]">
-              to bypass
-            </span>
-          </div>
-        </div>
+              Unmute
+            </Button>
+          </>
+        )}
       </div>
 
-      <div
-        className="nf-pop-room mb-5 flex h-[52px] shrink-0 items-center gap-2.5 rounded-[16px] pl-[13px] pr-[11px]"
-        data-tone={room ? 'neutral' : 'warning'}
-      >
-        <MeasureIcon className="nf-pop-room-icon shrink-0" />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-[13px] font-medium leading-4">
-            {room ? 'Re-verify this room' : 'No room measured yet'}
-          </span>
-          {room && (
-            <span className="block truncate text-[11px] leading-[14px] text-[var(--nf-color-text-secondary)]">
-              Last measured {formatAge(room.verifiedAt)}
+      {/* Texts of any length may appear here, so this part scrolls: the knob is
+          first and stays in view. The padding keeps its glow from being cut. */}
+      <div className="-mx-[15px] flex min-h-0 flex-1 flex-col overflow-y-auto px-[15px] pt-1">
+        <div className="flex shrink-0 gap-5">
+          <div className="nf-pop-knob flex w-[152px] shrink-0 flex-col items-center">
+            <VolumeKnob
+              value={master.value ?? 0}
+              onChange={master.setValue}
+              disabled={!master.writable || outputMissing}
+              size="md"
+              dialClassName="w-[146px]"
+              label=""
+              ariaLabel="Master volume"
+              hint=""
+              className="mt-[3px]"
+            />
+          </div>
+
+          <div className="flex w-[156px] min-w-0 flex-col pt-[6px]">
+            <PopoverCorrection />
+            <div className="nf-pop-headroom mt-5">
+              <HeadroomMeter compact headroomDb={headroomDb} />
+            </div>
+            {enabled && (
+              <div className="mt-3 flex items-center gap-1.5" aria-hidden="true">
+                <span className="nf-keycap">B</span>
+                <span className="text-[11.5px] leading-4 text-[var(--nf-color-text-tertiary)]">
+                  to bypass
+                </span>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {master.reason && (
+          <p className="mt-2 text-[11px] leading-[14px] text-[var(--nf-color-text-tertiary)]">
+            {master.reason}
+          </p>
+        )}
+        {master.writeError && (
+          <p
+            role="alert"
+            className="mt-2 text-[11px] leading-[14px] text-[var(--nf-color-feedback-warning)]"
+          >
+            {master.writeError}
+          </p>
+        )}
+
+        <div className="mt-auto shrink-0 pb-5 pt-2">
+          <div
+            className="nf-pop-room flex h-[52px] shrink-0 items-center gap-2.5 rounded-[16px] pl-[13px] pr-[11px]"
+            data-tone={room ? 'neutral' : 'warning'}
+          >
+            <MeasureIcon className="nf-pop-room-icon shrink-0" />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[13px] font-medium leading-4">
+                {room ? 'Re-verify this room' : 'No room measured yet'}
+              </span>
+              {room && (
+                <span className="block truncate text-[11px] leading-[14px] text-[var(--nf-color-text-secondary)]">
+                  Last measured {formatAge(room.verifiedAt)}
+                </span>
+              )}
             </span>
-          )}
-        </span>
-        <Button
-          className="h-8 w-[72px] shrink-0 rounded-full px-0"
-          onClick={() => void openMain('calibrate', undefined, calibrateActionPath(room !== null))}
-        >
-          {room ? 'Verify' : 'Measure'}
-        </Button>
+            <Button
+              className="h-8 w-[72px] shrink-0 rounded-full px-0"
+              onClick={() =>
+                void openMain('calibrate', undefined, calibrateActionPath(room !== null))
+              }
+            >
+              {room ? 'Verify' : 'Measure'}
+            </Button>
+          </div>
+        </div>
       </div>
     </>
   )
