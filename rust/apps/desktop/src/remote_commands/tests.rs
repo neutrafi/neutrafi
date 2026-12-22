@@ -13,12 +13,18 @@ use std::fs;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub(crate) fn temp_store() -> (PathBuf, ProfileStore) {
-    let unique = SystemTime::now()
+    // The clock alone is not enough: macOS counts microseconds, so two tests
+    // could share a folder and one would delete it under the other.
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let next = NEXT.fetch_add(1, Ordering::SeqCst);
+    let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let root =
-        std::env::temp_dir().join(format!("nf-desktop-remote-{}-{unique}", std::process::id()));
+    let root = std::env::temp_dir().join(format!(
+        "nf-desktop-remote-{}-{now}-{next}",
+        std::process::id()
+    ));
     fs::create_dir_all(&root).unwrap();
     let store = ProfileStore::new(root.join("profiles"));
     store.ensure_seeded().unwrap();
