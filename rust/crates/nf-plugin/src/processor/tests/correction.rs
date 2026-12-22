@@ -102,6 +102,27 @@ fn reported_latency_follows_the_active_bank_delay() {
 }
 
 #[test]
+fn reported_latency_does_not_wait_for_a_running_fade() {
+    let rate = 48_000;
+    let mut processor = MonitorProcessor::new(rate);
+    let mut left = [0.1_f32; 64];
+    let mut right = left;
+    // The second change starts a 10 ms fade that this short block leaves open.
+    for _ in 0..2 {
+        processor.set_banks(BankSet::flat(rate));
+        processor.process_block(&mut left, &mut right, &MonitorSettings::default());
+    }
+    let delayed = CorrectionCoreBank::flat(rate)
+        .with_channel_delay_ms([1.0, 0.0])
+        .expect("valid delay");
+    processor.set_banks(BankSet::new(delayed, EqBank::flat(rate)));
+    assert_eq!(
+        processor.latency_samples(),
+        nf_correction::FRACTIONAL_DELAY_LATENCY_SAMPLES as u32
+    );
+}
+
+#[test]
 fn trim_applies_exact_gain() {
     for trim_db in [-24.0_f32, -6.0, 0.0, 3.5, 12.0] {
         let mut processor = processor_with(&GlobalEq::default());

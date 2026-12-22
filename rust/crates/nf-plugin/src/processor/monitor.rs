@@ -10,6 +10,9 @@ use super::*;
 pub struct MonitorProcessor {
     pub(super) sample_rate: u32,
     pub(super) correction: CorrectionStage,
+    /// Latency of the newest adopted correction. The stage keeps playing the
+    /// one before it while an earlier change is still fading.
+    latency_samples: u32,
     pub(super) eq: EqBank,
     /// Identity of the last adopted [`BankSet`]; 0 before the first publish.
     pub(super) banks_build_id: u64,
@@ -54,6 +57,7 @@ impl MonitorProcessor {
         Self {
             sample_rate,
             correction: CorrectionStage::new(sample_rate),
+            latency_samples: 0,
             eq: EqBank::flat(sample_rate),
             banks_build_id: 0,
             states: [[BiquadState::default(); 2]; MAX_PARAMETRIC_BANDS],
@@ -104,10 +108,10 @@ impl MonitorProcessor {
         self.banks_build_id
     }
 
-    /// Processing latency of the active correction bank in samples: 0 without
+    /// Processing latency of the adopted correction in samples: 0 without
     /// speaker delay, the fixed windowed-sinc bulk latency with it.
     pub fn latency_samples(&self) -> u32 {
-        self.correction.bank().latency_samples() as u32
+        self.latency_samples
     }
 
     /// Adopt a newly published [`BankSet`].
@@ -118,6 +122,7 @@ impl MonitorProcessor {
         let first_publish = self.banks_build_id == 0;
         self.sample_rate = banks.sample_rate();
         self.banks_build_id = banks.build_id();
+        self.latency_samples = banks.correction.latency_samples() as u32;
         if banks.correction.build_id() != self.correction.bank().build_id() {
             self.correction.set_bank(banks.correction);
         }
