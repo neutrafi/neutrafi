@@ -9,11 +9,12 @@ import {
   getOutputsState,
   startDeviceWatch,
   subscribeDeviceChanges,
+  type AudioDevice,
   type OutputsState,
 } from '@/lib/outputsApi'
 import { resolvePlatform } from '@/lib/platform'
 import { subscribeConfigChanges } from '@/lib/configApi'
-import { subscribeVolumeChanges } from '@/lib/volumeApi'
+import { subscribeVolumeChanges, type VolumeChange } from '@/lib/volumeApi'
 
 type OutputsView = 'devices' | 'routes' | 'groups'
 
@@ -29,6 +30,15 @@ const VIEWS: ReadonlyArray<{
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+/** A row shows the device's own volume and mute, never Neutrafi's software ones. */
+function withOwnVolume(device: AudioDevice, change: VolumeChange): AudioDevice {
+  return {
+    ...device,
+    volumeLevel: change.path === 'software' ? device.volumeLevel : change.level,
+    muted: device.muteWritable ? change.muted : device.muted,
+  }
 }
 
 export function OutputsPage() {
@@ -106,9 +116,7 @@ export function OutputsPage() {
           ? {
               ...current,
               devices: current.devices.map((entry) =>
-                entry.id === id
-                  ? { ...entry, volumeLevel: change.level, muted: change.muted }
-                  : entry,
+                entry.id === id ? withOwnVolume(entry, change) : entry,
               ),
             }
           : current,

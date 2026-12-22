@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as outputsApi from '@/lib/outputsApi'
 import { subscribeVolumeChanges, type VolumeChange } from '@/lib/volumeApi'
@@ -11,6 +11,7 @@ vi.mock('@/lib/volumeApi', async (importOriginal) => ({
 
 describe('Outputs page', () => {
   const listeners = new Set<(change: VolumeChange) => void>()
+  const changeVolume = (change: VolumeChange) => listeners.forEach((listener) => listener(change))
 
   beforeEach(() => {
     vi.restoreAllMocks()
@@ -30,4 +31,43 @@ describe('Outputs page', () => {
     await act(async () => {})
     expect(screen.queryByText(/Scan complete/)).not.toBeInTheDocument()
   })
+
+  it.each([
+    { muteWritable: false, button: 'Mute' },
+    { muteWritable: true, button: 'Unmute' },
+  ])(
+    'keeps a software level off the row of an output without its own volume (own mute: $muteWritable)',
+    async ({ muteWritable, button }) => {
+      const state = await outputsApi.getOutputsState()
+      const device = state.devices.find((entry) => entry.id === state.activeOutputId)
+      if (!device) throw new Error('no active output')
+      Object.assign(device, {
+        volume: 'none',
+        volumeLevel: null,
+        volumeWritable: false,
+        muted: false,
+        muteWritable,
+      })
+      vi.spyOn(outputsApi, 'getOutputsState').mockResolvedValue(state)
+      render(<OutputsPage />)
+      const slider = await waitFor(() =>
+        screen.getByRole('slider', { name: `${device.name} volume`, hidden: true }),
+      )
+      const before = (slider as HTMLInputElement).value
+      act(() =>
+        changeVolume({
+          level: 0.4,
+          muted: true,
+          path: 'software',
+          deviceName: device.name,
+          deviceId: device.id,
+          adjustable: true,
+        }),
+      )
+      expect(slider).toHaveValue(before)
+      expect(
+        screen.getByRole('button', { name: `${button} ${device.name}`, hidden: true }),
+      ).toBeInTheDocument()
+    },
+  )
 })
