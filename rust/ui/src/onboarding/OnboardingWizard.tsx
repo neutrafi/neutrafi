@@ -113,7 +113,7 @@ export function OnboardingWizard() {
         </Button>
       ) : (
         current !== 'Volume keys' && (
-          <Button onClick={next} data-testid="wizard-next">
+          <Button data-autofocus onClick={next} data-testid="wizard-next">
             Next
           </Button>
         )
