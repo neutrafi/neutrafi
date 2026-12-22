@@ -168,6 +168,21 @@ pub fn apply_target_to_eq(eq: &mut GlobalEq, target: &TargetRef) {
     eq.graphic.enabled = true;
 }
 
+/// Drop the parts of a stored correction that it switches off itself, so they
+/// stay silent when a target is added to the rest.
+pub(super) fn without_switched_off(mut eq: GlobalEq) -> GlobalEq {
+    if !eq.enabled {
+        return GlobalEq::default();
+    }
+    if !eq.graphic.enabled {
+        eq.graphic.bands_db.fill(0.0);
+    }
+    if !eq.parametric.enabled {
+        eq.parametric.bands.clear();
+    }
+    eq
+}
+
 pub(super) fn finalize_eq(
     mut eq: GlobalEq,
     preamp_db: f64,

@@ -13,6 +13,42 @@ fn stored_response_db(eq: &GlobalEq, target: TargetSettings, frequency_hz: f32) 
 }
 
 #[test]
+fn switched_off_parts_of_a_stored_correction_stay_silent() {
+    let mut eq = GlobalEq::default();
+    eq.graphic.enabled = false;
+    eq.graphic.bands_db[5] = 6.0;
+    eq.parametric.enabled = false;
+    eq.parametric.bands.push(ParametricBand {
+        gain_db: 6.0,
+        ..parametric_band()
+    });
+
+    let played = stored_response_db(&eq, TargetSettings::default(), 1_000.0);
+    assert!(played.abs() < 0.01, "switched-off bands play {played} dB");
+}
+
+#[test]
+fn a_target_plays_over_a_stored_correction_that_is_switched_off() {
+    let mut eq = GlobalEq {
+        enabled: false,
+        preamp_db: -9.0,
+        ..GlobalEq::default()
+    };
+    eq.graphic.bands_db[5] = 6.0;
+    let target = TargetSettings {
+        mode: TargetMode::Preference,
+        ..TargetSettings::default()
+    };
+    let wanted = target.response_db(None, 62.0) as f32;
+
+    let played = stored_response_db(&eq, target, 62.0);
+    assert!(
+        (played - wanted).abs() < 0.1,
+        "target asks for {wanted} dB at 62 Hz, played {played} dB"
+    );
+}
+
+#[test]
 fn a_target_plays_at_its_own_level() {
     for (bass_db, tilt_db_at_20k) in [(6.0, -6.0), (9.0, 0.0), (0.0, -9.0)] {
         let target = TargetSettings {

@@ -124,7 +124,7 @@ impl ProfileRuntime {
         match self.selection.mode {
             ProfileMode::StoredCorrection => {
                 let base = match parse_correction_json(fallback_correction_json) {
-                    Ok(eq) => eq,
+                    Ok(eq) => without_switched_off(eq),
                     Err(error) => {
                         self.status = self.base_status(ProfileRuntimeState::Error);
                         self.status.detail = format!(
