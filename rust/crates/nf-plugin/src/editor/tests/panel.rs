@@ -12,6 +12,7 @@ const ERROR_TITLE: &str = "Profile load failed";
 fn snapshot_with(mutate: impl FnOnce(&mut EditorSnapshot)) -> EditorSnapshot {
     let mut snapshot = EditorSnapshot::for_sample_rate(48_000);
     snapshot.status.state = ProfileRuntimeState::Loaded;
+    snapshot.result_db.fill(-1.0);
     mutate(&mut snapshot);
     snapshot
 }
@@ -317,4 +318,27 @@ fn a_switched_off_plugin_does_not_say_that_correction_is_active() {
         "{texts:?}"
     );
     assert!(!texts.iter().any(|text| text.contains("Correction active")));
+}
+
+#[test]
+fn double_correction_warns_only_while_the_plugin_changes_the_sound() {
+    use nice_plug::prelude::BoolParam;
+
+    let warns = |correction: bool, bypass: bool, result_db: f32| {
+        let (mut state, _commands) = test_state();
+        let params = Arc::get_mut(&mut state.params).expect("unique params");
+        params.correction_enabled = BoolParam::new("Correction enabled", correction);
+        params.bypass = BoolParam::new("Bypass", bypass);
+        let snapshot = snapshot_with(|snapshot| {
+            snapshot.status.systemwide_correction = true;
+            snapshot.result_db.fill(result_db);
+        });
+        panel_texts(&mut state, &snapshot, 760.0, 480.0, false)
+            .iter()
+            .any(|text| text == SYSTEMWIDE_TITLE)
+    };
+    assert!(warns(true, false, -3.0));
+    assert!(!warns(false, false, -3.0), "the plugin's switch is off");
+    assert!(!warns(true, true, -3.0), "the plugin is bypassed");
+    assert!(!warns(true, false, 0.0), "a new plugin plays nothing yet");
 }

@@ -65,7 +65,8 @@ pub(super) fn draw_panel_contents(
     // active.json heuristic is only a fallback. This keeps the warning from
     // flickering when the file poll lags behind the user turning systemwide
     // correction off in Neutrafi.
-    let systemwide_active = systemwide_active(state, snapshot);
+    let systemwide_active =
+        systemwide_active(state, snapshot) && changes_the_sound(state, snapshot);
 
     // At the minimum size there is only room for one banner. Keep the most
     // important one (error > double correction > rate mismatch) and let the
@@ -456,6 +457,14 @@ pub(super) fn systemwide_active(state: &EditorState, snapshot: &EditorSnapshot) 
         .snapshot()
         .systemwide_correction_active()
         .unwrap_or(snapshot.status.systemwide_correction)
+}
+
+/// Whether this plugin corrects anything now. Without that there is no second
+/// correction to warn about.
+fn changes_the_sound(state: &EditorState, snapshot: &EditorSnapshot) -> bool {
+    state.params.correction_enabled.value()
+        && !state.params.bypass.value()
+        && (snapshot.latency_samples > 0 || snapshot.result_db.iter().any(|gain| gain.abs() >= 0.1))
 }
 
 pub(super) fn current_profile_label(state: &EditorState, snapshot: &EditorSnapshot) -> String {

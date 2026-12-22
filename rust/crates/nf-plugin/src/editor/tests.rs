@@ -399,6 +399,7 @@ fn minimum_size_with_every_warning_still_renders() {
     let mut snapshot = state.snapshot.lock().expect("snapshot").clone();
     snapshot.status.systemwide_correction = true;
     snapshot.status.sample_rate_mismatch = true;
+    snapshot.result_db.fill(-1.0);
     snapshot.status.state = ProfileRuntimeState::Error;
     snapshot.status.detail = "test error".to_string();
     let dummy = DummyGui;
@@ -426,6 +427,7 @@ fn double_correction_warning_and_appearance_window_render() {
     let mut snapshot = state.snapshot.lock().expect("snapshot").clone();
     snapshot.status.systemwide_correction = true;
     snapshot.status.sample_rate_mismatch = true;
+    snapshot.result_db.fill(-1.0);
     snapshot.status.detail = "test".to_string();
     state.show_appearance = true;
     state.show_systemwide_help = true;
