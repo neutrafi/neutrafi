@@ -204,9 +204,10 @@ export function stepContext(state: SurveyState): string {
     case STEP_INDEX.setup:
       return 'Found automatically'
     case STEP_INDEX.speakers: {
-      // The left speaker is found first, so the meta names the one in hand.
+      // The left speaker is found first, so the meta names the one in hand. Both
+      // are chosen before the search starts, so it must not say they were found.
       const anchors = state.draft.anchors
-      if (anchors.includes('left') && anchors.includes('right')) return 'Both found'
+      if (anchors.includes('left') && anchors.includes('right')) return 'Left and right'
       return anchors.includes('left') ? 'Right speaker' : 'Left speaker'
     }
     case STEP_INDEX.levels:

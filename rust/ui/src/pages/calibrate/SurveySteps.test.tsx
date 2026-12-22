@@ -36,14 +36,14 @@ describe('survey output routing', () => {
 })
 
 describe('survey step meta', () => {
-  it('names the speaker in hand until both are found', () => {
+  it('names the speaker in hand and never says that both were found', () => {
     const engine = createMockSurveyEngine({ persist: false })
     engine.startSurvey()
     const base = { ...engine.getState(), stepIndex: STEP_INDEX.speakers }
     const withAnchors = (anchors: string[]) => ({ ...base, draft: { ...base.draft, anchors } })
     expect(stepContext(withAnchors([]))).toBe('Left speaker')
     expect(stepContext(withAnchors(['left']))).toBe('Right speaker')
-    expect(stepContext(withAnchors(['left', 'right']))).toBe('Both found')
+    expect(stepContext(withAnchors(['left', 'right']))).toBe('Left and right')
   })
 
   it('gives the apply footer its note once correction is on', () => {
