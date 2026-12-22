@@ -1,5 +1,5 @@
 import type { SurveyEngine, SurveyState } from '@/lib/survey'
-import { micKey } from '@/lib/survey/surveyMic'
+import { levelKey } from '@/lib/survey/surveyMic'
 import { SetupStep } from '../steps/SetupStep'
 import { LevelStep } from '../steps/LevelStep'
 
@@ -24,7 +24,7 @@ export function VerifySetupBody({
         onPhoneTakesChange={onPhoneTakesChange}
       />
       {measurementAvailable && (
-        <LevelStep key={micKey(state.draft.setup)} state={state} engine={engine} />
+        <LevelStep key={levelKey(state.draft.setup)} state={state} engine={engine} />
       )}
     </div>
   )

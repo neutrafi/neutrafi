@@ -19,12 +19,19 @@ export interface PhoneSurveyStart {
  * while no phone has joined since the wizard started.
  */
 export function followPhone(
-  engine: Pick<SurveyEngine, 'getState' | 'pairPhone' | 'failPhone'>,
-  status: Pick<RemoteSurveyStatus, 'phoneConnected'>,
+  engine: Pick<SurveyEngine, 'getState' | 'pairPhone' | 'failPhone' | 'setSetup'>,
+  status: Pick<RemoteSurveyStatus, 'phoneConnected'> & {
+    remote: Pick<RemoteSurveyStatus['remote'], 'connectedDeviceIds'>
+  },
 ): 'joined' | 'left' | 'none-yet' {
   const phone = engine.getState().phone
   if (status.phoneConnected) {
     if (phone !== 'paired') engine.pairPhone()
+    // With a second phone connected, the status does not say which one records.
+    const [phoneId, second] = status.remote.connectedDeviceIds
+    if (phoneId && !second && phoneId !== engine.getState().draft.setup.phoneId) {
+      engine.setSetup({ phoneId })
+    }
     return 'joined'
   }
   if (phone === 'paired' || phone === 'failed') {

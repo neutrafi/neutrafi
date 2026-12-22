@@ -91,6 +91,8 @@ export interface SurveySetup {
   timingMessage: string
   /** `phone` skips the computer microphone and level steps; defaults to `device`. */
   micSource?: MicSource
+  /** The paired phone that records, once it was the only one connected. */
+  phoneId?: string
   /** The input the person measures without a calibration file, by choice. */
   flatMicFor?: string
   /** Another microphone was replaced by this one, whose calibration file is not known yet. */

@@ -8,7 +8,7 @@ import {
   createMockSurveyEngine,
 } from '@/lib/mock'
 import { liveLocating, wiredMic } from '@/lib/remoteView'
-import { STEP_INDEX } from '@/lib/survey'
+import { continueHint, createDraft, replacedDeviceHold, STEP_INDEX } from '@/lib/survey'
 import type { RemoteSurveyStatus } from '@/types'
 import { followPhone, usePhoneSurveySession } from './usePhoneSurveySession'
 
@@ -73,7 +73,45 @@ describe('usePhoneSurveySession', () => {
   })
 })
 
+/** The survey's status with these phones connected. */
+const status = (phoneConnected: boolean, ...connectedDeviceIds: string[]) => ({
+  phoneConnected,
+  remote: { connectedDeviceIds },
+})
+
 describe('followPhone', () => {
+  it('asks for a new level check when another phone takes over', () => {
+    const draft = createDraft()
+    const setup = { ...draft.setup, micSource: 'phone' as const }
+    const engine = createMockSurveyEngine({
+      persist: false,
+      initialDraft: { ...draft, setup, step: 'levels', anchors: ['left', 'right'] },
+    })
+    engine.resumeSurvey()
+    // The level was accepted before the phone gave its id.
+    engine.setLevelState('good')
+    followPhone(engine, status(true, 'phone-a'))
+    engine.next()
+    expect(engine.getState().stepIndex).toBe(STEP_INDEX.area)
+    engine.next()
+    expect(replacedDeviceHold(engine.getState())).toBeNull()
+    // The same phone after a lost connection, also beside a second one.
+    followPhone(engine, status(false))
+    followPhone(engine, status(true, 'phone-a'))
+    followPhone(engine, status(true, 'phone-b', 'phone-a'))
+    expect(replacedDeviceHold(engine.getState())).toBeNull()
+
+    followPhone(engine, status(true, 'phone-b'))
+    expect(replacedDeviceHold(engine.getState())).toBe(
+      'Check the level of the new microphone first.',
+    )
+    engine.goToStep(STEP_INDEX.levels)
+    expect(continueHint(engine.getState())).toBe('Get a good level before continuing.')
+    engine.setLevelState('good')
+    engine.next()
+    expect(replacedDeviceHold(engine.getState())).toBeNull()
+  })
+
   it('turns live locating on when the phone joins and off when it leaves', async () => {
     const engine = createMockSurveyEngine()
     engine.startSurvey()
@@ -85,8 +123,8 @@ describe('followPhone', () => {
     }
     expect(liveLocating(onSpeakers(), true)).toBe(false)
 
-    expect(followPhone(engine, { phoneConnected: false })).toBe('none-yet')
-    expect(followPhone(engine, { phoneConnected: true })).toBe('joined')
+    expect(followPhone(engine, status(false))).toBe('none-yet')
+    expect(followPhone(engine, status(true))).toBe('joined')
     expect(engine.getState().phone).toBe('paired')
     expect(liveLocating(onSpeakers(), true)).toBe(true)
     // Locating stops once measuring is over.
@@ -94,13 +132,13 @@ describe('followPhone', () => {
     // Nothing locates outside the desktop shell.
     expect(liveLocating(onSpeakers(), false)).toBe(false)
 
-    expect(followPhone(engine, { phoneConnected: false })).toBe('left')
+    expect(followPhone(engine, status(false))).toBe('left')
     expect(engine.getState().phone).toBe('failed')
     expect(liveLocating(onSpeakers(), true)).toBe(false)
     // Still gone on the next poll; no second pairing sheet.
-    expect(followPhone(engine, { phoneConnected: false })).toBe('left')
+    expect(followPhone(engine, status(false))).toBe('left')
 
-    expect(followPhone(engine, { phoneConnected: true })).toBe('joined')
+    expect(followPhone(engine, status(true))).toBe('joined')
     expect(liveLocating(onSpeakers(), true)).toBe(true)
   })
 
