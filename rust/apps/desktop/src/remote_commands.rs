@@ -22,6 +22,7 @@ use nf_devices::{DeviceBackend, DeviceError};
 use nf_remote_proto::{
     OutputInfo, ProfileKind, ProfileSummary as RemoteProfileSummary, RemoteActionId, RemoteView,
     RemoteViewId, State as RemoteState, SurveyEndReason, SurveyRole, MAX_STATE_OUTPUTS,
+    MAX_STATE_PROFILES,
 };
 use nf_remote_server::{
     profile_not_available, BackendError, CaptureOutcome, CapturedPoint, MicStreamChunk,

@@ -3,7 +3,7 @@ use super::{
     CapturedPoint, CorrectionControl, CorrectionSnapshot, DeviceBackend, DeviceError,
     MicStreamChunk, Mutex, OutputInfo, ProfileKind, ProfileList, ProfileStore, RemoteActionId,
     RemoteActionNotice, RemoteBackend, RemoteProfileSummary, RemoteState, StoreError, SurveyHub,
-    SurveyRole, SurveySession, Value, VolumeChange, MANAGER, MAX_STATE_OUTPUTS,
+    SurveyRole, SurveySession, Value, VolumeChange, MANAGER, MAX_STATE_OUTPUTS, MAX_STATE_PROFILES,
 };
 use crate::CommandError;
 use std::sync::PoisonError;
@@ -137,8 +137,8 @@ impl DesktopRemoteBackend {
             device_id: device.uid.clone(),
             name: device.name.clone(),
         };
-        let fits = (1..=256).contains(&output.device_id.len())
-            && (1..=128).contains(&output.name.len())
+        let fits = (1..=256).contains(&output.device_id.chars().count())
+            && (1..=128).contains(&output.name.chars().count())
             && (8_000..=384_000).contains(&output.sample_rate_hz)
             && (1..=32).contains(&output.channels);
         fits.then_some(output)
@@ -250,6 +250,18 @@ impl RemoteBackend for DesktopRemoteBackend {
                 None => (None, None),
             })
             .unwrap_or((None, None));
+        let mut profiles = list.profiles;
+        if profiles.len() > MAX_STATE_PROFILES {
+            // The active profile keeps a place in the list the phone gets.
+            let active = profiles
+                .iter()
+                .skip(MAX_STATE_PROFILES)
+                .position(|profile| Some(&profile.id) == list.active_id.as_ref());
+            if let Some(index) = active {
+                profiles.swap(MAX_STATE_PROFILES - 1, MAX_STATE_PROFILES + index);
+            }
+            profiles.truncate(MAX_STATE_PROFILES);
+        }
         RemoteState {
             seq: 0,
             // 0–100 on the wire, rounded to 0.01 so a phone value echoes back.
@@ -257,20 +269,20 @@ impl RemoteBackend for DesktopRemoteBackend {
             mute,
             correction_enabled,
             bypassed,
-            active_profile_id: list.active_id.clone(),
-            profiles: list
-                .profiles
-                .iter()
+            active_profile_id: list.active_id,
+            profiles: profiles
+                .into_iter()
                 .map(|profile| RemoteProfileSummary {
-                    id: profile.id.clone(),
-                    name: profile.name.clone(),
+                    id: profile.id,
+                    name: fit(profile.name, 80),
                     kind: profile_kind(&profile.kind),
                     correction_enabled: profile.kind != "flat",
                 })
                 .collect(),
             output,
             outputs: Some(outputs),
-            headroom_db,
+            // A large EQ cut on top of the correction can pass the wire's range.
+            headroom_db: headroom_db.clamp(-24.0, 24.0),
             survey: None,
             updated_at: None,
             effect_state,
@@ -457,24 +469,17 @@ impl RemoteBackend for DesktopRemoteBackend {
     }
 }
 
-/// Keeps the protocol's `effectMessage` within 300 bytes without splitting
-/// UTF-8; an empty message is left out and a cut one ends with `…`.
-pub(super) fn effect_message(message: String) -> Option<String> {
-    if message.is_empty() {
-        return None;
+/// The state text for the phone, or none when there is no text.
+fn effect_message(message: String) -> Option<String> {
+    (!message.is_empty()).then(|| fit(message, 300))
+}
+
+/// `text` within the protocol's `max` characters; a cut one ends with `…`.
+fn fit(text: String, max: usize) -> String {
+    match text.char_indices().nth(max) {
+        Some(_) => text.chars().take(max - 1).chain(['…']).collect(),
+        None => text,
     }
-    if message.len() <= 300 {
-        return Some(message);
-    }
-    let mut clipped = String::new();
-    for character in message.chars() {
-        if clipped.len() + character.len_utf8() + '…'.len_utf8() > 300 {
-            break;
-        }
-        clipped.push(character);
-    }
-    clipped.push('…');
-    Some(clipped)
 }
 
 pub(super) fn profile_kind(kind: &str) -> ProfileKind {
@@ -498,15 +503,12 @@ mod tests {
         let name = "Very Long Output Name ".repeat(20);
         let original = format!("Correction is not set up on {name}.");
         let clipped = effect_message(original).expect("clipped message");
-        assert!(clipped.len() <= 300, "{} bytes", clipped.len());
-        assert!(clipped.chars().count() <= 300);
+        assert_eq!(clipped.chars().count(), 300);
         assert!(clipped.ends_with('…'));
         assert!(clipped.starts_with("Correction is not set up on Very Long"));
 
-        let unicode = format!("Correction is not set up on {}.", "é".repeat(200));
-        let clipped = effect_message(unicode).expect("unicode clipped");
-        assert!(clipped.len() <= 300, "{} bytes", clipped.len());
-        assert!(clipped.ends_with('…'));
-        assert!(std::str::from_utf8(clipped.as_bytes()).is_ok());
+        // The limit counts characters: a name in another script is not cut early.
+        let unicode = format!("Correction is not set up on {}.", "音".repeat(200));
+        assert_eq!(effect_message(unicode.clone()), Some(unicode));
     }
 }
