@@ -5,7 +5,7 @@ import { useTheme } from 'next-themes';
 
 const DARK_SRC = '/landing/window-dark.webp';
 const LIGHT_SRC = '/landing/window-light.webp';
-const ALT = 'Neutrafi main window: Correction for Studio room, master volume 88%';
+const ALT = 'Neutrafi main window: Correction for Studio room, master volume 68%';
 
 /**
  * Renders a single `<picture>` matching `prefers-color-scheme` on initial load

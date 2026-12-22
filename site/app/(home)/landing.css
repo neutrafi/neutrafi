@@ -381,7 +381,10 @@ html.light .landing .chip b {
 .landing .stage .win {
   width: 80%;
   border-radius: 30px;
-  box-shadow: var(--imgshadow);
+  /* The dark window has the page's own black, so a thin line shows its edge. */
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.16),
+    var(--imgshadow);
 }
 
 .landing .stage .pop {
@@ -389,7 +392,7 @@ html.light .landing .chip b {
   right: 32px;
   top: 9%;
   width: 26%;
-  border-radius: 24px;
+  border-radius: 9px;
   box-shadow: var(--imgshadow);
 }
 

@@ -45,5 +45,18 @@ Inter and JetBrains Mono are self-hosted, both under the SIL Open Font License
 
 ## Landing images
 
-The product shots in `public/landing/` are exported at 2× from the landing
-design. Export them again after changing the app's look.
+After you change the app's look, take the pictures again.
+
+1. `public/landing/plugin.webp` comes from a plugin test that writes a PNG file
+   to the temporary folder. Run the test in `rust/`, then convert the file:
+
+   ```sh
+   cargo test -p nf-plugin render_headless_screenshot -- --ignored --nocapture
+   ffmpeg -i nf-plugin-editor-site.png -quality 88 plugin.webp
+   ```
+
+2. In `rust/ui`, run `npm run clips -- landing`. It takes the window and popover
+   pictures in `public/landing/` at 2×, then makes `public/og-image.png` and the
+   two banners in `../docs/assets/` from all pictures.
+
+The phone pictures are exported from the landing design.
