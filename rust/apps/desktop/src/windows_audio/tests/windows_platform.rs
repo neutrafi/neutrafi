@@ -27,7 +27,7 @@ impl Platform for TempWindowsPlatform {
         WindowsPlatform.write_file(path, bytes)
     }
 
-    fn audio_activity(&self) -> bool {
+    fn audio_activity(&self, _output_id: &str) -> bool {
         false
     }
 }

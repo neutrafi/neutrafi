@@ -36,6 +36,15 @@ fn unknown_endpoint_is_not_found() {
 }
 
 #[test]
+fn an_unknown_output_is_not_reported_as_silent() {
+    match output_playing("{0.0.0.00000000}.{00000000-0000-0000-0000-000000000000}") {
+        Err(DeviceError::NotFound(_)) => {}
+        Err(error) => eprintln!("skipping: {error}"),
+        Ok(playing) => panic!("a made-up endpoint reported playing: {playing}"),
+    }
+}
+
+#[test]
 fn per_app_audio_uses_the_windows_mixer() {
     let backend = WindowsBackend::new();
     let capability = backend.process_capability();

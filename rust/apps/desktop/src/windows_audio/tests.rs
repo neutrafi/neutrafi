@@ -92,6 +92,8 @@ struct FakePlatform {
     setup: Mutex<HashMap<String, SetupState>>,
     releases: Arc<AtomicUsize>,
     activity: Arc<AtomicBool>,
+    /// The output that `activity` is about.
+    playing_on: Mutex<String>,
     fail_write: Arc<AtomicBool>,
     /// Another Neutrafi holds every lock.
     busy: AtomicBool,
@@ -118,6 +120,7 @@ impl FakePlatform {
             setup: Mutex::new(setup),
             releases: Arc::new(AtomicUsize::new(0)),
             activity: Arc::new(AtomicBool::new(false)),
+            playing_on: Mutex::new(OUT_A.to_string()),
             fail_write: Arc::new(AtomicBool::new(false)),
             busy: AtomicBool::new(false),
             during_look: Mutex::new(None),
@@ -198,8 +201,8 @@ impl Platform for FakePlatform {
         super::store::write_atomic(path, bytes)
     }
 
-    fn audio_activity(&self) -> bool {
-        self.activity.load(Ordering::SeqCst)
+    fn audio_activity(&self, output_id: &str) -> bool {
+        self.activity.load(Ordering::SeqCst) && *self.playing_on.lock().unwrap() == output_id
     }
 }
 
@@ -428,6 +431,12 @@ fn activity_without_any_effect_report_shows_not_loaded() {
     assert!(session.faulted());
     platform.activity.store(false, Ordering::SeqCst);
     assert!(wait_for(1800, || session.info().state == LiveState::Ready));
+
+    // Sound on another output says nothing about the effect on this one.
+    *platform.playing_on.lock().unwrap() = OUT_B.to_string();
+    platform.activity.store(true, Ordering::SeqCst);
+    std::thread::sleep(Duration::from_millis(700));
+    assert_eq!(session.info().state, LiveState::Ready);
     session.stop();
     let _ = fs::remove_dir_all(dir);
 }

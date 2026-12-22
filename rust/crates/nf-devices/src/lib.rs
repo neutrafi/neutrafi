@@ -27,6 +27,8 @@ pub use macos::usb_probe_report;
 mod linux;
 #[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+pub use windows::output_playing;
 
 pub use coalesce::{CoalesceSink, Coalescer};
 pub use fake::{sample_output, sample_process, sample_process_with_object, FakeBackend};

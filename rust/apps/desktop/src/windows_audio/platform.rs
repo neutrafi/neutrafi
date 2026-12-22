@@ -48,7 +48,8 @@ pub trait Platform: Send + Sync {
     fn write_file(&self, path: &Path, bytes: &[u8]) -> Result<(), String> {
         write_atomic(path, bytes)
     }
-    fn audio_activity(&self) -> bool;
+    /// Whether an app plays on this output now.
+    fn audio_activity(&self, output_id: &str) -> bool;
 }
 
 /// Takes the lock file, retrying sharing collisions for `retry` and pausing
@@ -123,7 +124,7 @@ impl Platform for StubPlatform {
     fn try_lock(&self, _path: &Path) -> LockAttempt {
         LockAttempt::Failed("Windows audio is not available on this platform.".to_string())
     }
-    fn audio_activity(&self) -> bool {
+    fn audio_activity(&self, _output_id: &str) -> bool {
         false
     }
 }
@@ -163,7 +164,7 @@ mod tests {
                 LockAttempt::Acquired(Box::new(RecordingLock(Arc::clone(&self.release_count))))
             }
         }
-        fn audio_activity(&self) -> bool {
+        fn audio_activity(&self, _output_id: &str) -> bool {
             false
         }
     }

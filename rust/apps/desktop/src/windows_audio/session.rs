@@ -557,18 +557,20 @@ fn changed_snapshot(shared: &Shared) -> (Option<EffectState>, Option<String>, bo
 /// One activity check: sound playing with no effect lock for the grace
 /// period becomes `NotLoaded`; silence clears it.
 fn tick_activity(shared: &Shared, now: Instant) -> bool {
-    let (check, reported, changed) = {
+    let (output, reported, changed) = {
         let mut core = shared.lock_core();
-        let check = core.active && core.setup.is_set_up() && core.output.is_some();
+        let follows = core.active && core.setup.is_set_up();
+        let output = core.output.as_ref().filter(|_| follows);
+        let output = output.map(|output| output.id.clone());
         let before = core.report().is_some_and(|effect| effect.locked);
         core.confirm(false, shared.activity_grace, now);
         let reported = core.report().is_some_and(|effect| effect.locked);
-        (check, reported, before != reported)
+        (output, reported, before != reported)
     };
-    if !check || reported || changed {
-        return check && changed;
+    if output.is_none() || reported || changed {
+        return output.is_some() && changed;
     }
-    let playing = shared.platform.audio_activity();
+    let playing = output.is_some_and(|id| shared.platform.audio_activity(&id));
     let mut core = shared.lock_core();
     if !playing {
         let changed = core.activity_since.is_some() || core.not_loaded;

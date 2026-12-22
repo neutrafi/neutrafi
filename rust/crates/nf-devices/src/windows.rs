@@ -12,6 +12,7 @@ mod sessions;
 
 use notifier::{Control, Notifier, VolumeCallback};
 use sessions::for_each_session;
+pub use sessions::output_playing;
 
 use crate::types::{
     AudioDevice, AudioProcess, DeviceError, DeviceEvent, DeviceKind, DeviceMute, DeviceVolume,

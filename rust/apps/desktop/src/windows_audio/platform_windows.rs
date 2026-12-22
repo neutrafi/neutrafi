@@ -96,11 +96,8 @@ impl Platform for WindowsPlatform {
         }
     }
 
-    fn audio_activity(&self) -> bool {
-        nf_devices::platform_backend()
-            .list_audio_processes()
-            .map(|processes| processes.iter().any(|process| process.running_output))
-            .unwrap_or(false)
+    fn audio_activity(&self, output_id: &str) -> bool {
+        nf_devices::output_playing(output_id).unwrap_or(false)
     }
 }
 
