@@ -1,5 +1,5 @@
 use super::{
-    live_tracking, AppHandle, AppState, Arc, AtomicU64, Emitter, KeptTracking, Manager,
+    live_tracking, AppHandle, AppState, Arc, AtomicU64, Emitter, KeptTracking, Listener, Manager,
     MicStreamChunk, Mutex, NoticeSink, OnceLock, PathBuf, RemoteActionNotice, RemoteError,
     RemoteServer, SurveyEvent, SurveyHub, TrackingNotice, TrackingWorker, TRACKING_EVENT,
 };
@@ -18,6 +18,17 @@ pub const REMOTE_ACTION_EVENT: &str = "remote://action";
 /// Event the desktop UI receives when Remote's status changes: pairing,
 /// paired devices, live connections, survey joins, or listener start/error.
 pub const REMOTE_STATUS_EVENT: &str = "remote://status";
+
+/// Events after which connected phones get a new `state`. Volume and output
+/// changes call [`publish_state`] themselves.
+const DESKTOP_CHANGES: [&str; 3] = [
+    crate::correction_commands::CORRECTION_EVENT,
+    crate::tray::PROFILE_EVENT,
+    crate::tray::AUDIO_EVENT,
+];
+
+/// Changes this close together reach the phone as one `state`.
+const PUBLISH_PAUSE: Duration = Duration::from_millis(100);
 
 /// Tell the desktop UI to re-read Remote status and devices.
 pub(crate) fn emit_status(app: &AppHandle) {
@@ -382,6 +393,23 @@ pub(crate) fn publish_state() {
     }
 }
 
+/// Like [`publish_state`], shortly and from a worker: a caller may hold the
+/// correction or the live lock, and one slider drag calls this many times.
+pub(super) fn publish_state_soon() {
+    static PENDING: AtomicBool = AtomicBool::new(false);
+    let on = MANAGER
+        .get()
+        .is_some_and(|manager| manager.current().is_some());
+    if !on || PENDING.swap(true, SeqCst) {
+        return;
+    }
+    tauri::async_runtime::spawn_blocking(|| {
+        std::thread::sleep(PUBLISH_PAUSE);
+        PENDING.store(false, SeqCst);
+        publish_state();
+    });
+}
+
 pub(crate) fn manager(app: &AppHandle) -> Result<Arc<RemoteManager>, RemoteError> {
     if let Some(manager) = MANAGER.get() {
         return Ok(manager.clone());
@@ -395,6 +423,11 @@ pub(crate) fn manager(app: &AppHandle) -> Result<Arc<RemoteManager>, RemoteError
     let created = Arc::new(RemoteManager::new(data_dir, app_data_dir, app));
     if MANAGER.set(created.clone()).is_err() {
         return Ok(MANAGER.get().cloned().unwrap_or(created));
+    }
+    // Phones show the same switch, profile and audio state as the desktop,
+    // whoever changed it: a window, the tray, a shortcut or the command line.
+    for event in DESKTOP_CHANGES {
+        app.listen_any(event, |_| publish_state_soon());
     }
     Ok(created)
 }

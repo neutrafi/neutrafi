@@ -664,10 +664,10 @@ advertises the capability in `hello` nor sends `motion_state`.
 #### `state`
 
 Full authoritative snapshot. Broadcast after auth, after every accepted
-mutation, after a volume or mute change made on the desktop (volume keys, menu
-bar, desktop volume controls), after the output list or default output changes
-on the desktop, and at most every **500 ms** while values are settling;
-intermediate values are coalesced. `seq` increases by one per emitted snapshot.
+mutation, and after a change made on the desktop: volume or mute, the main
+switch, a bypass, the profiles or the active one, audio starting or stopping,
+the output list or the default output. Changes less than 100 ms apart may share
+one snapshot. `seq` increases by one per emitted snapshot.
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
