@@ -175,7 +175,7 @@ export function AppShell({
               profiles={profiles}
               onSelect={onProfileSelect}
               manageWhenEmpty
-              outputRows={(close) => <OutputMenuRows profiles={profiles ?? []} onDone={close} />}
+              OutputRows={OutputMenuRows}
             />
             {checkLabel && (
               <span role="status" data-testid="check-badge">

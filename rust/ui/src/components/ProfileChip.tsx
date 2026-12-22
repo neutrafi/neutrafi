@@ -1,5 +1,5 @@
 import { Check, ChevronDown } from 'lucide-react'
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ComponentType } from 'react'
 import { createPortal } from 'react-dom'
 import { ProfileManagerSheet } from '@/components/ProfileManagerSheet'
 import { useOutputView } from '@/hooks/useOutputView'
@@ -23,8 +23,8 @@ interface ProfileChipProps {
   compact?: boolean
   /** The main window: with no profiles, the chip still opens Manage profiles to create or import one. */
   manageWhenEmpty?: boolean
-  /** The main window: the outputs above the profiles. `close` closes the menu. */
-  outputRows?: (close: () => void) => ReactNode
+  /** The main window: the outputs above the profiles. */
+  OutputRows?: ComponentType<{ profiles: ReadonlyArray<ProfileSummary>; onDone: () => void }>
 }
 
 /**
@@ -39,7 +39,7 @@ export function ProfileChip({
   className,
   compact = false,
   manageWhenEmpty = false,
-  outputRows,
+  OutputRows,
 }: ProfileChipProps) {
   const { outputs, shown: output } = useOutputView()
   const [open, setOpen] = useState(false)
@@ -189,11 +189,15 @@ export function ProfileChip({
             outputs.length > 1 ? 'w-[340px]' : 'w-[286px]',
           )}
         >
-          {outputs.length > 1 &&
-            outputRows?.(() => {
-              setOpen(false)
-              buttonRef.current?.focus()
-            })}
+          {OutputRows && outputs.length > 1 && (
+            <OutputRows
+              profiles={all}
+              onDone={() => {
+                setOpen(false)
+                buttonRef.current?.focus()
+              }}
+            />
+          )}
           <p className="nf-eyebrow truncate px-2.5 pb-1.5 pt-1">
             {output ? `Correction for ${output.name}` : 'Profiles'}
           </p>
