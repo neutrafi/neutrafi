@@ -94,7 +94,7 @@ impl MicCalibration {
                     serial = raw_line
                         .split(':')
                         .nth(1)
-                        .map(|value| value.trim().to_string())
+                        .map(|value| value.trim().trim_matches('"').to_string())
                         .filter(|value| !value.is_empty());
                 }
                 continue;
@@ -308,6 +308,14 @@ mod tests {
         let at_20 = calibration.correction_db(20.0).unwrap();
         let expected = 1.2; // response at 20 Hz is -1.2 dB
         assert!((at_20 - expected).abs() < 1e-9, "got {at_20}");
+    }
+
+    #[test]
+    fn the_serial_leaves_out_the_quotes_around_the_header() {
+        let file = "\"Sens Factor =-1.2dB, SERNO: 0000001\"\n20 0\n20000 1\n";
+        let calibration = MicCalibration::parse(file).unwrap();
+        assert_eq!(calibration.serial(), Some("0000001"));
+        assert_eq!(calibration.sens_factor_db(), Some(-1.2));
     }
 
     #[test]
