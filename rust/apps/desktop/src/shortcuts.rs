@@ -236,6 +236,18 @@ impl ShortcutRuntime {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    fn mark_supported(&self, app: &AppHandle) {
+        let changed = {
+            let mut inner = self.lock();
+            inner.reason = None;
+            !std::mem::replace(&mut inner.supported, true)
+        };
+        if changed {
+            self.emit(app);
+        }
+    }
+
     fn apply_config(&self, app: &AppHandle, config: &ShortcutsConfig) {
         let desired = desired_from_config(config);
         match self.backend {

@@ -1,6 +1,8 @@
 #[cfg(target_os = "linux")]
 mod bind_errors;
 mod parse;
+#[cfg(target_os = "linux")]
+mod portal_retry;
 mod state;
 use super::*;
 

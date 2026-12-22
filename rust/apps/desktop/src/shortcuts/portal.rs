@@ -3,42 +3,95 @@ use super::{
 };
 use ashpd::desktop::global_shortcuts::{BindShortcutsOptions, GlobalShortcuts, NewShortcut};
 use ashpd::desktop::{CreateSessionOptions, Session};
+use futures_channel::mpsc::UnboundedReceiver;
+use futures_util::future::{select, Either};
 use futures_util::StreamExt;
+use std::time::Duration;
 
+/// Pause before the portal is asked again after it failed. It doubles up to
+/// the longest one, so a desktop without the portal is hardly bothered.
+const FIRST_RETRY: Duration = Duration::from_secs(10);
+const LONGEST_RETRY: Duration = Duration::from_secs(300);
+
+pub(super) fn next_retry(last: Option<Duration>) -> Duration {
+    last.map_or(FIRST_RETRY, |last| (last * 2).min(LONGEST_RETRY))
+}
+
+#[derive(Debug)]
+pub(super) enum Next {
+    Changed(BTreeMap<String, Desired>),
+    Retry,
+    Ended,
+}
+
+/// Wait for a change of the shortcuts, or for `retry` when the portal failed.
+pub(super) async fn next(
+    receiver: &mut UnboundedReceiver<BTreeMap<String, Desired>>,
+    retry: Option<Duration>,
+) -> Next {
+    let changed = receiver.next();
+    let Some(pause) = retry else {
+        return changed.await.map_or(Next::Ended, Next::Changed);
+    };
+    let pause = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(pause));
+    match select(changed, pause).await {
+        Either::Left((desired, _)) => desired.map_or(Next::Ended, Next::Changed),
+        Either::Right(_) => Next::Retry,
+    }
+}
+
+/// Keep the shortcuts bound through the portal. At login the portal can start
+/// after Neutrafi, so a failure is tried again.
 pub(super) async fn run(
     app: AppHandle,
     runtime: ShortcutRuntime,
-    mut receiver: futures_channel::mpsc::UnboundedReceiver<BTreeMap<String, Desired>>,
+    mut receiver: UnboundedReceiver<BTreeMap<String, Desired>>,
 ) {
-    let portal = match GlobalShortcuts::new().await {
-        Ok(portal) => portal,
-        Err(error) => {
-            tracing::warn!("global shortcuts portal unavailable: {error}");
-            runtime.mark_unsupported(&app, NO_PORTAL);
-            return;
-        }
-    };
-    spawn_listeners(app.clone(), runtime.clone());
+    let mut opened: Option<GlobalShortcuts> = None;
     let mut session: Option<Session<GlobalShortcuts>> = None;
+    let mut wanted: BTreeMap<String, String> = BTreeMap::new();
     let mut bound: BTreeMap<String, String> = BTreeMap::new();
     let mut registered = false;
+    let mut retry = None;
 
-    while let Some(desired) = receiver.next().await {
-        let wanted: BTreeMap<String, String> = desired
-            .into_iter()
-            .map(|(key, shortcut)| (key, shortcut.command))
-            .collect();
-        if wanted == bound {
-            continue;
-        }
-        // The portal binds once per session, so a change needs a new one.
-        if let Some(old) = session.take() {
-            if let Err(error) = old.close().await {
-                tracing::warn!("could not close the shortcuts portal session: {error}");
+    loop {
+        match next(&mut receiver, retry).await {
+            Next::Changed(desired) => {
+                wanted = desired
+                    .into_iter()
+                    .map(|(key, shortcut)| (key, shortcut.command))
+                    .collect();
             }
+            Next::Retry => {}
+            Next::Ended => return,
         }
-        if wanted.is_empty() {
-            bound = wanted;
+        let portal = match opened.take() {
+            Some(portal) => opened.insert(portal),
+            None => match GlobalShortcuts::new().await {
+                Ok(portal) => {
+                    spawn_listeners(app.clone(), runtime.clone());
+                    opened.insert(portal)
+                }
+                Err(error) => {
+                    tracing::warn!("global shortcuts portal unavailable: {error}");
+                    runtime.mark_unsupported(&app, NO_PORTAL);
+                    retry = Some(next_retry(retry));
+                    continue;
+                }
+            },
+        };
+        if wanted != bound {
+            // The portal binds once per session, so a change needs a new one.
+            if let Some(old) = session.take() {
+                if let Err(error) = old.close().await {
+                    tracing::warn!("could not close the shortcuts portal session: {error}");
+                }
+            }
+            bound.clear();
+        }
+        if wanted == bound {
+            runtime.mark_supported(&app);
+            retry = None;
             continue;
         }
         if !registered {
@@ -52,22 +105,26 @@ pub(super) async fn run(
             Err(error) => {
                 tracing::warn!("could not create a shortcuts portal session: {error}");
                 runtime.mark_unsupported(&app, NO_PORTAL);
-                return;
+                // A portal that starts later does not know the app yet.
+                registered = false;
+                retry = Some(next_retry(retry));
+                continue;
             }
         };
-        match bind(&portal, current, &wanted).await {
+        runtime.mark_supported(&app);
+        retry = None;
+        match bind(portal, current, &wanted).await {
             Ok(mut reported) => {
                 for key in wanted.keys() {
                     runtime.set_row_binding(&app, key, reported.remove(key));
                 }
-                bound = wanted;
+                bound.clone_from(&wanted);
             }
+            // Nothing is bound, so the same set can be bound again.
             Err(error) => {
                 for key in wanted.keys() {
                     runtime.set_row_error(&app, key, Some(error.clone()));
                 }
-                // The session is closed and nothing is bound, so the same set must be bound again.
-                bound = BTreeMap::new();
             }
         }
     }
