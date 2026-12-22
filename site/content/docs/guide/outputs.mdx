@@ -113,6 +113,17 @@ Quitting Neutrafi removes the Neutrafi output, gives the default output back and
 
 The system volume, mute and the Neutrafi output's own slider set the volume of the real output. The volume is never applied twice. An output with no hardware volume control shows <Ui>System volume</Ui> in Outputs, and the signal path says the system mixer changes the samples.
 
+## Windows: every output plays its own sound
+
+On Windows, Correction runs as an effect on the output. Each output that has the effect plays its own Correction, Target and EQ, also when it is not the default output and an app plays there. A new EQ, Target or Profile for one output leaves the others as they are.
+
+- **Set up an output once.** The installer sets up the outputs it finds. For another one, choose it as the output and press <Ui>Set up</Ui> on Home. Sound on every output stops for a moment, and the other outputs keep their effect and their sound.
+- **The Correction switch** works for all outputs. Bypass, Compare and the A/B on the EQ page work on the default output.
+- **While a room measurement runs**, every output plays the original sound.
+- **When Neutrafi is closed**, every output plays the original sound.
+
+Windows knows an output by an id. A USB device on another port, or a new driver, can give the same device a new id. Neutrafi cannot tell that it is the same device, so it is a new output: it starts flat and needs <Ui>Set up</Ui>. The old sound stays under <Ui>Outputs used before</Ui>. Press <Ui>Copy from…</Ui> on the new row to take over the Target and the EQ, and choose the Profile again in the menu in the top bar.
+
 ## Format controls
 
 The Format section sits under the signal path card for the output in use. Each other output has a <Ui>Format</Ui> disclosure on its row. The disclosure reads the format only when you open it.
