@@ -15,11 +15,11 @@
 //! its branch. The swapped-out engine stays in the slot and is dropped by the
 //! control thread when it next writes; the audio thread never frees memory.
 //!
-//! Clicks: when the new engine has the same stage layout as the old one the
-//! filter memory is carried over (`EqEngine::adopt_state_from`), so tweaking a
-//! band is click free. A layout change (band added/removed/disabled, channel
-//! change) runs the old and new engines side by side through a 10 ms linear
-//! crossfade, keeping the old engine's filter memory alive until the fade ends.
+//! Clicks: every EQ change runs the old and new engines side by side through a
+//! 10 ms linear crossfade, keeping the old engine's filter memory alive until
+//! the fade ends. When both have the same stage layout the new engine starts
+//! from a copy of that memory (`EqEngine::adopt_state_from`), so tweaking a
+//! band has no start-up transient either.
 //!
 //! Check: the temporary Check-tab override ([`CheckStage`]) runs after the
 //! EQ and before the limiter, so the limiter still bounds any boost it
@@ -53,7 +53,7 @@ pub use handoff::{CheckPacket, CorrectionRuntime, EqPacket};
 mod limiter;
 pub use limiter::*;
 
-/// EQ layout crossfade length, matching the correction bypass ramp.
+/// EQ change crossfade length, matching the correction bypass ramp.
 const EQ_CROSSFADE_MS: f32 = 10.0;
 /// Length of the dry/wet crossfade when the process switch turns the chain on
 /// or off.
@@ -187,12 +187,9 @@ impl LiveChain {
         // The emptied slot carries the parked engine back to the control
         // thread, which frees it.
         packet.engine = self.eq_previous.take();
-        // Same layout: the state carries over and no fade is needed.
-        let fade = !incoming.adopt_state_from(&mut self.eq);
+        incoming.adopt_state_from(&self.eq);
         self.eq_previous = Some(std::mem::replace(&mut self.eq, incoming));
-        if fade {
-            self.eq_mix = 0.0;
-        }
+        self.eq_mix = 0.0;
     }
 
     /// Shared switch the publisher writes: false passes sound through unchanged.

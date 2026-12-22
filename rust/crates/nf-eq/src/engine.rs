@@ -91,15 +91,6 @@ impl EqEngine {
         Ok(())
     }
 
-    /// Take the filter memory of `old` so a freshly built engine can replace it
-    /// mid-stream without a click.
-    ///
-    /// State is only transferred when both engines have the same sample rate,
-    /// channel count and stage layout (same number of stages, each applying to
-    /// the same channels). Then the per-stage state vectors are swapped, which
-    /// moves pointers only and never allocates, so this is real-time safe.
-    /// Returns whether the state was adopted; on `false` the new engine keeps
-    /// its zeroed state (a reset).
     /// Clear the filter memory and the clip count, keeping the coefficients.
     /// Real-time safe.
     pub fn reset_state(&mut self) {
@@ -109,7 +100,18 @@ impl EqEngine {
         self.clipped_samples = 0;
     }
 
-    pub fn adopt_state_from(&mut self, old: &mut EqEngine) -> bool {
+    /// Copy the filter memory of `old` into a freshly built engine that takes
+    /// over from it mid-stream, so the new filters start warm.
+    ///
+    /// State is only copied when both engines have the same sample rate,
+    /// channel count and stage layout (same number of stages, each applying to
+    /// the same channels). The copy fills vectors that already have the right
+    /// length and never allocates, so this is real-time safe. `old` keeps its
+    /// state: the caller runs both engines through a crossfade, because new
+    /// coefficients or a new preamp on old state still step the output.
+    /// Returns whether the state was copied; on `false` the new engine keeps
+    /// its zeroed state (a reset).
+    pub fn adopt_state_from(&mut self, old: &EqEngine) -> bool {
         if self.sample_rate != old.sample_rate
             || self.channels != old.channels
             || self.stages.len() != old.stages.len()
@@ -121,8 +123,8 @@ impl EqEngine {
         {
             return false;
         }
-        for (a, b) in self.stages.iter_mut().zip(old.stages.iter_mut()) {
-            std::mem::swap(&mut a.states, &mut b.states);
+        for (a, b) in self.stages.iter_mut().zip(&old.stages) {
+            a.states.copy_from_slice(&b.states);
         }
         self.clipped_samples = old.clipped_samples;
         true

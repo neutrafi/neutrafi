@@ -396,7 +396,7 @@ fn adopting_a_same_layout_engine_does_not_allocate_or_free() {
     let mut incoming = engine(param(FilterKind::Peaking, 1_000.0, 9.0, 1.0));
     let mut blocks = alloc_signal_blocks(3, Some(1));
     assert_no_alloc(|| {
-        assert!(incoming.adopt_state_from(&mut current));
+        assert!(incoming.adopt_state_from(&current));
         for block in &mut blocks {
             incoming
                 .process_interleaved(block)

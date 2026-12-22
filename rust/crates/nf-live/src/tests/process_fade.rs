@@ -7,10 +7,10 @@ use nf_correction::CorrectionSettings;
 use nf_eq::{Channel, FilterKind, GlobalEq, ParametricBand};
 use std::sync::atomic::Ordering;
 
-const RATE: u32 = 48_000;
-const BLOCK: usize = 256;
+pub(super) const RATE: u32 = 48_000;
+pub(super) const BLOCK: usize = 256;
 
-fn params(process: bool) -> LiveParams {
+pub(super) fn params(process: bool) -> LiveParams {
     let mut eq = GlobalEq::default();
     eq.parametric.enabled = true;
     eq.parametric.bands = vec![ParametricBand {
@@ -36,14 +36,14 @@ fn params(process: bool) -> LiveParams {
     }
 }
 
-fn prepared(params: &LiveParams) -> (LiveChain, LiveChainPublisher) {
+pub(super) fn prepared(params: &LiveParams) -> (LiveChain, LiveChainPublisher) {
     let (mut chain, publisher) = build_live_chain(params, RATE).expect("chain");
     chain.prepare(f64::from(RATE), BLOCK);
     (chain, publisher)
 }
 
 /// Deterministic interleaved stereo noise in -0.5..0.5, `frames` long.
-fn noise(frames: usize, seed: u32) -> Vec<f32> {
+pub(super) fn noise(frames: usize, seed: u32) -> Vec<f32> {
     let mut state = seed.wrapping_mul(2_654_435_761).wrapping_add(1);
     (0..frames * 2)
         .map(|_| {
@@ -57,7 +57,7 @@ fn noise(frames: usize, seed: u32) -> Vec<f32> {
 
 /// Process `input` in blocks, as the audio thread does. Every block runs
 /// without allocating.
-fn run(chain: &mut LiveChain, input: &[f32]) -> Vec<f32> {
+pub(super) fn run(chain: &mut LiveChain, input: &[f32]) -> Vec<f32> {
     let mut output = vec![0.0_f32; input.len()];
     for (src, dst) in input.chunks(BLOCK * 2).zip(output.chunks_mut(BLOCK * 2)) {
         assert_no_alloc(|| chain.process(src, dst, src.len() / 2));
@@ -65,7 +65,7 @@ fn run(chain: &mut LiveChain, input: &[f32]) -> Vec<f32> {
     output
 }
 
-fn bits(samples: &[f32]) -> Vec<u32> {
+pub(super) fn bits(samples: &[f32]) -> Vec<u32> {
     samples.iter().map(|sample| sample.to_bits()).collect()
 }
 
