@@ -417,7 +417,17 @@ mod tests {
         drop(server);
 
         drop(std::os::unix::net::UnixListener::bind(&path).expect("stale socket"));
-        let server = serve_at(path.clone(), "nf-local-test", noop_handler()).expect("replace");
+        // A program that another test starts holds the lock and the socket until its exec.
+        let mut tries = 0;
+        let server = loop {
+            match serve_at(path.clone(), "nf-local-test", noop_handler()) {
+                Err(error) if error.kind() == io::ErrorKind::AddrInUse && tries < 100 => {
+                    tries += 1;
+                    thread::sleep(Duration::from_millis(10));
+                }
+                result => break result.expect("replace"),
+            }
+        };
         drop(server);
         if let Some(root) = path.parent().and_then(|run| run.parent()) {
             let _ = std::fs::remove_dir_all(root);
