@@ -70,7 +70,22 @@ describe('Confirm your setup', () => {
 
     const timing = screen.getByTestId('setup-row-timing')
     expect(timing).toHaveTextContent('Automatic (acoustic)')
-    expect(timing).toHaveTextContent('Clicks from your speakers keep time. No cable needed.')
+    expect(timing).toHaveTextContent(
+      'Each sweep is lined up by its own sound. Arrival times need a loopback cable.',
+    )
+  })
+
+  it.each([
+    ['a one-channel microphone cannot use the cable', { inputChannels: 1 }, 'Automatic (acoustic)'],
+    ['a second input channel can', { inputChannels: 2 }, 'Loopback cable'],
+    [
+      'the phone has its own clicks',
+      { micSource: 'phone' as const, inputChannels: 2 },
+      'A click before and after each sweep keeps the phone in time.',
+    ],
+  ])('shows the timing that is used: %s', (_, patch, text) => {
+    renderSetup(setupState({}, { timing: 'loopback', ...patch }))
+    expect(screen.getByTestId('setup-row-timing')).toHaveTextContent(text)
   })
 
   it('names only the steps Windows has when microphone access is denied', async () => {

@@ -4,7 +4,14 @@ import { ROOM_MEASUREMENT_UNAVAILABLE, isLiveMeasurementAvailable } from '@/lib/
 import type { RoomAnalysis } from '@/lib/roomApi'
 import { micFileNeeded } from './surveyMic'
 import { SURVEY_STEPS } from './types'
-import type { SurveyChannel, SurveyDraft, SurveyPoint, SurveyState } from './types'
+import type {
+  SurveyChannel,
+  SurveyDraft,
+  SurveyPoint,
+  SurveySetup,
+  SurveyState,
+  TimingReference,
+} from './types'
 import {
   MAX_SPOTS,
   MIN_POINTS,
@@ -17,6 +24,16 @@ import {
 
 export function requiredChannels(state: SurveyState): SurveyChannel[] {
   return state.draft.setup.channelMode === 'both' ? ['both'] : ['left', 'right']
+}
+
+/**
+ * The timing reference the sweeps really use. The loopback cable needs a second
+ * input channel of a wired microphone; without one each sweep stands alone.
+ */
+export function timingInUse(setup: SurveySetup): TimingReference {
+  if (setup.micSource === 'phone') return 'acoustic'
+  if (setup.timing === 'loopback' && (setup.inputChannels ?? 1) < 2) return 'acoustic'
+  return setup.timing
 }
 
 /** Human label for a capture channel. */

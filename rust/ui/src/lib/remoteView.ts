@@ -12,6 +12,7 @@ import {
   stopRule,
   strengthCorrection,
   suggestedPoint,
+  timingInUse,
   type SurveyArea,
   type SurveyEngine,
   type SurveyState,
@@ -187,7 +188,7 @@ export function surveyRemoteView(
               label: 'Channels',
               value: draft.setup.channelMode === 'both' ? 'Both together' : 'Left and right',
             },
-            { label: 'Timing', value: TIMING_LABEL[draft.setup.timing] },
+            { label: 'Timing', value: TIMING_LABEL[timingInUse(draft.setup)] },
           ],
         },
       }

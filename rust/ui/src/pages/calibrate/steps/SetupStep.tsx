@@ -13,7 +13,7 @@ import { Panel, Hint, Details, Segmented, type StepProps } from './shared'
 import { Button } from '@/components/ui/button'
 import { knownMicFromName, rememberMicForDevice, type KnownMic } from '@/lib/deviceHints'
 import * as api from '@/lib/api'
-import { MIC_FILES, type MicSource } from '@/lib/survey'
+import { MIC_FILES, timingInUse, type MicSource, type TimingReference } from '@/lib/survey'
 import { useMicImport } from './MicStep'
 import { ChangeSetupSheet } from './ChangeSetupSheet'
 import { ROOM_MEASUREMENT_UNAVAILABLE } from '@/lib/measureApi'
@@ -150,13 +150,18 @@ function SetupRow({
   )
 }
 
-const TIMING_COPY: Record<string, { value: string; detail: string }> = {
+const TIMING_COPY: Record<TimingReference, { value: string; detail: string }> = {
   acoustic: {
     value: 'Automatic (acoustic)',
-    detail: 'Clicks from your speakers keep time. No cable needed.',
+    detail: 'Each sweep is lined up by its own sound. Arrival times need a loopback cable.',
   },
   loopback: { value: 'Loopback cable', detail: 'The loopback cable keeps time with each capture.' },
   none: { value: 'None · magnitude only', detail: 'No phase alignment or time-of-flight' },
+}
+
+const PHONE_TIMING = {
+  value: 'Automatic (acoustic)',
+  detail: 'A click before and after each sweep keeps the phone in time.',
 }
 
 const NEXT_STEPS: ReadonlyArray<[string, string]> = [
@@ -225,7 +230,8 @@ export function SetupStep({
   const fileOrientation = importedActive ? (imported?.orientation ?? 0) : 0
   const mismatch = importedActive && fileOrientation !== draft.orientation
 
-  const timing = TIMING_COPY[draft.setup.timing] ?? TIMING_COPY.none
+  const timingUsed = timingInUse(draft.setup)
+  const timing = phoneMic ? PHONE_TIMING : TIMING_COPY[timingUsed]
   const pair = draft.setup.outputPair ?? 0
 
   if (!measurementAvailable) {
@@ -400,7 +406,7 @@ export function SetupStep({
                 }
               >
                 <option value="loopback">Loopback · channel 2</option>
-                <option value="acoustic">Acoustic reference</option>
+                <option value="acoustic">Automatic (acoustic)</option>
                 <option value="none">None · magnitude only</option>
               </select>
               <Button
@@ -410,10 +416,10 @@ export function SetupStep({
                   engine.setSetup({
                     timingTested: true,
                     timingMessage:
-                      draft.setup.timing === 'loopback'
+                      timingUsed === 'loopback'
                         ? 'Loopback reference selected. Timing is measured with each capture.'
-                        : draft.setup.timing === 'acoustic'
-                          ? 'Acoustic reference selected. Timing is measured with each capture.'
+                        : timingUsed === 'acoustic'
+                          ? 'No reference to test. Each sweep is lined up by its own sound.'
                           : 'No phase alignment or time-of-flight',
                   })
                 }}
@@ -440,10 +446,10 @@ export function SetupStep({
                   ? 'No phase alignment or time-of-flight'
                   : 'Test the reference before continuing.'}
             </p>
-            {draft.setup.timing === 'loopback' && (draft.setup.inputChannels ?? 1) < 2 && (
+            {draft.setup.timing === 'loopback' && timingUsed !== 'loopback' && !phoneMic && (
               <Hint warn>
-                This input has one channel, so there is no electrical loopback. The sweep still
-                runs; timing relies on the acoustic path and a clock-drift warning may appear.
+                This input has one channel, so it cannot take a loopback cable. The sweep still
+                runs, but arrival times stay empty.
               </Hint>
             )}
           </div>

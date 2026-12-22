@@ -28,7 +28,7 @@ import type {
   SurveyVerificationOutcome,
   VerificationResult,
 } from './survey'
-import { curveDeviation, measuredOutput } from './survey'
+import { curveDeviation, measuredOutput, timingInUse } from './survey'
 import { FLAT_PROFILE_ID } from './profiles'
 import { outputSounds } from './soundsApi'
 import { releaseRecordings } from './survey/refineDiscard'
@@ -100,9 +100,7 @@ export function levelReadingFrom(check: MeasureLevelCheck): LevelReading {
 }
 
 function loopbackChannelFor(draft: SurveyDraft): number | null {
-  // A single-channel USB microphone has no electrical loopback on the input.
-  if (draft.setup.timing !== 'loopback') return null
-  return (draft.setup.inputChannels ?? 1) >= 2 ? 1 : null
+  return timingInUse(draft.setup) === 'loopback' ? 1 : null
 }
 
 /** The take with the weakest bass SNR, which decides whether a spot is measured again (W9). */
