@@ -60,9 +60,7 @@ directory as `profiles/<id>.json`, with the active id in
 Command failures are serialised as `{ code, message, line? }`.
 
 The macOS live path uses `nf-audio-macos`; other platforms currently expose the
-EQ preview only. macOS prompts for System Audio Recording. If the engine starts
-while the system is idle, Core Audio may wait for playback; start playback
-before pressing **Start system audio**.
+EQ preview only. macOS prompts for System Audio Recording.
 
 `tauri.conf.json` has `bundle.active: false` for the development slice; it is
 not a release packaging configuration yet.

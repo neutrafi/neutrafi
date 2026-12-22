@@ -300,7 +300,6 @@ int nf_group_create(const char *const *uids,
                 @kAudioSubTapDriftCompensationKey: @YES,
                 @kAudioSubTapDriftCompensationQualityKey: @(kAudioAggregateDriftCompensationHighQuality),
             }],
-            @kAudioAggregateDeviceTapAutoStartKey: @YES,
             @kAudioAggregateDeviceIsStackedKey: @NO,
         };
         AudioObjectID aggregate = kAudioObjectUnknown;

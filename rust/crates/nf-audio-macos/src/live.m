@@ -384,6 +384,8 @@ static int start_pipeline(NSArray<NSNumber *> *excluded,
         cleanup_pipeline();
         return -13;
     }
+    // No kAudioAggregateDeviceTapAutoStartKey: with it AudioDeviceStart waits
+    // until some app plays, and audio also starts by itself in a silent system.
     NSDictionary *aggregate_description = @{
         @kAudioAggregateDeviceNameKey: @"Neutrafi Live Aggregate",
         @kAudioAggregateDeviceUIDKey: aggregate_uid,
@@ -391,7 +393,6 @@ static int start_pipeline(NSArray<NSNumber *> *excluded,
         @kAudioAggregateDeviceMainSubDeviceKey: output_uid,
         @kAudioAggregateDeviceSubDeviceListKey: @[subdevice],
         @kAudioAggregateDeviceTapListKey: tap_list,
-        @kAudioAggregateDeviceTapAutoStartKey: @YES,
         @kAudioAggregateDeviceIsStackedKey: @NO,
     };
 
