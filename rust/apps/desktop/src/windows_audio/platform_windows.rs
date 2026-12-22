@@ -48,16 +48,10 @@ impl Platform for WindowsPlatform {
         else {
             return Ok(None);
         };
-        let rate = device.nominal_sample_rate.round();
-        let sample_rate_hz = if (8_000.0..=384_000.0).contains(&rate) {
-            rate as u32
-        } else {
-            48_000
-        };
         Ok(Some(OutputInfo {
             id: uid,
             name: device.name,
-            sample_rate_hz,
+            sample_rate_hz: device.nominal_sample_rate.round() as u32,
             channels: device.output_channels,
         }))
     }

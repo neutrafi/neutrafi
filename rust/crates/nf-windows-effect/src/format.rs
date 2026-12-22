@@ -1,6 +1,8 @@
 //! Format negotiation: which stream formats the effect accepts, and which
 //! channels it corrects. Platform-neutral.
 
+use nf_audio_windows::state::CORRECTED_CHANNELS;
+
 /// The parts of a stream format the effect looks at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Format {
@@ -10,9 +12,6 @@ pub struct Format {
     pub bits: u16,
     pub block_align: u16,
 }
-
-/// The most channels the front pair is corrected in. Above this, sound passes through.
-pub const MAX_CORRECTED_CHANNELS: u16 = 8;
 
 /// What the effect does with a block.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,7 +38,7 @@ pub fn accepts(opposite: Option<&Format>, requested: &Format) -> bool {
 /// Mono and more than 8 channels pass through. Two to eight channels correct
 /// the front pair.
 pub fn route(channels: u16) -> Route {
-    if (2..=MAX_CORRECTED_CHANNELS).contains(&channels) {
+    if CORRECTED_CHANNELS.contains(&u32::from(channels)) {
         Route::FrontPair
     } else {
         Route::PassThrough

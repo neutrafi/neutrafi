@@ -3,12 +3,17 @@
 //! what the effect is really doing, instead of trusting that it wrote a file.
 
 use serde::{Deserialize, Serialize};
+use std::ops::RangeInclusive;
 
 /// Format version of [`EffectState`]. A reader refuses any other version.
 pub const STATE_VERSION: u32 = 1;
 /// Largest state file accepted. The file is far smaller; anything bigger was
 /// not written by the DLL.
 pub const MAX_STATE_BYTES: usize = 1024;
+/// Channel counts the effect corrects the front pair of. Any other count passes through.
+pub const CORRECTED_CHANNELS: RangeInclusive<u32> = 2..=8;
+/// Sample rates the effect can build its chain for. Any other rate passes through.
+pub const CORRECTED_RATES: RangeInclusive<u32> = 8_000..=384_000;
 /// Longest settings stamp the DLL writes, such as `12a3:18f2c0d1`.
 pub const MAX_STAMP_LEN: usize = 48;
 /// Longest settings error kind, such as `bad_json` or `invalid:eq`.
@@ -131,7 +136,7 @@ pub fn validate_state(state: &EffectState) -> Result<(), StateError> {
         return Err(StateError::Invalid("processing"));
     }
     if let Some(rate) = state.sample_rate {
-        if !(8_000..=384_000).contains(&rate) {
+        if !CORRECTED_RATES.contains(&rate) {
             return Err(StateError::Invalid("sampleRate"));
         }
     }

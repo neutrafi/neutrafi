@@ -389,6 +389,18 @@ fn state_reports_lock_ready_live_and_unlock() {
 }
 
 #[test]
+fn a_format_that_passes_through_is_not_reported_as_processing() {
+    let fakes = Fakes::new();
+    fakes.set_file(Ok(good()), 10);
+    let mut test = supervisor(&fakes);
+    test.channels = 1;
+    test.tick(Instant::now());
+    let state = fakes.last_state().expect("state");
+    assert!(state.locked);
+    assert!(!state.processing, "mono passes through: {state:?}");
+}
+
+#[test]
 fn a_refused_file_is_reported_with_its_kind_and_stamp() {
     let fakes = Fakes::new();
     fakes.set_file(Err(SettingsError::BadJson), 11);

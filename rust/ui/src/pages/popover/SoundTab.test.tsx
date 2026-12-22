@@ -89,6 +89,16 @@ describe('Sound tab', () => {
     expect(screen.getByTestId('correction-restart')).toHaveTextContent('Restart correction')
   })
 
+  it('says why a Windows output format cannot be corrected, with nothing to start', async () => {
+    window.history.replaceState({}, '', '/?platform=win&mockEffect=unsupported_format')
+    render(<PopoverPage />)
+    expect(await screen.findByTestId('effect-message')).toHaveTextContent(
+      'Correction needs 2 to 8 channels',
+    )
+    expect(screen.queryByTestId('audio-start')).not.toBeInTheDocument()
+    window.history.replaceState({}, '', '/')
+  })
+
   it('says why Bypass is unavailable while Correction is off', async () => {
     render(<PopoverPage />)
     const toggle = await screen.findByRole('switch', { name: 'Correction' })

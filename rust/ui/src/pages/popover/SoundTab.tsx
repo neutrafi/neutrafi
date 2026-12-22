@@ -227,6 +227,7 @@ function PopoverCorrection() {
   const effectFault =
     effectState === 'refused' || effectState === 'fault' || effectState === 'not_loaded'
   const needsSetup = effectState === 'not_set_up' || effectState === 'not_installed'
+  const unsupportedFormat = effectState === 'unsupported_format'
   const faultText = effectFault ? audio.message : CORRECTION_FAULT_MESSAGE
   // The same words as the glossary and the spoken status.
   const shown = correctionStatus({
@@ -292,7 +293,7 @@ function PopoverCorrection() {
         </p>
       )}
 
-      {effectState === 'ready' && (
+      {(effectState === 'ready' || unsupportedFormat) && (
         <p
           role="status"
           className="mt-1 text-[11px] leading-[14px] text-[var(--nf-color-text-tertiary)]"
@@ -302,27 +303,28 @@ function PopoverCorrection() {
         </p>
       )}
 
-      {perms !== null && (!canRun || (enabled && !audio.running && !needsSetup)) && (
-        <p className="mt-1 text-[11px] leading-[14px] text-[var(--nf-color-text-tertiary)]">
-          {!canRun ? (
-            LIVE_CORRECTION_UNAVAILABLE
-          ) : (
-            <>
-              {error ? 'Audio failed · ' : 'Audio idle · '}
-              {error && <span className="block">{error}</span>}
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void start()}
-                data-testid="audio-start"
-                className="font-semibold text-foreground hover:underline disabled:opacity-60"
-              >
-                {busy ? 'Starting…' : error ? 'Retry' : 'Start'}
-              </button>
-            </>
-          )}
-        </p>
-      )}
+      {perms !== null &&
+        (!canRun || (enabled && !audio.running && !needsSetup && !unsupportedFormat)) && (
+          <p className="mt-1 text-[11px] leading-[14px] text-[var(--nf-color-text-tertiary)]">
+            {!canRun ? (
+              LIVE_CORRECTION_UNAVAILABLE
+            ) : (
+              <>
+                {error ? 'Audio failed · ' : 'Audio idle · '}
+                {error && <span className="block">{error}</span>}
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void start()}
+                  data-testid="audio-start"
+                  className="font-semibold text-foreground hover:underline disabled:opacity-60"
+                >
+                  {busy ? 'Starting…' : error ? 'Retry' : 'Start'}
+                </button>
+              </>
+            )}
+          </p>
+        )}
 
       <button
         type="button"

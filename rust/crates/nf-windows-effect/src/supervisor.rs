@@ -10,6 +10,7 @@
 //! for the app: lock and format, settings accepted or refused, processing
 //! start and stop, a fault, clip count at most once a second, and unlock.
 
+use crate::format::{route, Route};
 use crate::liveness::{app_running, LockProbe, LockState};
 use crate::log::EventLog;
 use crate::settings::{idle_params, validate_for_rate, FileSettings, SettingsError, Stamp};
@@ -271,6 +272,7 @@ where
 
     fn desired_state(&self, locked: bool, processing_allowed: bool) -> EffectState {
         let faulted = self.faulted();
+        let corrects = route(self.channels) == Route::FrontPair;
         let settings = if self.usable && self.good.is_some() {
             SettingsStatus::Accepted
         } else if self.refusal.is_some() {
@@ -281,7 +283,7 @@ where
         EffectState {
             version: STATE_VERSION,
             locked,
-            processing: locked && processing_allowed && self.playing && !faulted,
+            processing: locked && processing_allowed && self.playing && corrects && !faulted,
             sample_rate: Some(self.rate),
             channels: Some(self.channels),
             block_frames: Some(self.block_frames),

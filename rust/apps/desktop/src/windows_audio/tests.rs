@@ -658,5 +658,6 @@ fn a_publish_while_measurement_is_suspended_stays_off_until_restored() {
     session.stop();
     let _ = fs::remove_dir_all(dir);
 }
+mod follow;
 #[cfg(windows)]
 mod windows_platform;

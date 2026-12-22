@@ -255,6 +255,16 @@ export function audioStatus(): AudioStatus {
           correctionFaulted: true,
           effectState: 'not_loaded',
         }
+      case 'unsupported_format':
+        return {
+          running: false,
+          sampleRate: 48000,
+          bufferFrames: 0,
+          message:
+            'This output plays 1 channel at 48 kHz. Correction needs 2 to 8 channels and at most 384 kHz, so sound passes through unchanged.',
+          correctionFaulted: false,
+          effectState: 'unsupported_format',
+        }
       default:
         return {
           running: true,

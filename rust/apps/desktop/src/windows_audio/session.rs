@@ -6,7 +6,7 @@ use super::model::{classify, Inputs, LiveState, OutputInfo, SetupState};
 use super::platform::{self, HeldLock, Platform};
 use super::store::{read_state_file, settings_bytes, OutputPaths};
 use super::writer::{self, Notify, WriterStatus};
-use nf_audio_windows::state::EffectState;
+use nf_audio_windows::state::{EffectState, CORRECTED_RATES};
 use nf_live::LiveParams;
 use notify::{Event, RecursiveMode, Watcher};
 use std::path::PathBuf;
@@ -128,8 +128,14 @@ impl WindowsLiveSession {
         if !setup.is_set_up() {
             return Err(state.message());
         }
+        // A rate the effect passes through still starts: the session then says so.
+        let sample_rate = if CORRECTED_RATES.contains(&output.sample_rate_hz) {
+            output.sample_rate_hz
+        } else {
+            48_000
+        };
         Ok(LiveInfo {
-            sample_rate: f64::from(output.sample_rate_hz),
+            sample_rate: f64::from(sample_rate),
             buffer_frames: 0,
             state: LiveState::Stopped,
         })
@@ -463,6 +469,10 @@ fn reload_state(shared: &Shared) {
                 if effect.locked {
                     core.not_loaded = false;
                     core.activity_since = None;
+                    if let Some(output) = core.output.as_mut() {
+                        output.sample_rate_hz = effect.sample_rate.unwrap_or(output.sample_rate_hz);
+                        output.channels = effect.channels.map_or(output.channels, u32::from);
+                    }
                 }
             }
             core.effect = state;
@@ -588,9 +598,17 @@ fn tick_activity(shared: &Shared, now: Instant) -> bool {
         return changed;
     }
     let since = *core.activity_since.get_or_insert(now);
-    if !core.not_loaded && now.duration_since(since) >= shared.activity_grace {
-        core.not_loaded = true;
-        return true;
+    if core.not_loaded || now.duration_since(since) < shared.activity_grace {
+        return false;
     }
-    false
+    core.not_loaded = true;
+    drop(core);
+    // Windows sends no device event for a new format, which can be why the effect is silent.
+    if let Ok(Some(output)) = shared.platform.default_output() {
+        let mut core = shared.lock_core();
+        if core.output.as_ref().is_some_and(|now| now.id == output.id) {
+            core.output = Some(output);
+        }
+    }
+    true
 }

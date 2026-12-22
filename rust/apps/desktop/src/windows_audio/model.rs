@@ -1,7 +1,7 @@
 //! Plain types for the Windows live session: the output, whether the effect
 //! is set up there, and what the app reports. No Windows calls live here.
 
-use nf_audio_windows::state::{EffectState, SettingsStatus};
+use nf_audio_windows::state::{EffectState, SettingsStatus, CORRECTED_CHANNELS, CORRECTED_RATES};
 
 /// One render output the session follows.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -65,6 +65,11 @@ pub enum LiveState {
     },
     /// Sound plays but the effect has not reported itself for two seconds.
     NotLoaded,
+    /// The output plays in a format the effect passes through unchanged.
+    UnsupportedFormat {
+        sample_rate: u32,
+        channels: u32,
+    },
 }
 
 impl LiveState {
@@ -80,6 +85,7 @@ impl LiveState {
             Self::Refused { .. } => "refused",
             Self::Fault { .. } => "fault",
             Self::NotLoaded => "not_loaded",
+            Self::UnsupportedFormat { .. } => "unsupported_format",
         }
     }
 
@@ -106,6 +112,17 @@ impl LiveState {
                     .to_string()
             }
             Self::NotLoaded => "Windows has not loaded the effect on this output.".to_string(),
+            Self::UnsupportedFormat {
+                sample_rate,
+                channels,
+            } => format!(
+                "This output plays {channels} {} at {} kHz. Correction needs {} to {} channels and at most {} kHz, so sound passes through unchanged.",
+                if *channels == 1 { "channel" } else { "channels" },
+                f64::from(*sample_rate) / 1_000.0,
+                CORRECTED_CHANNELS.start(),
+                CORRECTED_CHANNELS.end(),
+                CORRECTED_RATES.end() / 1_000,
+            ),
         }
     }
 
@@ -186,6 +203,20 @@ pub fn classify(inputs: Inputs<'_>) -> LiveState {
     }
     if !inputs.active {
         return LiveState::Stopped;
+    }
+    // What the effect locked is newer than the format read when the session started.
+    let locked = inputs.effect.filter(|effect| effect.locked);
+    let sample_rate = locked
+        .and_then(|effect| effect.sample_rate)
+        .unwrap_or(output.sample_rate_hz);
+    let channels = locked
+        .and_then(|effect| effect.channels)
+        .map_or(output.channels, u32::from);
+    if !CORRECTED_RATES.contains(&sample_rate) || !CORRECTED_CHANNELS.contains(&channels) {
+        return LiveState::UnsupportedFormat {
+            sample_rate,
+            channels,
+        };
     }
     if let Some(error) = inputs.writer_error {
         return LiveState::Fault {
@@ -373,6 +404,41 @@ mod tests {
         effect.fault = None;
         effect.locked = false;
         assert_eq!(classify(inputs(&output, &setup, &effect)), LiveState::Ready);
+    }
+
+    #[test]
+    fn a_format_the_effect_passes_through_is_never_called_live() {
+        let setup = SetupState::SetUp;
+        let state_of = |output: &OutputInfo, effect: Option<&EffectState>, not_loaded| {
+            classify(Inputs {
+                active: true,
+                output: Some(output),
+                setup: &setup,
+                effect,
+                state_error: None,
+                writer_error: None,
+                not_loaded,
+            })
+        };
+        // What the effect locked wins over the format read when the session started.
+        let mut mono = effect();
+        mono.channels = Some(1);
+        let state = state_of(&output(), Some(&mono), false);
+        assert_eq!(state.code(), "unsupported_format");
+        assert_eq!(
+            state.message(),
+            "This output plays 1 channel at 48 kHz. Correction needs 2 to 8 channels and at most 384 kHz, so sound passes through unchanged."
+        );
+        assert!(!state.is_running() && !state.is_faulted());
+
+        // The effect builds no chain above 384 kHz, so it reports nothing at all.
+        let mut fast = output();
+        fast.sample_rate_hz = 705_600;
+        let state = state_of(&fast, None, true);
+        assert_eq!(state.code(), "unsupported_format");
+        assert!(state.message().contains("2 channels at 705.6 kHz"));
+        let slowed = effect();
+        assert!(state_of(&fast, Some(&slowed), false).is_live());
     }
 
     #[test]

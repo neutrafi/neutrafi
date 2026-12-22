@@ -46,6 +46,7 @@ export function CorrectionControls({
   const effectFault =
     effectState === 'refused' || effectState === 'fault' || effectState === 'not_loaded'
   const needsSetup = effectState === 'not_set_up' || effectState === 'not_installed'
+  const unsupportedFormat = effectState === 'unsupported_format'
   const faultText = effectFault ? audio.message : CORRECTION_FAULT_MESSAGE
 
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -66,7 +67,7 @@ export function CorrectionControls({
     faulted,
     steppedAside,
   })
-  const pathIdle = enabled && !audio.running && !needsSetup
+  const pathIdle = enabled && !audio.running && !needsSetup && !unsupportedFormat
 
   const statusLine = compact ? (
     <p
@@ -199,7 +200,7 @@ export function CorrectionControls({
         </p>
       )}
 
-      {effectState === 'ready' && (
+      {(effectState === 'ready' || unsupportedFormat) && (
         <p
           role="status"
           className={cn(

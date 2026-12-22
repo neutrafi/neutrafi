@@ -68,6 +68,17 @@ describe('CorrectionControls', () => {
     window.history.replaceState({}, '', '/')
   })
 
+  it('says why a Windows output format cannot be corrected, with nothing to start', async () => {
+    window.history.replaceState({}, '', '/?platform=win&mockEffect=unsupported_format')
+    render(<Harness />)
+    expect(await screen.findByTestId('effect-message')).toHaveTextContent(
+      'Correction needs 2 to 8 channels',
+    )
+    expect(screen.getByTestId('correction-status')).toHaveTextContent('Not running')
+    expect(screen.queryByTestId('audio-start')).not.toBeInTheDocument()
+    window.history.replaceState({}, '', '/')
+  })
+
   it('says Not running until the system-audio path starts', async () => {
     render(<Harness />)
     await waitFor(() =>
