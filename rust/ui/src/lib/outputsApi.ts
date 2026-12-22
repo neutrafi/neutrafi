@@ -107,11 +107,6 @@ export interface OutputGroup {
   notice?: string
 }
 
-export interface ProfileChoice {
-  id: string
-  name: string
-}
-
 interface OutputsCapabilities {
   defaultOutput: boolean
   sampleRateChange: boolean
@@ -127,7 +122,6 @@ export interface OutputsState {
   devices: AudioDevice[]
   routes: OutputRoute[]
   groups: OutputGroup[]
-  profiles: ProfileChoice[]
   activeOutputId: string | null
   activeRouteId: string | null
   abPair: string[]

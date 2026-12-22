@@ -11,7 +11,6 @@ mod routes_in_use;
 mod settings;
 mod types;
 
-use crate::profile_store::ProfileStore;
 use nf_devices::{sample_output, sample_process, DeviceBackend, FakeBackend};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -58,12 +57,6 @@ fn service_with_capability(
     let backend = FakeBackend::with_devices(devices).with_process_capability(capability);
     backend.set_processes(processes);
     DeviceService::new(Box::new(backend))
-}
-
-fn profiles(temp: &TempDir) -> ProfileStore {
-    let store = ProfileStore::new(temp.path.join("profiles"));
-    store.ensure_seeded().expect("seed profiles");
-    store
 }
 
 fn per_app_service(processes: Vec<AudioProcess>) -> DeviceService {

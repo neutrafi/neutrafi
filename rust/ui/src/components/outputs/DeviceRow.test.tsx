@@ -95,7 +95,6 @@ describe('DeviceRow without a volume of its own', () => {
       selected: true,
       platform: 'mac' as const,
       surveyActive: false,
-      profiles: [],
       onUse: vi.fn(),
       onProfileChange: vi.fn(),
       onSampleRate: vi.fn(),

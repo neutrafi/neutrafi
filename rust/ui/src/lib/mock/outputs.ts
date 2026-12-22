@@ -6,7 +6,6 @@ import type {
   OutputsScenario,
   OutputsState,
   PriorityOutput,
-  ProfileChoice,
   RouteDraft,
 } from '../outputsApi'
 import type { FallbackPolicy } from '../outputsApi'
@@ -33,12 +32,6 @@ import {
   switchAb,
 } from './outputsGroups'
 import { getOutputsState, setDeviceMute, setDeviceVolume } from './outputsState'
-
-const PROFILES: ProfileChoice[] = [
-  { id: 'studio', name: 'Studio room' },
-  { id: 'flat', name: 'Flat' },
-  { id: 'headphones', name: 'Headphones' },
-]
 
 interface DeviceSet {
   devices: AudioDevice[]
@@ -186,7 +179,6 @@ export function seed(platform: Platform, scenario: OutputsScenario): OutputsStat
     devices: [],
     routes: [],
     groups: [],
-    profiles: PROFILES.map((entry) => ({ ...entry })),
     activeOutputId: null,
     activeRouteId: null,
     abPair: ['route-main', 'route-near'],

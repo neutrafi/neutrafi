@@ -6,7 +6,6 @@ use super::*;
 pub(super) fn build_outputs_state(
     service: &DeviceService,
     settings: &mut DeviceSettings,
-    profiles: &ProfileStore,
     outputs_config: &crate::config::OutputsConfig,
 ) -> Result<OutputsState, CommandError> {
     let backend = service.backend();
@@ -38,7 +37,6 @@ pub(super) fn build_outputs_state(
             .map(|route| route.id.clone());
     }
 
-    let profiles = profile_choices(profiles)?;
     let ui_devices = devices
         .iter()
         .map(|device| {
@@ -170,7 +168,6 @@ pub(super) fn build_outputs_state(
         devices: ui_devices,
         routes: ui_routes,
         groups: ui_groups,
-        profiles,
         active_output_id: default_output,
         active_route_id: settings.active_route_id.clone(),
         ab_pair: settings.ab_pair.clone(),
@@ -244,7 +241,7 @@ where
     change(service(), &mut settings, profiles)?;
     deleted.retain(|id| settings.groups.iter().all(|group| group.id != *id));
     reconcile_group_playback(app, service(), &mut settings);
-    let state = build_outputs_state(service(), &mut settings, profiles, &outputs_config)?;
+    let state = build_outputs_state(service(), &mut settings, &outputs_config)?;
     settings.save(&path)?;
     drop(_guard);
     if let Some(notice) = routes_in_use::lost_channels(route_before.as_deref(), &state) {

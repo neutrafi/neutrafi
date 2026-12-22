@@ -166,7 +166,6 @@ fn seeding_refuses_an_output_with_fewer_than_two_channels() {
 
 #[test]
 fn deleting_the_route_in_use_leaves_the_sound_on_its_device() {
-    let temp = TempDir::new();
     let service = service_with(
         vec![interface("dev-speakers", 2), interface("dev-phones", 4)],
         Vec::new(),
@@ -186,8 +185,7 @@ fn deleting_the_route_in_use_leaves_the_sound_on_its_device() {
     for (deleted, now) in [("rear", Some("front")), ("front", None)] {
         remove_route(&mut settings, deleted).expect(deleted);
         let config = crate::config::OutputsConfig::default();
-        let state =
-            build_outputs_state(&service, &mut settings, &profiles(&temp), &config).expect("state");
+        let state = build_outputs_state(&service, &mut settings, &config).expect("state");
         assert_eq!(state.active_output_id.as_deref(), Some("dev-phones"));
         assert_eq!(state.active_route_id.as_deref(), now);
         let output = backend.default_output_uid().expect("output");

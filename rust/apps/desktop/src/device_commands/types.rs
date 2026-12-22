@@ -78,13 +78,6 @@ pub struct UiGroup {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ProfileChoice {
-    pub(super) id: String,
-    pub(super) name: String,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct OutputCapabilities {
     pub(super) default_output: bool,
     pub(super) sample_rate_change: bool,
@@ -102,7 +95,6 @@ pub struct OutputsState {
     pub(super) devices: Vec<UiDevice>,
     pub(super) routes: Vec<UiRoute>,
     pub(super) groups: Vec<UiGroup>,
-    pub(super) profiles: Vec<ProfileChoice>,
     pub(super) active_output_id: Option<String>,
     pub(super) active_route_id: Option<String>,
     pub(super) ab_pair: Vec<String>,

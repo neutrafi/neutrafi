@@ -46,7 +46,6 @@ fn connected_outputs_skip_inputs_and_unplugged_devices() {
     let state = build_outputs_state(
         &service,
         &mut settings,
-        &profiles(&TempDir::new()),
         &crate::config::OutputsConfig::default(),
     )
     .expect("state");
@@ -69,7 +68,6 @@ fn active_output_moves_off_an_unplugged_default() {
     let state = build_outputs_state(
         &service,
         &mut settings,
-        &profiles(&TempDir::new()),
         &crate::config::OutputsConfig::default(),
     )
     .expect("state");
@@ -86,7 +84,6 @@ fn a_running_group_is_the_output_that_plays() {
     let mut state = build_outputs_state(
         &service,
         &mut settings,
-        &profiles(&TempDir::new()),
         &crate::config::OutputsConfig::default(),
     )
     .expect("state");
@@ -114,7 +111,6 @@ fn active_output_is_none_without_any_output() {
     let state = build_outputs_state(
         &service,
         &mut settings,
-        &profiles(&TempDir::new()),
         &crate::config::OutputsConfig::default(),
     )
     .expect("state");

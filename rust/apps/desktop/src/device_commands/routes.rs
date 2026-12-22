@@ -166,18 +166,6 @@ pub(super) fn seed_route_for_device(
     Ok(id)
 }
 
-pub(super) fn profile_choices(profiles: &ProfileStore) -> Result<Vec<ProfileChoice>, CommandError> {
-    let list: ProfileList = profiles.list()?;
-    Ok(list
-        .profiles
-        .into_iter()
-        .map(|summary| ProfileChoice {
-            id: summary.id,
-            name: summary.name,
-        })
-        .collect())
-}
-
 pub(super) fn apply_route_id(
     service: &DeviceService,
     settings: &mut DeviceSettings,

@@ -53,8 +53,6 @@ fn settings_round_trip_and_corrupt_files_stay_put() {
 
 #[test]
 fn outputs_state_seeds_a_route_and_reports_capabilities() {
-    let temp = TempDir::new();
-    let profiles = profiles(&temp);
     let mut output = sample_output("dev-a", "Main Output");
     output.is_default_output = true;
     let service = service_with(vec![output], Vec::new());
@@ -62,7 +60,6 @@ fn outputs_state_seeds_a_route_and_reports_capabilities() {
     let state = build_outputs_state(
         &service,
         &mut settings,
-        &profiles,
         &crate::config::OutputsConfig::default(),
     )
     .expect("state");
@@ -83,13 +80,10 @@ fn outputs_state_seeds_a_route_and_reports_capabilities() {
     );
     assert!(state.capabilities.default_output);
     assert_eq!(state.capabilities.group_playback, cfg!(target_os = "macos"));
-    assert!(state.profiles.iter().any(|profile| profile.id == "flat"));
 }
 
 #[test]
 fn applying_a_route_switches_the_output() {
-    let temp = TempDir::new();
-    let profiles = profiles(&temp);
     let service = service_with(
         vec![
             sample_output("dev-a", "Main Output"),
@@ -115,7 +109,6 @@ fn applying_a_route_switches_the_output() {
     build_outputs_state(
         &service,
         &mut settings,
-        &profiles,
         &crate::config::OutputsConfig::default(),
     )
     .expect("state");
@@ -136,15 +129,13 @@ fn applying_a_route_switches_the_output() {
 
 #[test]
 fn an_unplugged_device_marks_its_routes_unavailable() {
-    let temp = TempDir::new();
-    let profiles = profiles(&temp);
     let service = service_with(vec![sample_output("dev-a", "Main Output")], Vec::new());
     let mut settings = DeviceSettings::default();
     let outputs_config = crate::config::OutputsConfig::default();
-    build_outputs_state(&service, &mut settings, &profiles, &outputs_config).expect("seeded state");
+    build_outputs_state(&service, &mut settings, &outputs_config).expect("seeded state");
     let missing = service_with(Vec::new(), Vec::new());
-    let state = build_outputs_state(&missing, &mut settings, &profiles, &outputs_config)
-        .expect("missing state");
+    let state =
+        build_outputs_state(&missing, &mut settings, &outputs_config).expect("missing state");
     assert!(state.devices.is_empty());
     assert!(state.routes.iter().all(|route| route.unavailable));
     assert!(state.active_output_id.is_none());
@@ -152,8 +143,6 @@ fn an_unplugged_device_marks_its_routes_unavailable() {
 
 #[test]
 fn outputs_state_names_the_live_device_while_the_engine_relinks() {
-    let temp = TempDir::new();
-    let profiles = profiles(&temp);
     let mut live = sample_output("dev-b", "Desk B");
     live.is_default_output = true;
     let service = service_with(vec![sample_output("dev-a", "Desk A"), live], Vec::new());
@@ -161,7 +150,6 @@ fn outputs_state_names_the_live_device_while_the_engine_relinks() {
     let state = build_outputs_state(
         &service,
         &mut settings,
-        &profiles,
         &crate::config::OutputsConfig::default(),
     )
     .expect("state");
@@ -177,8 +165,6 @@ fn outputs_state_names_the_live_device_while_the_engine_relinks() {
 
 #[test]
 fn a_sound_server_volume_is_named_system_not_hardware() {
-    let temp = TempDir::new();
-    let profiles = profiles(&temp);
     let mut output = sample_output("dev-a", "Main Output");
     output.is_default_output = true;
     if let Some(volume) = output.volume.as_mut() {
@@ -188,7 +174,6 @@ fn a_sound_server_volume_is_named_system_not_hardware() {
     let state = build_outputs_state(
         &service,
         &mut DeviceSettings::default(),
-        &profiles,
         &crate::config::OutputsConfig::default(),
     )
     .expect("state");
@@ -198,8 +183,6 @@ fn a_sound_server_volume_is_named_system_not_hardware() {
 
 #[test]
 fn the_active_route_follows_an_output_the_system_chose() {
-    let temp = TempDir::new();
-    let profiles = profiles(&temp);
     let config = crate::config::OutputsConfig::default();
     let service = service_with(
         vec![
@@ -216,7 +199,7 @@ fn the_active_route_follows_an_output_the_system_chose() {
             &mut settings,
             &backend.default_output_uid().unwrap().unwrap(),
         );
-        let state = build_outputs_state(&service, &mut settings, &profiles, &config).unwrap();
+        let state = build_outputs_state(&service, &mut settings, &config).unwrap();
         let active = state.active_route_id?;
         let route = state.routes.into_iter().find(|route| route.id == active)?;
         Some(route.device_id)
@@ -229,17 +212,15 @@ fn the_active_route_follows_an_output_the_system_chose() {
 
 #[test]
 fn an_output_without_a_route_leaves_no_route_in_use() {
-    let temp = TempDir::new();
-    let profiles = profiles(&temp);
     let config = crate::config::OutputsConfig::default();
     let mut settings = DeviceSettings::default();
     let first = service_with(vec![sample_output("dev-a", "Desk A")], Vec::new());
-    build_outputs_state(&first, &mut settings, &profiles, &config).unwrap();
+    build_outputs_state(&first, &mut settings, &config).unwrap();
     let mut new = sample_output("dev-new", "Headphones");
     new.is_default_output = true;
     let service = service_with(vec![sample_output("dev-a", "Desk A"), new], Vec::new());
     follow_output_in_use(&mut settings, "dev-new");
-    let state = build_outputs_state(&service, &mut settings, &profiles, &config).unwrap();
+    let state = build_outputs_state(&service, &mut settings, &config).unwrap();
     assert_eq!(state.active_output_id.as_deref(), Some("dev-new"));
     assert_eq!(state.active_route_id, None);
 }

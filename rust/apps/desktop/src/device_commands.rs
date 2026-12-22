@@ -10,7 +10,7 @@
 //! Unsupported and the command surfaces that error instead of faking success.
 
 use crate::profile_store::ProfileStore;
-use crate::{AppState, CommandError, ProfileList};
+use crate::{AppState, CommandError};
 use nf_devices::{
     AudioDevice, AudioProcess, CoalesceSink, Coalescer, DeviceError, DeviceService,
     ProcessAudioCapability, Transport,
@@ -217,7 +217,6 @@ use routes::apply_route_id;
 use routes::default_route_for;
 use routes::follow_output_in_use;
 use routes::output_device;
-use routes::profile_choices;
 use routes::route_unavailable;
 use routes::route_with_id;
 use routes::seed_route_for_device;
@@ -252,7 +251,6 @@ pub use types::AppsState;
 pub use types::DeviceCapabilities;
 pub use types::OutputCapabilities;
 pub use types::OutputsState;
-pub use types::ProfileChoice;
 pub use types::RateMismatch;
 pub use types::UiAppLevel;
 pub use types::UiDestination;

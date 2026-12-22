@@ -66,7 +66,6 @@ function state(): OutputsState {
         error: { rates: [96_000, 48_000] },
       },
     ],
-    profiles: [],
     activeOutputId: 'dev-a',
     activeRouteId: 'route-a',
     abPair: [],

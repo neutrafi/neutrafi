@@ -2,11 +2,9 @@ use super::*;
 use nf_live::{Route, RouteMode};
 
 fn state(settings: &mut DeviceSettings, devices: Vec<AudioDevice>) -> OutputsState {
-    let temp = TempDir::new();
     build_outputs_state(
         &service_with(devices, Vec::new()),
         settings,
-        &profiles(&temp),
         &crate::config::OutputsConfig::default(),
     )
     .expect("state")

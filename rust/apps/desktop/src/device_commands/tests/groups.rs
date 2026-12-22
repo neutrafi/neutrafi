@@ -171,8 +171,6 @@ fn group_trims_only_attenuate() {
 
 #[test]
 fn group_state_shows_trims_at_most_unity_and_the_notice() {
-    let temp = TempDir::new();
-    let profiles = profiles(&temp);
     let service = service_with(
         vec![sample_output("dev-a", "A"), sample_output("dev-b", "B")],
         Vec::new(),
@@ -185,7 +183,6 @@ fn group_state_shows_trims_at_most_unity_and_the_notice() {
     let state = build_outputs_state(
         &service,
         &mut settings,
-        &profiles,
         &crate::config::OutputsConfig::default(),
     )
     .expect("state");
