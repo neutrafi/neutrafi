@@ -1,4 +1,5 @@
 /** Command grammar and recorder keys for system-wide shortcuts. */
+import { osFromUserAgent } from './theme'
 
 export type ShortcutChoice =
   | 'output.next'
@@ -269,6 +270,11 @@ const NAMED_CODES: Record<string, string> = {
 
 function keyName(input: KeyInput): string | null {
   const code = input.code ?? ''
+  // Windows and Linux register the key that types this letter, macOS the key at
+  // this place on a US keyboard. On AZERTY those are not the same key.
+  if (/^[a-z]$/i.test(input.key) && osFromUserAgent(navigator.userAgent) !== 'mac') {
+    return input.key.toUpperCase()
+  }
   if (/^Key[A-Z]$/.test(code)) return code.slice(3)
   if (/^Digit[0-9]$/.test(code)) return code.slice(5)
   if (/^F([1-9]|1[0-9]|2[0-4])$/.test(code)) return code

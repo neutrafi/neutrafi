@@ -1,5 +1,10 @@
-import { describe, expect, it } from 'vitest'
-import { SHORTCUT_CHOICES, buildShortcutCommand, describeShortcut } from './shortcuts'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  SHORTCUT_CHOICES,
+  buildShortcutCommand,
+  describeShortcut,
+  keysFromKeyboardEvent,
+} from './shortcuts'
 
 const TARGETS = {
   outputs: [{ id: 'id-1', name: 'Desk Speakers' }],
@@ -21,5 +26,33 @@ describe('shortcut commands', () => {
       label: 'Switch A/B output',
     })
     expect(buildShortcutCommand('output.switch_ab')).toBe('output switch-ab')
+  })
+})
+
+describe('recorded keys', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  const record = (agent: string, key: string, code: string) => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(agent)
+    const input = { key, code, ctrlKey: true, altKey: false, shiftKey: false, metaKey: false }
+    return keysFromKeyboardEvent(input).keys
+  }
+  const linux = 'Mozilla/5.0 (X11; Linux x86_64)'
+  const windows = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'
+  const mac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_2)'
+
+  it('records the letter a French keyboard types, as Windows and Linux register it', () => {
+    for (const agent of [linux, windows]) {
+      expect(record(agent, 'a', 'KeyQ')).toBe('Ctrl+A')
+      // The digit row types "&" without Shift and still holds the 1.
+      expect(record(agent, '&', 'Digit1')).toBe('Ctrl+1')
+    }
+    // macOS registers the place of the key.
+    expect(record(mac, 'a', 'KeyQ')).toBe('Ctrl+Q')
+  })
+
+  it('falls back to the place of a key that types no Latin letter', () => {
+    expect(record(linux, 'щ', 'KeyO')).toBe('Ctrl+O')
+    expect(record(windows, '@', 'KeyQ')).toBe('Ctrl+Q')
   })
 })
