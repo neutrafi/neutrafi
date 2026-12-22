@@ -94,7 +94,7 @@ describe('SpeakersStep with live locating', () => {
   it('retries from the grille when no speaker is found', () => {
     const { tracking, engine } = setup({ grilleFailed: true }, 'pending')
     expect(screen.getByText('No speaker was found')).toBeInTheDocument()
-    expect(screen.getByText('Find your speakers')).toBeInTheDocument()
+    expect(screen.queryByText(/^Hold the mic/)).toBeNull()
     expect(screen.getByText(/^Check that both are on and connected/)).toHaveTextContent(
       'You can also continue without it.',
     )

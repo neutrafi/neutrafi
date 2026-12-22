@@ -104,7 +104,7 @@ function SpeakerArt({
                     className="absolute h-[12px] w-[96px] rounded-full"
                     style={{
                       background: 'var(--nf-color-text-primary)',
-                      left: side === 'left' ? 81 : -21,
+                      left: side === 'left' ? 81 : 69,
                       top: 109,
                       transformOrigin: 'left center',
                       transform: `rotate(${angle}deg)`,
@@ -208,10 +208,15 @@ export function SpeakersStep({ state, engine }: StepProps) {
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
       <Panel>
         <SpeakerArt active={active} found={held} />
-        <h2 className="mt-4 text-[18px] font-semibold leading-6">{title}</h2>
-        <p className="mt-1.5 text-[13px] leading-[19px] text-[var(--nf-color-text-secondary)]">
-          {body}
-        </p>
+        {/* A warning says it all, and its buttons stay above the bottom bar. */}
+        {phase !== 'failed' && phase !== 'swapped' && (
+          <>
+            <h2 className="mt-4 text-[18px] font-semibold leading-6">{title}</h2>
+            <p className="mt-1.5 text-[13px] leading-[19px] text-[var(--nf-color-text-secondary)]">
+              {body}
+            </p>
+          </>
+        )}
 
         {phase === 'swapped' ? (
           <div

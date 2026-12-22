@@ -419,3 +419,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Find your speakers waits until the microphone is still and close to the speaker, for up to a minute. It said "Found" after three seconds, also in silence and while you were still walking to the speaker.
 - The spacing between the speakers no longer depends on how long you take to walk from one to the other.
 - The phone says when left and right are swapped. It said that both speakers were found, while the desktop waited for you to swap the channels.
+- Find your speakers draws the microphone at the right speaker in one piece, and Retry stays in view after a failed check.
