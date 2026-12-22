@@ -8,7 +8,9 @@ use crate::app_state::AppState;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use crate::app_state::LiveSession;
 use crate::capture_store::{CaptureStoreError, NewCapture};
+use crate::correction_commands::CorrectionControl;
 use crate::CommandError;
+use nf_eq::GlobalEq;
 use nf_measure::{
     LiveTapHook, MeasureError, MeasureWarning, MeasurementResult, MeasurementSession, SessionEvent,
 };
@@ -19,6 +21,8 @@ use tauri::{AppHandle, Emitter, Manager};
 struct DesktopLiveTapHook {
     app: AppHandle,
     was_running: bool,
+    /// The sweep checks the saved Correction, so it plays through the live chain.
+    checks: bool,
     rates: Mutex<Option<RatesInUse>>,
 }
 
@@ -28,6 +32,12 @@ impl LiveTapHook for DesktopLiveTapHook {
             self.stop_live()?;
             // The software level cannot reach the output until `restore`.
             crate::volume_control::emit_current_from_watcher(&self.app);
+        } else if self.checks {
+            // The target is for the Correction alone, so the EQ stays out.
+            set_live_eq(
+                &self.app.state::<AppState>().correction,
+                Some(GlobalEq::default()),
+            );
         }
         self.use_rates(Some(RatesInUse::new()));
         Ok(())
@@ -38,7 +48,17 @@ impl LiveTapHook for DesktopLiveTapHook {
         if self.was_running {
             self.restart();
             crate::tray::audio_changed(&self.app);
+        } else if self.checks {
+            set_live_eq(&self.app.state::<AppState>().correction, None);
         }
+    }
+}
+
+/// Play `eq` in place of the EQ of the user, or theirs again with `None`. The
+/// saved EQ stays as it is.
+pub(super) fn set_live_eq(correction: &Mutex<CorrectionControl>, eq: Option<GlobalEq>) {
+    if let Ok(mut control) = correction.lock() {
+        control.set_audition(eq);
     }
 }
 
@@ -119,17 +139,18 @@ pub(crate) fn build_hook(
     // A session that died counts too: left in place, a device change would
     // start it again in the middle of the sweep.
     #[cfg(any(target_os = "macos", target_os = "linux"))]
-    let was_running = app
+    let running = app
         .state::<AppState>()
         .live
         .lock()
         .map_err(|_| CommandError::internal("live audio lock poisoned"))?
         .is_some();
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    let was_running = false;
+    let running = false;
     Ok(Arc::new(DesktopLiveTapHook {
         app: app.clone(),
-        was_running: was_running && suspend,
+        was_running: running && suspend,
+        checks: running && !suspend,
         rates: Mutex::new(None),
     }))
 }

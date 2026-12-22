@@ -198,3 +198,51 @@ fn the_page_hears_of_the_end_only_when_the_next_sweep_can_start() {
     });
     assert!(heard);
 }
+
+/// Level of a tone at `hz` after the live chain, in dB.
+fn chain_gain_db(chain: &mut nf_live::LiveChain, hz: f64) -> f64 {
+    let rms = |samples: &[f32]| {
+        let sum: f64 = samples
+            .iter()
+            .map(|sample| f64::from(*sample).powi(2))
+            .sum();
+        (sum / samples.len() as f64).sqrt()
+    };
+    let input: Vec<f32> = (0..48_000)
+        .flat_map(|n| {
+            let phase = std::f64::consts::TAU * hz * f64::from(n) / 48_000.0;
+            [(0.1 * phase.sin()) as f32; 2]
+        })
+        .collect();
+    let mut output = vec![0.0; input.len()];
+    for (input, output) in input.chunks(960).zip(output.chunks_mut(960)) {
+        chain.process(input, output, input.len() / 2);
+    }
+    let settled = input.len() / 2;
+    20.0 * (rms(&output[settled..]) / rms(&input[settled..])).log10()
+}
+
+#[test]
+fn a_check_hears_the_correction_without_the_eq() {
+    let control = std::sync::Mutex::new(crate::correction_commands::CorrectionControl::default());
+    let mut eq = nf_eq::GlobalEq::default();
+    eq.graphic.bands_db[..4].fill(6.0);
+    let runtime = {
+        let mut control = control.lock().expect("lock");
+        control.set_eq(eq);
+        control.prepare_session(48_000).expect("session")
+    };
+    let mut chain = nf_live::LiveChain::new(runtime);
+    chain.prepare(48_000.0, 480);
+    let mut bass_over_treble =
+        || chain_gain_db(&mut chain, 100.0) - chain_gain_db(&mut chain, 8_000.0);
+    assert!(bass_over_treble() > 3.0, "the EQ lifts the bass");
+    hook::set_live_eq(&control, Some(nf_eq::GlobalEq::default()));
+    let left = bass_over_treble();
+    assert!(
+        left.abs() < 0.05,
+        "the check still hears {left:.2} dB of EQ"
+    );
+    hook::set_live_eq(&control, None);
+    assert!(bass_over_treble() > 3.0, "the EQ is back after the check");
+}
