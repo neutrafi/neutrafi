@@ -28,8 +28,12 @@ export interface HubDraftModel {
   ageLabel: string
 }
 
-export function hubRoomModel(now = Date.now()): HubRoomModel {
-  const profile = loadRoomProfile()
+/** The room of an output, or the last one of all while no output is known. */
+export function hubRoomModel(
+  output: Parameters<typeof loadRoomProfile>[0],
+  now = Date.now(),
+): HubRoomModel {
+  const profile = loadRoomProfile(output)
   return {
     profile,
     ageLabel: profile ? formatAge(profile.verifiedAt, now) : null,

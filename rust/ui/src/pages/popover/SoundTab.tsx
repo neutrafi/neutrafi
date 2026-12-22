@@ -90,7 +90,12 @@ export function SoundTab({
 }) {
   const profiles = useProfiles()
   const { enabled } = useCorrection()
-  const room = useMemo(() => loadRoomProfile(), [])
+  const outputId = master.device?.id
+  const room = useMemo(
+    () =>
+      loadRoomProfile(profiles.activeId ? { id: outputId, correction: profiles.activeId } : null),
+    [outputId, profiles.activeId],
+  )
   return (
     <>
       <EffectSetupNotice />
@@ -201,9 +206,7 @@ export function SoundTab({
             </span>
             <Button
               className="h-8 w-[72px] shrink-0 rounded-full px-0"
-              onClick={() =>
-                void openMain('calibrate', undefined, calibrateActionPath(room !== null))
-              }
+              onClick={() => void openMain('calibrate', undefined, calibrateActionPath(room))}
             >
               {room ? 'Verify' : 'Measure'}
             </Button>

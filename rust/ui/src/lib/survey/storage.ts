@@ -2,7 +2,9 @@ import { migrateDraft } from './draft'
 import type { SavedRoomProfile, SurveyDraft } from './types'
 
 export const DRAFT_STORAGE_KEY = 'neutrafi.survey.draft.v1'
-const PROFILE_STORAGE_KEY = 'neutrafi.survey.room-profile.v1'
+const ROOMS_STORAGE_KEY = 'neutrafi.survey.rooms.v1'
+/** Older versions kept only the room that was saved last, here. */
+const LAST_ROOM_STORAGE_KEY = 'neutrafi.survey.room-profile.v1'
 const DRAFT_CLEARED_KEY = 'neutrafi.survey.draft-cleared.v1'
 const REFINE_STORAGE_KEY = 'neutrafi.survey.refine.v1'
 function readJson<T>(key: string): T | null {
@@ -91,13 +93,50 @@ export function removeRefineRecord(profileId: string): RefineRecord | null {
   return previous
 }
 
-export function loadRoomProfile(): SavedRoomProfile | null {
-  const profile = readJson<SavedRoomProfile>(PROFILE_STORAGE_KEY)
-  return profile?.version === 1 ? profile : null
+/** Every saved room, the one saved or checked last first. */
+function loadRoomProfiles(): SavedRoomProfile[] {
+  const rooms = readJson<unknown>(ROOMS_STORAGE_KEY) ?? [
+    readJson<SavedRoomProfile>(LAST_ROOM_STORAGE_KEY),
+  ]
+  if (!Array.isArray(rooms)) return []
+  return (rooms as (SavedRoomProfile | null)[]).filter(
+    (room): room is SavedRoomProfile => room?.version === 1,
+  )
+}
+
+/** The saved room of a profile. */
+export function findRoomProfile(profileId: string): SavedRoomProfile | null {
+  return loadRoomProfiles().find((room) => room.profileId === profileId) ?? null
+}
+
+/**
+ * The room of an output: the one its correction comes from, or else the last
+ * one measured on it. Without an output the last room of all.
+ */
+export function loadRoomProfile(
+  output?: { id?: string; correction: string | null } | null,
+): SavedRoomProfile | null {
+  const rooms = loadRoomProfiles()
+  if (!output) return rooms[0] ?? null
+  return (
+    rooms.find((room) => room.profileId && room.profileId === output.correction) ??
+    rooms.find((room) => room.output === undefined || room.output === output.id) ??
+    null
+  )
 }
 
 export function saveRoomProfile(profile: SavedRoomProfile): void {
-  writeJson(PROFILE_STORAGE_KEY, profile)
+  const others = loadRoomProfiles().filter((room) => room.profileId !== profile.profileId)
+  writeJson(ROOMS_STORAGE_KEY, [profile, ...others])
+}
+
+/** Forget the room of a deleted profile. */
+export function removeRoomProfile(profileId: string): void {
+  if (!findRoomProfile(profileId)) return
+  writeJson(
+    ROOMS_STORAGE_KEY,
+    loadRoomProfiles().filter((room) => room.profileId !== profileId),
+  )
 }
 
 export function formatAge(timestamp: number, now = Date.now()): string {

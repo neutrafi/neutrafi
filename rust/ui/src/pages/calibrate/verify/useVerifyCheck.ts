@@ -16,7 +16,7 @@ import { cancelSurveyCapture, roomRedesign, verifyPosition } from '@/lib/roomApi
 import { outputSounds } from '@/lib/soundsApi'
 import { NO_DESIGN_INPUT_REASON } from './verifyReadiness'
 import {
-  loadRoomProfile,
+  findRoomProfile,
   measuredOutput,
   saveRoomProfile,
   type SurveyDraft,
@@ -343,8 +343,8 @@ export function useVerifyCheck({
       })
       if (!mounted.current || id !== runId.current) return
       const verification = outcome.verification
-      const saved = loadRoomProfile()
-      if (saved && saved.profileId === profileId) {
+      const saved = findRoomProfile(profileId)
+      if (saved) {
         saveRoomProfile({
           ...saved,
           verifiedAt: Date.now(),

@@ -1,4 +1,5 @@
 import type { AppTabId } from '@/components/TabBar'
+import type { SavedRoomProfile } from '@/lib/survey'
 
 /**
  * Cross-page navigation without prop drilling. App.tsx listens for these and
@@ -29,9 +30,14 @@ export interface NavigateDetail {
 const VERIFY_PATH = '/calibrate/verify'
 const MEASURE_PATH = '/calibrate/survey?mode=new'
 
+/** The check of one saved room, which stays that room when another output plays. */
+export function verifyPath(profileId?: string): string {
+  return profileId ? `${VERIFY_PATH}?profile=${encodeURIComponent(profileId)}` : VERIFY_PATH
+}
+
 /** Where Verify goes: verification for a saved room profile, otherwise a measurement. */
-export function calibrateActionPath(hasRoom: boolean): string {
-  return hasRoom ? VERIFY_PATH : MEASURE_PATH
+export function calibrateActionPath(room: SavedRoomProfile | null): string {
+  return room ? verifyPath(room.profileId) : MEASURE_PATH
 }
 
 export function navigateTo(tab: AppTabId, section?: SettingsSectionId, path?: string): void {

@@ -1,6 +1,6 @@
 import { call } from './api'
 import type { SurveyCapture } from './survey'
-import { removeRefineRecord } from './survey/storage'
+import { removeRefineRecord, removeRoomProfile } from './survey/storage'
 
 export interface CaptureRestoreResult {
   restored: SurveyCapture[]
@@ -15,8 +15,9 @@ export async function deleteSurvey(surveyId: string): Promise<void> {
   await call('room_release_survey', { surveyId })
 }
 
-/** Forget a deleted profile's refine record and free the captures it kept. */
+/** Forget a deleted profile's room and refine record, and free the captures it kept. */
 export async function releaseRefine(profileId: string): Promise<void> {
+  removeRoomProfile(profileId)
   const record = removeRefineRecord(profileId)
   if (record) await deleteSurvey(record.draft.id)
 }

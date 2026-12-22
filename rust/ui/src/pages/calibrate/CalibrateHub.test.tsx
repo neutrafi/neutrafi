@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, renderHook, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetMockBackend } from '@/lib/mock'
@@ -7,7 +7,9 @@ import { MIC_BY_DEVICE_KEY } from '@/lib/deviceHints'
 import { CalibrateHub } from './CalibrateHub'
 import * as api from '@/lib/api'
 import * as hostApi from '@/lib/hostApi'
-import { createDraft, saveRefineRecord, saveRoomProfile } from '@/lib/survey'
+import { OutputViewProvider, useOutputView } from '@/hooks/useOutputView'
+import { newSound, type OutputEntry } from '@/lib/outputView'
+import { createDraft, saveRefineRecord, saveRoomProfile, type SavedRoomProfile } from '@/lib/survey'
 import { ROOM_MEASUREMENT_UNAVAILABLE } from '@/lib/measureApi'
 
 function renderHub() {
@@ -88,7 +90,7 @@ describe('Calibrate start', () => {
   })
 })
 
-function saveProfile() {
+function saveProfile(patch: Partial<SavedRoomProfile> = {}) {
   saveRoomProfile({
     version: 1,
     name: 'Den',
@@ -101,8 +103,42 @@ function saveProfile() {
     safetyGainDb: -4.5,
     stale: false,
     profileId: 'room-den',
+    ...patch,
   })
 }
+
+describe('CalibrateHub with two measured outputs', () => {
+  beforeEach(() => window.localStorage.clear())
+
+  it('shows, refines and verifies the room of the output on screen', async () => {
+    const user = userEvent.setup()
+    const onNavigate = vi.fn()
+    // The TV room was saved last; the window shows the monitors.
+    saveProfile({ name: 'Desk', profileId: 'room-desk', output: 'monitors' })
+    saveProfile({ name: 'TV room', profileId: 'room-tv', output: 'speakers' })
+    for (const id of ['room-desk', 'room-tv']) saveRefineRecord(id, { draft: createDraft() })
+    const monitors: OutputEntry = {
+      id: 'monitors',
+      name: 'Monitors',
+      kind: 'device',
+      connected: true,
+      playing: false,
+      sound: { ...newSound(), correction: 'room-desk' },
+    }
+    const view = { ...renderHook(() => useOutputView()).result.current, shown: monitors }
+    render(
+      <OutputViewProvider value={view}>
+        <CalibrateHub onNavigate={onNavigate} onDiscardDraft={async () => undefined} />
+      </OutputViewProvider>,
+    )
+
+    expect(screen.getByTestId('hub-room')).toHaveTextContent('Desk')
+    await user.click(screen.getByTestId('hub-refine'))
+    expect(onNavigate).toHaveBeenLastCalledWith('survey-refine', 'room-desk')
+    await user.click(screen.getByRole('button', { name: 'Re-verify' }))
+    expect(onNavigate).toHaveBeenLastCalledWith('verify', 'room-desk')
+  })
+})
 
 describe('CalibrateHub Refine', () => {
   beforeEach(() => window.localStorage.clear())
@@ -115,7 +151,7 @@ describe('CalibrateHub Refine', () => {
     render(<CalibrateHub onNavigate={onNavigate} onDiscardDraft={async () => undefined} />)
 
     await user.click(screen.getByTestId('hub-refine'))
-    expect(onNavigate).toHaveBeenCalledWith('survey-refine')
+    expect(onNavigate).toHaveBeenCalledWith('survey-refine', 'room-den')
   })
 
   it('has no Refine when the profile kept no survey', () => {
@@ -172,7 +208,7 @@ describe('CalibrateHub Re-verify', () => {
     render(<CalibrateHub onNavigate={onNavigate} onDiscardDraft={async () => undefined} />)
 
     await user.click(screen.getByRole('button', { name: 'Re-verify' }))
-    expect(onNavigate).toHaveBeenCalledWith('verify')
+    expect(onNavigate).toHaveBeenCalledWith('verify', 'room-den')
   })
 
   it('disables Re-verify when the saved design input is gone', async () => {

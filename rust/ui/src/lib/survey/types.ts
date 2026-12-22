@@ -501,6 +501,8 @@ export interface SavedRoomProfile {
   safetyGainDb: number | null
   stale: boolean
   profileId?: string
+  /** The output it was measured on; absent for the demo and older records. */
+  output?: string
   roomPath?: string
   analysisId?: string
   designId?: string

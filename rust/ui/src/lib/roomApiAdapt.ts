@@ -4,6 +4,7 @@ import type { MicCalibration, MicOrientation } from './micFile'
 import { roomTargetValues, targetResponseDb } from './target'
 import { saveRoomTargetAs, type SavedRoomTarget } from './roomTargets'
 import { MIN_AMOUNT, STRENGTH_PRESETS, correctionRange } from './strength'
+import { measuredOutput } from './survey'
 import type {
   AnalysisResult,
   CorrectionDesign,
@@ -192,6 +193,7 @@ export function savedFromResult(
     latencyMs: design.latencyMs,
     stale: false,
     profileId: result.profile.id,
+    output: measuredOutput(draft) ?? undefined,
     roomPath: result.roomProfilePath,
     analysisId: analysis.room?.analysisId,
     designId: design.room?.designId,

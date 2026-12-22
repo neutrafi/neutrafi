@@ -8,10 +8,12 @@ import { HeadphonesRoute } from '@/pages/calibrate/HeadphonesRoute'
 import { IrImportPage } from '@/pages/calibrate/IrImportPage'
 import { MicrophonePage } from '@/pages/calibrate/MicrophonePage'
 import { RoomSurvey } from '@/pages/calibrate/RoomSurvey'
+import { verifyPath } from '@/onboarding/navigation'
 import { verifyBlockReason } from '@/pages/calibrate/verify/verifyReadiness'
 import {
   clearSavedDraft,
   loadRefineRecord,
+  findRoomProfile,
   loadRoomProfile,
   loadSavedDraft,
   savedDraftId,
@@ -37,6 +39,8 @@ function viewFromLocation(): {
   demo: boolean
   /** Refine: the saved profile and the survey it kept. */
   refine?: { profileId: string; record: RefineRecord }
+  /** Verify mode: the profile of the room to check; without one the last room. */
+  verifyId?: string
 } {
   if (typeof window === 'undefined') return { view: 'hub', resume: false, demo: false }
   const path = window.location.pathname.replace(/\/+$/, '') || '/'
@@ -58,12 +62,15 @@ function viewFromLocation(): {
   }
   if (path === '/calibrate/microphones') return { view: 'microphones', resume: false, demo: false }
   if (path === '/calibrate/import-ir') return { view: 'import-ir', resume: false, demo: false }
-  if (path === '/calibrate/verify') return { view: 'verify', resume: false, demo: false }
+  if (path === '/calibrate/verify') {
+    const verifyId = params.get('profile') ?? undefined
+    return { view: 'verify', resume: false, demo: false, verifyId }
+  }
   if (path === '/calibrate/headphones') return { view: 'headphones', resume: false, demo: false }
   return { view: 'hub', resume: false, demo: false }
 }
 
-function pathForRoute(route: CalibrateRoute): string {
+function pathForRoute(route: CalibrateRoute, profileId?: string): string {
   switch (route) {
     case 'survey':
       return '/calibrate/survey?mode=new'
@@ -72,13 +79,13 @@ function pathForRoute(route: CalibrateRoute): string {
     case 'survey-demo':
       return '/calibrate/survey?mode=demo'
     case 'survey-refine':
-      return `/calibrate/survey?mode=refine&profile=${encodeURIComponent(loadRoomProfile()?.profileId ?? '')}`
+      return `/calibrate/survey?mode=refine&profile=${encodeURIComponent(profileId ?? '')}`
     case 'microphones':
       return '/calibrate/microphones'
     case 'import-ir':
       return '/calibrate/import-ir'
     case 'verify':
-      return '/calibrate/verify'
+      return verifyPath(profileId)
     case 'headphones':
       return '/calibrate/headphones'
     default:
@@ -114,8 +121,8 @@ export function CalibratePage({
     return () => onImmersiveChange?.(false)
   }, [location.view, onImmersiveChange])
 
-  const navigate = useCallback((route: CalibrateRoute) => {
-    const path = pathForRoute(route)
+  const navigate = useCallback((route: CalibrateRoute, profileId?: string) => {
+    const path = pathForRoute(route, profileId)
     window.history.pushState(null, '', path)
     setLocation(viewFromLocation())
   }, [])
@@ -156,7 +163,8 @@ export function CalibratePage({
             onComplete={finishSurvey}
             onRefine={() => {
               setSurveyRun((value) => value + 1)
-              navigate('survey-refine')
+              // All set has just saved this room, so it is the last one.
+              navigate('survey-refine', loadRoomProfile()?.profileId)
             }}
           />
         )
@@ -166,7 +174,7 @@ export function CalibratePage({
       case 'import-ir':
         return <IrImportPage onBack={() => navigate('hub')} />
       case 'verify': {
-        const profile = loadRoomProfile()
+        const profile = location.verifyId ? findRoomProfile(location.verifyId) : loadRoomProfile()
         const record = profile?.profileId ? loadRefineRecord(profile.profileId) : null
         const block = verifyBlockReason(profile, record, measurementAvailable)
         const profileId = profile?.profileId
@@ -229,6 +237,7 @@ export function CalibratePage({
     finishSurvey,
     location.demo,
     location.refine,
+    location.verifyId,
     location.resume,
     location.view,
     measurementAvailable,

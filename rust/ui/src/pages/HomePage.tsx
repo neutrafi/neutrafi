@@ -135,7 +135,7 @@ export function HomePage({
   onTabChange,
 }: HomePageProps) {
   const { enabled, bypassed } = useCorrection()
-  const { live } = useOutputView()
+  const { live, shown } = useOutputView()
   const { audio } = useSystemAudio()
   const notApplied = !live
     ? undefined
@@ -160,7 +160,15 @@ export function HomePage({
   )
   const marker = notApplied ? null : largestCorrection(correctedPoints)
   const master = useMasterVolume()
-  const room = useMemo(() => loadRoomProfile(), [])
+  const shownId = shown?.id
+  const correctionId = shown?.sound.correction
+  const room = useMemo(
+    () =>
+      loadRoomProfile(
+        correctionId === undefined ? null : { id: shownId, correction: correctionId },
+      ),
+    [correctionId, shownId],
+  )
   const roomOk = room !== null && !room.stale
   const [chartBox, chartHeight] = useBoxHeight<HTMLDivElement>(220)
   const activePath = volumePathLabel(master.path)
@@ -284,9 +292,7 @@ export function HomePage({
               <Button
                 className="shrink-0"
                 disabled={!canMeasure}
-                onClick={() =>
-                  navigateTo('calibrate', undefined, calibrateActionPath(room !== null))
-                }
+                onClick={() => navigateTo('calibrate', undefined, calibrateActionPath(room))}
               >
                 {room ? 'Verify' : 'Measure'}
               </Button>

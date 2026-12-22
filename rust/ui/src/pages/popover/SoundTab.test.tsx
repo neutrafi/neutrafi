@@ -116,8 +116,22 @@ describe('Sound tab', () => {
     expect(screen.getByText('Turn Correction on to bypass.')).toBeInTheDocument()
   })
 
+  it('Verify opens the room of the output that plays, not the room measured last', async () => {
+    const room = { version: 1, name: 'Room', points: 5, activePoints: 5, verifiedAt: Date.now() }
+    const rooms = [
+      { ...room, profileId: 'room-tv', output: 'tv' },
+      { ...room, profileId: 'studio-room', output: 'other' },
+    ]
+    window.localStorage.setItem('neutrafi.survey.rooms.v1', JSON.stringify(rooms))
+    window.history.replaceState(null, '', '/popover')
+    render(<PopoverPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Verify' }))
+    await waitFor(() => expect(window.location.pathname).toBe('/calibrate/verify'))
+    expect(window.location.search).toBe('?profile=studio-room')
+  })
+
   it('Measure opens the measurement directly when no room profile is saved', async () => {
-    window.localStorage.removeItem('neutrafi.survey.room-profile.v1')
+    window.localStorage.clear()
     window.history.replaceState(null, '', '/popover')
     render(<PopoverPage />)
     fireEvent.click(await screen.findByRole('button', { name: 'Measure' }))

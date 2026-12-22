@@ -22,6 +22,7 @@ import { AccessibleDialog } from '@/components/apps/AccessibleDialog'
 import { ProfileManagerSheet } from '@/components/ProfileManagerSheet'
 import { PairingSheet } from '@/components/remote/PairingSheet'
 import { ResponseCurve } from '@/components/ResponseCurve'
+import { useOutputView } from '@/hooks/useOutputView'
 import { hasUnresumableDraft, loadRefineRecord, loadSavedDraft } from '@/lib/survey'
 import { NO_DESIGN_INPUT_REASON, verifyBlockReason } from '@/pages/calibrate/verify/verifyReadiness'
 import * as api from '@/lib/api'
@@ -48,7 +49,8 @@ export type CalibrateRoute =
   | 'headphones'
 
 interface CalibrateHubProps {
-  onNavigate: (route: CalibrateRoute) => void
+  /** Refine and Verify name the room they are for. */
+  onNavigate: (route: CalibrateRoute, profileId?: string) => void
   onDiscardDraft: () => Promise<void>
   revision?: number
 }
@@ -76,7 +78,8 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
     return () => window.removeEventListener('neutrafi:mics-changed', refresh)
   }, [revision])
   const micLabel = micDefault ? `${micDefault.model} · default file` : null
-  const room = hubRoomModel()
+  const { shown } = useOutputView()
+  const room = hubRoomModel(shown && { id: shown.id, correction: shown.sound.correction })
   const draft = mockDraft()
   const headphones = useHeadphoneProfiles(revision)
   const showDraft = !draftDismissed && (draft.captured > 0 || loadSavedDraft() !== null)
@@ -396,7 +399,7 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
                     variant="secondary"
                     size="sm"
                     data-testid="hub-refine"
-                    onClick={() => onNavigate('survey-refine')}
+                    onClick={() => onNavigate('survey-refine', profile.profileId)}
                   >
                     <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                     Refine
@@ -452,7 +455,9 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
                     Re-verify
                   </Button>
                 ) : (
-                  <TextButton onClick={() => onNavigate('verify')}>Re-verify</TextButton>
+                  <TextButton onClick={() => onNavigate('verify', profile.profileId)}>
+                    Re-verify
+                  </TextButton>
                 )}
               </div>
             </section>

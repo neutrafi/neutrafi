@@ -171,6 +171,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Settings › General says why system audio did not start, and Diagnostics says which check to run first.
 - Home offers Measure until a room is measured.
 - A click beside the first-launch setup no longer ends it. Escape, Skip setup and the close button still do.
+- Home, Calibrate and the menu bar popover show and check the room of the output on screen. With two measured outputs they all showed the room that was saved last.
 - A target named during a measurement always stays with the room. Refine could drop it when the room had 16 targets, and brought an older version of a target back.
 - The Target step offers the saved targets of the room that is measured or refined. With another output playing it offered the targets of that output's room.
 - A crash or a full disk while a room is saved, or while its target changes, keeps the room and its filter as they were. Before, the measurement files could be new while the filter was still the old one.
