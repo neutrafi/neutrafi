@@ -3,6 +3,9 @@
 
 use super::*;
 
+/// Longest time between two frames of an open editor.
+const IDLE_REPAINT: std::time::Duration = std::time::Duration::from_millis(250);
+
 pub(super) enum ProfileChoice {
     Stored,
     FollowDesktop,
@@ -16,6 +19,9 @@ pub(super) fn draw_panel(
     snapshot: &EditorSnapshot,
 ) {
     let theme = Theme::resolve(state.appearance);
+    // process() asks for frames, but a stopped host may not call it. Answers
+    // from the worker and the desktop must still show.
+    ui.ctx().request_repaint_after(IDLE_REPAINT);
     let window = ui.max_rect();
     let compact = window.width() < 700.0 || window.height() < 430.0;
 

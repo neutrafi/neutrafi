@@ -269,3 +269,24 @@ fn a_failed_user_action_is_shown_in_the_editor() {
         "{texts:?}"
     );
 }
+
+#[test]
+fn an_open_editor_keeps_drawing_while_the_host_is_stopped() {
+    let (mut state, _commands) = test_state();
+    let snapshot = snapshot_with(|_| {});
+    let setter = ParamSetter::new(&DummyGui);
+    let ctx = egui::Context::default();
+    let mut delay = std::time::Duration::ZERO;
+    // Long frames, so that every opening animation is over at the end.
+    for second in 0..10 {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(760.0, 480.0))),
+            time: Some(f64::from(second)),
+            ..Default::default()
+        };
+        let output = ctx.run_ui(input, |ui| draw_panel(ui, &mut state, &setter, &snapshot));
+        delay = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+        output.drop_without_applying_deltas();
+    }
+    assert_eq!(delay, std::time::Duration::from_millis(250));
+}
