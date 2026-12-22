@@ -6,7 +6,7 @@
 //! is then padded with zeros or trimmed so that its sample 0 is the render's
 //! frame 0.
 
-use super::align::{start_offset_frames, start_shift, stream_origin_hns};
+use super::align::{start_offset_frames, start_shift};
 use super::com::{com_error, Com};
 use super::endpoints::{endpoint, enumerator};
 use super::route::input_selection;
@@ -15,9 +15,7 @@ use super::threads::{Ready, Shared};
 use nf_measure::{CaptureSink, MeasureError};
 use std::sync::Arc;
 use windows::Win32::Foundation::WAIT_FAILED;
-use windows::Win32::Media::Audio::{
-    eCapture, IAudioCaptureClient, IAudioClock, AUDCLNT_BUFFERFLAGS_SILENT,
-};
+use windows::Win32::Media::Audio::{eCapture, IAudioCaptureClient, AUDCLNT_BUFFERFLAGS_SILENT};
 use windows::Win32::System::Threading::WaitForSingleObject;
 
 /// Longest wait for the next buffer before the stop flag is looked at again.
@@ -55,7 +53,6 @@ pub(super) fn run(job: CaptureJob, shared: Arc<Shared>, ready: Ready) {
         stream,
         capture,
         selected,
-        frequency,
     } = setup;
     // SAFETY: the client is initialised and idle; Start takes no pointers.
     if let Err(code) = unsafe { stream.client.Start() } {
@@ -63,16 +60,12 @@ pub(super) fn run(job: CaptureJob, shared: Arc<Shared>, ready: Ready) {
         return;
     }
     let mut scratch = vec![0.0_f32; stream.buffer_frames as usize * selected.len()];
-    let timing = Timing {
-        render_start,
-        frequency,
-    };
     if let Err(code) = record(
         &job,
         &stream,
         &capture,
         &selected,
-        timing,
+        render_start,
         &mut scratch,
         &shared,
     ) {
@@ -88,17 +81,6 @@ struct Setup {
     stream: Stream,
     capture: IAudioCaptureClient,
     selected: Vec<usize>,
-    /// Capture clock frequency in frames a second.
-    frequency: u64,
-}
-
-/// The clock facts the alignment needs.
-#[derive(Clone, Copy)]
-struct Timing {
-    /// QPC time (100 ns units) of the render timeline's frame 0.
-    render_start: u64,
-    /// Capture clock frequency in frames a second.
-    frequency: u64,
 }
 
 fn prepare(job: &CaptureJob) -> Result<Setup, MeasureError> {
@@ -113,26 +95,15 @@ fn prepare(job: &CaptureJob) -> Result<Setup, MeasureError> {
     // SAFETY: the stream is initialised; GetService writes one owned capture client.
     let capture: IAudioCaptureClient = unsafe { stream.client.GetService() }
         .map_err(|error| com_error("capture service", &error))?;
-    // SAFETY: GetService writes one owned clock or fails.
-    let clock: IAudioClock = unsafe { stream.client.GetService() }
-        .map_err(|error| com_error("capture clock", &error))?;
-    // SAFETY: GetFrequency takes no pointers and returns one u64.
-    let frequency = unsafe { clock.GetFrequency() }
-        .map_err(|error| com_error("capture clock frequency", &error))?;
-    if frequency == 0 {
-        return Err(MeasureError::Backend(
-            "the capture clock reports no frequency".to_string(),
-        ));
-    }
     Ok(Setup {
         stream,
         capture,
         selected,
-        frequency,
     })
 }
 
-/// Reads buffers until `total_frames` are recorded or the stop flag is set. Each
+/// Reads buffers until `total_frames` are recorded or the stop flag is set.
+/// `render_start` is the QPC time (100 ns units) of the render's frame 0. Each
 /// buffer is copied into `scratch` (no allocation) and pushed to the sink. The
 /// first packet fixes the shift: zeros go in front when capture began after the
 /// render, and frames are dropped when it began before. Returns the HRESULT of a
@@ -142,7 +113,7 @@ fn record(
     stream: &Stream,
     capture: &IAudioCaptureClient,
     selected: &[usize],
-    timing: Timing,
+    render_start: u64,
     scratch: &mut [f32],
     shared: &Shared,
 ) -> Result<(), u32> {
@@ -166,16 +137,15 @@ fn record(
             let mut data = std::ptr::null_mut::<u8>();
             let mut frames = 0_u32;
             let mut flags = 0_u32;
-            let mut device_position = 0_u64;
             let mut qpc = 0_u64;
-            // SAFETY: GetBuffer writes the buffer pointer, frame count, flags, device position and
-            // QPC position through the out pointers. The buffer stays valid until ReleaseBuffer.
+            // SAFETY: GetBuffer writes the buffer pointer, frame count, flags and QPC position
+            // through the out pointers. The buffer stays valid until ReleaseBuffer.
             unsafe {
                 capture.GetBuffer(
                     &raw mut data,
                     &raw mut frames,
                     &raw mut flags,
-                    Some(&raw mut device_position),
+                    None,
                     Some(&raw mut qpc),
                 )
             }
@@ -187,14 +157,11 @@ fn record(
                 return Err(E_FAIL);
             }
             if !aligned {
-                // The first packet's QPC position is the time its first frame was captured.
+                // The time the packet's first frame was captured, also when the engine
+                // dropped packets before it.
                 aligned = true;
-                let capture_start = stream_origin_hns(qpc, device_position, timing.frequency);
-                let offset = start_offset_frames(
-                    i128::from(timing.render_start),
-                    capture_start,
-                    job.sample_rate,
-                );
+                let offset =
+                    start_offset_frames(i128::from(render_start), i128::from(qpc), job.sample_rate);
                 let shift = start_shift(offset);
                 (pad, skip) = (shift.pad, shift.skip);
             }
