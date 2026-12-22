@@ -14,6 +14,10 @@ pub struct MonitorProcessor {
     /// one before it while an earlier change is still fading.
     latency_samples: u32,
     pub(super) eq: EqBank,
+    /// Automatic headroom of [`Self::eq`] as linear gains, `[dry, wet]`. Unity
+    /// when headroom is off or nothing overshoots. It belongs to its bank: a
+    /// change fades both together, so neither side ever plays without its cut.
+    pub(super) head: [f64; 2],
     /// Identity of the last adopted [`BankSet`]; 0 before the first publish and
     /// after a reset, so the caller adopts the published set again.
     pub(super) banks_build_id: u64,
@@ -25,13 +29,15 @@ pub struct MonitorProcessor {
     /// Previous EQ bank and its filter memory, kept running during a layout
     /// change crossfade so no coefficient change clears state under a signal.
     pub(super) previous_eq: EqBank,
+    pub(super) previous_head: [f64; 2],
     pub(super) previous_states: [[BiquadState; 2]; MAX_PARAMETRIC_BANDS],
     pub(super) previous_graphic_correction_states: [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
     pub(super) previous_graphic_summed_states: [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
     /// 0.0 = only previous EQ, 1.0 = only current EQ (no fade active).
     pub(super) eq_mix: f64,
-    /// Newest EQ published during a fade; starts a fade when this one ends.
-    pub(super) eq_pending: Option<EqBank>,
+    /// Newest EQ and headroom published during a fade; starts a fade when this
+    /// one ends.
+    pub(super) eq_pending: Option<(EqBank, [f64; 2])>,
     /// 1.0 = processed chain, 0.0 = the untouched input. Ramped over
     /// [`BYPASS_CROSSFADE_MS`] so switching off or bypassing never steps the
     /// output.
@@ -43,14 +49,6 @@ pub struct MonitorProcessor {
     /// Whether any audio has run since construction or reset. The first block
     /// adopts the effective bypass state at once.
     pub(super) running: bool,
-    /// Automatic headroom targets in linear gain, from the adopted [`BankSet`]:
-    /// `[dry, active]`. Unity when headroom is off or nothing overshoots.
-    pub(super) auto_linear: [f64; 2],
-    /// Smoothed headroom gains of the dry and the wet branch. Each ramps toward
-    /// its fixed target over [`BYPASS_CROSSFADE_MS`], so a change in headroom
-    /// never steps the output.
-    pub(super) head_dry: f64,
-    pub(super) head_active: f64,
     pub(super) meter: Arc<MeterState>,
 }
 
@@ -62,11 +60,13 @@ impl MonitorProcessor {
             correction: CorrectionStage::new(sample_rate),
             latency_samples: 0,
             eq: EqBank::flat(sample_rate),
+            head: [1.0; 2],
             banks_build_id: 0,
             states: [[BiquadState::default(); 2]; MAX_PARAMETRIC_BANDS],
             graphic_correction_states: [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT],
             graphic_summed_states: [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT],
             previous_eq: EqBank::flat(sample_rate),
+            previous_head: [1.0; 2],
             previous_states: [[BiquadState::default(); 2]; MAX_PARAMETRIC_BANDS],
             previous_graphic_correction_states: [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT],
             previous_graphic_summed_states: [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT],
@@ -76,9 +76,6 @@ impl MonitorProcessor {
             levels: Levels::default(),
             raw: RawPath::default(),
             running: false,
-            auto_linear: [1.0; 2],
-            head_dry: 1.0,
-            head_active: 1.0,
             meter: Arc::new(MeterState::new()),
         }
     }
@@ -120,8 +117,8 @@ impl MonitorProcessor {
 
     /// Adopt a newly published [`BankSet`].
     ///
-    /// Called from the audio thread when a fresh publication is observed. Only
-    /// the changed half has its filter state cleared; it never allocates.
+    /// Called from the audio thread when a fresh publication is observed. While
+    /// audio plays a change fades in; it never allocates.
     pub fn set_banks(&mut self, banks: BankSet) {
         self.sample_rate = banks.sample_rate();
         self.banks_build_id = banks.build_id();
@@ -129,22 +126,21 @@ impl MonitorProcessor {
         if banks.correction.build_id() != self.correction.bank().build_id() {
             self.correction.set_bank(banks.correction);
         }
-        if banks.eq.build_id() != self.eq.build_id() {
-            if !self.running || banks.eq.sample_rate() != self.eq.sample_rate() {
-                self.eq = banks.eq;
-                self.previous_eq = banks.eq;
-                self.reset_eq_states();
-                self.reset_previous_eq_states();
-                self.eq_mix = 1.0;
-                self.eq_pending = None;
-            } else if self.eq_mix < 1.0 {
-                self.eq_pending = Some(banks.eq);
+        let headroom = banks.applied_headroom();
+        let head = [db_to_gain(headroom.dry_db), db_to_gain(headroom.active_db)];
+        if !self.running || banks.eq.sample_rate() != self.eq.sample_rate() {
+            self.eq = banks.eq;
+            self.head = head;
+            self.reset_eq_states();
+            self.eq_mix = 1.0;
+            self.eq_pending = None;
+        } else if banks.eq.build_id() != self.eq.build_id() || head != self.head {
+            if self.eq_mix < 1.0 {
+                self.eq_pending = Some((banks.eq, head));
             } else {
-                self.start_eq_fade(banks.eq);
+                self.start_eq_fade(banks.eq, head);
             }
         }
-        let headroom = banks.applied_headroom();
-        self.auto_linear = [db_to_gain(headroom.dry_db), db_to_gain(headroom.active_db)];
     }
 
     pub(super) fn reset_eq_states(&mut self) {
@@ -153,18 +149,14 @@ impl MonitorProcessor {
         self.graphic_summed_states = [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT];
     }
 
-    pub(super) fn reset_previous_eq_states(&mut self) {
-        self.previous_states = [[BiquadState::default(); 2]; MAX_PARAMETRIC_BANDS];
-        self.previous_graphic_correction_states = [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT];
-        self.previous_graphic_summed_states = [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT];
-    }
-
-    pub(super) fn start_eq_fade(&mut self, eq: EqBank) {
+    pub(super) fn start_eq_fade(&mut self, eq: EqBank, head: [f64; 2]) {
         self.previous_eq = self.eq;
+        self.previous_head = self.head;
         self.previous_states = self.states;
         self.previous_graphic_correction_states = self.graphic_correction_states;
         self.previous_graphic_summed_states = self.graphic_summed_states;
         self.eq = eq;
+        self.head = head;
         self.reset_eq_states();
         // A new filter that barely differs from an old one starts from its
         // memory, so the bass does not dip while a low filter builds up again.
@@ -221,11 +213,8 @@ impl MonitorProcessor {
     pub fn reset(&mut self) {
         self.correction.reset();
         self.reset_eq_states();
-        self.reset_previous_eq_states();
         self.eq_mix = 1.0;
         self.eq_pending = None;
-        // The headroom gains snap to their targets on reset.
-        [self.head_dry, self.head_active] = self.auto_linear;
         self.raw = RawPath::default();
         self.running = false;
         // A change that waited for a fade is dropped above.
@@ -266,9 +255,6 @@ impl MonitorProcessor {
         let fading = self.eq_mix < 1.0;
         let mut eq_mix = self.eq_mix;
         let mut chain_mix = self.chain_mix;
-        let mut head_dry = self.head_dry;
-        let mut head_active = self.head_active;
-        let [dry_target, active_target] = self.auto_linear;
         let mut peak_l = 0.0_f32;
         let mut peak_r = 0.0_f32;
 
@@ -290,8 +276,6 @@ impl MonitorProcessor {
                 let input_l = f64::from(sanitize(left[index]));
                 let input_r = f64::from(sanitize(right[index]));
                 chain_mix = approach(chain_mix, chain_target, step);
-                head_dry = approach(head_dry, dry_target, step);
-                head_active = approach(head_active, active_target, step);
 
                 let (new_dry_l, new_dry_r, new_wet_l, new_wet_r) = eq_frame(
                     &self.eq,
@@ -302,7 +286,7 @@ impl MonitorProcessor {
                     },
                     input_l,
                     input_r,
-                    [head_dry, head_active],
+                    self.head,
                 );
                 let (dry_l, dry_r, wet_l, wet_r) = if fading && eq_mix < 1.0 {
                     let (old_dry_l, old_dry_r, old_wet_l, old_wet_r) = eq_frame(
@@ -314,7 +298,7 @@ impl MonitorProcessor {
                         },
                         input_l,
                         input_r,
-                        [head_dry, head_active],
+                        self.previous_head,
                     );
                     let alpha = eq_mix;
                     (
@@ -349,14 +333,12 @@ impl MonitorProcessor {
         if fading {
             self.eq_mix = eq_mix;
             if self.eq_mix >= 1.0 {
-                if let Some(next) = self.eq_pending.take() {
-                    self.start_eq_fade(next);
+                if let Some((eq, head)) = self.eq_pending.take() {
+                    self.start_eq_fade(eq, head);
                 }
             }
         }
         self.chain_mix = chain_mix;
-        self.head_dry = head_dry;
-        self.head_active = head_active;
         self.meter.record(peak_l, peak_r);
     }
 }
@@ -407,7 +389,7 @@ pub(super) fn eq_frame(
     filters: EqStates<'_>,
     input_l: f64,
     input_r: f64,
-    [head_dry, head_active]: [f64; 2],
+    [head_dry, head_wet]: [f64; 2],
 ) -> (f64, f64, f64, f64) {
     let EqStates {
         parametric: states,
@@ -434,9 +416,9 @@ pub(super) fn eq_frame(
     let wet_in_l = input_l * bank.preamp_gain();
     let wet_in_r = input_r * bank.preamp_gain();
     let mut wet_l =
-        run_graphic(graphic_summed_states, &bank.graphic_summed, 0, wet_in_l) * head_active;
+        run_graphic(graphic_summed_states, &bank.graphic_summed, 0, wet_in_l) * head_wet;
     let mut wet_r =
-        run_graphic(graphic_summed_states, &bank.graphic_summed, 1, wet_in_r) * head_active;
+        run_graphic(graphic_summed_states, &bank.graphic_summed, 1, wet_in_r) * head_wet;
     for (stage_index, state_pair) in states.iter_mut().enumerate().take(bank.stage_count()) {
         let stage = &bank.stages[stage_index];
         if stage.channel.applies_to(0) {

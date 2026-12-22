@@ -114,8 +114,8 @@ it fades back in.
 (correction cascade, correction graphic, target and user graphic, user
 parametric stages and preamps) on a dense log grid from 10 Hz to Nyquist, per
 channel, so a full-scale input stays at or below 0 dBFS. The dry and the wet
-branch each get their own gain, measured on the control thread and ramped over
-10 ms. The untouched input gets none, so bypassing may change the level. The
+branch each get their own gain, measured on the control thread. It belongs to
+its EQ bank and fades in with it. The untouched input gets none, so bypassing may change the level. The
 gain is clamped to −48 dB. It is controlled by the profile's `safety.autoGain` (default
 on); off restores the pre-headroom output level. Only the correction stage's
 own preamp remains when it is off.

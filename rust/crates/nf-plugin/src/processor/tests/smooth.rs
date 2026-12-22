@@ -158,3 +158,36 @@ fn a_graphic_change_keeps_the_bass_level() {
         "the bass fell from {settled} to {lowest} dB"
     );
 }
+
+#[test]
+fn a_louder_eq_comes_in_without_passing_full_scale() {
+    let bank = |gain_db: f32| {
+        BankSet::new(
+            CorrectionCoreBank::flat(RATE),
+            EqBank::from_settings(RATE, &peaking(1_000.0, gain_db)).expect("EQ bank"),
+        )
+    };
+    let full_scale = |start: usize| -> Vec<f32> {
+        (start..start + 4_800)
+            .map(|n| (std::f64::consts::TAU * 1_000.0 * n as f64 / f64::from(RATE)).sin() as f32)
+            .collect()
+    };
+    for (from_db, to_db) in [(0.0, 12.0), (12.0, 0.0), (12.0, -12.0)] {
+        let mut processor = MonitorProcessor::new(RATE);
+        processor.set_banks(bank(from_db));
+        let settings = MonitorSettings::default();
+        let (mut left, mut right) = (full_scale(0), full_scale(0));
+        processor.process_block(&mut left, &mut right, &settings);
+        processor.set_banks(bank(to_db));
+        let (mut left, mut right) = (full_scale(4_800), full_scale(4_800));
+        processor.process_block(&mut left, &mut right, &settings);
+        let peak = left
+            .iter()
+            .fold(0.0_f32, |peak, sample| peak.max(sample.abs()));
+        let peak_db = 20.0 * peak.log10();
+        assert!(
+            peak_db < 0.25,
+            "{from_db} to {to_db} dB: the change peaks at {peak_db} dBFS"
+        );
+    }
+}
