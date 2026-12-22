@@ -520,7 +520,7 @@ describe('connection loss, offline state and reconnect', () => {
 
     interrupt.mockReturnValue(true)
     background()
-    expect(harness.app.notice).toMatch(/live locating stopped because .* went to the background/i)
+    expect(harness.app.notice).toMatch(/the microphone stopped because .* went to the background/i)
     interrupt.mockRestore()
     act(() => harness.root.unmount())
   })

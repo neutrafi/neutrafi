@@ -58,7 +58,7 @@ const CAPTURE_CANCELLED = 'You cancelled this measurement. Join the survey again
 const CAPTURE_STOPPED_IN_BACKGROUND =
   'The capture stopped because Neutrafi Remote went to the background. Join the survey again to continue.'
 const LOCATING_STOPPED_IN_BACKGROUND =
-  'Live locating stopped because Neutrafi Remote went to the background. Press Reconnect on the desktop to restart it.'
+  'The microphone stopped because Neutrafi Remote went to the background. Keep the app open, then go on.'
 
 /** The survey capture flow: join, position guidance, recording and leaving. */
 export function useSurveyCapture({
