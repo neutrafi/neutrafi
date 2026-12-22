@@ -59,7 +59,7 @@ export function Row({
 }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-[var(--nf-color-border-subtle)] py-2 first:border-t-0 first:pt-0 last:pb-0">
-      <div className="min-w-0">
+      <div className="min-w-0 flex-1 basis-60">
         <p className="text-[13px] font-medium">{label}</p>
         {Boolean(children) && (
           <div className="text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
