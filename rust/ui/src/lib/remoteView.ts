@@ -8,6 +8,7 @@ import {
   STEP_INDEX,
   canContinue,
   capturedPoints,
+  rejectedTwice,
   replacedDeviceHold,
   spotProgress,
   stopRule,
@@ -44,6 +45,9 @@ export interface RemoteViewSpec {
   actions: RemoteActionId[]
   data: { title: string; body?: string } & Record<string, unknown>
 }
+
+/** Said where the map shows numbered spots only. */
+export const NOT_LOCATING = 'Live locating is off, so the map does not show the microphone.'
 
 /** Whether the paired phone follows the survey: desktop app, phone mic, survey open. */
 export function remoteFollows(state: SurveyState): boolean {
@@ -413,12 +417,6 @@ function measureView(state: SurveyState, tracking: LiveTracking | null): RemoteV
   const retry = state.retry && state.retry.pointId === next?.id ? state.retry : null
   const retrying = retry !== null && retry.attempts === 1 && state.busy === 'capture'
   const asking = retry !== null && retry.attempts >= 2 && state.busy === null
-  const rejectBody =
-    retry?.reason === 'clipped'
-      ? 'The capture clipped. Try once more, or skip this spot.'
-      : retry?.reason === 'noisy'
-        ? 'The room was noisy. Try once more, or skip this spot.'
-        : 'You moved again. Try once more, or skip this spot.'
   const status = retrying
     ? 'Retrying…'
     : asking && retry
@@ -435,12 +433,13 @@ function measureView(state: SurveyState, tracking: LiveTracking | null): RemoteV
                 : 'Hold still inside the ring to measure.'
               : 'Go to the glowing ring and hold the mic at ear height.'
   const actions: RemoteActionId[] = []
-  if (asking && retry) {
+  const canSkip = next !== null && next.id !== state.draft.points[0]?.id
+  if (asking) {
     actions.push('retry')
-    if (next && retry.pointId !== state.draft.points[0]?.id) actions.push('skip')
+    if (canSkip) actions.push('skip')
   } else if (!retrying && !stop.settled && !stop.atCap && state.busy === null) {
     if (!live) actions.push('start_capture')
-    if (next) actions.push('skip')
+    if (canSkip) actions.push('skip')
   }
   if (stop.canStop && state.busy === null && !asking) actions.push('stop_here')
   return {
@@ -450,10 +449,10 @@ function measureView(state: SurveyState, tracking: LiveTracking | null): RemoteV
       title: 'Measure',
       body:
         asking && retry
-          ? rejectBody
+          ? rejectedTwice(state, retry)
           : live
             ? 'Move to a glowing ring. Hold still inside it to measure.'
-            : 'Live locating is not available with this mic.',
+            : NOT_LOCATING,
       status,
       spots: { captured: progress.captured, min: MIN_SPOTS, max: MAX_SPOTS },
       settled: stop.settled,

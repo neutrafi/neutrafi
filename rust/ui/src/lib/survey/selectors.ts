@@ -5,6 +5,7 @@ import type { RoomAnalysis } from '@/lib/roomApi'
 import { levelCheckNeeded, micFileNeeded } from './surveyMic'
 import { SURVEY_STEPS } from './types'
 import type {
+  CaptureProblem,
   SurveyChannel,
   SurveyDraft,
   SurveyPoint,
@@ -258,3 +259,18 @@ export function canGoToStep(state: SurveyState, index: number): boolean {
 }
 
 /** Frequencies used by every mock response chart. */
+
+const REJECTED_TWICE: Record<CaptureProblem, string> = {
+  moved: 'You moved again.',
+  clipped: 'The mic clipped again. Turn the speakers or the mic gain down.',
+  noisy: 'It was too noisy again. Quiet the room or turn the speakers up.',
+}
+
+/** What to do after a spot failed twice, on this screen and on the phone. The seat cannot be skipped. */
+export function rejectedTwice(
+  state: SurveyState,
+  retry: NonNullable<SurveyState['retry']>,
+): string {
+  const canSkip = retry.pointId !== state.draft.points[0]?.id
+  return `${REJECTED_TWICE[retry.reason]} Try once more${canSkip ? ', or skip this spot' : ''}.`
+}

@@ -29,12 +29,14 @@ import {
   MIN_SPOTS,
   capturedPoints,
   pointChannelState,
+  rejectedTwice,
   replacedDeviceHold,
   stopRule,
   suggestedPoint,
   type CaptureProblem,
   type SurveyChannel,
 } from '@/lib/survey'
+import { NOT_LOCATING } from '@/lib/remoteView'
 import { isMeasuredTwice, MEASURED_TWICE } from '@/lib/takeCheck'
 
 /** Capture errors that mean the audio device went away mid-survey. */
@@ -51,12 +53,6 @@ const FIRST_REJECT: Record<CaptureProblem, string> = {
   clipped: 'The mic clipped. This spot was not saved. Retrying now.',
   noisy: 'It was too noisy in the bass. This spot was not saved. Retrying now.',
 }
-const SECOND_REJECT: Record<CaptureProblem, string> = {
-  moved: 'You moved again. Try once more, or skip this spot.',
-  clipped: 'The mic clipped again. Try once more, or skip this spot.',
-  noisy: 'It was too noisy again. Try once more, or skip this spot.',
-}
-
 type Tone = 'neutral' | 'live' | 'warning' | 'spin'
 
 function StatusRow({ tone, title, sub }: { tone: Tone; title: string; sub: string }) {
@@ -366,7 +362,7 @@ export function MeasureStep({
         tone="warning"
         icon={<AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />}
         title={`Spot ${retry.label} did not measure cleanly`}
-        body={SECOND_REJECT[retry.reason]}
+        body={rejectedTwice(state, retry)}
       >
         <Button size="sm" onClick={() => void engine.retryPoint(retry.pointId)}>
           Retry
@@ -476,7 +472,7 @@ export function MeasureStep({
         {!live && (
           <p className="nf-notice mt-3 flex items-center gap-2 px-3 py-2.5 text-[12px]">
             <Info className="h-4 w-4 shrink-0" aria-hidden="true" />
-            Live locating is not available with this mic.
+            {NOT_LOCATING}
           </p>
         )}
         <Button

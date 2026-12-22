@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { useSyncExternalStore } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { LiveTrackingProvider, type LiveTracking } from '@/hooks/useLiveTracking'
+import { NOT_LOCATING } from '@/lib/remoteView'
 import {
   createDraft,
   type SurveyEngine,
@@ -227,7 +228,7 @@ describe('MeasureStep without live locating', () => {
     const engine = measuringEngine()
     const capture = vi.spyOn(engine, 'capturePoint').mockResolvedValue()
     render(<Harness engine={engine} live={null} />)
-    expect(screen.getByText('Live locating is not available with this mic.')).toBeInTheDocument()
+    expect(screen.getByText(NOT_LOCATING)).toBeInTheDocument()
     expect(screen.getByTestId('measure-status')).toHaveTextContent(
       'Go to spot 1 and hold the mic at ear height.',
     )

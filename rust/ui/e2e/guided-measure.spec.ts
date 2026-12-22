@@ -47,7 +47,9 @@ test('guides a live measurement from permission to a measured verification', asy
     await expect(page.getByTestId('spots-measured')).toHaveText(String(point))
   }
   // Browser mode has no live locating: the spots are numbered and captured on tap.
-  await expect(page.getByText('Live locating is not available with this mic.')).toBeVisible()
+  await expect(
+    page.getByText('Live locating is off, so the map does not show the microphone.'),
+  ).toBeVisible()
   await page.getByTestId('stop-here').click()
 
   await expect(page.getByRole('heading', { level: 1, name: 'Results' })).toBeVisible()

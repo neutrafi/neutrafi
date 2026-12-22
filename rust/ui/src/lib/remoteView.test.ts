@@ -9,7 +9,13 @@ import {
 import type { RoomCurveInfo } from '@/lib/roomApi'
 import type { SavedRoomTarget } from '@/lib/roomTargets'
 import type { RemoteActionNotice } from '@/lib/remoteViewApi'
-import { phoneMapFromPair, phoneMapPoint, runRemoteAction, surveyRemoteView } from './remoteView'
+import {
+  NOT_LOCATING,
+  phoneMapFromPair,
+  phoneMapPoint,
+  runRemoteAction,
+  surveyRemoteView,
+} from './remoteView'
 
 function stateAt(step: number, patch: Partial<SurveyState> = {}): SurveyState {
   return { ...createInitialState(createDraft()), status: 'active', stepIndex: step, ...patch }
@@ -94,7 +100,7 @@ describe('surveyRemoteView', () => {
   it('offers tap capture without live locating and Stop here after the minimum', () => {
     const early = surveyRemoteView(withCaptured(stateAt(STEP_INDEX.measure), 2), null, null)
     expect(early?.actions).toEqual(['start_capture', 'skip'])
-    expect(early?.data.body).toBe('Live locating is not available with this mic.')
+    expect(early?.data.body).toBe(NOT_LOCATING)
     expect(early?.data.spots).toEqual({ captured: 2, min: 5, max: 15 })
     const rings = early?.data.rings as Array<{ state: string }>
     expect(rings.filter((ring) => ring.state === 'done')).toHaveLength(2)
@@ -137,6 +143,12 @@ describe('surveyRemoteView', () => {
     expect(view?.actions).toEqual(['retry', 'skip'])
     expect(view?.data.status).toBe(`Spot ${next.label} did not measure cleanly`)
     expect(view?.data.body).toBe('You moved again. Try once more, or skip this spot.')
+    // The seat holds the map in place, so it can only be measured again.
+    const seat = { ...retry, draft: stateAt(STEP_INDEX.measure).draft }
+    seat.retry = { pointId: seat.draft.points[0].id, label: '1', reason: 'moved', attempts: 2 }
+    const seatView = surveyRemoteView(seat, null, null)
+    expect(seatView?.actions).toEqual(['retry'])
+    expect(seatView?.data.body).toBe('You moved again. Try once more.')
     const engine = fakeEngine()
     expect(
       runRemoteAction(

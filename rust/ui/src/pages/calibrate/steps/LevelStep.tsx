@@ -410,7 +410,8 @@ export function LevelStep({ state, engine }: StepProps) {
                 aria-hidden="true"
               />
               <p className="text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
-                The test plays at a fixed level, so a high volume setting cannot make it painful.
+                The test follows your volume setting. At the same setting it is quieter than most
+                music.
               </p>
             </div>
           </Panel>
