@@ -181,6 +181,9 @@ async function phoneCapture(
   }
 }
 
+/** Every microphone without a loopback gets these. Setup and Results name the timing in use. */
+const TIMING_WARNINGS = ['measure.no_drift_reference', 'measure.usb_mic_without_reference']
+
 /** Measure one spot: the phone records when it is the mic, else the wired input. */
 export async function capturePosition(
   draft: SurveyDraft,
@@ -252,7 +255,7 @@ export async function capturePosition(
     stored.channel === 'left' || stored.channel === 'right' || stored.channel === 'both'
       ? stored.channel
       : channel
-  const warnings = done.warnings ?? []
+  const warnings = (done.warnings ?? []).filter(({ code }) => !TIMING_WARNINGS.includes(code))
   const drift = stored.driftPpm === null ? null : `${stored.driftPpm.toFixed(1)} ppm`
   const channelName = storedChannel === 'left' ? 'L' : storedChannel === 'right' ? 'R' : 'Both'
   const message = [
