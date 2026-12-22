@@ -2,6 +2,7 @@
 
 #[allow(clippy::wildcard_imports)]
 use super::*;
+use crate::host_commands::home_dir;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -12,14 +13,13 @@ pub struct ReportPathSuggestion {
 /// A suggested zip path for the report: `~/Documents/Neutrafi-report-<stamp>.zip`.
 #[tauri::command]
 pub fn diagnostics_report_path() -> ReportPathSuggestion {
-    let home = std::env::var("HOME").ok().filter(|value| !value.is_empty());
-    let folder = match &home {
+    let folder = match home_dir() {
         Some(home) => {
-            let documents = PathBuf::from(home).join("Documents");
+            let documents = home.join("Documents");
             if documents.is_dir() {
                 documents
             } else {
-                PathBuf::from(home)
+                home
             }
         }
         None => std::env::temp_dir(),
@@ -85,7 +85,7 @@ pub fn diagnostics_export_report(
     checks: Vec<CheckInput>,
 ) -> Result<ExportResult, CommandError> {
     let redactor = Redactor::from_environment();
-    let dest = resolve_bundle_path(&path, std::env::var("HOME").ok().as_deref())?;
+    let dest = resolve_bundle_path(&path, home_dir().as_deref().and_then(Path::to_str))?;
     let report = current_report(&app, &checks, &redactor);
     let markdown = render_markdown(&report);
     let json = serde_json::to_string_pretty(&report)

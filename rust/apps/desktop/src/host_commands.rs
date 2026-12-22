@@ -160,9 +160,16 @@ pub fn default_roots(home: Option<&Path>, env: &dyn Fn(&str) -> Option<String>) 
     roots
 }
 
-fn home_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
+/// The user's home folder. Windows sets `USERPROFILE` and usually no `HOME`.
+pub(crate) fn home_dir() -> Option<PathBuf> {
+    home_from(|name| std::env::var_os(name))
+}
+
+fn home_from(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<PathBuf> {
+    ["HOME", "USERPROFILE"]
+        .into_iter()
+        .filter_map(var)
+        .find(|value| !value.is_empty())
         .map(PathBuf::from)
 }
 
@@ -579,6 +586,14 @@ mod tests {
         assert_eq!(failed.code, "host.open_failed");
         let missing = std::process::Command::new("/no/such/opener");
         run_opener(missing, wait).expect_err("no opener");
+    }
+
+    #[test]
+    fn the_home_folder_is_known_without_home_set() {
+        let windows = |name: &str| (name == "USERPROFILE").then(|| r"C:\Users\sam".into());
+        assert_eq!(home_from(windows), Some(PathBuf::from(r"C:\Users\sam")));
+        let empty = |name: &str| (name == "HOME").then(std::ffi::OsString::new);
+        assert_eq!(home_from(empty), None);
     }
 
     #[test]
