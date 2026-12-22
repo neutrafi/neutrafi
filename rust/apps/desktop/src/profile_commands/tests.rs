@@ -1,5 +1,6 @@
 use super::*;
 use nf_target::{TargetParams, TargetShape};
+use std::fs;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -144,25 +145,32 @@ fn store_with_den(store: &ProfileStore) {
 }
 
 #[test]
-fn deleting_a_profile_removes_only_its_saved_room_versions() {
+fn deleting_a_profile_removes_only_its_own_room_files() {
     let temp = TempDir::new();
     let store = ProfileStore::new(temp.path.join("profiles"));
     store_with_den(&store);
     let room = temp.path.join("room");
-    for folder in ["den.previous", "den.refined", "room-other.previous", "den"] {
+    let own = [
+        "den",
+        "den.previous",
+        "den.refined",
+        "den.old",
+        "den.staging",
+    ];
+    let others = ["den-2", "room-other", "room-other.previous"];
+    for folder in own.iter().chain(&others) {
         fs::create_dir_all(room.join(folder)).expect("folder");
         fs::write(room.join(folder).join("profile.json"), b"{}").expect("file");
     }
 
     let list = delete_profile_blocking(&store, Some(&temp.path), "den").expect("delete");
     assert!(!list.profiles.iter().any(|row| row.id == "den"));
-    assert!(!room.join("den.previous").exists());
-    assert!(!room.join("den.refined").exists());
-    assert!(
-        room.join("den").is_dir(),
-        "the live room folder may belong to a duplicated profile"
-    );
-    assert!(room.join("room-other.previous").is_dir());
+    for folder in own {
+        assert!(!room.join(folder).exists(), "{folder} stayed");
+    }
+    for folder in others {
+        assert!(room.join(folder).join("profile.json").is_file(), "{folder}");
+    }
 }
 
 #[test]
@@ -179,5 +187,5 @@ fn a_failed_backup_removal_does_not_fail_the_delete() {
     assert!(!list.profiles.iter().any(|row| row.id == "den"));
     assert!(room.join("den.previous").is_file());
     assert!(!room.join("den.refined").exists());
-    assert!(room.join("den").is_dir());
+    assert!(!room.join("den").exists());
 }

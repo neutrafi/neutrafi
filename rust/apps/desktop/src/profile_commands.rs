@@ -1,4 +1,3 @@
-use std::fs;
 use std::path::Path;
 use tauri::Manager;
 
@@ -53,33 +52,15 @@ pub(super) async fn profile_save(
     Ok(saved)
 }
 
-/// Remove the saved room versions kept for "Keep previous filter". The live
-/// room folder stays: a copy that could not get its own can still point at it.
-pub(super) fn remove_profile_versions(app_data: &Path, id: &str) {
-    let room = app_data.join("room");
-    for version in ["previous", "refined"] {
-        let folder = room.join(format!("{id}.{version}"));
-        match fs::remove_dir_all(&folder) {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => {
-                tracing::warn!(
-                    "could not remove saved room version {}: {error}",
-                    folder.display()
-                );
-            }
-        }
-    }
-}
-
+/// Delete a profile and the room files that belong to it.
 pub(super) fn delete_profile_blocking(
     store: &ProfileStore,
     app_data: Option<&Path>,
     id: &str,
 ) -> Result<ProfileList, CommandError> {
-    store.delete(id)?;
-    if let Some(app_data) = app_data {
-        remove_profile_versions(app_data, id);
+    match app_data {
+        Some(app_data) => crate::room_commands::delete_with_room_files(app_data, store, id)?,
+        None => store.delete(id)?,
     }
     Ok(store.list()?)
 }

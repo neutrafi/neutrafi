@@ -96,10 +96,85 @@ fn deleting_the_original_or_the_duplicate_keeps_the_other() {
         let (refined, _) = refined_room(&temp, &store);
         duplicate(&temp, &store, &refined.profile, "copy");
         delete_profile_blocking(&store, Some(&temp.path), deleted).expect("delete");
+        assert!(!temp.path.join("room").join(deleted).exists(), "{deleted}");
         assert_own_room(&temp, &store, kept);
         apply(&temp, &store, kept, FLAT);
         assert_own_room(&temp, &store, kept);
     }
+}
+
+#[test]
+fn a_room_folder_stays_while_another_profile_names_it() {
+    let temp = TempDir::new();
+    let store = ProfileStore::new(temp.path.join("profiles"));
+    let (refined, live) = refined_room(&temp, &store);
+    let id = refined.profile.id.as_str();
+    // An imported document keeps the path it came with.
+    let reader = duplicate_of(&refined.profile, "imported");
+    store.save(&reader).expect("save");
+    let files = folder_content(&live);
+
+    delete_profile_blocking(&store, Some(&temp.path), id).expect("delete");
+    assert!(folder_content(&live) == files, "the shared folder changed");
+    load_design_input(&temp.path, &reader).expect("still opens");
+    let versions = temp.path.join("room").join(format!("{id}.previous"));
+    assert!(!versions.exists(), "only the deleted profile had versions");
+}
+
+#[test]
+fn deleting_a_damaged_profile_never_leaves_the_room_folder() {
+    let temp = TempDir::new();
+    let store = ProfileStore::new(temp.path.join("profiles"));
+    let (refined, live) = refined_room(&temp, &store);
+    let id = refined.profile.id.as_str();
+    duplicate(&temp, &store, &refined.profile, "copy");
+    let files = folder_content(&temp.path);
+    let version = format!("{id}.previous");
+    let absolute = live.to_string_lossy();
+    for wrong in [
+        "",
+        ".",
+        "..",
+        "../profiles",
+        "copy/../copy",
+        &version,
+        &absolute,
+    ] {
+        delete_profile_blocking(&store, Some(&temp.path), wrong).expect_err(wrong);
+        assert!(
+            folder_content(&temp.path) == files,
+            "`{wrong}` removed files"
+        );
+    }
+
+    fs::write(temp.path.join("profiles").join(format!("{id}.json")), b"{").expect("damage");
+    delete_profile_blocking(&store, Some(&temp.path), id).expect("delete");
+    assert!(!live.exists());
+    assert_own_room(&temp, &store, "copy");
+}
+
+#[test]
+fn a_delete_waits_for_a_save_of_the_same_room() {
+    let temp = TempDir::new();
+    let store = ProfileStore::new(temp.path.join("profiles"));
+    let (refined, live) = refined_room(&temp, &store);
+    let id = refined.profile.id.clone();
+    let staged = StagedRoom::new(&temp.path, &id).expect("staging");
+    copy_dir_all(&live, &staged.dir).expect("next version");
+    let delete = {
+        let (store, app_data, id) = (store.clone(), temp.path.clone(), id.clone());
+        std::thread::spawn(move || delete_profile_blocking(&store, Some(&app_data), &id))
+    };
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    store.get(&id).expect("not deleted during the save");
+    staged
+        .install(&store, &refined.profile, |error| {
+            RoomCommandError::internal(error.to_string())
+        })
+        .expect("install");
+    delete.join().expect("thread").expect("delete");
+    assert!(store.get(&id).is_err(), "the save brought the profile back");
+    assert!(!live.exists());
 }
 
 #[test]

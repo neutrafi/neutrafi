@@ -170,13 +170,13 @@ use redesign::write_design_input;
 use redesign::DESIGN_INPUT_FILE;
 pub use restore::__cmd__room_restore_profile;
 pub use restore::__tauri_command_name_room_restore_profile;
-pub(crate) use restore::own_room_folder;
 #[cfg(test)]
 use restore::restore_profile_blocking;
 pub use restore::room_restore_profile;
 use restore::{
     backup_previous_profile, copy_dir_all, name_room_file, recover_interrupted_restore, StagedRoom,
 };
+pub(crate) use restore::{delete_with_room_files, own_room_folder};
 pub use save::__cmd__room_save_profile;
 pub use save::__tauri_command_name_room_save_profile;
 pub use save::room_save_profile;

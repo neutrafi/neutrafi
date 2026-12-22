@@ -97,7 +97,7 @@ fn new_profile_slot(
                     return (id, Some(profile));
                 }
             }
-            // A deleted profile leaves its room folder, which a copy may still use.
+            // A room folder outlives its profile while another profile names it.
             Err(crate::profile_store::StoreError::NotFound(_))
                 if !app_data.join("room").join(&id).exists() =>
             {

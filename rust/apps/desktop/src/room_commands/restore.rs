@@ -252,6 +252,51 @@ pub(crate) fn own_room_folder(
     })
 }
 
+/// Delete a profile and its room files: the live folder, the versions kept for
+/// "Keep previous filter" and what a crash left behind. Another profile, such
+/// as an imported one, can name the live folder too; then that folder stays.
+pub(crate) fn delete_with_room_files(
+    app_data: &Path,
+    store: &ProfileStore,
+    id: &str,
+) -> Result<(), crate::profile_store::StoreError> {
+    // Held from before the delete: a save of this room that still runs would
+    // bring the document back, and the folder must not go without it.
+    let _guard = lock_room_folders();
+    // Refuses an id that is not a plain name, so nothing outside `room` is met.
+    store.delete(id)?;
+    let room = app_data.join("room");
+    let live = Path::new("room").join(id);
+    // The folder stays when the list or a document on it cannot be read.
+    let shared = store.list().map_or(true, |list| {
+        list.profiles.iter().any(|row| {
+            store.get(&row.id).map_or(true, |profile| {
+                matches!(&profile.correction, Correction::Room(room)
+                    if Path::new(&room.path).starts_with(&live))
+            })
+        })
+    });
+    let mut folders = vec![
+        format!("{id}.previous"),
+        format!("{id}.refined"),
+        format!("{id}.staging"),
+    ];
+    if !shared {
+        folders.extend([id.to_string(), format!("{id}.old")]);
+    }
+    for folder in folders {
+        let folder = room.join(folder);
+        match fs::remove_dir_all(&folder) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => tracing::warn!(
+                "could not remove the room files {}: {error}",
+                folder.display()
+            ),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 fn write_slot(
     app_data: &Path,
     profile_id: &str,
