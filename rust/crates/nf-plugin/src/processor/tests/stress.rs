@@ -7,12 +7,7 @@ fn stress_merged_response_matches_single_stage_reference() {
     for case in stress_cases() {
         let summed = summed_db(&case.correction_db, &case.eq_db);
         for sample_rate in SAMPLE_RATES {
-            let banks = merged_banks(
-                sample_rate,
-                case.correction_db,
-                &graphic_eq(case.eq_db),
-                true,
-            );
+            let banks = merged_banks(sample_rate, case.correction_db, &graphic_eq(case.eq_db));
             let preamp_db = played_preamp_db(&banks, banks.applied_headroom().active_db);
             let mut processor = MonitorProcessor::new(sample_rate);
             processor.set_banks(banks);
@@ -36,39 +31,6 @@ fn stress_merged_response_matches_single_stage_reference() {
     }
 }
 
-/// The bypass branch plays target and user gains only, even at the limits.
-#[test]
-fn stress_bypass_matches_target_and_user_only() {
-    let bypass = MonitorSettings {
-        bypass: true,
-        ..MonitorSettings::default()
-    };
-    for case in stress_cases() {
-        for sample_rate in SAMPLE_RATES {
-            let banks = merged_banks(
-                sample_rate,
-                case.correction_db,
-                &graphic_eq(case.eq_db),
-                true,
-            );
-            let preamp_db = played_preamp_db(&banks, banks.applied_headroom().bypass_db);
-            let mut processor = MonitorProcessor::new(sample_rate);
-            processor.set_banks(banks);
-            let mut worst = 0.0_f32;
-            for frequency in check_frequencies() {
-                let reference = single_stage_db(sample_rate, frequency, &case.eq_db, preamp_db);
-                let measured = measured_gain_db(&mut processor, &bypass, sample_rate, frequency);
-                worst = worst.max((measured - reference).abs());
-            }
-            assert!(
-                worst < 0.01,
-                "{}, {sample_rate} Hz: bypass deviates {worst} dB from target+user",
-                case.name
-            );
-        }
-    }
-}
-
 /// With automatic headroom off, a full-scale sine matches the analytic
 /// composite of the correction preamp and graphic gains. This is the
 /// pre-headroom behaviour, kept so the off switch stays exact.
@@ -77,13 +39,8 @@ fn stress_output_peak_matches_the_analytic_composite_peak() {
     for case in stress_cases() {
         let summed = summed_db(&case.correction_db, &case.eq_db);
         for sample_rate in SAMPLE_RATES {
-            let banks = merged_banks(
-                sample_rate,
-                case.correction_db,
-                &graphic_eq(case.eq_db),
-                true,
-            )
-            .with_auto_headroom(false);
+            let banks = merged_banks(sample_rate, case.correction_db, &graphic_eq(case.eq_db))
+                .with_auto_headroom(false);
             let preamp_db = played_preamp_db(&banks, 0.0);
             let mut processor = MonitorProcessor::new(sample_rate);
             processor.set_banks(banks);
@@ -117,14 +74,14 @@ fn stress_output_peak_matches_the_analytic_composite_peak() {
 /// branch was headroomed, the settled peak must also land on 0 dBFS, so the
 /// cut is not over-cautious. Run with `--nocapture` for the table.
 ///
-/// This is the heaviest sweep (36 rows of about 180 full-scale runs each), so
+/// This is the heaviest sweep (24 rows of about 180 full-scale runs each), so
 /// it is ignored in debug builds to keep `cargo test` affordable. It runs in
 /// release: `cargo test --release -p nf-plugin --lib stress`.
 #[test]
 #[cfg_attr(debug_assertions, ignore = "heavy sweep; run with --release")]
 fn stress_headroom_keeps_every_branch_at_or_below_full_scale() {
     // The block transient target is +0.1 dB. The measured worst case is the
-    // bypass branch of the max-boost stack, at about +0.17 dB, in the first
+    // dry branch of the max-boost stack, at about +0.21 dB, in the first
     // milliseconds of a block that starts from cleared filter state. The
     // settled output is unaffected. The ceiling here is the measured value
     // with a small margin, and the miss against +0.1 dB is reported.
@@ -132,14 +89,6 @@ fn stress_headroom_keeps_every_branch_at_or_below_full_scale() {
     let transient_limit = 10.0_f32.powf(TRANSIENT_CEILING_DB / 20.0);
     let branches = [
         ("active", MonitorSettings::default(), Branch::Active),
-        (
-            "bypass",
-            MonitorSettings {
-                bypass: true,
-                ..MonitorSettings::default()
-            },
-            Branch::Bypass,
-        ),
         (
             "dry",
             MonitorSettings {
@@ -151,19 +100,13 @@ fn stress_headroom_keeps_every_branch_at_or_below_full_scale() {
     ];
     for case in stress_cases() {
         for sample_rate in SAMPLE_RATES {
-            let banks = merged_banks(
-                sample_rate,
-                case.correction_db,
-                &graphic_eq(case.eq_db),
-                true,
-            );
+            let banks = merged_banks(sample_rate, case.correction_db, &graphic_eq(case.eq_db));
             let head = banks.applied_headroom();
             for (name, settings, branch) in &branches {
                 // Each branch plays its own gain.
                 let (applied_db, own_db) = match branch {
                     Branch::Dry => (head.dry_db, head.dry_db),
                     Branch::Active => (head.active_db, head.active_db),
-                    Branch::Bypass => (head.bypass_db, head.bypass_db),
                 };
                 assert!(
                     applied_db > MIN_AUTO_HEADROOM_DB,
@@ -211,24 +154,16 @@ fn stress_headroom_keeps_every_branch_at_or_below_full_scale() {
     }
 }
 
-/// Each wet branch has its own headroom, so the corrected
-/// sound is as loud as it can safely be. In the room-correction case with a
-/// strong target the active branch must keep its natural level (it sat at about
-/// -8.9 dBFS while it shared the bypass branch's deeper cut), and every
-/// branch must stay at or below 0 dBFS on its own.
+/// A room correction that cuts more than its target boosts never overshoots,
+/// so it keeps its natural level and headroom takes nothing off it.
 #[test]
-fn active_branch_is_not_cut_by_the_bypass_branch() {
+fn a_correction_that_never_overshoots_gets_no_headroom() {
     let case = stress_cases()
         .into_iter()
         .find(|case| case.name.starts_with("room cut"))
         .expect("room case");
     for sample_rate in SAMPLE_RATES {
-        let banks = merged_banks(
-            sample_rate,
-            case.correction_db,
-            &graphic_eq(case.eq_db),
-            true,
-        );
+        let banks = merged_banks(sample_rate, case.correction_db, &graphic_eq(case.eq_db));
         let head = banks.applied_headroom();
         let (_, peak_hz) = branch_peak(&banks.correction, &banks.eq, Branch::Active);
         let mut processor = MonitorProcessor::new(sample_rate);
@@ -245,25 +180,18 @@ fn active_branch_is_not_cut_by_the_bypass_branch() {
         }
         let settled_db = 20.0 * worst.log10();
         eprintln!(
-            "room case {sample_rate} Hz: active H {:.2} dB, bypass H {:.2} dB, active settled {settled_db:.3} dBFS",
-            head.active_db, head.bypass_db
+            "room case {sample_rate} Hz: active H {:.2} dB, active settled {settled_db:.3} dBFS",
+            head.active_db
         );
         assert!(
             worst <= 1.0 + 1e-5,
             "{sample_rate} Hz: active {settled_db} dBFS"
         );
-        // The room correction cuts more than the target boosts, so the
-        // active branch never overshoots and needs no headroom (it is never
-        // boosted either): it plays at its natural level, about -2.9 dBFS,
-        // instead of the -8.8 dBFS it had under the shared bypass cut.
+        // Its natural level is about -2.9 dBFS.
         assert!(
             head.active_db > -1.0e-3,
             "{sample_rate} Hz: active branch needs no headroom, got {} dB",
             head.active_db
-        );
-        assert!(
-            head.bypass_db < -3.0,
-            "{sample_rate} Hz: the bypass branch still carries its own cut"
         );
         assert!(
             settled_db > -3.5,
@@ -272,68 +200,57 @@ fn active_branch_is_not_cut_by_the_bypass_branch() {
     }
 }
 
-/// Switching or holding Compare crossfades each branch together with its own
-/// headroom gain. A full-scale sine at the peak of either branch is played
-/// through repeated active/bypass toggles; the output must never exceed the
-/// safe peak (0 dBFS plus the existing 0.25 dB transient tolerance).
+/// Holding or latching bypass crossfades the headroomed chain with the input. A
+/// full-scale sine at the chain's peak is played through repeated toggles; the
+/// output must never exceed the safe peak (0 dBFS plus the existing 0.25 dB
+/// transient tolerance).
 #[test]
-fn switching_branches_never_overshoots() {
+fn switching_bypass_never_overshoots() {
     use std::f64::consts::PI;
     let limit = 10.0_f32.powf(0.25 / 20.0);
     for case in stress_cases() {
         for sample_rate in SAMPLE_RATES {
-            let banks = merged_banks(
-                sample_rate,
-                case.correction_db,
-                &graphic_eq(case.eq_db),
-                true,
-            );
-            let peaks = [
-                branch_peak(&banks.correction, &banks.eq, Branch::Active).1,
-                branch_peak(&banks.correction, &banks.eq, Branch::Bypass).1,
-            ];
+            let banks = merged_banks(sample_rate, case.correction_db, &graphic_eq(case.eq_db));
+            let (_, frequency) = branch_peak(&banks.correction, &banks.eq, Branch::Active);
             let mut processor = MonitorProcessor::new(sample_rate);
             processor.set_banks(banks);
-            for frequency in peaks {
-                processor.reset();
-                let sr = f64::from(sample_rate);
-                let chunk = (0.05 * sr) as usize;
-                let mut sample_index = 0_usize;
-                let mut worst = 0.0_f32;
-                for toggle in 0..8 {
-                    let settings = MonitorSettings {
-                        bypass: toggle % 2 == 1,
-                        ..MonitorSettings::default()
-                    };
-                    let mut left: Vec<f32> = (0..chunk)
-                        .map(|n| {
-                            let t = (sample_index + n) as f64 / sr;
-                            (2.0 * PI * f64::from(frequency) * t).sin() as f32
-                        })
-                        .collect();
-                    sample_index += chunk;
-                    let mut right = left.clone();
-                    processor.process_block(&mut left, &mut right, &settings);
-                    // Skip the first chunk: it is the filter start-up
-                    // transient, covered by the stress sweep.
-                    if toggle > 0 {
-                        worst = left.iter().fold(worst, |m, v| m.max(v.abs()));
-                    }
+            let sr = f64::from(sample_rate);
+            let chunk = (0.05 * sr) as usize;
+            let mut sample_index = 0_usize;
+            let mut worst = 0.0_f32;
+            for toggle in 0..8 {
+                let settings = MonitorSettings {
+                    bypass: toggle % 2 == 1,
+                    ..MonitorSettings::default()
+                };
+                let mut left: Vec<f32> = (0..chunk)
+                    .map(|n| {
+                        let t = (sample_index + n) as f64 / sr;
+                        (2.0 * PI * f64::from(frequency) * t).sin() as f32
+                    })
+                    .collect();
+                sample_index += chunk;
+                let mut right = left.clone();
+                processor.process_block(&mut left, &mut right, &settings);
+                // Skip the first chunk: it is the filter start-up
+                // transient, covered by the stress sweep.
+                if toggle > 0 {
+                    worst = left.iter().fold(worst, |m, v| m.max(v.abs()));
                 }
-                assert!(
-                    worst <= limit,
-                    "{}, {sample_rate} Hz, {frequency} Hz: switching overshoots to {} dBFS",
-                    case.name,
-                    20.0 * worst.log10()
-                );
-                eprintln!(
-                    "switch {:<60} {:>6} Hz  {:>8.1} Hz  worst {:>8.4} dBFS",
-                    case.name,
-                    sample_rate,
-                    frequency,
-                    20.0 * worst.log10()
-                );
             }
+            assert!(
+                worst <= limit,
+                "{}, {sample_rate} Hz, {frequency} Hz: switching overshoots to {} dBFS",
+                case.name,
+                20.0 * worst.log10()
+            );
+            eprintln!(
+                "switch {:<60} {:>6} Hz  {:>8.1} Hz  worst {:>8.4} dBFS",
+                case.name,
+                sample_rate,
+                frequency,
+                20.0 * worst.log10()
+            );
         }
     }
 }
@@ -345,7 +262,7 @@ fn switching_branches_never_overshoots() {
 fn headroom_covers_target_and_user_boosts_without_correction() {
     let boost = graphic_eq([MAX_GRAPHIC_GAIN_DB; GRAPHIC_BAND_COUNT]);
     for sample_rate in SAMPLE_RATES {
-        let banks = merged_banks(sample_rate, [0.0; GRAPHIC_BAND_COUNT], &boost, true);
+        let banks = merged_banks(sample_rate, [0.0; GRAPHIC_BAND_COUNT], &boost);
         let applied_db = banks.applied_headroom().active_db;
         assert!(
             applied_db < -6.0,
@@ -383,7 +300,7 @@ fn headroom_gain_ramps_without_steps() {
         ..GlobalEq::default()
     };
     let eq = EqBank::from_settings(48_000, &eq).expect("EQ bank");
-    let on = BankSet::new(CorrectionCoreBank::flat(48_000), eq, false);
+    let on = BankSet::new(CorrectionCoreBank::flat(48_000), eq);
     let off = on.with_auto_headroom(false);
     assert!(on.applied_headroom().active_db < -5.9);
     assert_eq!(off.applied_headroom(), AutoHeadroom::default());
@@ -429,7 +346,7 @@ fn headroom_gain_ramps_without_steps() {
 fn steady_block_processing_does_not_allocate_or_free() {
     use crate::test_alloc::assert_no_alloc;
 
-    let banks = merged_banks(ALLOC_RATE, CORRECTION_DB, &graphic_eq(EQ_DB), true);
+    let banks = merged_banks(ALLOC_RATE, CORRECTION_DB, &graphic_eq(EQ_DB));
     let mut processor = MonitorProcessor::new(ALLOC_RATE);
     processor.set_banks(banks);
     let settings = MonitorSettings::default();
@@ -460,11 +377,11 @@ fn eq_bank_changes_do_not_allocate_or_free() {
         channel: Channel::Right,
     });
     let eq_c = EqBank::from_settings(rate, &eq_c).expect("EQ c");
-    let banks_b = BankSet::new(correction, eq_b, false);
-    let banks_c = BankSet::new(correction, eq_c, false);
+    let banks_b = BankSet::new(correction, eq_b);
+    let banks_c = BankSet::new(correction, eq_c);
 
     let mut processor = MonitorProcessor::new(rate);
-    processor.set_banks(BankSet::new(correction, flat, false));
+    processor.set_banks(BankSet::new(correction, flat));
     let settings = MonitorSettings::default();
     warm_processor(&mut processor, &settings);
     let (mut left_blocks, mut right_blocks) = alloc_stereo_blocks(6, Some(1));
@@ -495,7 +412,7 @@ fn correction_bank_change_does_not_allocate_or_free() {
     let eq = EqBank::flat(rate);
     let flat_correction = CorrectionCoreBank::flat(rate);
     let mut processor = MonitorProcessor::new(rate);
-    processor.set_banks(BankSet::new(flat_correction, eq, false));
+    processor.set_banks(BankSet::new(flat_correction, eq));
     let settings = MonitorSettings::default();
     warm_processor(&mut processor, &settings);
 
@@ -516,7 +433,7 @@ fn correction_bank_change_does_not_allocate_or_free() {
         },
     )
     .expect("correction bank");
-    let banks = BankSet::new(correction, eq, false);
+    let banks = BankSet::new(correction, eq);
     let (mut left_blocks, mut right_blocks) = alloc_stereo_blocks(4, Some(1));
     assert_no_alloc(|| {
         processor.set_banks(banks);

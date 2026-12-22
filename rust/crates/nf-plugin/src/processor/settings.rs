@@ -26,11 +26,6 @@ pub(super) fn branch_response_db(
                 + correction.channel_filter_response_db(channel, frequency_hz)
                 + eq.channel_response_db(channel, frequency_hz, &eq.graphic_summed)
         }
-        // Bypass: the correction stage plays its preamp only, then the EQ
-        // chain without the correction graphic.
-        Branch::Bypass => {
-            correction_preamp + eq.channel_response_db(channel, frequency_hz, &eq.graphic_eq)
-        }
     }
 }
 

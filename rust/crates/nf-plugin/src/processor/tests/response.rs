@@ -45,7 +45,7 @@ fn eq_cascade_keeps_f64_precision_between_stages() {
     let eq_bank = EqBank::from_settings(48_000, &eq).expect("EQ bank");
     let mut processor = MonitorProcessor::new(48_000);
     processor.set_banks(
-        BankSet::new(CorrectionCoreBank::flat(48_000), eq_bank, false).with_auto_headroom(false),
+        BankSet::new(CorrectionCoreBank::flat(48_000), eq_bank).with_auto_headroom(false),
     );
 
     let frames = 1_024;

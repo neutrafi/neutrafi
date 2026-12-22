@@ -359,7 +359,7 @@ pub(super) fn draw_header(
                         glow_shape(hold.rect, 255.0, theme.warning, theme.glow),
                     );
                 }
-                let hold = hold.on_hover_text("Hold to hear the sound without correction");
+                let hold = hold.on_hover_text("Hold to hear the original sound");
                 drive_hold_bypass(ui, state, setter, &hold);
             });
         },

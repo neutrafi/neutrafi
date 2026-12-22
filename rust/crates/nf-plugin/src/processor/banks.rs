@@ -14,11 +14,6 @@ pub struct BankSet {
     pub correction: CorrectionCoreBank,
     /// Target curve, user EQ and safety headroom, processed after correction.
     pub eq: EqBank,
-    /// `true` for legacy stored-correction documents, which predate the split
-    /// and contain the whole chain. In that mode the Correction switch and
-    /// bypass keep their original bit-exact pass-through semantics instead of
-    /// the level-matched preamp-only A/B used for profiles.
-    pub full_chain_bypass: bool,
     /// Whether automatic headroom is applied. Off is the pre-headroom
     /// behaviour: only the correction stage's own preamp remains.
     pub(super) auto_headroom: bool,
@@ -32,26 +27,31 @@ pub struct BankSet {
 // Realtime payload: this size is copied on the audio thread through the triple
 // buffer. A size change needs a realtime review (REALTIME_AUDIO.md).
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(std::mem::size_of::<BankSet>() == 3424);
+const _: () = assert!(std::mem::size_of::<BankSet>() == 3024);
 
 impl BankSet {
     /// Bundle two already-compiled banks for publication.
     ///
     /// Automatic headroom is on. The composite peak search runs here, on the
-    /// control thread, so the audio thread only copies three gains.
-    pub fn new(correction: CorrectionCoreBank, eq: EqBank, full_chain_bypass: bool) -> Self {
+    /// control thread, so the audio thread only copies two gains.
+    pub fn new(correction: CorrectionCoreBank, eq: EqBank) -> Self {
         // The EQ graphic stage must have been merged with exactly this
-        // correction's graphic gains, or the bypass and dry paths disagree with
-        // the summed path.
+        // correction's graphic gains, or the dry path disagrees with the summed
+        // path.
         debug_assert!(
             correction.merged_graphic_db() == eq.correction_graphic_db(),
             "EQ bank was not merged with this correction's graphic gains"
+        );
+        // The merged gains play whenever the chain does, so a correction that is
+        // switched off must not leave any behind.
+        debug_assert!(
+            correction.enabled() || correction.merged_graphic_db() == [0.0; GRAPHIC_BAND_COUNT],
+            "a disabled correction still has graphic gains"
         );
         let headroom = compute_auto_headroom(&correction, &eq);
         Self {
             correction,
             eq,
-            full_chain_bypass,
             auto_headroom: true,
             headroom,
             build_id: next_build_id(),
@@ -81,7 +81,6 @@ impl BankSet {
         Self::new(
             CorrectionCoreBank::flat(sample_rate),
             EqBank::flat(sample_rate),
-            false,
         )
     }
 
@@ -105,11 +104,8 @@ pub(super) fn compute_auto_headroom(correction: &CorrectionCoreBank, eq: &EqBank
         let (peak_db, _) = branch_peak(correction, eq, branch);
         headroom_gain_db(peak_db)
     };
-    let active_db = gain_for(Branch::Active);
-    let bypass_db = gain_for(Branch::Bypass);
     AutoHeadroom {
         dry_db: gain_for(Branch::Dry),
-        active_db,
-        bypass_db,
+        active_db: gain_for(Branch::Active),
     }
 }

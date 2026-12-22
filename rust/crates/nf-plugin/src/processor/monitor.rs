@@ -11,91 +11,66 @@ pub struct MonitorProcessor {
     pub(super) sample_rate: u32,
     pub(super) correction: CorrectionStage,
     pub(super) eq: EqBank,
-    /// Legacy stored corrections contain the whole chain, so their Correction
-    /// switch and bypass remain a bit-exact pass-through.
-    pub(super) full_chain_bypass: bool,
     /// Identity of the last adopted [`BankSet`]; 0 before the first publish.
     pub(super) banks_build_id: u64,
     /// User parametric stages.
     pub(super) states: [[BiquadState; 2]; MAX_PARAMETRIC_BANDS],
-    /// One filter ladder per graphic coefficient set in [`EqBank`]. All three
-    /// run on every block so the crossfade between them never resets state.
+    /// One filter ladder per graphic coefficient set in [`EqBank`].
     pub(super) graphic_correction_states: [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
-    pub(super) graphic_eq_states: [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
     pub(super) graphic_summed_states: [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
     /// Previous EQ bank and its filter memory, kept running during a layout
     /// change crossfade so no coefficient change clears state under a signal.
     pub(super) previous_eq: EqBank,
     pub(super) previous_states: [[BiquadState; 2]; MAX_PARAMETRIC_BANDS],
     pub(super) previous_graphic_correction_states: [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
-    pub(super) previous_graphic_eq_states: [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
     pub(super) previous_graphic_summed_states: [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
     /// 0.0 = only previous EQ, 1.0 = only current EQ (no fade active).
     pub(super) eq_mix: f64,
     /// Newest EQ published during a fade; starts a fade when this one ends.
     pub(super) eq_pending: Option<EqBank>,
-    /// 1.0 = correction active, 0.0 = bypassed. Ramped over the same
-    /// [`BYPASS_CROSSFADE_MS`] as the correction stage's own bypass.
-    pub(super) graphic_mix: f64,
-    pub(super) graphic_step: f64,
-    /// 1.0 = processed chain, 0.0 = legacy bit-exact pass-through. Ramped over
-    /// [`BYPASS_CROSSFADE_MS`] so switching Correction or bypass never steps
-    /// the output.
+    /// 1.0 = processed chain, 0.0 = the untouched input. Ramped over
+    /// [`BYPASS_CROSSFADE_MS`] so switching off or bypassing never steps the
+    /// output.
     pub(super) chain_mix: f64,
-    /// Whether the processed path ran since construction or reset. When false
-    /// its filter state is stale and must be reset before processing resumes.
-    pub(super) processed_running: bool,
+    /// The untouched input, delayed like the processed chain.
+    pub(super) raw: RawPath,
     /// Whether any audio has run since construction or reset. The first block
     /// adopts the effective bypass state at once.
     pub(super) running: bool,
     /// Automatic headroom targets in linear gain, from the adopted [`BankSet`]:
-    /// `[dry, active, bypass]`. Unity when headroom is off or nothing overshoots.
-    pub(super) auto_linear: [f64; 3],
-    /// Smoothed headroom gains: the dry branch's corrected side, the active wet
-    /// branch and the bypass wet branch. Each ramps toward its fixed target over
-    /// [`BYPASS_CROSSFADE_MS`], so a change in headroom never steps the output.
+    /// `[dry, active]`. Unity when headroom is off or nothing overshoots.
+    pub(super) auto_linear: [f64; 2],
+    /// Smoothed headroom gains of the dry and the wet branch. Each ramps toward
+    /// its fixed target over [`BYPASS_CROSSFADE_MS`], so a change in headroom
+    /// never steps the output.
     pub(super) head_dry: f64,
     pub(super) head_active: f64,
-    pub(super) head_bypass: f64,
     pub(super) meter: Arc<MeterState>,
 }
 
 impl MonitorProcessor {
     pub fn new(sample_rate: u32) -> Self {
         let sample_rate = sample_rate.clamp(MIN_SAMPLE_RATE, MAX_SAMPLE_RATE);
-        let correction = CorrectionStage::new(sample_rate);
-        // Start where the correction stage starts so the two ramps stay in step.
-        let graphic_mix = if correction.bank().enabled() {
-            1.0
-        } else {
-            0.0
-        };
         Self {
             sample_rate,
-            correction,
+            correction: CorrectionStage::new(sample_rate),
             eq: EqBank::flat(sample_rate),
-            full_chain_bypass: false,
             banks_build_id: 0,
             states: [[BiquadState::default(); 2]; MAX_PARAMETRIC_BANDS],
             graphic_correction_states: [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT],
-            graphic_eq_states: [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT],
             graphic_summed_states: [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT],
             previous_eq: EqBank::flat(sample_rate),
             previous_states: [[BiquadState::default(); 2]; MAX_PARAMETRIC_BANDS],
             previous_graphic_correction_states: [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT],
-            previous_graphic_eq_states: [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT],
             previous_graphic_summed_states: [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT],
             eq_mix: 1.0,
             eq_pending: None,
-            graphic_mix,
-            graphic_step: crossfade_step(sample_rate),
             chain_mix: 1.0,
-            processed_running: false,
+            raw: RawPath::default(),
             running: false,
-            auto_linear: [1.0; 3],
+            auto_linear: [1.0; 2],
             head_dry: 1.0,
             head_active: 1.0,
-            head_bypass: 1.0,
             meter: Arc::new(MeterState::new()),
         }
     }
@@ -160,27 +135,19 @@ impl MonitorProcessor {
                 self.start_eq_fade(banks.eq);
             }
         }
-        self.graphic_step = crossfade_step(self.sample_rate);
-        self.full_chain_bypass = banks.full_chain_bypass;
         let headroom = banks.applied_headroom();
-        self.auto_linear = [
-            db_to_gain(headroom.dry_db),
-            db_to_gain(headroom.active_db),
-            db_to_gain(headroom.bypass_db),
-        ];
+        self.auto_linear = [db_to_gain(headroom.dry_db), db_to_gain(headroom.active_db)];
     }
 
     pub(super) fn reset_eq_states(&mut self) {
         self.states = [[BiquadState::default(); 2]; MAX_PARAMETRIC_BANDS];
         self.graphic_correction_states = [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT];
-        self.graphic_eq_states = [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT];
         self.graphic_summed_states = [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT];
     }
 
     pub(super) fn reset_previous_eq_states(&mut self) {
         self.previous_states = [[BiquadState::default(); 2]; MAX_PARAMETRIC_BANDS];
         self.previous_graphic_correction_states = [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT];
-        self.previous_graphic_eq_states = [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT];
         self.previous_graphic_summed_states = [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT];
     }
 
@@ -188,7 +155,6 @@ impl MonitorProcessor {
         self.previous_eq = self.eq;
         self.previous_states = self.states;
         self.previous_graphic_correction_states = self.graphic_correction_states;
-        self.previous_graphic_eq_states = self.graphic_eq_states;
         self.previous_graphic_summed_states = self.graphic_summed_states;
         self.eq = eq;
         self.reset_eq_states();
@@ -204,49 +170,31 @@ impl MonitorProcessor {
         settings: &GlobalEq,
     ) -> Result<(), nf_eq::EqError> {
         let eq = EqBank::from_settings(sample_rate, settings)?;
-        self.set_banks(BankSet::new(
-            CorrectionCoreBank::flat(sample_rate),
-            eq,
-            false,
-        ));
+        self.set_banks(BankSet::new(CorrectionCoreBank::flat(sample_rate), eq));
         Ok(())
     }
 
     /// Clear recursive filter state without touching the coefficients.
     pub fn reset(&mut self) {
-        self.reset_processed_state();
-        self.chain_mix = 1.0;
-        self.processed_running = false;
-        self.running = false;
-    }
-
-    /// Clear the processed chain's filter state and settle its internal ramps.
-    /// Shared by host reset and by re-entry into the processed path after the
-    /// legacy pass-through skipped it, so filters never start from stale state.
-    pub(super) fn reset_processed_state(&mut self) {
         self.correction.reset();
         self.reset_eq_states();
         self.reset_previous_eq_states();
         self.eq_mix = 1.0;
         self.eq_pending = None;
-        let active = self.correction.bank().enabled();
-        self.graphic_mix = if active { 1.0 } else { 0.0 };
-        // Like the graphic mix, the headroom gains snap to their targets on reset.
-        let [dry, active, bypass] = self.auto_linear;
-        self.head_dry = dry;
-        self.head_active = active;
-        self.head_bypass = bypass;
+        // The headroom gains snap to their targets on reset.
+        [self.head_dry, self.head_active] = self.auto_linear;
+        self.raw = RawPath::default();
+        self.running = false;
     }
 
     /// Process one stereo block in place.
     ///
     /// The dedicated correction stage runs first, followed by the target/EQ
-    /// stage. For profiles, `bypass` and "correction disabled" both select the
-    /// correction stage's level-matched preamp-only path (desktop semantics);
-    /// the EQ stage keeps running. Legacy stored-correction documents keep
-    /// their original bit-exact pass-through so old sessions sound unchanged,
-    /// but changing the effective state crossfades between the processed chain
-    /// and the raw input over [`BYPASS_CROSSFADE_MS`] instead of stepping.
+    /// stage and the level controls. With `bypass` on or Correction off the
+    /// output is the input itself, delayed by the reported latency and nothing
+    /// else. The chain keeps running underneath, so its filters and delay lines
+    /// hold the current audio when it fades back in, and every change between
+    /// the two crossfades over [`BYPASS_CROSSFADE_MS`].
     pub fn process_block(
         &mut self,
         left: &mut [f32],
@@ -254,37 +202,17 @@ impl MonitorProcessor {
         settings: &MonitorSettings,
     ) {
         let frames = left.len().min(right.len());
-        let correction_bypassed = settings.bypass || !settings.correction_enabled;
-        let pass_through = self.full_chain_bypass && correction_bypassed;
-
         if frames == 0 {
             self.meter.record_silence();
             return;
         }
+        let untouched = settings.bypass || !settings.correction_enabled;
+        let chain_target = if untouched { 0.0 } else { 1.0 };
+        let delay_target = if self.latency_samples() > 0 { 1.0 } else { 0.0 };
         if !self.running {
             self.running = true;
-            self.chain_mix = if pass_through { 0.0 } else { 1.0 };
-            self.processed_running = !pass_through;
-        }
-
-        if pass_through && self.chain_mix <= 0.0 {
-            let mut peak_l = 0.0_f32;
-            let mut peak_r = 0.0_f32;
-            for frame in 0..frames {
-                peak_l = peak_l.max(left[frame].abs());
-                peak_r = peak_r.max(right[frame].abs());
-            }
-            self.meter.record(peak_l, peak_r);
-            self.processed_running = false;
-            return;
-        }
-
-        let chain_target = if pass_through { 0.0 } else { 1.0 };
-        if chain_target > 0.0 && !self.processed_running && self.chain_mix <= 0.0 {
-            // The pass-through path skipped processing, so the filters were
-            // frozen. Clearing their state before the fade-in matches the
-            // stage's own reset behaviour and avoids a stale-state transient.
-            self.reset_processed_state();
+            self.chain_mix = chain_target;
+            self.raw.delay_mix = delay_target;
         }
 
         // Apps -> Correction -> EQ -> Safety -> Output.
@@ -300,81 +228,46 @@ impl MonitorProcessor {
         let mono = settings.mono;
         let solo = settings.solo;
 
-        // Same activity rule as `CorrectionStage::is_active`: a disabled bank
-        // must not leak its merged graphic gains either.
-        let graphic_target = if !correction_bypassed && self.correction.bank().enabled() {
-            1.0
-        } else {
-            0.0
-        };
-        let step = self.graphic_step;
-        let eq_step = crossfade_step(self.sample_rate);
-        let chain_step = crossfade_step(self.sample_rate);
+        let step = crossfade_step(self.sample_rate);
         let fading = self.eq_mix < 1.0;
         let mut eq_mix = self.eq_mix;
-        let mut graphic_mix = self.graphic_mix;
         let mut chain_mix = self.chain_mix;
         let mut head_dry = self.head_dry;
         let mut head_active = self.head_active;
-        let mut head_bypass = self.head_bypass;
-        let [dry_target, active_target, bypass_target] = self.auto_linear;
+        let [dry_target, active_target] = self.auto_linear;
         let mut peak_l = 0.0_f32;
         let mut peak_r = 0.0_f32;
 
         let mut frame = 0;
         while frame < frames {
-            if chain_target <= 0.0 && chain_mix <= 0.0 {
-                // The fade to pass-through just finished: the rest of this block
-                // stays bit-exact and does not run the processed path.
-                self.processed_running = false;
-                for index in frame..frames {
-                    peak_l = peak_l.max(left[index].abs());
-                    peak_r = peak_r.max(right[index].abs());
-                }
-                break;
-            }
-            let end = (frame + FADE_CHUNK_FRAMES).min(frames);
+            let end = (frame + CHUNK_FRAMES).min(frames);
             let count = end - frame;
-            let mut raw_left = [0.0_f32; FADE_CHUNK_FRAMES];
-            let mut raw_right = [0.0_f32; FADE_CHUNK_FRAMES];
-            if chain_mix < 1.0 || chain_target < 1.0 {
-                raw_left[..count].copy_from_slice(&left[frame..end]);
-                raw_right[..count].copy_from_slice(&right[frame..end]);
-            }
+            let mut raw_left = [0.0_f32; CHUNK_FRAMES];
+            let mut raw_right = [0.0_f32; CHUNK_FRAMES];
+            raw_left[..count].copy_from_slice(&left[frame..end]);
+            raw_right[..count].copy_from_slice(&right[frame..end]);
 
-            self.correction.process_stereo(
-                &mut left[frame..end],
-                &mut right[frame..end],
-                correction_bypassed,
-            );
-            self.processed_running = true;
+            self.correction
+                .process_stereo(&mut left[frame..end], &mut right[frame..end], false);
 
             for index_offset in 0..count {
                 let index = frame + index_offset;
                 let input_l = f64::from(sanitize(left[index]));
                 let input_r = f64::from(sanitize(right[index]));
-                graphic_mix = approach(graphic_mix, graphic_target, step);
-                chain_mix = approach(chain_mix, chain_target, chain_step);
+                chain_mix = approach(chain_mix, chain_target, step);
                 head_dry = approach(head_dry, dry_target, step);
                 head_active = approach(head_active, active_target, step);
-                head_bypass = approach(head_bypass, bypass_target, step);
 
                 let (new_dry_l, new_dry_r, new_wet_l, new_wet_r) = eq_frame(
                     &self.eq,
                     EqStates {
                         parametric: &mut self.states,
                         graphic_correction: &mut self.graphic_correction_states,
-                        graphic_eq: &mut self.graphic_eq_states,
                         graphic_summed: &mut self.graphic_summed_states,
                     },
                     input_l,
                     input_r,
-                    EqGains {
-                        graphic_mix,
-                        head_dry,
-                        head_active,
-                        head_bypass,
-                    },
+                    [head_dry, head_active],
                 );
                 let (dry_l, dry_r, wet_l, wet_r) = if fading && eq_mix < 1.0 {
                     let (old_dry_l, old_dry_r, old_wet_l, old_wet_r) = eq_frame(
@@ -382,17 +275,11 @@ impl MonitorProcessor {
                         EqStates {
                             parametric: &mut self.previous_states,
                             graphic_correction: &mut self.previous_graphic_correction_states,
-                            graphic_eq: &mut self.previous_graphic_eq_states,
                             graphic_summed: &mut self.previous_graphic_summed_states,
                         },
                         input_l,
                         input_r,
-                        EqGains {
-                            graphic_mix,
-                            head_dry,
-                            head_active,
-                            head_bypass,
-                        },
+                        [head_dry, head_active],
                     );
                     let alpha = eq_mix;
                     (
@@ -405,7 +292,7 @@ impl MonitorProcessor {
                     (new_dry_l, new_dry_r, new_wet_l, new_wet_r)
                 };
                 if fading {
-                    eq_mix = (eq_mix + eq_step).min(1.0);
+                    eq_mix = (eq_mix + step).min(1.0);
                 }
 
                 // A dry/wet blend weights the two branches by `dry_factor` and
@@ -426,20 +313,13 @@ impl MonitorProcessor {
                     SoloMode::Right => out_l = 0.0,
                 }
 
-                let processed_l = out_l * trim;
-                let processed_r = out_r * trim;
-                let (out_l, out_r) = if chain_mix >= 1.0 {
-                    (finalize(processed_l), finalize(processed_r))
-                } else if chain_mix <= 0.0 {
-                    (raw_left[index_offset], raw_right[index_offset])
-                } else {
-                    let raw_l = f64::from(raw_left[index_offset]);
-                    let raw_r = f64::from(raw_right[index_offset]);
-                    (
-                        finalize(raw_l + chain_mix * (processed_l - raw_l)),
-                        finalize(raw_r + chain_mix * (processed_r - raw_r)),
-                    )
-                };
+                let [raw_l, raw_r] = self.raw.next(
+                    [raw_left[index_offset], raw_right[index_offset]],
+                    delay_target,
+                    step,
+                );
+                let out_l = blend(raw_l, out_l * trim, chain_mix);
+                let out_r = blend(raw_r, out_r * trim, chain_mix);
                 peak_l = peak_l.max(out_l.abs());
                 peak_r = peak_r.max(out_r.abs());
                 left[index] = out_l;
@@ -456,12 +336,41 @@ impl MonitorProcessor {
                 }
             }
         }
-        self.graphic_mix = graphic_mix;
         self.chain_mix = chain_mix;
         self.head_dry = head_dry;
         self.head_active = head_active;
-        self.head_bypass = head_bypass;
         self.meter.record(peak_l, peak_r);
+    }
+}
+
+/// The input exactly as it arrived, delayed by the reported latency.
+///
+/// The correction stage has two latencies: none, or the fixed one of its
+/// speaker delay. A change between them fades like every other change.
+#[derive(Clone, Debug, Default)]
+pub(super) struct RawPath {
+    /// The last samples of each channel, one full latency long.
+    history: [[f32; FRACTIONAL_DELAY_LATENCY_SAMPLES]; 2],
+    position: usize,
+    /// 0.0 = the input as it comes in, 1.0 = delayed by the full latency.
+    delay_mix: f64,
+}
+
+impl RawPath {
+    #[inline]
+    fn next(&mut self, input: [f32; 2], delay_target: f64, step: f64) -> [f32; 2] {
+        self.delay_mix = approach(self.delay_mix, delay_target, step);
+        let mut output = input;
+        for (history, sample) in self.history.iter_mut().zip(&mut output) {
+            let delayed = std::mem::replace(&mut history[self.position], *sample);
+            *sample = if self.delay_mix >= 1.0 {
+                delayed
+            } else {
+                blend(*sample, f64::from(delayed), self.delay_mix)
+            };
+        }
+        self.position = (self.position + 1) % FRACTIONAL_DELAY_LATENCY_SAMPLES;
+        output
     }
 }
 
@@ -469,74 +378,47 @@ impl MonitorProcessor {
 pub(super) struct EqStates<'a> {
     pub(super) parametric: &'a mut [[BiquadState; 2]; MAX_PARAMETRIC_BANDS],
     pub(super) graphic_correction: &'a mut [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
-    pub(super) graphic_eq: &'a mut [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
     pub(super) graphic_summed: &'a mut [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
 }
 
-/// Per-sample gains: the graphic crossfade and the three headroom branches.
-pub(super) struct EqGains {
-    pub(super) graphic_mix: f64,
-    pub(super) head_dry: f64,
-    pub(super) head_active: f64,
-    pub(super) head_bypass: f64,
-}
-
 /// Run one stereo frame through one EQ bank, returning the dry and wet
-/// branch pair before the dry/wet blend.
+/// branch pair before the dry/wet blend. `head` holds their headroom gains.
 #[inline]
 pub(super) fn eq_frame(
     bank: &EqBank,
     filters: EqStates<'_>,
     input_l: f64,
     input_r: f64,
-    gains: EqGains,
+    [head_dry, head_active]: [f64; 2],
 ) -> (f64, f64, f64, f64) {
     let EqStates {
         parametric: states,
         graphic_correction: graphic_correction_states,
-        graphic_eq: graphic_eq_states,
         graphic_summed: graphic_summed_states,
     } = filters;
-    let EqGains {
-        graphic_mix,
-        head_dry,
-        head_active,
-        head_bypass,
-    } = gains;
     // Dry branch: the corrected signal, which carries the correction's
-    // graphic gain at each centre but not the target or user gain. While
-    // the correction is bypassed it falls back to the uncorrected input,
-    // exactly as the correction stage's own bypass does. Only the
-    // corrected side carries headroom, since the input side is unity.
-    let corrected_l = run_graphic(
+    // graphic gain at each centre but not the target or user gain.
+    let dry_l = run_graphic(
         graphic_correction_states,
         &bank.graphic_correction,
         0,
         input_l,
     ) * head_dry;
-    let corrected_r = run_graphic(
+    let dry_r = run_graphic(
         graphic_correction_states,
         &bank.graphic_correction,
         1,
         input_r,
     ) * head_dry;
-    let dry_l = input_l + graphic_mix * (corrected_l - input_l);
-    let dry_r = input_r + graphic_mix * (corrected_r - input_r);
 
-    // Wet branch: EQ preamp, then the merged graphic stage. Bypassed
-    // it is the target and user gains alone; active it is the summed
-    // biquad per centre. Both run every frame, so the crossfade moves
-    // between two live filters rather than restarting one.
+    // Wet branch: EQ preamp, then the merged graphic stage, which is the summed
+    // biquad per centre.
     let wet_in_l = input_l * bank.preamp_gain();
     let wet_in_r = input_r * bank.preamp_gain();
-    let eq_l = run_graphic(graphic_eq_states, &bank.graphic_eq, 0, wet_in_l) * head_bypass;
-    let eq_r = run_graphic(graphic_eq_states, &bank.graphic_eq, 1, wet_in_r) * head_bypass;
-    let summed_l =
+    let mut wet_l =
         run_graphic(graphic_summed_states, &bank.graphic_summed, 0, wet_in_l) * head_active;
-    let summed_r =
+    let mut wet_r =
         run_graphic(graphic_summed_states, &bank.graphic_summed, 1, wet_in_r) * head_active;
-    let mut wet_l = eq_l + graphic_mix * (summed_l - eq_l);
-    let mut wet_r = eq_r + graphic_mix * (summed_r - eq_r);
     for (stage_index, state_pair) in states.iter_mut().enumerate().take(bank.stage_count()) {
         let stage = &bank.stages[stage_index];
         if stage.channel.applies_to(0) {
@@ -547,6 +429,21 @@ pub(super) fn eq_frame(
         }
     }
     (dry_l, dry_r, wet_l, wet_r)
+}
+
+/// The raw sample at mix 0.0, bit for bit, the processed one at 1.0, and a
+/// linear blend between them.
+#[inline]
+pub(super) fn blend(raw: f32, processed: f64, mix: f64) -> f32 {
+    if mix <= 0.0 {
+        return raw;
+    }
+    let raw = f64::from(raw);
+    finalize(if mix >= 1.0 {
+        processed
+    } else {
+        raw + mix * (processed - raw)
+    })
 }
 
 /// Step `current` toward `target` by at most `step`.
@@ -576,13 +473,13 @@ pub(super) fn run_graphic(
     value
 }
 
-/// Frames processed per stack chunk while crossfading. The chunk only holds
-/// the raw input for the blend; its fixed size keeps `process_block` free of
+/// Frames processed per stack chunk. The chunk holds the raw input while the
+/// chain overwrites the block; its fixed size keeps `process_block` free of
 /// heap scratch buffers.
-pub(super) const FADE_CHUNK_FRAMES: usize = 64;
+pub(super) const CHUNK_FRAMES: usize = 64;
 
-/// Per-sample ramp length for the graphic crossfade. Matches the correction
-/// stage so both switch over the same 10 ms.
+/// Per-sample step of every crossfade. Matches the correction stage, so all of
+/// them take the same 10 ms.
 pub(super) fn crossfade_step(sample_rate: u32) -> f64 {
     let samples = (sample_rate as f32 * BYPASS_CROSSFADE_MS / 1_000.0).max(1.0);
     1.0 / f64::from(samples)

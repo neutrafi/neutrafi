@@ -1,61 +1,6 @@
 use super::*;
 
 #[test]
-fn profile_bypass_applies_only_the_correction_preamp_and_keeps_eq() {
-    let correction = correction_bank(nf_correction::CorrectionSettings {
-        enabled: true,
-        source: nf_correction::CorrectionSource::Room,
-        bands: vec![ParametricBand {
-            enabled: true,
-            kind: FilterKind::Peaking,
-            frequency_hz: 1_000.0,
-            gain_db: 6.0,
-            q: 1.0,
-            channel: Channel::Both,
-        }],
-        preamp_db: 0.0,
-    });
-    let preamp = correction.preamp_linear();
-    assert!(preamp < 1.0);
-    let eq = EqBank::from_settings(
-        48_000,
-        &GlobalEq {
-            preamp_db: -2.0,
-            ..GlobalEq::default()
-        },
-    )
-    .expect("EQ bank");
-    let eq_preamp = eq.preamp_linear();
-
-    let mut processor = MonitorProcessor::new(48_000);
-    processor.set_banks(BankSet::new(correction, eq, false));
-
-    // Let the 10 ms bypass ramp settle, then check the steady state.
-    let frames = 1_024;
-    let mut left = vec![0.0_f32; frames];
-    let mut right = vec![0.0_f32; frames];
-    for frame in 0..frames {
-        left[frame] = if frame % 2 == 0 { 0.5 } else { -0.25 };
-        right[frame] = left[frame];
-    }
-    processor.process_block(
-        &mut left,
-        &mut right,
-        &MonitorSettings {
-            bypass: true,
-            ..MonitorSettings::default()
-        },
-    );
-    let last = frames - 1;
-    let expected = if last % 2 == 0 { 0.5 } else { -0.25 } * preamp * eq_preamp;
-    assert!(
-        (left[last] - expected).abs() < 1e-6,
-        "bypass should apply the correction preamp and keep the EQ stage: {} vs {expected}",
-        left[last]
-    );
-}
-
-#[test]
 fn per_channel_correction_bands_are_applied_by_the_correction_stage() {
     let correction = correction_bank(nf_correction::CorrectionSettings {
         enabled: true,
@@ -71,7 +16,7 @@ fn per_channel_correction_bands_are_applied_by_the_correction_stage() {
         preamp_db: 0.0,
     });
     let mut processor = MonitorProcessor::new(48_000);
-    processor.set_banks(BankSet::new(correction, EqBank::flat(48_000), false));
+    processor.set_banks(BankSet::new(correction, EqBank::flat(48_000)));
 
     let frames = 2_048;
     let mut left = vec![0.0_f32; frames];
@@ -104,64 +49,6 @@ fn per_channel_correction_bands_are_applied_by_the_correction_stage() {
             "the right channel should only receive the shared preamp"
         );
     }
-}
-
-#[test]
-fn correction_disabled_equals_bypass() {
-    let mut eq = peaking(1_000.0, 9.0);
-    eq.preamp_db = -3.0;
-    eq.graphic.bands_db[0] = 4.0;
-
-    let input_left = vec![0.05, -0.2, 0.4, -0.65];
-    let input_right = vec![-0.05, 0.2, -0.4, 0.65];
-
-    // The correction stage's preamp-only path is identical for the
-    // persistent switch and the momentary A/B hold.
-    let correction = correction_bank(nf_correction::CorrectionSettings {
-        enabled: true,
-        source: nf_correction::CorrectionSource::Headphone,
-        bands: vec![ParametricBand {
-            enabled: true,
-            kind: FilterKind::Peaking,
-            frequency_hz: 1_000.0,
-            gain_db: 6.0,
-            q: 1.0,
-            channel: Channel::Both,
-        }],
-        preamp_db: 0.0,
-    });
-    let eq = EqBank::from_settings(48_000, &eq).expect("EQ bank");
-    let mut bypass = MonitorProcessor::new(48_000);
-    bypass.set_banks(BankSet::new(correction, eq, false));
-    let mut switch_off = MonitorProcessor::new(48_000);
-    switch_off.set_banks(BankSet::new(correction, eq, false));
-
-    let mut bypassed = input_left.clone();
-    let mut bypassed_right = input_right.clone();
-    bypass.process_block(
-        &mut bypassed,
-        &mut bypassed_right,
-        &MonitorSettings {
-            bypass: true,
-            output_trim_db: -6.0,
-            ..MonitorSettings::default()
-        },
-    );
-
-    let mut disabled = input_left;
-    let mut disabled_right = input_right;
-    switch_off.process_block(
-        &mut disabled,
-        &mut disabled_right,
-        &MonitorSettings {
-            correction_enabled: false,
-            output_trim_db: -6.0,
-            ..MonitorSettings::default()
-        },
-    );
-
-    assert_eq!(bits(&disabled), bits(&bypassed));
-    assert_eq!(bits(&disabled_right), bits(&bypassed_right));
 }
 
 #[test]
@@ -205,7 +92,7 @@ fn reported_latency_follows_the_active_bank_delay() {
         delayed.latency_samples(),
         nf_correction::FRACTIONAL_DELAY_LATENCY_SAMPLES
     );
-    processor.set_banks(BankSet::new(delayed, EqBank::flat(rate), false));
+    processor.set_banks(BankSet::new(delayed, EqBank::flat(rate)));
     assert_eq!(
         processor.latency_samples(),
         nf_correction::FRACTIONAL_DELAY_LATENCY_SAMPLES as u32
@@ -438,7 +325,6 @@ fn matches_the_nf_eq_engine_for_a_reference_chain() {
         BankSet::new(
             CorrectionCoreBank::flat(48_000),
             EqBank::from_settings(48_000, &eq).expect("EQ bank"),
-            false,
         )
         .with_auto_headroom(false),
     );

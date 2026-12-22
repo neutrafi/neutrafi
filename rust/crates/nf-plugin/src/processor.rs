@@ -24,7 +24,10 @@
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 
-use nf_correction::{CorrectionBank as CorrectionCoreBank, CorrectionStage, BYPASS_CROSSFADE_MS};
+use nf_correction::{
+    CorrectionBank as CorrectionCoreBank, CorrectionStage, BYPASS_CROSSFADE_MS,
+    FRACTIONAL_DELAY_LATENCY_SAMPLES,
+};
 /// The headroom search and its limits live in `nf-eq`, shared with the desktop.
 use nf_eq::headroom::{composite_peak, headroom_gain_db};
 use nf_eq::{

@@ -209,17 +209,13 @@ fn headphone_profile_output_matches_the_presplit_plugin_within_a_tenth_of_a_db()
     let mut old_l = signal_l.clone();
     let mut old_r = signal_r.clone();
     let mut old_processor = MonitorProcessor::new(48_000);
-    old_processor.set_banks(BankSet::new(
-        CorrectionCoreBank::flat(48_000),
-        old_bank,
-        true,
-    ));
+    old_processor.set_banks(BankSet::new(CorrectionCoreBank::flat(48_000), old_bank));
     old_processor.process_block(&mut old_l, &mut old_r, &MonitorSettings::default());
 
     let mut new_l = signal_l;
     let mut new_r = signal_r;
     let mut new_processor = MonitorProcessor::new(48_000);
-    new_processor.set_banks(BankSet::new(new_correction, new_eq, false));
+    new_processor.set_banks(BankSet::new(new_correction, new_eq));
     new_processor.process_block(&mut new_l, &mut new_r, &MonitorSettings::default());
 
     let rms = |samples: &[f32]| {

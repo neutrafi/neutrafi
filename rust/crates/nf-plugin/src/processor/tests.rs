@@ -4,6 +4,7 @@ mod legacy;
 mod merged;
 mod response;
 mod stress;
+mod untouched;
 
 use super::*;
 use nf_eq::headroom::MIN_AUTO_HEADROOM_DB;
@@ -35,7 +36,6 @@ fn legacy_correction_bank(sample_rate: u32) -> BankSet {
     BankSet::new(
         CorrectionCoreBank::flat(sample_rate),
         EqBank::from_settings(sample_rate, &peaking(1_000.0, 6.0)).expect("EQ bank"),
-        true,
     )
 }
 
@@ -176,15 +176,9 @@ fn merged_processor(
     sample_rate: u32,
     correction_db: [f32; GRAPHIC_BAND_COUNT],
     eq: &GlobalEq,
-    correction_enabled: bool,
 ) -> MonitorProcessor {
     let mut processor = MonitorProcessor::new(sample_rate);
-    processor.set_banks(merged_banks(
-        sample_rate,
-        correction_db,
-        eq,
-        correction_enabled,
-    ));
+    processor.set_banks(merged_banks(sample_rate, correction_db, eq));
     processor
 }
 
@@ -193,10 +187,9 @@ fn merged_banks(
     sample_rate: u32,
     correction_db: [f32; GRAPHIC_BAND_COUNT],
     eq: &GlobalEq,
-    correction_enabled: bool,
 ) -> BankSet {
     let settings = nf_correction::CorrectionSettings {
-        enabled: correction_enabled,
+        enabled: true,
         source: nf_correction::CorrectionSource::Headphone,
         bands: Vec::new(),
         preamp_db: 0.0,
@@ -210,7 +203,7 @@ fn merged_banks(
     let eq =
         EqBank::from_settings_with_correction(sample_rate, eq, &correction.merged_graphic_db())
             .expect("merged EQ");
-    BankSet::new(correction, eq, false)
+    BankSet::new(correction, eq)
 }
 
 /// The preamp a branch plays, in dB: the correction and EQ preamps plus

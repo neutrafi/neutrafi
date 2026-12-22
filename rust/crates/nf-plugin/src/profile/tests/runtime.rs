@@ -41,7 +41,6 @@ fn room_profile_loads_through_the_runtime_without_rejection() {
         banks.correction.source(),
         nf_correction::CorrectionSource::Room
     );
-    assert!(!banks.full_chain_bypass);
     assert_eq!(runtime.status().state, ProfileRuntimeState::Loaded);
 }
 

@@ -323,9 +323,8 @@ impl Plugin for MonitorCorrection {
         let (first, rest) = slices.split_at_mut(1);
         let left: &mut [f32] = &mut *first[0];
         let right: &mut [f32] = &mut *rest[0];
-        // `process_block` owns the bypass policy: legacy stored corrections
-        // are bit-exact pass-through, profiles use the level-matched
-        // correction preamp and keep the EQ stage running.
+        // `process_block` owns the bypass policy: bypassed or switched off, the
+        // output is the input delayed by the reported latency.
         self.processor.process_block(left, right, &settings);
         self.repaint_notifier.request_repaint();
 

@@ -167,7 +167,7 @@ impl ProfileRuntime {
                 let flat_correction = CorrectionCoreBank::flat(sample_rate);
                 // Stored documents have no safety block, so automatic headroom
                 // keeps its default (on).
-                let banks = BankSet::new(flat_correction, eq_bank, true);
+                let banks = BankSet::new(flat_correction, eq_bank);
                 self.latency_samples = banks.correction.latency_samples() as u32;
                 self.preview = CurvePreview::compute(
                     &flat_correction,
@@ -176,8 +176,6 @@ impl ProfileRuntime {
                     selected_target.as_ref(),
                     banks.applied_headroom().active_db,
                 );
-                // Legacy documents contain the whole chain, so their Correction
-                // switch keeps the original bit-exact pass-through.
                 Some(banks)
             }
             ProfileMode::FollowActiveDesktop | ProfileMode::Fixed => {
@@ -263,7 +261,7 @@ impl ProfileRuntime {
                         } else {
                             loaded.notes.join("; ")
                         };
-                        let banks = BankSet::new(correction_bank, eq_bank, false)
+                        let banks = BankSet::new(correction_bank, eq_bank)
                             .with_auto_headroom(loaded.auto_headroom);
                         self.latency_samples = banks.correction.latency_samples() as u32;
                         self.preview = CurvePreview::compute(

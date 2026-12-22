@@ -85,41 +85,38 @@ adopts a published `BankSet` and stores the meter atomics.
 ```text
 input
   -> dedicated Correction stage (nf-correction; room or headphone bands)
-       active: correction preamp + per-channel biquad cascade
-       bypassed/off: correction preamp only (A/B level matching)
+       correction preamp + per-channel biquad cascade
   -> EQ stage: preamp -> target + user-EQ bank
        wet mixed with preamped post-correction dry
-       automatic headroom applied to each branch before the crossfade
-  -> output trim
+       automatic headroom applied to each branch before the blend
   -> mono fold-down
   -> solo L/R
+  -> output trim
   -> non-finite/subnormal output guard
+  -> 10 ms crossfade with the untouched input
 ```
 
-For profiles, **Bypass** and **Correction enabled = off** both select the
-dedicated correction stage's preamp-only path, exactly like the desktop: the
-EQ/target stage keeps running, so the A/B compares correction at matched
-level rather than muting the whole chain. Legacy stored-correction documents
-predate the split and contain the whole chain, so their switch and bypass keep
-the original bit-exact pass-through; this is why old sessions sound unchanged.
+**Bypass** and **Correction enabled = off** sound the same: the track plays
+untouched, for profiles and stored corrections alike. Every output sample is
+the input sample, bit for bit, delayed by the reported latency. No correction,
+target, EQ, headroom, strength, mono, solo or trim applies. The processed chain
+keeps running underneath, so its filters and speaker-delay line are current when
+it fades back in.
 
 | Parameter ID | Name | Range / default | Notes |
 |---|---|---|---|
-| `corr` | Correction enabled | on | Off is the level-matched correction preamp; EQ keeps running (stored legacy documents are bit-exact) |
-| `bypass` | Bypass | off | Independent of `corr`; same preamp-only A/B |
+| `corr` | Correction enabled | on | Off plays the untouched input |
+| `bypass` | Bypass | off | The host's bypass. Independent of `corr`, same untouched input |
 | `trim` | Output trim | −24…+12 dB, 0 | Applied after correction/monitoring |
 | `preamp` | Preamp / auto-headroom | −24…+12 dB, 0 | Manual preamp, applied in the EQ stage before its filters. Automatic headroom is separate (see below) |
 
 **Automatic headroom** cancels the composite peak of each played branch
 (correction cascade, correction graphic, target and user graphic, user
 parametric stages and preamps) on a dense log grid from 10 Hz to Nyquist, per
-channel, so a full-scale input stays at or below 0 dBFS. The dry, active-wet and
-bypass-wet branches each get their own gain, measured on the control thread and
-ramped over 10 ms. The two wet gains are applied to their own branch before the
-Compare crossfade, so each fades with its branch and the crossfade never
-exceeds either branch's safe peak. Because the corrected sound is headroomed as
-little as it safely can be, holding Compare may change the level. The gain is
-clamped to −48 dB. It is controlled by the profile's `safety.autoGain` (default
+channel, so a full-scale input stays at or below 0 dBFS. The dry and the wet
+branch each get their own gain, measured on the control thread and ramped over
+10 ms. The untouched input gets none, so bypassing may change the level. The
+gain is clamped to −48 dB. It is controlled by the profile's `safety.autoGain` (default
 on); off restores the pre-headroom output level. Only the correction stage's
 own preamp remains when it is off.
 | `latmod` | Latency mode | ZeroLatency | `Balanced`/`LinearPhase` are reserved and currently use the same engine, which reports a fixed 24-sample delay |
@@ -135,8 +132,7 @@ Every processing control is also a host parameter; the editor is an additional
 front end. The plugin reports **24 samples of latency** in every latency mode:
 the dedicated correction stage's Kaiser-windowed sinc delay line. Both channels
 carry the same fixed bulk latency, so their relative alignment stays exact, and
-the reported value is 0.54 ms at 44.1 kHz and 0.50 ms at 48 kHz. Alignment
-remains active during correction bypass so A/B compares EQ at matched timing.
+the reported value is 0.54 ms at 44.1 kHz and 0.50 ms at 48 kHz.
 The other modes are accepted so sessions can store a future choice; selecting
 them logs one warning during initialization and uses the same engine.
 
@@ -214,9 +210,8 @@ parser's own limit and validation still apply), then stores the document in
 `storedCorrection`. An invalid file keeps the last good correction and shows
 the parser error, with line and column, in the editor's red notice. `storedCorrection` is the
 default, so sessions created before profile loading keep their exact correction.
-A stored document is published as one legacy EQ bank with a bit-exact
-Correction switch; profile modes split the correction into the dedicated
-`nf-correction` stage.
+A stored document is published as one legacy EQ bank; profile modes split the
+correction into the dedicated `nf-correction` stage.
 An invalid or oversized selection falls back to the default instead of failing
 state load.
 
@@ -315,9 +310,9 @@ parameter. The worker publishes them when they change.
   poison filter state. State and outputs are flushed to zero below
   `f32::MIN_POSITIVE`, and any non-finite intermediate resets that stage's
   state.
-- Parameters are read once per block as atomics. Legacy stored-correction
-  bypass is still a bit-exact early-out that touches no samples; profile
-  bypass runs the correction stage's preamp-only path. The target controls are
+- Parameters are read once per block as atomics. Bypassed or switched off, the
+  chain still runs and its output is replaced by the untouched input. The target
+  controls are
   compared against the last block's values and only set an atomic reload flag
   when they change; the worker does the file I/O, parsing and coefficient
   maths off the audio thread.

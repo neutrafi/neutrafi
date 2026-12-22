@@ -5,7 +5,7 @@ fn eq_layout_change_crossfades_without_a_step() {
     let rate = 48_000;
     let correction = CorrectionCoreBank::flat(rate);
     let mut processor = MonitorProcessor::new(rate);
-    processor.set_banks(BankSet::new(correction, EqBank::flat(rate), false));
+    processor.set_banks(BankSet::new(correction, EqBank::flat(rate)));
     let mut frame = 0;
     for _ in 0..10 {
         render_processor_step(&mut processor, &mut frame);
@@ -35,7 +35,7 @@ fn eq_layout_change_crossfades_without_a_step() {
         },
     ];
     let eq = EqBank::from_settings(rate, &eq).expect("EQ bank");
-    processor.set_banks(BankSet::new(correction, eq, false));
+    processor.set_banks(BankSet::new(correction, eq));
     let mut transition = 0.0_f32;
     for _ in 0..3 {
         transition = transition.max(render_processor_step(&mut processor, &mut frame));
@@ -53,14 +53,10 @@ fn eq_layout_change_crossfades_without_a_step() {
 
 #[test]
 fn stored_correction_bypass_is_bit_exact() {
-    // Legacy stored documents contain the whole chain. Their Correction
-    // switch keeps the original pass-through behaviour so old sessions are
-    // unchanged.
     let mut processor = MonitorProcessor::new(48_000);
     processor.set_banks(BankSet::new(
         CorrectionCoreBank::flat(48_000),
         EqBank::from_settings(48_000, &peaking(1_000.0, 6.0)).expect("EQ bank"),
-        true,
     ));
     let mut left = vec![0.1, -0.25, 0.5, -0.75, 1.0e-20];
     let mut right = vec![-0.1, 0.25, -0.5, 0.75, -3.0];
@@ -95,7 +91,6 @@ fn legacy_bypass_meter_shows_the_peak_and_leaves_audio_bit_exact() {
         processor.set_banks(BankSet::new(
             CorrectionCoreBank::flat(48_000),
             EqBank::from_settings(48_000, &peaking(1_000.0, 6.0)).expect("EQ bank"),
-            true,
         ));
         let mut left = vec![0.1, -0.25, 0.5, -0.75, 1.0e-20];
         let mut right = vec![-0.1, 0.25, -0.5, 0.75, -3.0];
@@ -293,8 +288,7 @@ fn legacy_correction_fade_on_matches_never_toggled_reference() {
                 toggled.process_block(&mut toggled_left, &mut toggled_right, &active);
                 reference.process_block(&mut reference_left, &mut reference_right, &active);
             }
-            // Switch off for long enough to finish the fade and skip
-            // processing for several blocks.
+            // Switch off for long enough to finish the fade.
             for _ in 0..8 {
                 fill_monitor_sine(&mut toggled_left, &mut toggled_right, sample_rate, frame);
                 fill_monitor_sine(
@@ -307,9 +301,8 @@ fn legacy_correction_fade_on_matches_never_toggled_reference() {
                 toggled.process_block(&mut toggled_left, &mut toggled_right, &off);
                 reference.process_block(&mut reference_left, &mut reference_right, &active);
             }
-            // Switch on again. The filter state was reset on re-entry, so
-            // its history differs from the never-toggled reference; after
-            // the 10 ms fade the residual state transient is below 1e-6.
+            // Switch on again. The chain kept running, so after the 10 ms
+            // fade it plays the same samples as the never-toggled reference.
             let fade_samples =
                 (sample_rate as f32 * nf_correction::BYPASS_CROSSFADE_MS / 1_000.0) as usize;
             for _ in 0..3 {

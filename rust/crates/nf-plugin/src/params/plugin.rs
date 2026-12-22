@@ -5,15 +5,13 @@ use super::*;
 
 #[derive(Params)]
 pub struct PluginParams {
-    /// The correction stage switch. For legacy stored-correction documents,
-    /// turning this off is a bit-exact pass-through, independent of `bypass`.
-    /// For desktop profiles it selects the same level-matched preamp-only path
-    /// as `bypass`; the EQ stage keeps running.
+    /// The plug-in's own on/off switch. Off, the track sounds untouched: the
+    /// input delayed by the reported latency, with no correction, target or EQ.
     #[id = "corr"]
     pub correction_enabled: BoolParam,
 
-    /// A/B bypass. This never changes `correction_enabled`, and it is a
-    /// bit-exact pass-through.
+    /// The host's bypass and the editor's Hold to bypass. Sounds the same as
+    /// `correction_enabled` off and never changes that switch.
     #[id = "bypass"]
     pub bypass: BoolParam,
 
