@@ -4,8 +4,8 @@ import { useSyncExternalStore } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AppearanceProvider } from '@/components/AppearanceProvider'
 import { ApiError } from '@/lib/api'
-import { MIC_BY_DEVICE_KEY } from '@/lib/deviceHints'
-import { saveMicLibrary } from '@/lib/micLibrary'
+import { loadMicByDevice, MIC_BY_DEVICE_KEY } from '@/lib/deviceHints'
+import { loadMicLibrary, saveMicLibrary } from '@/lib/micLibrary'
 import {
   createDraft,
   createInitialState,
@@ -28,10 +28,12 @@ const importedMic: ImportedMicInfo = {
   maxHz: 20000,
 }
 
-function renderMicStep() {
+function renderMicStep(inputUid: string) {
   const importMic = vi.fn(async () => importedMic)
   const engine = createMockSurveyEngine({ providers: { importMic } })
-  const state = { ...createInitialState(createDraft()), stepIndex: STEP_INDEX.setup }
+  const base = createDraft()
+  const draft = { ...base, setup: { ...base.setup, inputUid } }
+  const state = { ...createInitialState(draft), stepIndex: STEP_INDEX.setup }
   render(
     <AppearanceProvider>
       <SurveyStepBody state={state} engine={engine} onCancel={vi.fn()} />
@@ -118,7 +120,7 @@ describe('survey calibration file panel', () => {
       defaultId: 'Test Mic-1',
     })
 
-    const { importMic } = renderMicStep()
+    const { importMic } = renderMicStep('mock-volt-2')
 
     // The pickers moved into the Change setup sheet; the card shows the variant.
     fireEvent.click(screen.getByTestId('setup-change'))
@@ -132,6 +134,36 @@ describe('survey calibration file panel', () => {
 
     // The saved default is imported once when the step opens.
     await waitFor(() => expect(importMic).toHaveBeenCalledWith(CALIBRATION_TEXT, 'test-mic.txt'))
+  })
+
+  it('keeps the default file away from a USB mic it does not belong to', async () => {
+    const mic = {
+      ...{ id: 'ecm', model: 'ECM8000', serial: null, orientation: 0 as const },
+      ...{ sensitivityDb: null, range: '20 Hz – 20 kHz', points: 3, fileName: 'ecm.txt' },
+      ...{ calibrationText: CALIBRATION_TEXT, addedAt: '2026-01-01T00:00:00.000Z' },
+    }
+    saveMicLibrary({ mics: [mic], defaultId: mic.id })
+    const { importMic } = renderMicStep('mock-umik-1')
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(importMic).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Upload calibration file' })).toBeEnabled()
+  })
+
+  it('remembers an uploaded file for the mic it was chosen for', async () => {
+    saveMicLibrary({ mics: [], defaultId: null })
+    const base = createDraft()
+    const engine = createMockSurveyEngine({
+      persist: false,
+      initialDraft: { ...base, setup: { ...base.setup, inputUid: 'mock-umik-1' } },
+      providers: { importMic: async () => importedMic },
+    })
+    render(<LiveStep engine={engine} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Upload calibration file' }))
+    fireEvent.change(screen.getByTestId('survey-mic-file'), {
+      target: { files: [new File([CALIBRATION_TEXT], 'test-mic.txt')] },
+    })
+    await waitFor(() => expect(loadMicByDevice()['mock-umik-1']).toBe(loadMicLibrary().mics[0]?.id))
+    expect(loadMicLibrary().mics).toHaveLength(1)
   })
 
   it('does not load a wired mic file into a phone survey', async () => {

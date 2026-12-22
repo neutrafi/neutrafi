@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
+  calibrationFileFor,
   classifyInput,
   guessSetup,
   knownMicFromName,
@@ -8,7 +9,7 @@ import {
   rememberMicForDevice,
 } from '@/lib/deviceHints'
 import type { MeasureInputDevice } from '@/lib/measureApi'
-import type { MicLibrary, SavedMic } from '@/lib/micLibrary'
+import { PHONE_FILE_HEADER, type MicLibrary, type SavedMic } from '@/lib/micLibrary'
 
 function device(over: Partial<MeasureInputDevice>): MeasureInputDevice {
   return {
@@ -127,6 +128,12 @@ describe('guessSetup', () => {
     expect(guess.missingFile).toBe(true)
   })
 
+  it('uses a remembered file that names no model', () => {
+    const bySerial = saved('file', '7012345 90deg', '7012345')
+    expect(guessSetup([UMIK1], library(bySerial), { umik1: 'file' }).savedMic?.id).toBe('file')
+    expect(guessSetup([UMIK1], library(bySerial), {}).savedMic).toBeNull()
+  })
+
   it('asks which mic sits on an interface', () => {
     const files = library(FILE_XLR, FILE_A)
     expect(guessSetup([MACBOOK, SCARLETT], files, {}).askWhichMic).toBe(true)
@@ -151,6 +158,33 @@ describe('guessSetup', () => {
     expect(guessSetup([first, { ...second, isDefault: false }], library(), {}).input?.uid).toBe(
       'one',
     )
+  })
+})
+
+describe('calibrationFileFor', () => {
+  it('gives the default file to an audio interface', () => {
+    expect(calibrationFileFor(SCARLETT, library(FILE_XLR), {})?.id).toBe('ecm')
+  })
+
+  it('gives no interface the default file of a USB mic', () => {
+    expect(calibrationFileFor(SCARLETT, library(FILE_A), {})).toBeNull()
+  })
+
+  it('gives a USB mic the default file only when it is for that mic', () => {
+    expect(calibrationFileFor(UMIK1, library(FILE_B, FILE_A), {})?.id).toBe('umik-b')
+    expect(calibrationFileFor(UMIK1, library(FILE_XLR), {})).toBeNull()
+    expect(calibrationFileFor(UMIK2, library(FILE_A), {})).toBeNull()
+  })
+
+  it('gives other mics only a file that was used with them', () => {
+    expect(calibrationFileFor(MACBOOK, library(FILE_XLR), {})).toBeNull()
+    expect(calibrationFileFor(YETI, library(FILE_XLR), {})).toBeNull()
+    expect(calibrationFileFor(YETI, library(FILE_XLR), { yeti: 'ecm' })?.id).toBe('ecm')
+  })
+
+  it('never gives a wired mic the file of a phone', () => {
+    const phone = { ...saved('phone', 'Pixel 9', ''), calibrationText: `${PHONE_FILE_HEADER}\n` }
+    expect(calibrationFileFor(SCARLETT, library(phone), {})).toBeNull()
   })
 })
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { MicLibrary, SavedMic } from './micLibrary'
-import { isPhoneCalibration, PHONE_FILE_HEADER, phoneCalibrationFor } from './phoneCalibration'
+import { isPhoneCalibration, PHONE_FILE_HEADER, type MicLibrary, type SavedMic } from './micLibrary'
+import { phoneCalibrationFor } from './phoneCalibration'
 
 function mic(overrides: Partial<SavedMic>): SavedMic {
   return {

@@ -120,8 +120,9 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
         <div>
           <h1 className="text-[28px] font-semibold leading-9 tracking-[-0.03em]">Microphones</h1>
           <p className="mt-1 max-w-[72ch] text-[13px] leading-5 text-[var(--nf-color-text-secondary)]">
-            Import the calibration file that came with your measurement mic. The default file is
-            used for new measurements and saved with each room profile. Nothing is uploaded.
+            Import the calibration file that came with your measurement mic. A new measurement uses
+            the default file when the mic is on an audio interface, or when it is the USB mic the
+            file belongs to. The file is saved with each room profile. Nothing is uploaded.
           </p>
         </div>
         <Button size="sm" onClick={() => inputRef.current?.click()}>
@@ -324,8 +325,7 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
         </div>
         {library.mics.length === 0 && (
           <p className="mt-3 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
-            No calibration file added yet. Add one above; it becomes the default for new
-            measurements.
+            No calibration file added yet. Add one above; it becomes the default file.
           </p>
         )}
         <ul className="mt-3 divide-y divide-[var(--nf-color-border-subtle)]">

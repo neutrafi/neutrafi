@@ -1,16 +1,9 @@
 import type { SurveyDraft, SurveyPoint } from '@/lib/survey'
-import type { MicLibrary, SavedMic } from './micLibrary'
+import { isPhoneCalibration, type MicLibrary, type SavedMic } from './micLibrary'
 import { capturePosition } from './roomApi'
-
-/** First line of every file `room_phone_transfer` writes. */
-export const PHONE_FILE_HEADER = '* Neutrafi phone mic calibration'
 
 /** Take pairs recorded before the file is made (the command accepts 2 to 8). */
 export const PHONE_CALIBRATION_TAKES = 3
-
-export function isPhoneCalibration(text: string): boolean {
-  return text.startsWith(PHONE_FILE_HEADER)
-}
 
 /** The newest saved calibration for this phone, by the name it paired with. */
 export function phoneCalibrationFor(library: MicLibrary, phoneName: string): SavedMic | null {

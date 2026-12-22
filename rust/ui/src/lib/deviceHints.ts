@@ -5,7 +5,7 @@
  * step and fall back to the full pickers on "Change".
  */
 import type { MeasureInputDevice } from './measureApi'
-import type { MicLibrary, SavedMic } from './micLibrary'
+import { defaultMic, isPhoneCalibration, type MicLibrary, type SavedMic } from './micLibrary'
 
 export type InputKind = 'measurementMic' | 'interface' | 'other' | 'builtIn' | 'avoid'
 
@@ -95,9 +95,11 @@ export function guessSetup(
   const rememberedMic = library.mics.find((mic) => mic.id === remembered[device.uid]) ?? null
   const knownMic = knownMicFromName(device.name)
   if (knownMic) {
-    const fits = library.mics.filter((mic) => knownMicFromName(mic.model)?.id === knownMic.id)
+    const madeFor = (mic: SavedMic) => knownMicFromName(mic.model)?.id
+    const fits = library.mics.filter((mic) => madeFor(mic) === knownMic.id)
+    // Makers name files by serial number, so a remembered file may name no model.
     const savedMic =
-      rememberedMic && fits.includes(rememberedMic)
+      rememberedMic && (madeFor(rememberedMic) ?? knownMic.id) === knownMic.id
         ? rememberedMic
         : fits.length === 1
           ? fits[0]
@@ -119,6 +121,26 @@ export function guessSetup(
     askWhichMic: rememberedMic === null && library.mics.length > 0,
     missingFile: false,
   }
+}
+
+/**
+ * The saved file to measure with on `device`: the one that fits or was used
+ * with it before, else the default file where that can belong to it. That is an
+ * audio interface, unless the file is a USB mic's, or that USB mic itself.
+ */
+export function calibrationFileFor(
+  device: MeasureInputDevice,
+  library: MicLibrary,
+  remembered?: Record<string, string>,
+): SavedMic | null {
+  const guess = guessSetup([device], library, remembered)
+  if (guess.savedMic) return guess.savedMic
+  const file = defaultMic(library)
+  if (!file || isPhoneCalibration(file.calibrationText)) return null
+  const madeFor = knownMicFromName(file.model)?.id
+  const belongs =
+    guess.kind === 'interface' ? !madeFor : madeFor !== undefined && madeFor === guess.knownMic?.id
+  return belongs ? file : null
 }
 
 export const MIC_BY_DEVICE_KEY = 'neutrafi.micByDevice.v1'

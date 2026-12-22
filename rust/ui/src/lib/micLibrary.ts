@@ -29,6 +29,13 @@ export interface MicLibrary {
 
 export const MIC_LIBRARY_KEY = 'neutrafi.mics.v1'
 
+/** First line of every file `room_phone_transfer` writes. */
+export const PHONE_FILE_HEADER = '* Neutrafi phone mic calibration'
+
+export function isPhoneCalibration(text: string): boolean {
+  return text.startsWith(PHONE_FILE_HEADER)
+}
+
 function isSavedMic(value: unknown): value is SavedMic {
   if (typeof value !== 'object' || value === null) return false
   const mic = value as Partial<SavedMic>

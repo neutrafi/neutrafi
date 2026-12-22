@@ -1,9 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { guessSetup } from '@/lib/deviceHints'
-import { addMic, loadMicLibrary, setDefaultMic, type MicLibrary } from '@/lib/micLibrary'
 import {
+  addMic,
   isPhoneCalibration,
+  loadMicLibrary,
+  setDefaultMic,
+  type MicLibrary,
+} from '@/lib/micLibrary'
+import {
   PHONE_CALIBRATION_TAKES,
   phoneCalibrationFor,
   recordCalibrationTake,

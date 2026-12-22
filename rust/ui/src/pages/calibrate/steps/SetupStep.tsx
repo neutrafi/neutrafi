@@ -273,7 +273,11 @@ export function SetupStep({
                 <Button
                   variant="secondary"
                   size="sm"
-                  onClick={micImport.openPicker}
+                  onClick={() =>
+                    micImport.openPicker((mic) => {
+                      if (!phoneMic) rememberMicForDevice(draft.setup.inputUid, mic.id)
+                    })
+                  }
                   disabled={micImport.importing}
                   data-testid="setup-mic-upload"
                 >

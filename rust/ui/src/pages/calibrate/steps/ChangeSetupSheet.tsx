@@ -5,7 +5,7 @@ import { AccessibleDialog } from '@/components/apps/AccessibleDialog'
 import { Input } from '@/components/ui/input'
 import { Segmented } from './shared'
 import type { MicImport } from './MicStep'
-import { guessSetup, rememberMicForDevice } from '@/lib/deviceHints'
+import { calibrationFileFor, rememberMicForDevice } from '@/lib/deviceHints'
 import { savedMicFor, type MicLibrary, type SavedMic } from '@/lib/micLibrary'
 import type { MeasureInputDevice } from '@/lib/measureApi'
 import {
@@ -42,8 +42,8 @@ function transportLabel(transport: string): string {
 function deviceSub(device: MeasureInputDevice, library: MicLibrary): string {
   const origin = transportLabel(device.transport)
   if (device.transport === 'builtIn') return origin
-  const guess = guessSetup([device], library)
-  return `${origin} · ${guess.savedMic ? 'calibration file found' : 'flat mic assumed'}`
+  const file = calibrationFileFor(device, library)
+  return `${origin} · ${file ? 'calibration file found' : 'flat mic assumed'}`
 }
 
 /**
@@ -82,8 +82,8 @@ export function ChangeSetupSheet({
     if (micSource === 'device' && device.uid === inputUid) return
     setInputUid(device.uid)
     // The file belongs to the old mic; take the one that fits the new one.
-    const fits = guessSetup([device], micImport.library).savedMic
-    setMicChoice(fits ? { saved: fits } : 'native')
+    const file = calibrationFileFor(device, micImport.library)
+    setMicChoice(file ? { saved: file } : 'native')
   }
 
   const apply = async () => {
