@@ -50,3 +50,22 @@ fn fingerprint_of_is_the_lowercase_sha256_of_the_certificate_bytes() {
     assert_eq!(fingerprint_of(der).len(), 64);
     assert_ne!(fingerprint_of(der), fingerprint_of(b"another"));
 }
+
+#[tokio::test]
+async fn a_damaged_identity_is_kept_aside_and_replaced() {
+    let dir = temp_dir("tls-damaged");
+    let before = TlsIdentity::load_or_generate(&dir, &[]).unwrap();
+    std::fs::write(dir.join("remote-key.der"), b"not a key").unwrap();
+
+    let after = TlsIdentity::load_or_generate(&dir, &[]).unwrap();
+    assert!(
+        after.server_config().is_ok(),
+        "Remote can start with the identity it gets"
+    );
+    assert_ne!(after.pin(), before.pin());
+    assert_eq!(
+        std::fs::read(dir.join("remote-key.der.bad")).unwrap(),
+        b"not a key"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}

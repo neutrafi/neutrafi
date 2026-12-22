@@ -10,7 +10,7 @@
 //! it to the OS keychain/Keystore (protocol §12.2); that is an OS integration
 //! task, not a protocol change.
 
-use crate::store::{constant_time_eq, hex_lower, sha256_hex};
+use crate::store::{constant_time_eq, hex_lower, sha256_hex, write_private_file};
 use rcgen::{
     CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose, IsCa, KeyPair,
     KeyUsagePurpose, SanType,
@@ -50,6 +50,8 @@ pub struct TlsIdentity {
     cert_der: Vec<u8>,
     key_der: Vec<u8>,
     fingerprint: String,
+    /// Why the files on disk could not be used, when this replaced them.
+    damage: Option<String>,
 }
 
 impl std::fmt::Debug for TlsIdentity {
@@ -62,7 +64,9 @@ impl std::fmt::Debug for TlsIdentity {
 }
 
 impl TlsIdentity {
-    /// Load the persisted identity, or generate one for this install.
+    /// Load the persisted identity, or generate one for this install. Damaged
+    /// files are copied to `*.der.bad` and replaced: Remote starts again, and
+    /// phones have to pair again because the pin changes.
     ///
     /// `additional_ips` are written into the IP SANs so the advertised LAN
     /// addresses verify if a client also performs hostname validation.
@@ -75,19 +79,35 @@ impl TlsIdentity {
         fs::create_dir_all(data_dir)?;
         let cert_path = data_dir.join(CERT_FILE);
         let key_path = data_dir.join(KEY_FILE);
-        match (fs::read(&cert_path), fs::read(&key_path)) {
-            (Ok(cert_der), Ok(key_der)) => Ok(Self {
+        let mut damage = None;
+        if let (Some(cert_der), Some(key_der)) =
+            (read_if_present(&cert_path)?, read_if_present(&key_path)?)
+        {
+            let identity = Self {
                 fingerprint: sha256_hex(&cert_der),
                 cert_der,
                 key_der,
-            }),
-            _ => {
-                let identity = Self::generate(additional_ips)?;
-                crate::store::write_private_file(&cert_path, &identity.cert_der)?;
-                crate::store::write_private_file(&key_path, &identity.key_der)?;
-                Ok(identity)
-            }
+                damage: None,
+            };
+            let Err(error) = identity.server_config() else {
+                return Ok(identity);
+            };
+            write_private_file(&cert_path.with_extension("der.bad"), &identity.cert_der)?;
+            write_private_file(&key_path.with_extension("der.bad"), &identity.key_der)?;
+            damage = Some(error.to_string());
         }
+        let identity = Self {
+            damage,
+            ..Self::generate(additional_ips)?
+        };
+        write_private_file(&cert_path, &identity.cert_der)?;
+        write_private_file(&key_path, &identity.key_der)?;
+        Ok(identity)
+    }
+
+    /// Why the identity on disk could not be used, if it could not.
+    pub(crate) fn damage(&self) -> Option<&str> {
+        self.damage.as_deref()
     }
 
     fn generate(additional_ips: &[Ipv4Addr]) -> Result<Self, TlsError> {
@@ -120,6 +140,7 @@ impl TlsIdentity {
             fingerprint: sha256_hex(&cert_der),
             cert_der,
             key_der,
+            damage: None,
         })
     }
 
@@ -144,6 +165,17 @@ impl TlsIdentity {
             .with_single_cert(certificates, key)
             .map_err(TlsError::Rustls)?;
         Ok(Arc::new(config))
+    }
+}
+
+/// A file's bytes, or `None` when it does not exist. Any other failure is an
+/// error: replacing an identity that cannot be read now would unpair every
+/// phone for good.
+fn read_if_present(path: &Path) -> io::Result<Option<Vec<u8>>> {
+    match fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
     }
 }
 

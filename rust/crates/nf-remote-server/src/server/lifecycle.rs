@@ -49,6 +49,11 @@ impl RemoteServer {
         let identity = TlsIdentity::load_or_generate(&config.data_dir, &config::local_ipv4s())?;
         let acceptor = TlsAcceptor::from(identity.server_config()?);
         let devices = DeviceStore::open(&config.data_dir)?;
+        if let Some(error) = identity.damage() {
+            backend.warn(&format!(
+                "the certificate was damaged ({error}) and is replaced; phones must pair again"
+            ));
+        }
         if let Some(error) = devices.damage() {
             backend.warn(&format!(
                 "the paired phones were unreadable ({error}); phones must pair again"
