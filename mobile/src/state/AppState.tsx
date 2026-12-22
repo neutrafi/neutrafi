@@ -133,6 +133,8 @@ export function AppStateProvider({
   const captureTimer = useRef<ReturnType<typeof setInterval> | null>(null)
   const uploadedPoint = useRef<string | null>(null)
   const messageSeq = useRef(0)
+  /** Newest desktop `state` on this connection; an older one that arrives late is dropped. */
+  const stateSeq = useRef(-1)
   /** Ids of the messages sent for the current capture, to know which refusals are about it. */
   const captureMessages = useRef(new Set<string>())
   const autoStarted = useRef<CaptureRequest | null>(null)
@@ -226,11 +228,14 @@ export function AppStateProvider({
           setDesktopName(event.payload.desktop.name)
           setCapabilitiesState(event.payload.capabilities)
           setResume(event.payload.resume ?? null)
+          stateSeq.current = -1
           markOnline(true)
           setNotice(null)
           setPhase('ready')
           return
         case 'state':
+          if (event.payload.seq < stateSeq.current) return
+          stateSeq.current = event.payload.seq
           setSnapshot(event.payload)
           return
         case 'position_guidance':

@@ -5,6 +5,7 @@ import * as audio from '../../protocol/audio'
 import { makeMessage } from '../../protocol/messages'
 import type { ErrorCode } from '../../protocol/types'
 import {
+  advance,
   deliverCaptureRequest,
   mountConnected,
   settle,
@@ -214,6 +215,31 @@ describe('a recording on this phone', () => {
 describe('desktop messages out of order', () => {
   beforeEach(() => jest.useFakeTimers())
   afterEach(() => jest.useRealTimers())
+
+  const state = (seq: number, volume: number) =>
+    makeMessage(`s-${seq}`, 'state', {
+      seq,
+      volume,
+      mute: false,
+      correctionEnabled: true,
+      bypassed: false,
+      profiles: [],
+      headroomDb: 4.5,
+    })
+
+  test('an older state does not replace a newer one, and a new connection starts over', async () => {
+    const { harness, transports } = await mountConnected()
+    act(() => {
+      transports[0].deliverMessage(state(9, 40))
+      transports[0].deliverMessage(state(8, 90))
+    })
+    expect(harness.app.snapshot?.volume).toBe(40)
+
+    act(() => transports[0].drop())
+    await advance(1_000)
+    expect(harness.app.snapshot).toMatchObject({ seq: 1, volume: 68 })
+    act(() => harness.root.unmount())
+  })
 
   test('a late dot of the survey this phone left does not hide the next survey', async () => {
     const { harness, transports } = await mountConnected()
