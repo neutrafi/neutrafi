@@ -12,11 +12,11 @@ use windows::Win32::Devices::FunctionDiscovery::{
 use windows::Win32::Foundation::PROPERTYKEY;
 use windows::Win32::Media::Audio::{
     eCapture, eConsole, eRender, EDataFlow, IMMDevice, IMMDeviceEnumerator, IMMEndpoint,
-    MMDeviceEnumerator, PKEY_AudioEndpoint_Disable_SysFx, DEVICE_STATE_ACTIVE,
+    MMDeviceEnumerator, DEVICE_STATE_ACTIVE,
 };
 use windows::Win32::Storage::EnhancedStorage::PKEY_Devices_AudioDevice_RawProcessingSupported;
 use windows::Win32::System::Com::StructuredStorage::{
-    PropVariantClear, PropVariantToBSTR, PropVariantToBoolean, PropVariantToUInt32, PROPVARIANT,
+    PropVariantClear, PropVariantToBSTR, PropVariantToBoolean, PROPVARIANT,
 };
 use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL, STGM_READ};
 
@@ -139,13 +139,11 @@ pub(super) fn offers_raw(device: &IMMDevice) -> bool {
     property(device, key, read).unwrap_or(false)
 }
 
-/// Whether the user turned the device's audio enhancements off in the Windows sound settings.
+/// Whether the user turned the device's audio enhancements off in the Windows Sound settings.
+/// The property store of the device does not have this switch, only its FxProperties key does.
 pub(super) fn enhancements_off(device: &IMMDevice) -> bool {
-    let read = |value: &PROPVARIANT| {
-        // SAFETY: PropVariantToUInt32 only reads the live PROPVARIANT.
-        unsafe { PropVariantToUInt32(value) }.is_ok_and(|disabled| disabled != 0)
-    };
-    property(device, &PKEY_AudioEndpoint_Disable_SysFx, read).unwrap_or(false)
+    device_id(device)
+        .is_ok_and(|id| crate::enhancements_off(&crate::native::WindowsHost, &id).unwrap_or(false))
 }
 
 /// A string property of the device, or `None` when Windows has no such value.
