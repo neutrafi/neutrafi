@@ -62,6 +62,18 @@ describe('browseForDesktops', () => {
     expect(outcome.desktops[0].pairingOpen).toBe(false)
   })
 
+  test('uses an IPv4 address that iOS reports with its network interface', async () => {
+    browse.mockResolvedValue([service({ host: '192.168.1.24%en0' })])
+    const outcome = await browseForDesktops()
+    expect(outcome.kind === 'found' && outcome.desktops[0].host).toBe('192.168.1.24')
+  })
+
+  test('keeps the interface of a link-local IPv6 address', async () => {
+    browse.mockResolvedValue([service({ host: 'fe80::1c2d%en0' })])
+    const outcome = await browseForDesktops()
+    expect(outcome.kind === 'found' && outcome.desktops[0].host).toBe('fe80::1c2d%en0')
+  })
+
   test('reports none when nothing usable is found', async () => {
     browse.mockResolvedValue([])
     await expect(browseForDesktops()).resolves.toEqual({ kind: 'none' })

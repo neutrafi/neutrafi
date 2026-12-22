@@ -30,10 +30,12 @@ function toFoundDesktop(service: FoundService): FoundDesktop | null {
   const fingerprint = (txt.fp ?? '').toLowerCase()
   if (!PIN.test(fingerprint)) return null
   if (!Number.isInteger(service.port) || service.port < 1 || service.port > 65535) return null
-  if (!isLocalHost(service.host)) return null
+  // iOS names the network interface of every address; only IPv6 link-local needs it.
+  const host = service.host.includes(':') ? service.host : service.host.replace(/%.*$/, '')
+  if (!isLocalHost(host)) return null
   return {
     name: txt.name || service.name,
-    host: service.host,
+    host,
     port: service.port,
     fingerprint,
     pairingOpen: txt.pair === '1',
