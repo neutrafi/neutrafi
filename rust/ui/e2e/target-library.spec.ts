@@ -29,8 +29,6 @@ test('picks a target in the survey and designs toward it', async ({ page }) => {
   await expect(page.getByTestId('room-survey').getByText('Studio flat').first()).toBeVisible()
 
   await continueTo(page, 'Correction strength')
-  await page.getByRole('button', { name: 'Design correction' }).click()
-  await expect(page.getByRole('button', { name: 'Redesign' })).toBeVisible()
   await expect(page.getByTestId('survey-primary')).toBeEnabled()
 })
 
@@ -96,8 +94,7 @@ test('makes a custom target from a REW file in the survey', async ({ page }) => 
   await expect(page.getByText('Custom · based on Living-room warm')).toBeVisible()
 
   await continueTo(page, 'Correction strength')
-  await page.getByRole('button', { name: 'Design correction' }).click()
-  await expect(page.getByRole('button', { name: 'Redesign' })).toBeVisible()
+  await expect(page.getByTestId('survey-primary')).toBeEnabled()
 })
 
 test('keeps the focused control above the bar with Apply', async ({ page }) => {

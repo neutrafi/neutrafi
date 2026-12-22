@@ -30,6 +30,17 @@ function renderStep(
 }
 
 describe('DesignStep', () => {
+  it('designs by itself when it opens and when a setting changes', async () => {
+    const user = userEvent.setup()
+    const engine = createMockSurveyEngine({ persist: false })
+    const designCorrection = vi.fn().mockResolvedValue(undefined)
+    engine.designCorrection = designCorrection
+    renderStep(engine)
+    expect(designCorrection).toHaveBeenCalledTimes(1)
+    await user.click(screen.getByRole('button', { name: 'Gentle' }))
+    expect(designCorrection).toHaveBeenCalledTimes(2)
+  })
+
   it('offers the three strengths and applies the chosen preset', async () => {
     const user = userEvent.setup()
     const { state, engine, view } = renderStep()

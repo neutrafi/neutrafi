@@ -89,5 +89,5 @@ test('shows the full results and the strength choices with their copy', async ({
   await expect(page.getByText('Range', { exact: true }).first()).toBeVisible()
   await expect(page.getByTestId('strength-range')).toBeVisible()
   await expect(page.locator('details[data-testid="strength-advanced"]')).toBeVisible()
-  await expect(page.getByRole('button', { name: /Design correction|Redesign/ })).toBeVisible()
+  await expect(page.getByTestId('survey-primary')).toBeEnabled()
 })

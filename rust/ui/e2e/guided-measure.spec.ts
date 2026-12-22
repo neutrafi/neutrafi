@@ -56,8 +56,6 @@ test('guides a live measurement from permission to a measured verification', asy
   await expect(page.getByTestId('room-analysis')).toBeVisible()
   await continueTo(page, 'Choose your target')
   await continueTo(page, 'Correction strength')
-
-  await page.getByRole('button', { name: /Design correction|Redesign/ }).click()
   await expect(page.getByTestId('design-room')).toBeVisible()
   await expect(page.getByTestId('design-channels')).toBeVisible()
   await expect(page.getByTestId('design-channels')).toContainText('Left')

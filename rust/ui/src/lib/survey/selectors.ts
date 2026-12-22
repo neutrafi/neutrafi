@@ -207,7 +207,8 @@ export function continueHint(state: SurveyState, measurementAvailable = true): s
     case 'target':
       return null
     case 'strength':
-      return state.design ? null : 'Design the correction first.'
+      if (state.design) return null
+      return state.busy === 'design' ? 'Designing the correction…' : 'Design the correction first.'
     case 'listen':
       return null
     case 'apply':

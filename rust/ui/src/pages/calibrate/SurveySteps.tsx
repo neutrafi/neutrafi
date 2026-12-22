@@ -231,7 +231,7 @@ export function stepContext(state: SurveyState): string {
     case STEP_INDEX.strength:
       return state.design
         ? `${STRENGTH_PRESETS[state.draft.correction.strength].label} · ${state.design.bands} bands`
-        : `${STRENGTH_PRESETS[state.draft.correction.strength].label} · not designed`
+        : `${STRENGTH_PRESETS[state.draft.correction.strength].label} · ${state.busy === 'design' ? 'designing' : 'not designed'}`
     case STEP_INDEX.listen: {
       const blind = state.blindTest
       if (!blind) return 'Uses whatever is playing'

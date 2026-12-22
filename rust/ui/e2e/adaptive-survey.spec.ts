@@ -64,7 +64,6 @@ test('walks the one survey flow from setup to apply', async ({ page }) => {
     'open',
     '',
   )
-  await page.getByRole('button', { name: 'Design correction' }).click()
   await expect(page.getByTestId('design-room')).toBeVisible()
   await expect(page.locator('details[data-testid="design-details"]')).not.toHaveAttribute(
     'open',

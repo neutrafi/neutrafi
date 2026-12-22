@@ -44,11 +44,7 @@ test('results-apply', async ({ page }) => {
       'true',
     )
 
-    await clickLike(page, page.getByRole('button', { name: 'Design correction' }), {
-      settleMs: 30,
-      postMs: 100,
-    })
-    await expect(page.getByRole('button', { name: 'Redesign' })).toBeVisible()
+    await expect(primary).toBeEnabled()
 
     await clickLike(page, primary, { settleMs: 30, postMs: 40 })
     await expect(page.getByRole('heading', { level: 1, name: 'Listen' })).toBeVisible()

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Panel, KV, Segmented, FieldLabel, Details, SeriesLegend, type StepProps } from './shared'
 import { AlertTriangle, Check, Loader2, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -29,10 +29,24 @@ function dbLabel(value: number): string {
 }
 
 export function DesignStep({ state, engine }: StepProps) {
-  const design = state.design
   const busy = state.busy === 'design'
+  // The last filter stays on the page while the next one is designed.
+  const [lastDesign, setLastDesign] = useState(state.design)
+  if (state.design && state.design !== lastDesign) setLastDesign(state.design)
+  const design = state.design ?? (busy ? lastDesign : null)
   const correction = state.draft.correction
-  const setCorrection = (patch: Partial<typeof correction>) => engine.setCorrection(patch)
+  const setCorrection = (patch: Partial<typeof correction>) => {
+    engine.setCorrection(patch)
+    // A design under way starts over by itself when a setting changes.
+    if (engine.getState().busy === null) void engine.designCorrection()
+  }
+  // The step opens on a filter, not on an empty chart.
+  const openedRef = useRef(false)
+  useEffect(() => {
+    if (openedRef.current || state.busy !== null) return
+    openedRef.current = true
+    if (!state.design) void engine.designCorrection()
+  }, [engine, state.busy, state.design])
   // Strong uses the most the designer allows.
   const strong = STRENGTH_PRESETS.strong
   const amount = Math.max(MIN_AMOUNT, correction.amount)
@@ -70,7 +84,6 @@ export function DesignStep({ state, engine }: StepProps) {
     if (error !== null || (next.minHz === range.minHz && next.maxHz === range.maxHz)) return
     const isAutomatic = next.minHz === automatic.minHz && next.maxHz === automatic.maxHz
     setCorrection({ rangeHz: isAutomatic ? null : next })
-    if (state.design) void engine.designCorrection()
   }
 
   const resetRange = () => {
@@ -81,7 +94,6 @@ export function DesignStep({ state, engine }: StepProps) {
       error: null,
     })
     setCorrection({ rangeHz: null })
-    if (state.design) void engine.designCorrection()
   }
   const micName =
     state.draft.importedMic?.model ||
@@ -409,24 +421,14 @@ export function DesignStep({ state, engine }: StepProps) {
       </div>
 
       <Panel title="Result" right={design ? `${design.bands} bands · IIR` : 'not designed'}>
-        <div className="flex items-baseline gap-2">
-          <span className="font-mono text-[24px] font-medium tabular-nums">
-            {design?.latencyMs != null ? design.latencyMs.toFixed(1) : '—'}
-          </span>
+        <dl data-testid="design-summary">
           {design?.latencyMs != null && (
-            <span className="font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
-              ms latency
-            </span>
+            <KV label="Latency" value={`${design.latencyMs.toFixed(1)} ms`} />
           )}
-          <span className="ml-auto rounded-full bg-[var(--nf-color-surface-sunken)] px-2 py-0.5 font-mono text-[11px]">
-            Minimum phase
-          </span>
-        </div>
-        <dl className="mt-2" data-testid="design-summary">
           <KV label="Safety gain" value={design ? `${design.safetyGainDb.toFixed(1)} dB` : '—'} />
           <KV label="Max boost" value={design ? `+${design.maxBoostDb.toFixed(1)} dB` : '—'} />
           <KV
-            label="Abstained"
+            label="Not corrected"
             value={
               !design
                 ? '—'
@@ -436,7 +438,6 @@ export function DesignStep({ state, engine }: StepProps) {
             }
             warn={Boolean(design?.abstainedHz)}
           />
-          <KV label="Bands" value={design ? `${design.bands} · IIR` : '—'} />
           <KV
             label="L/R level match"
             value={
@@ -454,12 +455,17 @@ export function DesignStep({ state, engine }: StepProps) {
             }
           />
         </dl>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <Button size="sm" onClick={() => void engine.designCorrection()} disabled={busy}>
+        {!design && (
+          <Button
+            size="sm"
+            className="mt-3"
+            onClick={() => void engine.designCorrection()}
+            disabled={busy}
+          >
             <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-            {busy ? 'Designing…' : design ? 'Redesign' : 'Design correction'}
+            {busy ? 'Designing…' : 'Design correction'}
           </Button>
-        </div>
+        )}
       </Panel>
 
       {design?.room && (
