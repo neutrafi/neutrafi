@@ -367,6 +367,9 @@ export function CustomTargetEditor({
         <p className="mt-2 text-[11.5px] leading-4 text-[var(--nf-color-text-tertiary)]">
           Drag a point to move it. Double-click the line to add one.
         </p>
+        <p className="text-[11.5px] leading-4 text-[var(--nf-color-text-tertiary)]">
+          Smoothing only smooths the drawing. It does not change the target or the sound.
+        </p>
       </section>
 
       <div className="flex flex-wrap items-center justify-end gap-3">

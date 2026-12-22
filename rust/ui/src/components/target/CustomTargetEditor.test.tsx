@@ -41,6 +41,11 @@ describe('CustomTargetEditor', () => {
     expect(
       screen.getByText('Drag a point to move it. Double-click the line to add one.'),
     ).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Smoothing only smooths the drawing. It does not change the target or the sound.',
+      ),
+    ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Reset to Living-room warm' })).toBeEnabled()
     expect(labels()[2]).toMatch(/^120 Hz, /)
   })
