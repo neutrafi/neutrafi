@@ -213,6 +213,23 @@ fn the_last_good_settings_go_out_dry_when_the_file_breaks() {
 }
 
 #[test]
+fn a_file_of_another_version_passes_sound_through_and_says_so() {
+    let fakes = Fakes::new();
+    fakes.set_file(Ok(good()), 10);
+    let mut test = supervisor(&fakes);
+    let base = Instant::now();
+    tick_at(&mut test, base, 0);
+    assert_eq!(fakes.published(), vec![(true, 1)]);
+    // A newer app writes while this effect is still loaded.
+    fakes.set_file(Err(SettingsError::WrongVersion), 11);
+    tick_at(&mut test, base, 100);
+    assert_eq!(fakes.published().last(), Some(&(false, 1)));
+    let state = fakes.last_state().expect("state");
+    assert!(!state.processing);
+    assert_eq!(state.settings_error.as_deref(), Some("wrong_version"));
+}
+
+#[test]
 fn a_file_another_program_holds_is_read_again_without_a_change_on_disk() {
     let fakes = Fakes::new();
     fakes.set_file(Ok(good()), 10);
