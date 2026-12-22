@@ -6,7 +6,7 @@ description: Control the running Neutrafi app and run offline EQ tools from a te
 The desktop app's own program, `neutrafi`, is also its command-line tool. With no arguments it opens the app as usual. A subcommand controls the running app through its own local socket, restricted to your user.
 
 <Callout type="info" title="One local endpoint">
-Commands never open a network port. The CLI talks to the app over a local Unix socket or Windows named pipe. If the app is not running, every command except `status` and `quit` starts it hidden in the tray, waits up to about 10 seconds for the socket, then runs the action. `open` also shows the window. `status` and `quit` never start the app.
+Commands never open a network port. The CLI talks to the app over a local Unix socket or Windows named pipe. If the app is not running, every command except `status` and `quit` starts it hidden in the tray (the menu bar on macOS), waits up to about 10 seconds for the socket, then runs the action. `open` also shows the window. `status` and `quit` never start the app.
 </Callout>
 
 ## Start the app
@@ -25,10 +25,10 @@ neutrafi
 
 <Step>
 
-**Start it hidden.** Use `--hidden` to start in the tray only, with no window.
+**Start it hidden.** Use `--hidden` to start only in the tray, or the menu bar on macOS, with no window.
 
 ```sh
-neutrafi --hidden    # tray only, no window
+neutrafi --hidden    # no window
 ```
 
 </Step>

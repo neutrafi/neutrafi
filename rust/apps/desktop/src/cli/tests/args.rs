@@ -118,3 +118,18 @@ fn every_shortcut_command_maps_to_its_action() {
     assert!(parse_action_command("app volume Spotify 201").is_err());
     assert!(parse_action_command("volume up 101").is_err());
 }
+
+#[test]
+fn help_and_the_new_config_file_name_the_place_of_the_icon() {
+    let place = if cfg!(target_os = "macos") {
+        "hidden in the menu bar"
+    } else {
+        "hidden in the tray"
+    };
+    for command in [&["output", "list"][..], &["mute"], &["app", "volume"]] {
+        let args = [&["neutrafi"][..], command, &["--help"]].concat();
+        let help = super::parse(&args).expect_err("help").to_string();
+        assert!(help.contains(place), "{help}");
+    }
+    assert!(crate::config::TEMPLATE.contains(place));
+}

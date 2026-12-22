@@ -17,7 +17,21 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use toml_edit::{DocumentMut, Item, TableLike, Value};
 pub const CONFIG_EVENT: &str = "config://changed";
 const CONFIG_VERSION: u32 = 1;
-const TEMPLATE: &str = r##"# Neutrafi user preferences. Changes apply live.
+/// Where the icon of the app sits, as this system calls it.
+#[cfg(target_os = "macos")]
+macro_rules! icon_place {
+    () => {
+        "menu bar"
+    };
+}
+#[cfg(not(target_os = "macos"))]
+macro_rules! icon_place {
+    () => {
+        "tray"
+    };
+}
+pub(crate) const TEMPLATE: &str = concat!(
+    r##"# Neutrafi user preferences. Changes apply live.
 # Edit by hand or from the app; unknown keys are kept.
 version = 1
 
@@ -36,7 +50,9 @@ transparency = 70
 [general]
 # Months between re-measure reminders: 0 (off), 1, 3 or 6.
 reminder_months = 3
-# Open Neutrafi hidden in the tray when you log in.
+# Open Neutrafi hidden in the "##,
+    icon_place!(),
+    r##" when you log in.
 launch_at_login = false
 
 [outputs]
@@ -94,7 +110,8 @@ log_level = "info"
 # "Ctrl+Alt+O" = "output next"
 # "Ctrl+Alt+1" = "output set 'Desk Speakers'"
 # "Ctrl+Alt+B" = "correction toggle"
-"##;
+"##
+);
 mod types;
 pub use types::*;
 

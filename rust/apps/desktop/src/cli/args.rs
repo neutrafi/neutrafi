@@ -1,4 +1,5 @@
 use super::{Action, Cli, OsString, Parser, Subcommand, ValueEnum};
+use clap::{CommandFactory, FromArgMatches};
 
 /// Parse the command part of a `[shortcuts]` entry with the same CLI grammar.
 pub(crate) fn parse_action_command(input: &str) -> Result<Action, String> {
@@ -241,6 +242,22 @@ pub fn wants_hidden(args: &[OsString]) -> bool {
     args.iter().skip(1).any(|arg| arg == "--hidden")
 }
 
+/// The help texts say "tray"; a Mac has a menu bar.
+fn name_the_menu_bar(command: clap::Command) -> clap::Command {
+    let long = command
+        .get_long_about()
+        .map(|text| text.to_string().replace("in the tray", "in the menu bar"));
+    let command = match long {
+        Some(text) => command.long_about(text),
+        None => command,
+    };
+    command.mut_subcommands(name_the_menu_bar)
+}
+
 pub fn try_parse_from(args: Vec<OsString>) -> Result<Cli, clap::Error> {
-    Cli::try_parse_from(args)
+    let mut command = Cli::command();
+    if cfg!(target_os = "macos") {
+        command = name_the_menu_bar(command);
+    }
+    Cli::from_arg_matches(&command.try_get_matches_from(args)?)
 }
