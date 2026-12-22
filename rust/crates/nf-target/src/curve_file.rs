@@ -153,9 +153,17 @@ fn is_comment(line: &str) -> bool {
 }
 
 /// Split a line into fields. A line with `;` is a European CSV row, so `;`
-/// separates fields and `,` is the decimal mark. Otherwise commas, tabs and
-/// spaces all separate fields.
+/// separates fields and `,` is the decimal mark. It is also the decimal mark
+/// when tabs or spaces already part two numbers (`20<tab>1,5`). Otherwise
+/// commas, tabs and spaces all separate fields.
 fn fields(line: &str) -> Vec<String> {
+    let spaced: Vec<String> = line
+        .split_whitespace()
+        .map(|field| field.replace(',', "."))
+        .collect();
+    if spaced.len() >= 2 && spaced[..2].iter().all(|field| field.parse::<f64>().is_ok()) {
+        return spaced;
+    }
     if line.contains(';') {
         line.split(';')
             .map(|field| field.trim().replace(',', "."))
@@ -242,6 +250,19 @@ mod tests {
     fn parses_semicolons_with_decimal_commas() {
         let curve = parse_curve_text("20;1,5\n1000;0,5\n").expect("curve");
         assert!(close(curve.response_db(20.0), 1.0));
+    }
+
+    #[test]
+    fn reads_decimal_commas_between_tabs_or_spaces() {
+        for text in [
+            "20\t1,5\n1000,0\t0,0\n",
+            "20 1,5 45,0\n1000 0,0 0,0\n",
+            "20, 1.5\n1000, 0.0\n",
+            "20,1.5\n1000,0.0\n",
+        ] {
+            let curve = parse_curve_text(text).expect("curve");
+            assert!(close(curve.response_db(20.0), 1.5), "{text:?}");
+        }
     }
 
     #[test]
