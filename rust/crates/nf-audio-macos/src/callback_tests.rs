@@ -205,3 +205,52 @@ fn a_panicking_mix_block_copies_the_main_tap_and_faults() {
     assert_eq!(frames, FRAMES as u32);
     assert!(mixed.iter().all(|sample| *sample == 0.3));
 }
+
+unsafe extern "C" {
+    fn nf_live_write_output(output: *mut AudioBufferList, stereo: *const f32, frames: u32) -> u32;
+}
+
+/// Writes one stereo block to two output buffers of `channels` channels each,
+/// or only to the first when `buffers` is 1. Returns both buffers.
+fn written(channels: u32, buffers: u32) -> (Vec<f32>, Vec<f32>) {
+    let stereo: Vec<f32> = (0..FRAMES)
+        .flat_map(|frame| [frame as f32, frame as f32 + 0.5])
+        .collect();
+    let samples = FRAMES * channels as usize;
+    let (mut first, mut second) = (vec![0.0_f32; samples], vec![0.0_f32; samples]);
+    let buffer = |data: &mut Vec<f32>| AudioBuffer {
+        channels,
+        bytes: (samples * size_of::<f32>()) as u32,
+        data: data.as_mut_ptr(),
+    };
+    let mut list = StereoPair {
+        count: buffers,
+        buffers: [buffer(&mut first), buffer(&mut second)],
+    };
+    // SAFETY: `list` is laid out as an AudioBufferList with `buffers` entries, whose
+    // data lives for the call, and `stereo` holds FRAMES stereo frames.
+    let wanted = unsafe {
+        nf_live_write_output(
+            (&mut list as *mut StereoPair).cast(),
+            stereo.as_ptr(),
+            FRAMES as u32,
+        )
+    };
+    assert_eq!(wanted, FRAMES as u32);
+    (first, second)
+}
+
+#[test]
+fn the_output_is_written_whatever_its_channel_layout() {
+    let (stereo, _) = written(2, 1);
+    assert_eq!(stereo[..4], [0.0, 0.5, 1.0, 1.5]);
+
+    let (four, _) = written(4, 1);
+    assert_eq!(four[..8], [0.0, 0.5, 0.0, 0.0, 1.0, 1.5, 0.0, 0.0]);
+
+    let (left, right) = written(1, 2);
+    assert_eq!((left[1], right[1]), (1.0, 1.5), "one stream per channel");
+
+    let (mono, _) = written(1, 1);
+    assert_eq!(mono[..2], [0.25, 1.25], "a mono output gets both channels");
+}

@@ -141,6 +141,37 @@ static bool wait_for_rate(AudioObjectID device, Float64 expected, Float64 *actua
     return false;
 }
 
+uint32_t nf_live_write_output(AudioBufferList *output, const float *stereo, uint32_t frames) {
+    if (output->mNumberBuffers == 0) return 0;
+    AudioBuffer *first = &output->mBuffers[0];
+    const uint32_t channels = first->mNumberChannels;
+    if (!first->mData || channels == 0) return 0;
+    const uint32_t wanted = first->mDataByteSize / (channels * (uint32_t)sizeof(float));
+    const uint32_t count = frames < wanted ? frames : wanted;
+    float *left = (float *)first->mData;
+    if (channels >= 2) {
+        for (uint32_t i = 0; i < count; i++) {
+            left[i * channels + 0] = stereo[i * 2 + 0];
+            left[i * channels + 1] = stereo[i * 2 + 1];
+        }
+        return wanted;
+    }
+    AudioBuffer *second = output->mNumberBuffers > 1 ? &output->mBuffers[1] : NULL;
+    if (second && second->mData && second->mNumberChannels == 1 &&
+        second->mDataByteSize >= first->mDataByteSize) {
+        float *right = (float *)second->mData;
+        for (uint32_t i = 0; i < count; i++) {
+            left[i] = stereo[i * 2 + 0];
+            right[i] = stereo[i * 2 + 1];
+        }
+        return wanted;
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        left[i] = 0.5f * (stereo[i * 2 + 0] + stereo[i * 2 + 1]);
+    }
+    return wanted;
+}
+
 static OSStatus live_io_proc(AudioObjectID device,
                              const AudioTimeStamp *now,
                              const AudioBufferList *input_data,
@@ -195,18 +226,10 @@ static OSStatus live_io_proc(AudioObjectID device,
     memset(g_output, 0, frames * 2 * sizeof(float));
     g_process(g_ctx, g_input, g_output, frames);
 
-    AudioBuffer *destination = &output_data->mBuffers[0];
-    if (!destination->mData || destination->mNumberChannels < 2) return noErr;
-    float *output = (float *)destination->mData;
-    const uint32_t channels = destination->mNumberChannels;
     // The output asked for more frames than the tap delivered: the tail stays
     // the silence written above, which is an underrun.
-    if (destination->mDataByteSize / (channels * sizeof(float)) > frames) {
+    if (nf_live_write_output(output_data, g_output, frames) > frames) {
         nf_dropout_note_underrun();
-    }
-    for (uint32_t i = 0; i < frames; i++) {
-        output[i * channels + 0] = g_output[i * 2 + 0];
-        output[i * channels + 1] = g_output[i * 2 + 1];
     }
     return noErr;
 }
