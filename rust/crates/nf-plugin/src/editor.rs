@@ -78,6 +78,7 @@ pub fn create_editor(
         held_bypass: false,
         previous_bypass: false,
         bypass_hold: HoldBypass::default(),
+        picker_open: false,
         show_appearance: false,
         show_systemwide_help: false,
         target_mode_ui: params_target_mode,

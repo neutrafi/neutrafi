@@ -9,6 +9,8 @@ pub(super) enum WorkerCommand {
     LoadFile(PathBuf),
     /// Rebuild from `PluginParams` on the worker thread.
     Reload,
+    /// Read the profile store again for the picker.
+    ListProfiles,
     /// Answer once every command sent before this one is done.
     Ready(Sender<()>),
     Shutdown,
@@ -39,6 +41,13 @@ impl ProfileUpdateHandle {
         self.command_tx.send(WorkerCommand::Reload).is_ok()
     }
 
+    /// Ask the worker to list the profiles in the store again. The editor sends
+    /// this when its picker opens.
+    pub fn list_profiles(&self) {
+        // Without a worker there is nothing to list yet; its first load does.
+        let _ = self.command_tx.send(WorkerCommand::ListProfiles);
+    }
+
     /// Wait until the worker has published everything it was asked for before
     /// this call, for at most `timeout`. Control thread only.
     pub fn wait_until_loaded(&self, timeout: Duration) -> bool {
@@ -57,6 +66,14 @@ impl ProfileUpdateHandle {
 /// Receiver half of the profile-worker command channel.
 pub struct ProfileCommandReceiver {
     pub(super) command_rx: Receiver<WorkerCommand>,
+}
+
+#[cfg(test)]
+impl ProfileCommandReceiver {
+    /// Take one queued command and say whether there was one.
+    pub(crate) fn has_pending(&self) -> bool {
+        self.command_rx.try_recv().is_ok()
+    }
 }
 
 /// Create the command channel shared by the plugin, editor and worker.
@@ -164,7 +181,17 @@ pub(super) fn worker_loop(
 ) {
     let mut runtime = ProfileRuntime::new(initial.selection.clone());
     let mut current = initial;
-    process_request(&mut runtime, &current, &mut producer, status, snapshot);
+    // Reading every profile is too much work for each poll of each instance, so
+    // the list is refreshed only when the picker asks.
+    let mut profiles = stored_profiles(&current);
+    process_request(
+        &mut runtime,
+        &current,
+        &profiles,
+        &mut producer,
+        status,
+        snapshot,
+    );
 
     loop {
         match command_rx.recv_timeout(PROFILE_POLL_INTERVAL) {
@@ -203,6 +230,13 @@ pub(super) fn worker_loop(
                 runtime.clear_file_error();
                 current = current.with_params(params);
             }
+            Ok(WorkerCommand::ListProfiles) => {
+                profiles = stored_profiles(&current);
+                if let Ok(mut slot) = snapshot.lock() {
+                    slot.profiles = profiles.clone();
+                }
+                continue;
+            }
             Ok(WorkerCommand::Ready(ready_tx)) => {
                 let _ = ready_tx.send(());
                 continue;
@@ -227,23 +261,36 @@ pub(super) fn worker_loop(
                 }
             }
         }
-        process_request(&mut runtime, &current, &mut producer, status, snapshot);
+        process_request(
+            &mut runtime,
+            &current,
+            &profiles,
+            &mut producer,
+            status,
+            snapshot,
+        );
     }
+}
+
+/// The profiles in the store of `request`, for the picker.
+fn stored_profiles(request: &WorkerRequest) -> Vec<ProfileListEntry> {
+    request
+        .store_dir()
+        .as_deref()
+        .map(list_profiles)
+        .unwrap_or_default()
 }
 
 pub(super) fn process_request(
     runtime: &mut ProfileRuntime,
     request: &WorkerRequest,
+    profiles: &[ProfileListEntry],
     producer: &mut Producer<BankSet>,
     status: &Arc<Mutex<ProfileStatus>>,
     snapshot: &Arc<Mutex<EditorSnapshot>>,
 ) {
     runtime.set_selection(request.selection.clone());
-    let profiles_dir = request.profiles_dir.clone().or_else(desktop_profiles_dir);
-    let profiles = profiles_dir
-        .as_deref()
-        .map(list_profiles)
-        .unwrap_or_default();
+    let profiles_dir = request.store_dir();
     let load_dir = match request.selection.mode {
         ProfileMode::StoredCorrection => None,
         ProfileMode::FollowActiveDesktop | ProfileMode::Fixed => profiles_dir.as_deref(),
@@ -262,6 +309,6 @@ pub(super) fn process_request(
         *slot = runtime.status();
     }
     if let Ok(mut slot) = snapshot.lock() {
-        *slot = runtime.editor_snapshot(request.sample_rate, profiles, request.target);
+        *slot = runtime.editor_snapshot(request.sample_rate, profiles.to_vec(), request.target);
     }
 }

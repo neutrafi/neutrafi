@@ -21,6 +21,8 @@ pub struct EditorState {
     pub(super) held_bypass: bool,
     pub(super) previous_bypass: bool,
     pub(super) bypass_hold: HoldBypass,
+    /// Whether the profile picker was open on the last frame.
+    pub(super) picker_open: bool,
     pub(super) show_appearance: bool,
     pub(super) show_systemwide_help: bool,
     /// Last target mode drawn by the editor. Kept in the UI state so the

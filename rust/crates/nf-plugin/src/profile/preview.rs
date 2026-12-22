@@ -36,6 +36,11 @@ impl WorkerRequest {
         }
     }
 
+    /// The profile store to read: the explicit one, or the desktop app's.
+    pub(super) fn store_dir(&self) -> Option<PathBuf> {
+        self.profiles_dir.clone().or_else(desktop_profiles_dir)
+    }
+
     /// The same host rate and store with the parameters read again.
     pub(super) fn with_params(&self, params: &PluginParams) -> Self {
         Self::from_params(params, self.sample_rate, self.profiles_dir.clone())

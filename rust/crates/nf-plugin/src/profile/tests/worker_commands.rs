@@ -181,3 +181,49 @@ fn a_target_automated_by_the_host_is_picked_up() {
     }
     worker.stop();
 }
+
+#[test]
+fn polling_leaves_the_profile_list_alone_until_the_picker_asks() {
+    let temp = TempDir::new();
+    write_profile(temp.path(), &profile("first", "First"));
+    write_active(temp.path(), "first");
+    let (producer, _consumer) = nf_correction::triple_buffer(BankSet::flat(48_000));
+    let (control, commands) = profile_worker_channel();
+    let handle = control.clone();
+    let params = Arc::new(PluginParams::default());
+    params
+        .set_profile_selection(&ProfileSelection {
+            mode: ProfileMode::FollowActiveDesktop,
+            profile_id: None,
+        })
+        .expect("store selection");
+    let snapshot = Arc::new(Mutex::new(EditorSnapshot::for_sample_rate(48_000)));
+    let mut worker = ProfileWorker::start(
+        WorkerRequest::from_params(&params, 48_000, Some(temp.path().to_path_buf())),
+        producer,
+        control,
+        commands,
+        Arc::clone(&snapshot),
+        params,
+    );
+    let listed = || snapshot.lock().expect("snapshot lock").profiles.len();
+    let polls = || snapshot.lock().expect("snapshot lock").revision;
+    let wait = |what: &str, done: &dyn Fn() -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !done() {
+            assert!(Instant::now() < deadline, "timed out waiting for {what}");
+            thread::sleep(Duration::from_millis(5));
+        }
+    };
+    wait("the first load", &|| polls() > 0);
+    assert_eq!(listed(), 1);
+
+    write_profile(temp.path(), &profile("second", "Second"));
+    let seen = polls();
+    wait("two polls", &|| polls() >= seen + 2);
+    assert_eq!(listed(), 1, "a poll read every profile in the store");
+
+    handle.list_profiles();
+    wait("the new list", &|| listed() == 2);
+    worker.stop();
+}

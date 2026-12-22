@@ -238,7 +238,7 @@ pub(super) fn draw_header(
     let mut choice = None;
     let mut load_file = false;
     let current = current_profile_label(state, snapshot);
-    egui::ComboBox::from_id_salt("nf-profile-picker")
+    let picker = egui::ComboBox::from_id_salt("nf-profile-picker")
         .width(if compact { 138.0 } else { 176.0 })
         .selected_text(RichText::new(current).size(11.0).color(theme.text))
         .show_ui(ui, |ui| {
@@ -285,6 +285,11 @@ pub(super) fn draw_header(
                 load_file = true;
             }
         });
+    let picker_open = picker.inner.is_some();
+    if picker_open && !state.picker_open {
+        state.control.list_profiles();
+    }
+    state.picker_open = picker_open;
     if let Some(choice) = choice {
         state.apply_profile_choice(choice);
     }

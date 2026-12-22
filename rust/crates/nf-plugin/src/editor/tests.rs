@@ -57,6 +57,7 @@ pub(super) fn test_state() -> (EditorState, ProfileCommandReceiver) {
             held_bypass: false,
             previous_bypass: false,
             bypass_hold: HoldBypass::default(),
+            picker_open: false,
             show_appearance: false,
             show_systemwide_help: false,
             target_mode_ui: appearance_target_mode,
@@ -411,6 +412,7 @@ mod bypass;
 mod controls;
 mod draw;
 mod footer;
+mod gestures;
 mod graph;
 mod lifecycle;
 mod panel;

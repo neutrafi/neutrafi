@@ -237,7 +237,8 @@ below.
 
 Set `NEUTRAFI_PROFILE_DIR` to override the directory for tests or local
 development. In follow/fixed mode the worker re-reads the pointer and profile
-every 300 ms (the editor spec's refresh budget) and publishes a new bank only
+every 300 ms (the editor spec's refresh budget), reads the whole store for the
+picker only when it opens, and publishes a new bank only
 when the composed correction actually changed, so polling never resets filter
 state or clicks. In every mode the worker also compares the saved fields and the
 target parameters with the ones it built last, because nice-plug sends no
