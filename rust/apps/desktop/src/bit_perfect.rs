@@ -93,7 +93,11 @@ fn apply(app: &AppHandle) {
     };
     let aside = steps_aside(setting, correction_on, LIVE_ENGINE);
     let previous = STEPPED_ASIDE.swap(aside, Ordering::AcqRel);
-    let running = crate::live_tap_running(&app.state::<AppState>());
+    let running = {
+        // A start under way has no session to stop yet, so wait for it.
+        let _no_start = aside.then(|| crate::audio_start::one_at_a_time().blocking_lock());
+        crate::live_tap_running(&app.state::<AppState>())
+    };
     match next_step(&RESUME, aside, running) {
         Step::Stop => {
             let _ = crate::stop_audio(app.clone(), app.state());
