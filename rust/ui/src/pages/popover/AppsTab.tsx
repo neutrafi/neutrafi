@@ -38,11 +38,10 @@ export function AppsTab({
   const masterDisabled = !master.writable || outputMissing
   const systemMixer = state?.capabilities?.systemMixer === true
 
-  const run = (action: () => Promise<AppsState>) => {
+  const run = (action: () => Promise<AppsState>) =>
     action().then(onState, (caught: unknown) =>
       setNotice(caught instanceof Error ? caught.message : String(caught)),
     )
-  }
 
   if (!state) {
     return (
@@ -139,7 +138,7 @@ export function AppsTab({
               notPlaying={systemMixer && !app.playing}
               maxLevel={maxLevel}
               onLevel={(level) => run(() => setAppLevel(app.id, level))}
-              onMute={(muted) => run(() => setAppMuted(app.id, muted))}
+              onMute={(muted) => void run(() => setAppMuted(app.id, muted))}
             />
           ))}
         </ul>
@@ -171,7 +170,8 @@ function AppMixRow({
   /** Explains `levelsDisabled`; shown once above the list. */
   reasonId: string
   maxLevel: number
-  onLevel: (level: number) => void
+  /** Resolves once the level is applied, so the slider can drop its draft. */
+  onLevel: (level: number) => Promise<void>
   onMute: (muted: boolean) => void
 }) {
   const noteId = useId()

@@ -128,6 +128,26 @@ describe('Apps tab', () => {
     await waitFor(() => expect(onState).toHaveBeenCalledWith(next))
   })
 
+  it('keeps a released level until its reply, and sends the next level after it', async () => {
+    const replies: ((state: AppsState) => void)[] = []
+    vi.mocked(appsApi.setAppLevel).mockImplementation(
+      () => new Promise((resolve) => replies.push(resolve)),
+    )
+    renderTab(appsState())
+    const slider = screen.getByRole('slider', { name: 'Spotify level' })
+    fireEvent.change(slider, { target: { value: '50' } })
+    fireEvent.change(slider, { target: { value: '30' } })
+    fireEvent.pointerUp(slider)
+    await waitFor(() => expect(appsApi.setAppLevel).toHaveBeenCalledWith('com.spotify.client', 50))
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    expect(slider).toHaveValue('30')
+    expect(appsApi.setAppLevel).toHaveBeenCalledTimes(1)
+    replies[0](appsState({ apps: [{ ...spotify, level: 50 }] }))
+    await waitFor(() =>
+      expect(appsApi.setAppLevel).toHaveBeenLastCalledWith('com.spotify.client', 30),
+    )
+  })
+
   it('mutes an app from its icon and unmutes it again', async () => {
     vi.mocked(appsApi.setAppMuted).mockResolvedValue(
       appsState({ apps: [{ ...spotify, muted: true }] }),
