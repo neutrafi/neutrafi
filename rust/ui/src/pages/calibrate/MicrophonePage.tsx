@@ -163,8 +163,8 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
           </p>
         </div>
         <p className="text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
-          Two columns: frequency in Hz and correction in dB. Vendor headers are read for model,
-          serial, orientation and sensitivity.
+          Two columns: frequency in Hz and the microphone's response in dB. Vendor headers are read
+          for model, serial, orientation and sensitivity.
         </p>
         {fileName && (
           <p className="font-mono text-[11px] text-[var(--nf-color-text-secondary)]">
@@ -282,8 +282,8 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
 
             {calibration.polarity === 'ambiguous' && (
               <p className="mt-2 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
-                The header does not say whether the response is measured or already inverted. Saving
-                keeps the file as measured.
+                The header does not say whether the values are the microphone's response or a
+                correction. Neutrafi reads them as the response.
               </p>
             )}
 

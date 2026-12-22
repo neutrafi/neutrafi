@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useSyncExternalStore } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AppearanceProvider } from '@/components/AppearanceProvider'
+import { ApiError } from '@/lib/api'
 import { MIC_BY_DEVICE_KEY } from '@/lib/deviceHints'
 import { saveMicLibrary } from '@/lib/micLibrary'
 import {
@@ -77,6 +78,25 @@ describe('survey calibration file panel', () => {
     await settled()
     expect(engine.getState().draft.micId).toBe('native')
     expect(screen.getByTestId('setup-row-microphone')).toHaveTextContent('Flat mic assumed')
+  })
+
+  it('says beside the file why it was refused', async () => {
+    saveMicLibrary({ mics: [], defaultId: null })
+    const cause = { code: 'room.mic.line', line: 1, message: 'the file is marked as inverted.' }
+    const engine = createMockSurveyEngine({
+      persist: false,
+      initialDraft: createDraft(),
+      providers: { importMic: () => Promise.reject(new ApiError(cause)) },
+    })
+    render(<LiveStep engine={engine} />)
+    fireEvent.change(screen.getByTestId('survey-mic-file'), {
+      target: { files: [new File(['# Inverted\n20 0\n1000 1'], 'mic.txt')] },
+    })
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'That file could not be used as a microphone calibration: line 1: the file is marked as inverted.',
+    )
+    // One message, not a second one in the survey's own notice.
+    expect(engine.getState().error).toBeNull()
   })
 
   it('offers a saved mic as a radio option and no demo mics', async () => {

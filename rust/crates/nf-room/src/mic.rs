@@ -7,6 +7,8 @@
 //!   `correction_db(f) = -(response_db(f) - response_db(1 kHz))`;
 //! * a file whose values already are a correction uses
 //!   [`MicPolarity::Correction`] and is not negated again;
+//! * a file whose header says "inverted" is refused as a response, because
+//!   reading a correction as one would double the microphone's error;
 //! * `Sens Factor` / `Sensitivity` is absolute-SPL metadata, never a frequency
 //!   correction;
 //! * there is no extrapolation outside the file's measured range;
@@ -67,6 +69,9 @@ impl MicCalibration {
 
         for (index, raw_line) in text.lines().enumerate() {
             let line_number = index + 1;
+            if polarity == MicPolarity::Response && is_marked_inverted(raw_line) {
+                return Err(MicError::line(line_number, INVERTED));
+            }
             if is_ignorable(raw_line) {
                 continue;
             }
@@ -239,6 +244,27 @@ impl MicCalibration {
     }
 }
 
+const INVERTED: &str = "the file is marked as inverted: its values are a correction, not the \
+     microphone's response. Use the file with the measured response, or reverse the sign of every \
+     value and delete this line";
+
+/// Whether a line says that the values are inverted, and not that they are not.
+fn is_marked_inverted(line: &str) -> bool {
+    let line = line.to_ascii_lowercase();
+    let words: Vec<&str> = line
+        .split(|character: char| !character.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect();
+    let word = |index: usize| words.get(index).copied().unwrap_or("");
+    (0..words.len()).any(|index| {
+        let marked = word(index) == "inverted"
+            || (word(index) == "invert" && matches!(word(index + 1), "polarity" | "sign"));
+        let denied = index > 0 && matches!(word(index - 1), "not" | "non")
+            || matches!(word(index + 1), "no" | "false");
+        marked && !denied
+    })
+}
+
 fn interpolate(points: &[MicPoint], frequency_hz: f64) -> Option<f64> {
     if !frequency_hz.is_finite() || points.len() < 2 {
         return None;
@@ -356,6 +382,36 @@ mod tests {
         .unwrap();
         assert!((calibration.correction_db(20.0).unwrap() - 1.2).abs() < 1e-12);
         assert!((calibration.correction_db(20_000.0).unwrap() + 0.8).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_file_marked_inverted_is_refused_with_the_reason() {
+        for header in [
+            "# Inverted polarity",
+            "* Inverted",
+            "\"Response, inverted\"",
+            "Invert sign: yes",
+            "Inverted: yes",
+        ] {
+            let text = format!("Model: Test\n{header}\n20 1\n1000 0\n20000 2\n");
+            match MicCalibration::parse(&text) {
+                Err(MicError::Line { line: 2, message }) => {
+                    assert!(
+                        message.contains("a correction") && message.contains("reverse the sign"),
+                        "{message}"
+                    );
+                }
+                other => panic!("{header}: {other:?}"),
+            }
+            assert!(
+                MicCalibration::parse_with_polarity(&text, MicPolarity::Correction).is_ok(),
+                "{header}"
+            );
+        }
+        for header in ["# Not inverted", "Inverted: no", "# non-inverted response"] {
+            let text = format!("{header}\n20 1\n1000 0\n20000 2\n");
+            assert!(MicCalibration::parse(&text).is_ok(), "{header}");
+        }
     }
 
     #[test]

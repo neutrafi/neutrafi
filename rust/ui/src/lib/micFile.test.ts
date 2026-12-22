@@ -98,15 +98,19 @@ describe('parseMicCalibration', () => {
     expect(result.errors[0].message).toContain('not a frequency response')
   })
 
-  it('marks a header with an explicit inversion', () => {
-    const result = parseMicCalibration(
-      '# Inverted polarity\n# Model: Test mic\n20 0\n100 1',
-      'x.txt',
-    )
-    expect(result.ok).toBe(true)
-    if (!result.ok) return
-    expect(result.calibration.polarity).toBe('inverted')
-    expect(result.calibration.model).toBe('Test mic')
+  it('refuses a file marked as inverted, with the reason and what to do', () => {
+    for (const header of ['# Inverted polarity', 'Response, inverted', 'Invert sign: yes']) {
+      const result = parseMicCalibration(`# Model: Test mic\n${header}\n20 0\n1000 1`, 'x.txt')
+      expect(result.ok).toBe(false)
+      if (result.ok) return
+      expect(result.errors).toHaveLength(1)
+      expect(result.errors[0].line).toBe(2)
+      expect(result.errors[0].message).toContain('its values are a correction')
+      expect(result.errors[0].message).toContain('reverse the sign of every value')
+    }
+    for (const header of ['# Not inverted', 'Inverted: no', '# non-inverted response']) {
+      expect(parseMicCalibration(`${header}\n20 0\n1000 1`, 'x.txt').ok).toBe(true)
+    }
   })
 
   it('hashes the calibration text as lowercase SHA-256 hex', async () => {

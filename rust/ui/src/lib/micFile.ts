@@ -16,7 +16,7 @@ interface MicCalibrationPoint {
 
 export type MicOrientation = 0 | 30 | 90
 
-type MicPolarity = 'measured' | 'inverted' | 'ambiguous'
+type MicPolarity = 'measured' | 'ambiguous'
 
 export interface MicCalibration {
   model: string
@@ -107,6 +107,18 @@ function modelFromFileName(fileName: string): string {
   return base || 'Unnamed microphone'
 }
 
+/** Whether a line says that the values are inverted; the same rule as `nf_room::mic`. */
+function isMarkedInverted(line: string): boolean {
+  const words = line.toLowerCase().match(/[a-z0-9]+/g) ?? []
+  return words.some(
+    (word, index) =>
+      (word === 'inverted' ||
+        (word === 'invert' && ['polarity', 'sign'].includes(words[index + 1]))) &&
+      !['not', 'non'].includes(words[index - 1]) &&
+      !['no', 'false'].includes(words[index + 1]),
+  )
+}
+
 function looksNumericRow(values: string[]): boolean {
   if (values.length !== 2 && values.length !== 3) return false
   return values.every((value) => NUMBER.test(value))
@@ -127,6 +139,11 @@ export function parseMicCalibration(text: string, fileName = 'calibration.txt'):
     const lineNumber = index + 1
     const raw = lines[index].trim()
     if (!raw) continue
+    if (isMarkedInverted(raw)) {
+      const message =
+        "The file is marked as inverted: its values are a correction, not the microphone's response. Use the file with the measured response, or reverse the sign of every value and delete this line."
+      return { ok: false, errors: [{ line: lineNumber, message }] }
+    }
     if (COMMENT_PREFIXES.some((prefix) => raw.startsWith(prefix))) {
       headerLines.push(raw.replace(/^[#/*;\s]+/, '').trim())
       continue
@@ -206,11 +223,9 @@ export function parseMicCalibration(text: string, fileName = 'calibration.txt'):
     (serial
       ? (headerValue(headerLines, /^([^,\n]+?)\s+serial\b/i) ?? modelFromFileName(fileName))
       : modelFromFileName(fileName))
-  const polarity: MicPolarity = /inverted|invert(?:ed)?\s+(?:polarity|sign)/i.test(header)
-    ? 'inverted'
-    : /as measured|measured response|calibration/i.test(header)
-      ? 'measured'
-      : 'ambiguous'
+  const polarity: MicPolarity = /as measured|measured response|calibration/i.test(header)
+    ? 'measured'
+    : 'ambiguous'
 
   const lowHz = points[0].hz
   const highHz = points[points.length - 1].hz

@@ -371,7 +371,11 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
         commit({ type: 'micImported', mic })
         return true
       } catch (error: unknown) {
-        commit({ type: 'error', message: normalizeMeasureError(error).message })
+        const { line, message } = normalizeMeasureError(error)
+        commit({
+          type: 'error',
+          message: `That file could not be used as a microphone calibration: ${line ? `line ${line}: ` : ''}${message}`,
+        })
         return false
       }
     },

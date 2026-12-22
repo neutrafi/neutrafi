@@ -50,7 +50,11 @@ export function useMicImport(state: SurveyState, engine: SurveyEngine): MicImpor
       try {
         const ok = await engine.importMic(text, fileName)
         if (!ok) {
-          setImportError('That file could not be used as a microphone calibration.')
+          // Shown beside the file, so not in the survey's notice as well.
+          setImportError(
+            engine.getState().error ?? 'That file could not be used as a microphone calibration.',
+          )
+          engine.dismissError()
           return false
         }
         return true
