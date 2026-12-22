@@ -1,7 +1,9 @@
 import { save } from '@tauri-apps/plugin-dialog'
 import * as api from './api'
 import { defaultSettings, formatDb, suggestedPreamp } from './eq'
+import { roomTargetExportCurve } from './roomApi'
 import type {
+  CustomCurve,
   EqExportFormat,
   EqFileFormat,
   EqImport,
@@ -82,32 +84,56 @@ export function entryMeta(entry: EqLibraryEntry): string {
 }
 
 /**
- * Export `eq` as `format`. The desktop app asks where to save with the native
- * Save panel and Rust writes the file; the browser preview downloads it.
- * Returns where it went, or null when the user cancelled.
+ * Save one text file. The desktop app asks where with the native Save panel and
+ * Rust writes the file (its web view drops downloads on macOS); the browser
+ * preview downloads it. Returns where it went, or null when the user cancelled.
  */
-export async function exportEq(
+async function saveTextFile(
+  file: { name: string; label: string; extension: string },
+  write: (path: string) => Promise<void>,
+  read: () => Promise<string>,
+): Promise<string | null> {
+  if (api.isTauri) {
+    const path = await save({
+      defaultPath: file.name,
+      filters: [{ name: file.label, extensions: [file.extension] }],
+    })
+    if (!path) return null
+    await write(path)
+    return path
+  }
+  const link = document.createElement('a')
+  link.href = `data:text/plain;charset=utf-8,${encodeURIComponent(await read())}`
+  link.download = file.name
+  link.click()
+  return file.name
+}
+
+/** Export a custom target as a REW house curve. */
+export function exportTarget(curve: CustomCurve, name: string): Promise<string | null> {
+  return saveTextFile(
+    { name: `${name}.txt`, label: 'REW house curve', extension: 'txt' },
+    (path) => api.targetExportFile(curve, path),
+    () => roomTargetExportCurve(curve),
+  )
+}
+
+/** Export `eq` as `format`. */
+export function exportEq(
   eq: GlobalEq,
   format: EqExportFormat,
   name: string,
 ): Promise<string | null> {
   const option = EXPORT_FORMATS.find((item) => item.id === format) ?? EXPORT_FORMATS[0]
-  const fileName = `${name}${option.suffix}.${option.extension}`
-  if (api.isTauri) {
-    const path = await save({
-      defaultPath: fileName,
-      filters: [{ name: option.label, extensions: [option.extension] }],
-    })
-    if (!path) return null
-    await api.eqExportFile(eq, format, path)
-    return path
-  }
-  const text = await api.eqExport(eq, format)
-  const link = document.createElement('a')
-  link.href = `data:text/plain;charset=utf-8,${encodeURIComponent(text)}`
-  link.download = fileName
-  link.click()
-  return fileName
+  return saveTextFile(
+    {
+      name: `${name}${option.suffix}.${option.extension}`,
+      label: option.label,
+      extension: option.extension,
+    },
+    (path) => api.eqExportFile(eq, format, path),
+    () => api.eqExport(eq, format),
+  )
 }
 
 /** Case-insensitive substring match; an empty query matches everything. */

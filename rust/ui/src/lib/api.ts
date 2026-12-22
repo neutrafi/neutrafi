@@ -6,6 +6,7 @@ import type {
   CheckSnapshot,
   CorrectionSettings,
   CorrectionSnapshot,
+  CustomCurve,
   EqExportFormat,
   EqImport,
   EqLibraryDraft,
@@ -267,3 +268,6 @@ export const eqExport = (eq: GlobalEq, format: EqExportFormat): Promise<string> 
 
 export const eqExportFile = (eq: GlobalEq, format: EqExportFormat, path: string): Promise<void> =>
   call<void>('eq_export_file', { eq, format, path })
+
+export const targetExportFile = (curve: CustomCurve, path: string): Promise<void> =>
+  call<void>('target_export_file', { curve, path })

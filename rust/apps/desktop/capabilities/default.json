@@ -185,6 +185,7 @@
     "allow-eq-online-fetch",
     "allow-eq-export",
     "allow-eq-export-file",
+    "allow-target-export-file",
     "allow-log-ui-error"
   ]
 }

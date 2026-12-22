@@ -456,6 +456,7 @@ fn run_gui(hidden: bool) {
             eq_online::commands::eq_online_fetch,
             eq_library_commands::eq_export,
             eq_library_commands::eq_export_file,
+            eq_library_commands::target_export_file,
             ui_errors::log_ui_error
         ])
         .build(tauri::generate_context!())

@@ -132,15 +132,12 @@ describe('CustomTargetEditor', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('at most 16 saved targets')
 
     const exportCurve = vi.spyOn(roomApi, 'roomTargetExportCurve')
-    const createObjectURL = vi.fn(() => 'blob:curve')
-    const revokeObjectURL = vi.fn()
-    Object.assign(URL, { createObjectURL, revokeObjectURL })
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
     await userEvent.click(screen.getByRole('button', { name: 'Export' }))
     await waitFor(() => expect(click).toHaveBeenCalled())
     expect(exportCurve).toHaveBeenCalledWith({ points: expect.any(Array) })
     const link = click.mock.contexts[0] as HTMLAnchorElement
     expect(link.download).toBe('Mine.txt')
-    expect(revokeObjectURL).toHaveBeenCalledWith('blob:curve')
+    expect(decodeURIComponent(link.href)).toContain('* Neutrafi custom target')
   })
 })

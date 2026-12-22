@@ -28,7 +28,8 @@ import {
   type CurvePoint,
 } from '@/lib/customCurve'
 import { freqToX, gainToY, xToFreq, yToGain, type Size } from '@/lib/eqGraph'
-import { roomTargetExportCurve, roomTargetParseCurve } from '@/lib/roomApi'
+import { exportTarget } from '@/lib/eqLibrary'
+import { roomTargetParseCurve } from '@/lib/roomApi'
 import {
   MAX_SAVED_TARGET_NAME_CHARS,
   buildRoomTarget,
@@ -78,6 +79,7 @@ export function CustomTargetEditor({
   const [active, setActive] = useState<number | null>(null)
   const [dragging, setDragging] = useState<number | null>(null)
   const [importError, setImportError] = useState<string | null>(null)
+  const [exportError, setExportError] = useState<string | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [size, setSize] = useState<Size>(FALLBACK_SIZE)
@@ -170,13 +172,12 @@ export function CustomTargetEditor({
   const onExport = async () => {
     const stored = toCustomCurve(curve)
     if (!stored) return
-    const text = await roomTargetExportCurve(stored)
-    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }))
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `${name.trim() || 'Custom target'}.txt`
-    link.click()
-    URL.revokeObjectURL(url)
+    setExportError(null)
+    try {
+      await exportTarget(stored, name.trim() || 'Custom target')
+    } catch (error) {
+      setExportError(message(error))
+    }
   }
 
   const save = async () => {
@@ -241,6 +242,11 @@ export function CustomTargetEditor({
         {importError && (
           <p role="alert" className="mt-2 text-[12px] text-[var(--nf-color-feedback-danger)]">
             Could not import: {importError}
+          </p>
+        )}
+        {exportError && (
+          <p role="alert" className="mt-2 text-[12px] text-[var(--nf-color-feedback-danger)]">
+            Could not export: {exportError}
           </p>
         )}
 

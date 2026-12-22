@@ -4,11 +4,12 @@
 //! `<app data>/eq-library/<id>.json`, written atomically (temporary file, then
 //! rename). Imports keep their source format, original file name and the
 //! SHA-256 of the imported text. Nothing here touches the live audio path:
-//! loading an entry into the editor goes through `set_settings` as any edit.
+//! the editor loads an entry with `eq_load`.
 
 use crate::{config::write_atomic, offload, CommandError};
 use nf_eq::GlobalEq;
 use nf_headphone::eq_file::{self, EqExportFormat, EqFileFormat, EqImport};
+use nf_target::curve_file::CustomCurve;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io;
@@ -322,7 +323,19 @@ pub async fn eq_export_file(
     format: EqExportFormat,
     path: String,
 ) -> Result<(), CommandError> {
-    let text = eq_export(eq, format)?;
+    write_export(path, eq_export(eq, format)?).await
+}
+
+/// Write a custom target as a REW house curve to the path the user picked.
+#[tauri::command]
+pub async fn target_export_file(curve: CustomCurve, path: String) -> Result<(), CommandError> {
+    curve
+        .validate()
+        .map_err(|error| CommandError::new("target.export", error.to_string()))?;
+    write_export(path, curve.to_rew_text()).await
+}
+
+async fn write_export(path: String, text: String) -> Result<(), CommandError> {
     offload(move || {
         fs::write(&path, text)
             .map_err(|error| CommandError::new("io", format!("could not write the file: {error}")))
@@ -494,6 +507,28 @@ mod tests {
         ))
         .expect("write");
         assert_eq!(fs::read_to_string(path).expect("read"), text);
+    }
+
+    #[test]
+    fn a_target_export_writes_a_house_curve_that_imports_again() {
+        use nf_target::curve_file::{parse_curve_text, CurvePoint};
+        let temp = TempDir::new();
+        let path = temp.0.join("room.txt");
+        let curve = CustomCurve::new(vec![
+            CurvePoint { hz: 20.0, db: 6.0 },
+            CurvePoint {
+                hz: 1_000.0,
+                db: 0.0,
+            },
+        ])
+        .expect("curve");
+        tauri::async_runtime::block_on(target_export_file(
+            curve.clone(),
+            path.display().to_string(),
+        ))
+        .expect("write");
+        let text = fs::read_to_string(path).expect("read");
+        assert_eq!(parse_curve_text(&text).expect("import"), curve);
     }
 
     #[test]

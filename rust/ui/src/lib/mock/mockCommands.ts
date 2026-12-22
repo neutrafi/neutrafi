@@ -513,6 +513,7 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
       // Browser preview: every format gets the APO text.
       return exportApo(args?.eq as GlobalEq) as T
     case 'eq_export_file':
+    case 'target_export_file':
       return undefined as T
     case 'headphone_import_text': {
       const correction = parseHeadphoneCorrection(

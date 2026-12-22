@@ -175,6 +175,7 @@ const APP_COMMANDS: &[&str] = &[
     "eq_online_fetch",
     "eq_export",
     "eq_export_file",
+    "target_export_file",
     "log_ui_error",
 ];
 
