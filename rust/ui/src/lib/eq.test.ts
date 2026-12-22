@@ -4,6 +4,7 @@ import {
   defaultBand,
   defaultSettings,
   formatHz,
+  responseCurves,
   responseFrequencies,
   suggestedPreamp,
 } from './eq'
@@ -71,18 +72,34 @@ describe('EQ helpers', () => {
     expect(approximateResponse(settings, 20)).toBeLessThan(-20)
   })
 
-  it('suggests preamp from the largest boost', () => {
+  it('suggests a preamp from the real peak, with bands that overlap added up', () => {
     const settings = defaultSettings()
-    settings.graphic.bandsDb[5] = 6
-    settings.parametric.bands.push({
-      enabled: true,
-      kind: 'peaking',
-      frequencyHz: 2000,
-      gainDb: 9,
-      q: 1,
-      channel: 'both',
-    })
-    expect(suggestedPreamp(settings)).toBe(-9)
+    settings.preampDb = -3
+    const boost = { ...defaultBand(), frequencyHz: 2000, gainDb: 6 }
+    settings.parametric.bands = [boost]
+    expect(suggestedPreamp(settings)).toBe(-6)
+    settings.parametric.bands = [boost, boost]
+    expect(suggestedPreamp(settings)).toBe(-12)
+    // One side each: nobody hears both.
+    settings.parametric.bands = [
+      { ...boost, channel: 'left' },
+      { ...boost, channel: 'right' },
+    ]
+    expect(suggestedPreamp(settings)).toBe(-6)
+    settings.parametric.bands = [{ ...boost, gainDb: -6 }]
+    expect(suggestedPreamp(settings)).toBe(0)
+  })
+
+  it('gives each side its own curve only when a filter makes them differ', () => {
+    const settings = defaultSettings()
+    settings.parametric.bands = [{ ...defaultBand(), gainDb: 6 }]
+    expect(responseCurves(settings).responseRight).toBeNull()
+    settings.parametric.bands = [{ ...defaultBand(), gainDb: 6, channel: 'left' }]
+    const { response, responseRight } = responseCurves(settings)
+    expect(Math.max(...response.map((point) => point.db))).toBeCloseTo(6, 1)
+    expect(responseRight?.every((point) => point.db === 0)).toBe(true)
+    settings.parametric.enabled = false
+    expect(responseCurves(settings).responseRight).toBeNull()
   })
 
   it('produces a log-spaced response grid', () => {

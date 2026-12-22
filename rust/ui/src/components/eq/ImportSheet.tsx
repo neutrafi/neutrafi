@@ -9,7 +9,7 @@ import { Textarea } from '@/components/ui/textarea'
 import * as api from '@/lib/api'
 import { ApiError } from '@/lib/api'
 import type { ImportChoice, ImportSource, ImportTarget } from '@/lib/eqLibrary'
-import { defaultBand, formatDb, responsePoints, suggestedPreamp, usesGain } from '@/lib/eq'
+import { defaultBand, formatDb, responseCurves, suggestedPreamp, usesGain } from '@/lib/eq'
 import { cn } from '@/lib/utils'
 import { FILTER_TYPES, GRAPHIC_FREQUENCIES, type EqImport } from '@/types'
 import { OnlineSearch } from './OnlineSearch'
@@ -357,7 +357,7 @@ function PreviewBody({
               Preview
             </p>
             <ResponseCurve
-              response={responsePoints(preview.eq)}
+              {...responseCurves(preview.eq)}
               height={150}
               compact
               showLegend={false}

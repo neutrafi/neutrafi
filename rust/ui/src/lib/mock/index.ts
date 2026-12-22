@@ -1,5 +1,5 @@
 import { mockState } from './mockState'
-import { responsePoints, suggestedPreamp } from '../eq'
+import { responseCurves, suggestedPreamp } from '../eq'
 import type { UiState } from '../../types'
 import { initialCorrection } from './mockCorrection'
 import { soundOf } from './sounds'
@@ -15,7 +15,7 @@ export function state(output: string | null = null): UiState {
     entryId: eqEntry,
     suggestedPreampDb: suggestedPreamp(eq),
     sampleRate: 48000,
-    response: responsePoints(eq),
+    ...responseCurves(eq),
     stageCount: eq.parametric.bands.filter((band) => band.enabled).length,
     bandCount: eq.parametric.bands.length,
     graphicBandCount: 10,

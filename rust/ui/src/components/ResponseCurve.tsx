@@ -8,6 +8,8 @@ import { parseHex } from '../lib/theme'
 export interface ResponseCurveProps {
   settings?: GlobalEq
   response?: ResponsePoint[]
+  /** A second line for the right side; `response` is the left side then. */
+  responseRight?: ResponsePoint[] | null
   target?: ResponsePoint[]
   measured?: ResponsePoint[]
   /** A second target to compare against, drawn dotted. */
@@ -75,6 +77,7 @@ function interpolate(points: ResponsePoint[], hz: number): number {
 export function ResponseCurve({
   settings,
   response = [],
+  responseRight = null,
   target = [],
   measured = [],
   compare = [],
@@ -91,7 +94,7 @@ export function ResponseCurve({
   title,
   fill = 'floor',
   measuredChannel,
-  responseChannel,
+  responseChannel = responseRight ? 'left' : undefined,
   children,
 }: ResponseCurveProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -246,8 +249,9 @@ export function ResponseCurve({
       }
 
       // Correction area: the accent fading from the curve down (direction A),
-      // or, in the EQ editor, between the curve and 0 dB (29-eq-options).
-      if (samples.length > 1 && !compact) {
+      // or, in the EQ editor, between the curve and 0 dB (29-eq-options). Two
+      // sides are two bare lines: one fill would speak for the left only.
+      if (samples.length > 1 && !compact && !responseRight) {
         const base = fill === 'zero' ? y(0) : canvasHeight - pad.bottom
         ctx.save()
         ctx.beginPath()
@@ -298,6 +302,9 @@ export function ResponseCurve({
       drawSeries(compare, compareColour, 1.5, [2, 4])
       drawSeries(target, targetColour, 1.5, [6, 5])
       drawSeries(samples, correctedColour, 2.5, [], compact ? 6 : 12)
+      if (responseRight) {
+        drawSeries(responseRight, cssVar('--nf-color-chart-series-right', '#8E8E8E'), 2, [7, 5])
+      }
 
       if (showNodes && settings?.graphic.enabled && response.length > 1 && !compact) {
         for (const frequency of GRAPHIC_FREQUENCIES) {
@@ -333,6 +340,7 @@ export function ResponseCurve({
     }
   }, [
     response,
+    responseRight,
     settings,
     target,
     measured,
@@ -366,6 +374,12 @@ export function ResponseCurve({
           className="block h-full w-full"
           role="img"
         />
+        {responseRight && (
+          <div className="pointer-events-none absolute right-2 top-1 flex gap-x-3">
+            <LegendItem colour="var(--nf-color-chart-series-left)" label="Left" />
+            <LegendItem colour="var(--nf-color-chart-series-right)" label="Right" dashed />
+          </div>
+        )}
         {showLegend && (
           <div className="pointer-events-none absolute right-2 top-2 flex flex-wrap justify-end gap-x-3 gap-y-1">
             {measured.length > 0 && (
@@ -380,8 +394,8 @@ export function ResponseCurve({
         {children}
       </div>
       <p className="sr-only">
-        {summary ? `${summary} ` : ''}Frequency response from 20 Hz to 20 kHz, ±18 dB. Lines are
-        corrected, target and measured where present.
+        {summary ? `${summary} ` : ''}Frequency response from 20 Hz to 20 kHz, ±18 dB. Lines are{' '}
+        {responseRight ? 'left and right' : 'corrected'}, target and measured where present.
       </p>
       {headroomLabel && !title && (
         <div className="mt-1.5 flex justify-end">

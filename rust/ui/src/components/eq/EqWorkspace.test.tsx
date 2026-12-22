@@ -172,6 +172,18 @@ describe('EqWorkspace library state', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
   })
 
+  it('suggests and sets the preamp that the backend works out from every layer', async () => {
+    const onPreamp = vi.fn()
+    // A flat EQ: the boost is in the correction or the target.
+    renderWorkspace(vi.fn(), {
+      onPreamp,
+      snapshot: { ...defaultUiState(), suggestedPreampDb: -4.2 },
+    })
+    expect(screen.getByText('Suggested −4.2 dB')).toBeInTheDocument()
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Auto' }))
+    expect(onPreamp).toHaveBeenCalledWith(-4.2)
+  })
+
   it('stops playing A when its entry is deleted', async () => {
     const user = userEvent.setup()
     vi.mocked(api.eqLibraryList).mockResolvedValue([savedEntry])

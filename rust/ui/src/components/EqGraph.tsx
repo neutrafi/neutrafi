@@ -33,6 +33,8 @@ import { type GlobalEq, type ParametricBand, type ResponsePoint } from '@/types'
 export interface EqGraphProps {
   settings: GlobalEq
   response: ResponsePoint[]
+  /** The right side, when it differs from the left. */
+  responseRight?: ResponsePoint[] | null
   selected: number | null
   onSelect: (index: number | null) => void
   /** Live, local-only update (drag, wheel, keys). */
@@ -75,6 +77,7 @@ interface Drag {
 export function EqGraph({
   settings,
   response,
+  responseRight,
   selected,
   onSelect,
   onPreview,
@@ -387,6 +390,7 @@ export function EqGraph({
     <ResponseCurve
       settings={settings}
       response={response}
+      responseRight={responseRight}
       height={height}
       ariaLabel="EQ frequency response"
       showNodes={false}

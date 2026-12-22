@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AudioStatus, GlobalEq, ParametricBand, ToastMessage, UiState } from '../types'
-import { defaultBand, defaultUiState, responsePoints, suggestedPreamp } from '../lib/eq'
+import { defaultBand, defaultUiState, responseCurves } from '../lib/eq'
 import { clampBand, EQ_LIMITS } from '../lib/eqGraph'
 import * as api from '../lib/api'
 
@@ -154,8 +154,7 @@ export function useEq(viewed: string | null = null) {
       setSnapshot((previous) => ({
         ...previous,
         settings: next,
-        suggestedPreampDb: suggestedPreamp(next),
-        response: responsePoints(next),
+        ...responseCurves(next),
       }))
       if (mode === 'immediate') void flush()
       else if (mode === 'local') {

@@ -12,7 +12,7 @@ import { PreampPanel } from '@/components/PreampPanel'
 import { Button } from '@/components/ui/button'
 import { useEqLibrary } from '@/hooks/useEqLibrary'
 import { useOutputView } from '@/hooks/useOutputView'
-import { defaultBand, defaultSettings, sameEq, suggestedPreamp } from '@/lib/eq'
+import { defaultBand, defaultSettings, sameEq } from '@/lib/eq'
 import { canAddBand, EQ_LIMITS, selectionReducer } from '@/lib/eqGraph'
 import {
   applyImport,
@@ -397,6 +397,7 @@ export function EqWorkspace({
               <EqGraph
                 settings={settings}
                 response={snapshot.response}
+                responseRight={snapshot.responseRight}
                 selected={activeBand}
                 onSelect={(index) => dispatchSelection({ type: 'select', index })}
                 onPreview={edit(onPreviewBand)}
@@ -452,9 +453,9 @@ export function EqWorkspace({
         <div className="mt-5 border-t border-[var(--nf-ink-line)] pt-4">
           <PreampPanel
             preampDb={settings.preampDb}
-            suggestedDb={snapshot.suggestedPreampDb || suggestedPreamp(settings)}
+            suggestedDb={snapshot.suggestedPreampDb}
             onChange={edit(onPreamp)}
-            onAuto={() => edit(onPreamp)(suggestedPreamp(settings))}
+            onAuto={() => edit(onPreamp)(snapshot.suggestedPreampDb)}
           />
         </div>
 

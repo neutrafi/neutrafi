@@ -42,9 +42,13 @@ export interface UiState {
   settings: GlobalEq
   /** Library entry the EQ was loaded from or last saved to. */
   entryId: string | null
+  /** The preamp that keeps all this output plays, target and correction too, at full scale. */
   suggestedPreampDb: number
   sampleRate: number
+  /** What the EQ does, preamp included. The left side when the sides differ. */
   response: ResponsePoint[]
+  /** The right side, when a filter for one side makes it differ from the left. */
+  responseRight: ResponsePoint[] | null
   stageCount: number
   bandCount: number
   graphicBandCount: number
