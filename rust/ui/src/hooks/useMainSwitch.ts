@@ -17,8 +17,7 @@ export function useMainSwitch() {
   const turn = useCallback(
     async (on: boolean) => {
       // In this order: audio refuses to start while the switch keeps it aside.
-      await setEnabled(on)
-      if (on && !running && canRun) await start()
+      if ((await setEnabled(on)) && on && !running && canRun) await start()
     },
     [canRun, running, setEnabled, start],
   )

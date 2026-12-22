@@ -22,8 +22,8 @@ export interface CorrectionContextValue {
   headroomDb: number | null
   /** Last Correction command or load error, shown beside the switch. */
   error: string | null
-  /** Resolves once the backend has the new state. */
-  setEnabled: (enabled: boolean) => Promise<void>
+  /** Resolves once the backend has the new state, or to false when it refused it. */
+  setEnabled: (enabled: boolean) => Promise<boolean>
   beginBypass: () => void
   endBypass: () => void
   releaseBypass: () => void
@@ -105,7 +105,8 @@ export function CorrectionProvider({
   eqHeard?: boolean
   headroomDb?: number | null
   error?: string | null
-  onEnabledChange: (enabled: boolean) => void | Promise<void>
+  /** May answer false, or a promise of it, when the change did not work. */
+  onEnabledChange: (enabled: boolean) => unknown
   onBypassChange?: (bypassed: boolean, keepEq: boolean) => void
   children: ReactNode
 }) {
@@ -185,7 +186,7 @@ export function CorrectionProvider({
   const setEnabled = useCallback(
     async (next: boolean) => {
       if (!next) releaseBypass()
-      await onEnabledChange(next)
+      return (await onEnabledChange(next)) !== false
     },
     [onEnabledChange, releaseBypass],
   )
@@ -375,10 +376,11 @@ export function useCorrectionStage() {
     [load],
   )
 
+  /** Resolves to whether the backend has the new state. */
   const setEnabled = useCallback(
-    async (enabled: boolean) => {
+    async (enabled: boolean): Promise<boolean> => {
       const current = snapshotRef.current
-      if (!current) return
+      if (!current) return false
       const request = ++generation.current
       const optimistic: CorrectionSnapshot = {
         ...current,
@@ -390,8 +392,10 @@ export function useCorrectionStage() {
       try {
         const next = await api.correctionSetEnabled(enabled)
         if (request === generation.current) adopt(next)
+        return true
       } catch (cause) {
         void fail(cause)
+        return false
       }
     },
     [adopt, fail],
