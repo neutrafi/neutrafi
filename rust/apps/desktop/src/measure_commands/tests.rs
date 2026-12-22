@@ -223,28 +223,45 @@ fn chain_gain_db(chain: &mut nf_live::LiveChain, hz: f64) -> f64 {
 }
 
 #[test]
-fn a_check_hears_the_correction_without_the_eq() {
+fn a_check_hears_the_correction_without_eq_and_night() {
     let control = std::sync::Mutex::new(crate::correction_commands::CorrectionControl::default());
     let mut eq = nf_eq::GlobalEq::default();
     eq.graphic.bands_db[..4].fill(6.0);
-    let runtime = {
+    let chain_with = |eq: &nf_eq::GlobalEq, night: f64, volume: f32| {
         let mut control = control.lock().expect("lock");
-        control.set_eq(eq);
-        control.prepare_session(48_000).expect("session")
+        control
+            .apply_profile(&crate::correction_commands::tests::night_room_profile(
+                night,
+            ))
+            .expect("profile");
+        control.set_night_volume(volume);
+        control.set_eq(eq.clone());
+        let mut chain = nf_live::LiveChain::new(control.prepare_session(48_000).expect("session"));
+        chain.prepare(48_000.0, 480);
+        chain
     };
-    let mut chain = nf_live::LiveChain::new(runtime);
-    chain.prepare(48_000.0, 480);
-    let mut bass_over_treble =
-        || chain_gain_db(&mut chain, 100.0) - chain_gain_db(&mut chain, 8_000.0);
-    assert!(bass_over_treble() > 3.0, "the EQ lifts the bass");
-    hook::set_live_eq(&control, Some(nf_eq::GlobalEq::default()));
-    let left = bass_over_treble();
-    assert!(
-        left.abs() < 0.05,
-        "the check still hears {left:.2} dB of EQ"
-    );
-    hook::set_live_eq(&control, None);
-    assert!(bass_over_treble() > 3.0, "the EQ is back after the check");
+    let bass_over_treble =
+        |chain: &mut nf_live::LiveChain| chain_gain_db(chain, 40.0) - chain_gain_db(chain, 1_000.0);
+    let flat = nf_eq::GlobalEq::default();
+    let correction = bass_over_treble(&mut chain_with(&flat, 0.0, 1.0));
+    for (name, eq, night, volume) in [("EQ", &eq, 0.0, 1.0), ("Night", &flat, 1.0, 0.1)] {
+        let mut chain = chain_with(eq, night, volume);
+        assert!(
+            bass_over_treble(&mut chain) - correction > 3.0,
+            "{name} lifts the bass"
+        );
+        hook::set_extras(&control, Some(flat.clone()), 1.0);
+        let left = bass_over_treble(&mut chain) - correction;
+        assert!(
+            left.abs() < 0.05,
+            "the check still hears {left:.2} dB of {name}"
+        );
+        hook::set_extras(&control, None, volume);
+        assert!(
+            bass_over_treble(&mut chain) - correction > 3.0,
+            "{name} is back after the check"
+        );
+    }
 }
 
 #[test]

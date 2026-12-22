@@ -33,10 +33,12 @@ impl LiveTapHook for DesktopLiveTapHook {
             // The software level cannot reach the output until `restore`.
             crate::volume_control::emit_current_from_watcher(&self.app);
         } else if self.checks {
-            // The target is for the Correction alone, so the EQ stays out.
-            set_live_eq(
+            // The target is for the Correction alone, so the EQ stays out, and
+            // so does Night, which adds nothing at full volume.
+            set_extras(
                 &self.app.state::<AppState>().correction,
                 Some(GlobalEq::default()),
+                1.0,
             );
         }
         self.use_rates(Some(RatesInUse::new()));
@@ -49,16 +51,20 @@ impl LiveTapHook for DesktopLiveTapHook {
             self.restart();
             crate::tray::audio_changed(&self.app);
         } else if self.checks {
-            set_live_eq(&self.app.state::<AppState>().correction, None);
+            let state = self.app.state::<AppState>();
+            let volume = crate::volume_control::current_in(&state).level;
+            set_extras(&state.correction, None, volume);
         }
     }
 }
 
-/// Play `eq` in place of the EQ of the user, or theirs again with `None`. The
-/// saved EQ stays as it is.
-pub(super) fn set_live_eq(correction: &Mutex<CorrectionControl>, eq: Option<GlobalEq>) {
+/// Set what live audio plays on top of the Correction: `eq` in place of the EQ
+/// of the user, or theirs again with `None`, and Night for this listening
+/// volume. The saved EQ stays as it is.
+pub(super) fn set_extras(correction: &Mutex<CorrectionControl>, eq: Option<GlobalEq>, volume: f32) {
     if let Ok(mut control) = correction.lock() {
         control.set_audition(eq);
+        control.set_night_volume(volume);
     }
 }
 
