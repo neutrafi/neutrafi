@@ -225,6 +225,7 @@ fn follow_desktop_label_says_desktop_active_only_while_connected() {
         connected: true,
         status: None,
         last_error: None,
+        disable_error: None,
     });
     let snapshot = snapshot_with(|snapshot| {
         snapshot.status.selection = ProfileSelection {
@@ -341,4 +342,26 @@ fn double_correction_warns_only_while_the_plugin_changes_the_sound() {
     assert!(!warns(false, false, -3.0), "the plugin's switch is off");
     assert!(!warns(true, true, -3.0), "the plugin is bypassed");
     assert!(!warns(true, false, 0.0), "a new plugin plays nothing yet");
+}
+
+#[test]
+fn a_refused_disable_says_so() {
+    let (mut state, _commands) = test_state();
+    state.ipc = IpcClient::for_test(IpcSnapshot {
+        connected: true,
+        status: Some(IpcStatus {
+            systemwide_correction_active: true,
+            active_profile_id: None,
+        }),
+        last_error: None,
+        disable_error: Some("the audio engine is busy".to_string()),
+    });
+    let snapshot = snapshot_with(|_| {});
+    let texts = panel_texts(&mut state, &snapshot, 760.0, 480.0, false);
+    assert!(
+        texts
+            .iter()
+            .any(|text| text.contains("the audio engine is busy")),
+        "{texts:?}"
+    );
 }

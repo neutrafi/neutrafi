@@ -115,6 +115,7 @@ fn set_connected_publishes_a_status_it_is_given() {
         connected: false,
         status: None,
         last_error: Some("old".to_string()),
+        disable_error: None,
     }));
 
     set_connected(&shared, Some(status_on()));
@@ -131,6 +132,7 @@ fn set_connected_without_a_status_keeps_the_last_known_one() {
         connected: false,
         status: Some(status_on()),
         last_error: None,
+        disable_error: None,
     }));
 
     set_connected(&shared, None);
@@ -179,6 +181,7 @@ fn client_snapshot_reads_through_a_poisoned_lock() {
         connected: true,
         status: Some(status_on()),
         last_error: None,
+        disable_error: None,
     });
     let client = IpcClient {
         shared,
@@ -201,6 +204,7 @@ fn a_poisoned_lock_still_takes_a_full_snapshot() {
             connected: true,
             status: Some(status_on()),
             last_error: None,
+            disable_error: None,
         },
     );
 

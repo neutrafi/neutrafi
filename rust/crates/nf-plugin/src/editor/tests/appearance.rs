@@ -80,6 +80,7 @@ fn systemwide_help_offers_the_disable_action_only_while_connected() {
             connected,
             status: None,
             last_error: None,
+            disable_error: None,
         });
         let labels = systemwide_labels(&mut state);
         assert!(

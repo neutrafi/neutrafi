@@ -33,6 +33,7 @@ fn a_test_client_that_reports_connected_still_cannot_send_a_disable() {
             active_profile_id: None,
         }),
         last_error: None,
+        disable_error: None,
     });
     assert!(client.is_connected());
     assert!(!client.request_disable_systemwide());

@@ -106,13 +106,17 @@ pub(super) fn draw_panel_contents(
         draw_notice(ui, theme, NoticeKind::Danger, title, body, None);
     }
 
+    let double_body = match state.ipc.snapshot().disable_error {
+        Some(reason) => format!("Not disabled: {reason}"),
+        None => "You are hearing two corrections. Turn one off. Correction stays on unless you bypass it.".to_string(),
+    };
     if has_double_warning
         && draw_notice(
             ui,
             theme,
             NoticeKind::Warning,
             "Systemwide correction is also active",
-            "You are hearing two corrections. Turn one off. Correction stays on unless you bypass it.",
+            &double_body,
             Some("Disable systemwide"),
         )
     {

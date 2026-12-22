@@ -31,6 +31,7 @@ pub(super) fn set_disconnected(shared: &Arc<Mutex<IpcSnapshot>>, error: Option<S
     snapshot.connected = false;
     snapshot.status = None;
     snapshot.last_error = error;
+    snapshot.disable_error = None;
 }
 
 pub(super) fn client_loop(
@@ -197,6 +198,10 @@ pub(super) fn run_stream(
             match command {
                 ClientCommand::Stop => return Ok(()),
                 ClientCommand::DisableSystemwide => {
+                    shared
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .disable_error = None;
                     write_message(&mut writer, &ClientMessage::DisableSystemwideCorrection)?;
                     writer.flush()?;
                 }
@@ -208,29 +213,33 @@ pub(super) fn run_stream(
                 if let Ok(message) = serde_json::from_str::<ServerMessage>(&line) {
                     match message {
                         ServerMessage::Status { status } => {
+                            let disable_error = shared
+                                .lock()
+                                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                                .disable_error
+                                .take()
+                                .filter(|_| status.systemwide_correction_active);
                             set_snapshot(
                                 shared,
                                 IpcSnapshot {
                                     connected: true,
                                     status: Some(status),
                                     last_error: None,
+                                    disable_error,
                                 },
                             );
                         }
                         ServerMessage::DisableSystemwideCorrection { ok, status } => {
+                            let refused = (!ok).then(|| {
+                                "Neutrafi could not disable systemwide correction".to_string()
+                            });
                             set_snapshot(
                                 shared,
                                 IpcSnapshot {
                                     connected: true,
                                     status: Some(status),
-                                    last_error: if ok {
-                                        None
-                                    } else {
-                                        Some(
-                                            "Neutrafi could not disable systemwide correction"
-                                                .to_string(),
-                                        )
-                                    },
+                                    last_error: refused.clone(),
+                                    disable_error: refused,
                                 },
                             );
                         }
@@ -240,6 +249,9 @@ pub(super) fn run_stream(
                                 Err(poisoned) => poisoned.into_inner(),
                             };
                             snapshot.last_error = Some(format!("{code}: {message}"));
+                            if code == "disable_failed" {
+                                snapshot.disable_error = Some(message);
+                            }
                         }
                         ServerMessage::Hello { .. } => {}
                     }

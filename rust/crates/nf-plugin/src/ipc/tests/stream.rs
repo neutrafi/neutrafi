@@ -161,6 +161,22 @@ fn desktop_errors_after_the_handshake_are_recorded_and_the_session_continues() {
 }
 
 #[test]
+fn a_refused_disable_is_remembered_until_the_other_correction_stops() {
+    let refused = r#"{"type":"error","code":"disable_failed","message":"engine busy"}"#;
+    let off = r#"{"type":"status","systemwideCorrectionActive":false}"#;
+    // The status that follows every few seconds must not hide the refusal.
+    let session = run_session(
+        &[HELLO_OK, STATUS_ON, refused, STATUS_ON],
+        Vec::new(),
+        false,
+    );
+    assert_eq!(session.shared.disable_error.as_deref(), Some("engine busy"));
+
+    let session = run_session(&[HELLO_OK, refused, off, STATUS_ON], Vec::new(), false);
+    assert_eq!(session.shared.disable_error, None);
+}
+
+#[test]
 fn unknown_and_repeated_messages_are_ignored() {
     let session = run_session(
         &[
@@ -215,6 +231,7 @@ fn disconnect_clears_status_and_keeps_the_reason() {
         connected: true,
         status: Some(IpcStatus::default()),
         last_error: None,
+        disable_error: None,
     }));
     set_disconnected(&shared, Some("gone".to_string()));
     let snapshot = shared.lock().expect("snapshot").clone();

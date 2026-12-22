@@ -22,6 +22,9 @@ pub struct IpcSnapshot {
     pub status: Option<IpcStatus>,
     /// Last connection or protocol error, for diagnostics.
     pub last_error: Option<String>,
+    /// Why the desktop refused the last Disable. Kept while the systemwide
+    /// correction it was meant to stop stays active.
+    pub disable_error: Option<String>,
 }
 
 impl IpcSnapshot {

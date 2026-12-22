@@ -32,6 +32,7 @@ impl IpcClient {
             connected: false,
             status: None,
             last_error: None,
+            disable_error: None,
         }));
         let stop = Arc::new(AtomicBool::new(false));
         let (commands, receiver) = mpsc::channel();
