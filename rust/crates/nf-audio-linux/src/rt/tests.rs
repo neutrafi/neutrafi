@@ -77,7 +77,7 @@ fn processed_block_is_written_to_the_output_bytes() {
     let faulted = AtomicBool::new(false);
     let input = bytes(&[1.0, -1.0, 0.5, 0.25]);
     let mut output = vec![0_u8; 16];
-    render.render(&faulted, &input, &mut output);
+    render.render(&faulted, &input, &mut output, 2);
     let mut got = [0.0_f32; 4];
     read_f32le(&output, &mut got);
     assert_eq!(got, [0.5, -0.5, 0.25, 0.125]);
@@ -91,7 +91,7 @@ fn missing_input_frames_are_processed_as_silence() {
     let faulted = AtomicBool::new(false);
     let input = bytes(&[0.5, 0.5]);
     let mut output = vec![0xff_u8; 16];
-    render.render(&faulted, &input, &mut output);
+    render.render(&faulted, &input, &mut output, 2);
     let mut got = [0.0_f32; 4];
     read_f32le(&output, &mut got);
     assert_eq!(got, [0.5, 0.5, 0.0, 0.0]);
@@ -105,7 +105,7 @@ fn long_blocks_run_in_chunks_of_max_frames() {
     let frames = MAX_FRAMES * 2 + 5;
     let input = vec![0_u8; frames * BYTES_PER_FRAME];
     let mut output = vec![0_u8; frames * BYTES_PER_FRAME];
-    render.render(&faulted, &input, &mut output);
+    render.render(&faulted, &input, &mut output, 2);
     assert_eq!(
         *calls.lock().expect("calls"),
         vec![MAX_FRAMES, MAX_FRAMES, 5]
@@ -118,7 +118,7 @@ fn panic_sets_faulted_and_passes_input_through() {
     let faulted = AtomicBool::new(false);
     let input = bytes(&[0.1, 0.2, 0.3, 0.4]);
     let mut output = vec![0_u8; 16];
-    render.render(&faulted, &input, &mut output);
+    render.render(&faulted, &input, &mut output, 2);
     assert!(faulted.load(Ordering::Relaxed));
     let mut got = [0.0_f32; 4];
     read_f32le(&output, &mut got);
@@ -132,7 +132,7 @@ fn faulted_engine_never_calls_the_processor_again() {
     let faulted = AtomicBool::new(true);
     let input = bytes(&[0.7, 0.7]);
     let mut output = vec![0_u8; 8];
-    render.render(&faulted, &input, &mut output);
+    render.render(&faulted, &input, &mut output, 2);
     let mut got = [0.0_f32; 2];
     read_f32le(&output, &mut got);
     assert_eq!(got, [0.7, 0.7]);
@@ -146,7 +146,7 @@ fn normal_block_does_not_allocate() {
     let input = vec![0_u8; 256 * BYTES_PER_FRAME];
     let mut output = vec![0_u8; 256 * BYTES_PER_FRAME];
     nf_test_support::counting_alloc::assert_no_alloc(|| {
-        render.render(&faulted, &input, &mut output);
+        render.render(&faulted, &input, &mut output, 2);
     });
 }
 
@@ -157,13 +157,13 @@ fn short_or_empty_input_counts_underruns_and_a_panic_counts() {
     let full = vec![0_u8; 16];
     let mut output = vec![0_u8; 16];
     let before = crate::dropout_snapshot();
-    render.render(&faulted, &full, &mut output);
-    render.render(&faulted, &[], &mut output);
+    render.render(&faulted, &full, &mut output, 2);
+    render.render(&faulted, &[], &mut output, 2);
     let after = crate::dropout_snapshot();
     assert!(after.underruns > before.underruns);
 
     let mut panicking = Render::new(Box::new(Panics), 48_000.0);
-    panicking.render(&faulted, &full, &mut output);
+    panicking.render(&faulted, &full, &mut output, 2);
     let after_panic = crate::dropout_snapshot();
     assert!(after_panic.panics > after.panics);
 }
@@ -184,4 +184,64 @@ fn callback_flag_follows_the_guard_and_restores_on_drop() {
     })
     .join()
     .expect("thread");
+}
+
+/// Renders one block of two frames for a device with `channels` channels.
+fn on_device(processor: Box<dyn StereoProcessor>, faulted: bool, channels: usize) -> Vec<f32> {
+    let mut render = Render::new(processor, 48_000.0);
+    render.pair = [2, 5];
+    let faulted = AtomicBool::new(faulted);
+    let input = bytes(&[0.1, 0.2, 0.3, 0.4]);
+    let mut output = vec![0xff_u8; 2 * channels * SAMPLE_BYTES];
+    nf_test_support::counting_alloc::assert_no_alloc(|| {
+        render.render(&faulted, &input, &mut output, channels);
+    });
+    let mut got = vec![0.0_f32; 2 * channels];
+    read_f32le(&output, &mut got);
+    got
+}
+
+/// Passes the sound on to one pair of device channels.
+struct On([u16; 2]);
+
+impl StereoProcessor for On {
+    fn process(&mut self, input: &[f32], output: &mut [f32], _frames: usize) {
+        output.copy_from_slice(input);
+    }
+
+    fn channels(&self) -> [u16; 2] {
+        self.0
+    }
+}
+
+#[test]
+fn the_pair_plays_on_its_channels_and_the_others_stay_silent() {
+    for channels in [2, 6, 8] {
+        for left in 0..channels {
+            for right in (0..channels).filter(|right| *right != left) {
+                let mut wanted = vec![0.0_f32; 2 * channels];
+                wanted[left] = 0.1;
+                wanted[right] = 0.2;
+                wanted[channels + left] = 0.3;
+                wanted[channels + right] = 0.4;
+                let pair = On([left as u16, right as u16]);
+                assert_eq!(on_device(Box::new(pair), false, channels), wanted);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_mono_device_gets_the_mean_and_a_lost_pair_the_first_two() {
+    let mono = on_device(Box::new(On([2, 3])), false, 1);
+    assert!((mono[0] - 0.15).abs() < 1e-6 && (mono[1] - 0.35).abs() < 1e-6);
+    let lost = on_device(Box::new(On([2, 3])), false, 2);
+    assert_eq!(lost, [0.1, 0.2, 0.3, 0.4]);
+}
+
+#[test]
+fn a_faulted_engine_keeps_the_last_pair() {
+    let got = on_device(Box::new(Scale(0.0)), true, 6);
+    let wanted = [0.0, 0.0, 0.1, 0.0, 0.0, 0.2, 0.0, 0.0, 0.3, 0.0, 0.0, 0.4];
+    assert_eq!(got, wanted);
 }

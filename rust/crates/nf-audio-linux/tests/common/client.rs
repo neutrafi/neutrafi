@@ -80,14 +80,19 @@ impl Client {
         super::meta::with(|meta| meta.set_configured(name));
     }
 
-    /// Creates a null sink that lives as long as this client.
+    /// Creates a stereo null sink that lives as long as this client.
     pub fn create_sink(&self, name: &str, priority: i32) -> Node {
+        self.create_sink_with(name, priority, "[ FL FR ]")
+    }
+
+    /// Like [`Client::create_sink`], with these channel positions.
+    pub fn create_sink_with(&self, name: &str, priority: i32, position: &str) -> Node {
         let props: PropertiesBox = properties! {
             "factory.name" => "support.null-audio-sink",
             "node.name" => name,
             "node.description" => name,
             "media.class" => "Audio/Sink",
-            "audio.position" => "[ FL FR ]",
+            "audio.position" => position,
             "priority.session" => priority.to_string(),
         };
         let node: Node = self
@@ -198,14 +203,13 @@ pub fn snapshot() -> Snapshot {
     out
 }
 
-fn audio_format_pod(rate: u32) -> Vec<u8> {
+fn audio_format_pod(rate: u32, positions: &[u32]) -> Vec<u8> {
     let mut info = AudioInfoRaw::new();
     info.set_format(AudioFormat::F32LE);
     info.set_rate(rate);
-    info.set_channels(2);
+    info.set_channels(positions.len() as u32);
     let mut position = [0; pipewire::spa::param::audio::MAX_CHANNELS];
-    position[0] = pipewire::spa::sys::SPA_AUDIO_CHANNEL_FL;
-    position[1] = pipewire::spa::sys::SPA_AUDIO_CHANNEL_FR;
+    position[..positions.len()].copy_from_slice(positions);
     info.set_position(position);
     let value = Value::Object(Object {
         type_: pipewire::spa::sys::SPA_TYPE_OBJECT_Format,
@@ -218,9 +222,19 @@ fn audio_format_pod(rate: u32) -> Vec<u8> {
         .into_inner()
 }
 
+const STEREO: [u32; 2] = [
+    pipewire::spa::sys::SPA_AUDIO_CHANNEL_FL,
+    pipewire::spa::sys::SPA_AUDIO_CHANNEL_FR,
+];
+
 /// Plays a stereo 1 kHz sine at `amplitude` into the default output for
 /// `seconds`, on its own thread and loop.
 pub fn play_sine(seconds: u64, amplitude: f64) -> JoinHandle<()> {
+    play_sides(seconds, [amplitude, amplitude])
+}
+
+/// Like [`play_sine`], with its own amplitude on each side.
+pub fn play_sides(seconds: u64, amplitude: [f64; 2]) -> JoinHandle<()> {
     thread::spawn(move || {
         let client = Client::connect();
         let stream = StreamBox::new(
@@ -250,10 +264,11 @@ pub fn play_sine(seconds: u64, amplitude: f64) -> JoinHandle<()> {
                             if *phase >= std::f64::consts::TAU {
                                 *phase -= std::f64::consts::TAU;
                             }
-                            let value = (amplitude * phase.sin()) as f32;
-                            let bytes_at = frame * 8;
-                            bytes[bytes_at..bytes_at + 4].copy_from_slice(&value.to_le_bytes());
-                            bytes[bytes_at + 4..bytes_at + 8].copy_from_slice(&value.to_le_bytes());
+                            for (side, amplitude) in amplitude.iter().enumerate() {
+                                let value = (amplitude * phase.sin()) as f32;
+                                let at = frame * 8 + side * 4;
+                                bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+                            }
                         }
                         frames
                     }
@@ -266,7 +281,7 @@ pub fn play_sine(seconds: u64, amplitude: f64) -> JoinHandle<()> {
             })
             .register()
             .expect("sine listener");
-        let pod = audio_format_pod(48_000);
+        let pod = audio_format_pod(48_000, &STEREO);
         let mut params = [Pod::from_bytes(&pod).expect("pod")];
         stream
             .connect(
@@ -284,6 +299,17 @@ pub fn play_sine(seconds: u64, amplitude: f64) -> JoinHandle<()> {
 /// Records the monitor of sink `target` for `seconds` and returns the
 /// interleaved stereo samples.
 pub fn record_monitor(target: &str, seconds: u64) -> Vec<f32> {
+    record(target, seconds, &STEREO)
+}
+
+/// Records the monitor of sink `target` as it is, one channel per device channel.
+pub fn record_channels(target: &str, seconds: u64, channels: u32) -> Vec<f32> {
+    let aux = pipewire::spa::sys::SPA_AUDIO_CHANNEL_AUX0;
+    let positions: Vec<u32> = (0..channels).map(|index| aux + index).collect();
+    record(target, seconds, &positions)
+}
+
+fn record(target: &str, seconds: u64, positions: &[u32]) -> Vec<f32> {
     let client = Client::connect();
     let stream = StreamBox::new(
         &client.core,
@@ -293,6 +319,7 @@ pub fn record_monitor(target: &str, seconds: u64) -> Vec<f32> {
             *pipewire::keys::MEDIA_CATEGORY => "Capture",
             *pipewire::keys::MEDIA_ROLE => "Music",
             "stream.capture.sink" => "true",
+            *pipewire::keys::STREAM_DONT_REMIX => "true",
             *pipewire::keys::TARGET_OBJECT => target,
         },
     )
@@ -323,7 +350,7 @@ pub fn record_monitor(target: &str, seconds: u64) -> Vec<f32> {
         })
         .register()
         .expect("recorder listener");
-    let pod = audio_format_pod(48_000);
+    let pod = audio_format_pod(48_000, positions);
     let mut params = [Pod::from_bytes(&pod).expect("pod")];
     stream
         .connect(
@@ -559,7 +586,7 @@ pub fn hold_stream(name: &str, stop: Arc<AtomicBool>) -> JoinHandle<()> {
             })
             .register()
             .expect("held listener");
-        let pod = audio_format_pod(48_000);
+        let pod = audio_format_pod(48_000, &STEREO);
         let mut params = [Pod::from_bytes(&pod).expect("pod")];
         stream
             .connect(

@@ -10,6 +10,7 @@ mod playback;
 mod stream;
 mod worker;
 
+pub(crate) use map::channel_count;
 use nf_measure::{
     InputDevice, MeasureError, MeasurementBackend, PermissionStatus, Platform, PlaybackBackend,
 };

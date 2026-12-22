@@ -36,6 +36,11 @@ pub trait StereoProcessor: Send {
         let _ = (sample_rate, max_frames);
     }
     fn process(&mut self, input: &[f32], output: &mut [f32], frames: usize);
+    /// The device channels, counted from 0, that carry left and right of the
+    /// block `process` just made. The others stay silent. Realtime, as `process`.
+    fn channels(&self) -> [u16; 2] {
+        [0, 1]
+    }
 }
 
 /// The live route: the output in use, its rate, the graph quantum, and how

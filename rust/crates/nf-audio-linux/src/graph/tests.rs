@@ -8,6 +8,7 @@ fn sink(id: u32, name: &str, priority: i32) -> SinkEntry {
         description: format!("{name} description"),
         priority,
         rate: None,
+        channels: 0,
         serial: None,
         volume: None,
     }

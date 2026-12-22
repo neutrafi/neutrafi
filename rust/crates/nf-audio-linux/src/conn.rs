@@ -5,13 +5,14 @@
 
 use crate::format::kind_of;
 use crate::graph::{self, base_name, Graph, Meta, Removed, SinkEntry, Target};
+use crate::measurement::channel_count;
 use crate::volume::read_props;
 use crate::{LinuxAudioError, OUTPUT_NODE_NAME};
 use pipewire::context::ContextRc;
 use pipewire::core::{CoreRc, PW_ID_CORE};
 use pipewire::main_loop::MainLoopRc;
 use pipewire::metadata::{Metadata, MetadataListener};
-use pipewire::node::{Node, NodeListener};
+use pipewire::node::{Node, NodeChangeMask, NodeListener};
 use pipewire::port::{Port, PortListener};
 use pipewire::registry::{GlobalObject, Listener, RegistryRc};
 use pipewire::spa::param::ParamType;
@@ -31,6 +32,8 @@ pub enum Change {
     SinkAdded(String),
     /// The sink with this name went away.
     SinkRemoved(String),
+    /// The sink with this name said how many channels it has.
+    SinkChannels(String),
     /// An application stream appeared, or one of its ports reported a format.
     Stream(u32),
     /// An application stream went away.
@@ -291,6 +294,8 @@ fn on_node(shared: &Shared, global: &GlobalObject<&DictRef>, props: &DictRef) {
                     .and_then(|value| value.parse().ok())
                     .unwrap_or(0),
                 rate: props.get("audio.rate").and_then(|value| value.parse().ok()),
+                // The registry leaves the channels out; the node says them.
+                channels: 0,
                 serial: props
                     .get("object.serial")
                     .and_then(|value| value.parse().ok()),
@@ -317,15 +322,28 @@ fn on_node(shared: &Shared, global: &GlobalObject<&DictRef>, props: &DictRef) {
     }
 }
 
-/// Follows a sink's Props, so the engine knows its volume when it takes over.
+/// Follows a sink's channels and Props, so the engine knows the format it plays
+/// and its volume when it takes over.
 fn bind_sink_props(shared: &Shared, global: &GlobalObject<&DictRef>) {
     let Ok(node) = shared.registry.bind::<Node, _>(global) else {
         return;
     };
     node.subscribe_params(&[ParamType::Props]);
     let (graph, id) = (shared.graph.clone(), global.id);
+    let (described, observer) = (shared.graph.clone(), shared.observer.clone());
     let listener = node
         .add_listener_local()
+        .info(move |info| {
+            if !info.change_mask().contains(NodeChangeMask::PROPS) {
+                return;
+            }
+            let Some(props) = info.props() else { return };
+            let channels = channel_count(props.get("audio.channels"), props.get("audio.position"));
+            let changed = described.borrow_mut().note_sink_channels(id, channels);
+            if let Some(name) = changed {
+                notify(&observer, Change::SinkChannels(name));
+            }
+        })
         .param(move |_seq, kind, _index, _next, param| {
             if kind != ParamType::Props {
                 return;

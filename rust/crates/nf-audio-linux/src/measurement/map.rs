@@ -27,7 +27,7 @@ pub(super) struct NodeProps {
 /// The channel count of a node: `audio.channels` when it is set, else the
 /// number of names in `audio.position` (`[ FL FR ]` is 2). Null sinks report
 /// only the positions.
-pub(super) fn channel_count(channels: Option<&str>, position: Option<&str>) -> u32 {
+pub(crate) fn channel_count(channels: Option<&str>, position: Option<&str>) -> u32 {
     if let Some(count) = channels.and_then(|value| value.trim().parse().ok()) {
         return count;
     }

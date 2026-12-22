@@ -37,6 +37,8 @@ pub struct SinkEntry {
     pub description: String,
     pub priority: i32,
     pub rate: Option<u32>,
+    /// Channels of the device, 0 until its node has said.
+    pub channels: u32,
     /// `object.serial`: the id that `target.object` takes, as pipewire-pulse writes it.
     pub serial: Option<u64>,
     /// The channel volumes and mute the node reports, once its Props are read.
@@ -99,6 +101,16 @@ impl Graph {
     /// The negotiated kind of node `id`, once a port has reported one.
     pub fn format(&self, id: u32) -> Option<Kind> {
         self.formats.get(&id).copied()
+    }
+
+    /// Records the channels of sink `id`. Returns its base name when they changed.
+    pub fn note_sink_channels(&mut self, id: u32, channels: u32) -> Option<String> {
+        let sink = self.sinks.get_mut(&id)?;
+        if sink.channels == channels {
+            return None;
+        }
+        sink.channels = channels;
+        Some(base_name(&sink.name).to_owned())
     }
 
     /// Merges a Props report of sink `id` into its volume. The mute alone

@@ -83,7 +83,7 @@ impl State {
         if let Some(capture) = &self.capture {
             let _ = capture.disconnect();
             if let Err(err) =
-                connect_with_format(capture, Direction::Input, capture_flags(), self.rate)
+                connect_with_format(capture, Direction::Input, capture_flags(), self.rate, 2)
             {
                 tracing::warn!(%err, "could not reconnect the sink after a session manager restart");
             }

@@ -15,8 +15,10 @@ use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, Ordering};
 /// Largest block the processor sees. Bigger graph quanta are split into chunks.
 pub const MAX_FRAMES: usize = 8192;
 
+/// Bytes in one F32LE sample.
+pub const SAMPLE_BYTES: usize = 4;
 /// F32LE interleaved stereo: two channels of four bytes each.
-pub const BYTES_PER_FRAME: usize = 8;
+pub const BYTES_PER_FRAME: usize = 2 * SAMPLE_BYTES;
 
 thread_local! {
     static IN_AUDIO_CALLBACK: Cell<bool> = const { Cell::new(false) };
@@ -54,6 +56,8 @@ pub struct Shared {
     pub faulted: AtomicBool,
     /// Frames in the last playback block: the graph quantum once audio flows.
     pub buffer_frames: AtomicU32,
+    /// Channels of the playback stream. Changes only while it is disconnected.
+    pub channels: AtomicU32,
     /// The capture stream. Set before the capture stream connects and cleared
     /// only after it is disconnected, so the playback callback can reach it.
     pub capture: AtomicPtr<pw_stream>,
@@ -67,6 +71,7 @@ impl Shared {
         Self {
             faulted: AtomicBool::new(false),
             buffer_frames: AtomicU32::new(0),
+            channels: AtomicU32::new(2),
             capture: AtomicPtr::new(ptr::null_mut()),
             playback: AtomicPtr::new(ptr::null_mut()),
         }
@@ -89,6 +94,8 @@ pub unsafe fn stream_ref<'a>(raw: *mut pw_stream) -> Option<&'a Stream> {
 /// `prepare` and hands it to the playback stream; the data thread owns it.
 pub struct Render {
     processor: Box<dyn StereoProcessor>,
+    /// The device channels of the last block, which a fault keeps.
+    pair: [u16; 2],
     input: Box<[f32]>,
     output: Box<[f32]>,
 }
@@ -98,17 +105,26 @@ impl Render {
         processor.prepare(sample_rate, MAX_FRAMES);
         Self {
             processor,
+            pair: [0, 1],
             input: vec![0.0; MAX_FRAMES * 2].into_boxed_slice(),
             output: vec![0.0; MAX_FRAMES * 2].into_boxed_slice(),
         }
     }
 
-    /// Fills `output` (F32LE stereo frames) from `input` (the same format,
-    /// possibly shorter or longer). Input the block lacks reads as silence.
+    /// Fills `output` (F32LE frames of `channels` device channels) from `input`
+    /// (F32LE stereo frames, possibly fewer or more). The sound plays on the
+    /// processor's two channels. Input the block lacks reads as silence.
     /// Blocks longer than `MAX_FRAMES` run in chunks. After a processor panic,
     /// or when `faulted` is already set, the input passes through unchanged.
-    pub fn render(&mut self, faulted: &AtomicBool, input: &[u8], output: &mut [u8]) {
-        let frames = output.len() / BYTES_PER_FRAME;
+    pub fn render(
+        &mut self,
+        faulted: &AtomicBool,
+        input: &[u8],
+        output: &mut [u8],
+        channels: usize,
+    ) {
+        let stride = channels * SAMPLE_BYTES;
+        let frames = output.len() / stride;
         if input.len() < frames * BYTES_PER_FRAME {
             dropouts::note_underrun();
         }
@@ -119,24 +135,26 @@ impl Render {
             let to = ((start + n) * BYTES_PER_FRAME).min(input.len());
             let samples = n * 2;
             read_f32le(&input[from..to], &mut self.input[..samples]);
-            let dst = &mut output[start * BYTES_PER_FRAME..(start + n) * BYTES_PER_FRAME];
+            let dst = &mut output[start * stride..(start + n) * stride];
             if faulted.load(Ordering::Relaxed) {
-                write_f32le(&self.input[..samples], dst);
+                write_channels(&self.input[..samples], self.pair, channels, dst);
             } else {
                 let Render {
                     processor,
+                    pair,
                     input: scratch_in,
                     output: scratch_out,
                 } = self;
                 let run = catch_unwind(AssertUnwindSafe(|| {
                     processor.process(&scratch_in[..samples], &mut scratch_out[..samples], n);
+                    *pair = processor.channels();
                 }));
                 match run {
-                    Ok(()) => write_f32le(&self.output[..samples], dst),
+                    Ok(()) => write_channels(&self.output[..samples], self.pair, channels, dst),
                     Err(_) => {
                         faulted.store(true, Ordering::Relaxed);
                         dropouts::note_panic();
-                        write_f32le(&self.input[..samples], dst);
+                        write_channels(&self.input[..samples], self.pair, channels, dst);
                     }
                 }
             }
@@ -153,6 +171,30 @@ pub fn read_f32le(src: &[u8], dst: &mut [f32]) {
             Some(bytes) => f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
             None => 0.0,
         };
+    }
+}
+
+/// Puts stereo `src` on the channels `pair` of a device with `channels`
+/// channels, and silence on the others. A mono device gets the mean of both
+/// sides. When the device lacks one of the pair, the first two play instead of
+/// nothing. `dst` must hold as many device frames as `src` holds stereo frames.
+fn write_channels(src: &[f32], pair: [u16; 2], channels: usize, dst: &mut [u8]) {
+    let lost = pair.iter().any(|channel| usize::from(*channel) >= channels);
+    let pair = if lost { [0, 1] } else { pair };
+    if channels == 2 && pair == [0, 1] {
+        return write_f32le(src, dst);
+    }
+    dst.fill(0);
+    let frames = dst.chunks_exact_mut(channels * SAMPLE_BYTES);
+    for (stereo, frame) in src.as_chunks::<2>().0.iter().zip(frames) {
+        if channels == 1 {
+            write_f32le(&[0.5 * (stereo[0] + stereo[1])], frame);
+            continue;
+        }
+        for (channel, sample) in pair.iter().zip(stereo) {
+            let at = usize::from(*channel) * SAMPLE_BYTES;
+            write_f32le(&[*sample], &mut frame[at..at + SAMPLE_BYTES]);
+        }
     }
 }
 

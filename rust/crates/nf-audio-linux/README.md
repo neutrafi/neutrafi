@@ -34,9 +34,11 @@ app ──► neutrafi (Audio/Sink, capture stream, Input)
   side triggers it (the same arrangement as PipeWire's `module-loopback`).
   It takes the newest capture block, drops older ones, runs the processor
   and writes one playback block. Missing input is zero-filled.
-- Both streams ask for F32LE interleaved stereo at one rate, fixed when the
-  session starts. PipeWire resamples if the graph runs at another rate, so
-  the processor only sees the prepared rate.
+- Both streams ask for interleaved F32LE at one rate. The sink is stereo. The
+  output stream has the channels of the device, because the route in use picks
+  the two that play. The rate is fixed when the session starts. PipeWire
+  resamples if the graph runs at another rate, so the processor only sees the
+  prepared rate.
 - The playback stream never targets `neutrafi` itself. `check_target`
   refuses that name with `NoOutput`, which removes the feedback loop.
 
@@ -235,7 +237,8 @@ cargo test -p nf-audio-linux
 ```
 
 Unit tests need no PipeWire. Integration tests (`tests/engine.rs`,
-`tests/volume.rs`, `tests/apps.rs`, `tests/recovery.rs`) start a **private**
+`tests/volume.rs`, `tests/apps.rs`, `tests/recovery.rs`, `tests/route.rs`)
+start a **private**
 PipeWire and WirePlumber for each test:
 
 - A new temp folder holds the runtime, state and config directories. The

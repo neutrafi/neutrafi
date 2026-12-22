@@ -4,16 +4,15 @@
 
 use super::backend;
 use super::worker::Status;
+use crate::streams;
 use nf_measure::MeasureError;
 use pipewire::core::CoreRc;
 use pipewire::keys;
 use pipewire::properties::{properties, PropertiesBox};
 use pipewire::spa;
-use pipewire::spa::param::audio::{AudioFormat, AudioInfoRaw};
-use pipewire::spa::pod::{serialize::PodSerializer, Object, Pod, Value};
+use pipewire::spa::pod::Pod;
 use pipewire::spa::utils::Direction;
 use pipewire::stream::{Stream, StreamFlags, StreamListener, StreamRc, StreamState};
-use std::io::Cursor;
 use std::sync::Arc;
 
 /// A stream named `name` on `core`, not connected yet.
@@ -83,27 +82,11 @@ pub(super) fn check_channels(channels: u32) -> Result<(), MeasureError> {
     Ok(())
 }
 
+/// Unnamed positions: the stream passes channel N to device channel N without
+/// remixing, since `stream.dont-remix` is set.
 fn format_pod(channels: u32, rate: u32) -> Result<Vec<u8>, MeasureError> {
     check_channels(channels)?;
-    let mut info = AudioInfoRaw::new();
-    info.set_format(AudioFormat::F32LE);
-    info.set_rate(rate);
-    info.set_channels(channels);
-    // Unnamed positions: the stream passes channel N to device channel N
-    // without remixing, since `stream.dont-remix` is set.
-    let mut position = [0; spa::param::audio::MAX_CHANNELS];
-    for (index, slot) in position.iter_mut().take(channels as usize).enumerate() {
-        *slot = spa::sys::SPA_AUDIO_CHANNEL_AUX0 + index as u32;
-    }
-    info.set_position(position);
-    let value = Value::Object(Object {
-        type_: spa::sys::SPA_TYPE_OBJECT_Format,
-        id: spa::sys::SPA_PARAM_EnumFormat,
-        properties: info.into(),
-    });
-    let (cursor, _) = PodSerializer::serialize(Cursor::new(Vec::new()), &value)
-        .map_err(|err| backend(format!("format pod: {err:?}")))?;
-    Ok(cursor.into_inner())
+    streams::format_pod(rate, &streams::unnamed(channels)).map_err(backend)
 }
 
 /// Registers the state and data callbacks of `stream`, with `data` as the

@@ -2,7 +2,7 @@
 //! for, and the data-thread callbacks. The callbacks are the realtime path, so
 //! they only use `rt` helpers and never allocate beyond what PipeWire does.
 
-use crate::rt::{stream_ref, CallbackGuard, Render, Shared, BYTES_PER_FRAME};
+use crate::rt::{stream_ref, CallbackGuard, Render, Shared, SAMPLE_BYTES};
 use crate::volume::{props_pod, SinkVolume};
 use crate::{LinuxAudioError, OUTPUT_NODE_NAME, SINK_NODE_NAME};
 use pipewire::buffer::Buffer;
@@ -84,15 +84,47 @@ pub fn playback_flags() -> StreamFlags {
     base_flags() | StreamFlags::TRIGGER
 }
 
-/// The serialized F32LE stereo format both streams ask for at `rate`.
-pub fn format_pod(rate: u32) -> Result<Vec<u8>, LinuxAudioError> {
+/// The channels of the playback stream for a device with `channels`: the same,
+/// so a route reaches each of them. Two while the device has not said.
+pub fn playback_channels(channels: u32) -> u32 {
+    match channels {
+        0 => 2,
+        channels => channels.min(spa::param::audio::MAX_CHANNELS as u32),
+    }
+}
+
+/// The position names of a stream with `channels` channels. Above two they are
+/// unnamed: the session manager then links channel N to device channel N, since
+/// `stream.dont-remix` is set.
+fn positions(channels: u32) -> Vec<u32> {
+    match channels {
+        1 => vec![spa::sys::SPA_AUDIO_CHANNEL_MONO],
+        2 => vec![
+            spa::sys::SPA_AUDIO_CHANNEL_FL,
+            spa::sys::SPA_AUDIO_CHANNEL_FR,
+        ],
+        _ => unnamed(channels),
+    }
+}
+
+/// Channels without a place in the room, in the device's own order.
+pub fn unnamed(channels: u32) -> Vec<u32> {
+    (0..channels)
+        .map(|index| spa::sys::SPA_AUDIO_CHANNEL_AUX0 + index)
+        .collect()
+}
+
+/// The serialized F32LE format of a stream at `rate`, one channel for each of
+/// `positions`.
+pub fn format_pod(rate: u32, positions: &[u32]) -> Result<Vec<u8>, LinuxAudioError> {
     let mut info = AudioInfoRaw::new();
     info.set_format(AudioFormat::F32LE);
     info.set_rate(rate);
-    info.set_channels(2);
+    info.set_channels(positions.len() as u32);
     let mut position = [0; spa::param::audio::MAX_CHANNELS];
-    position[0] = spa::sys::SPA_AUDIO_CHANNEL_FL;
-    position[1] = spa::sys::SPA_AUDIO_CHANNEL_FR;
+    for (slot, name) in position.iter_mut().zip(positions) {
+        *slot = *name;
+    }
     info.set_position(position);
     let value = Value::Object(Object {
         type_: spa::sys::SPA_TYPE_OBJECT_Format,
@@ -110,8 +142,9 @@ pub fn connect_with_format(
     direction: Direction,
     flags: StreamFlags,
     rate: u32,
+    channels: u32,
 ) -> Result<(), LinuxAudioError> {
-    let bytes = format_pod(rate)?;
+    let bytes = format_pod(rate, &positions(channels))?;
     let pod = Pod::from_bytes(&bytes)
         .ok_or_else(|| LinuxAudioError::PipeWire("format pod is malformed".into()))?;
     stream
@@ -179,18 +212,20 @@ pub fn playback_process(out_stream: &Stream, render: &mut Render, rt: &Shared) {
     let Some(bytes) = data.data() else {
         return;
     };
-    let capacity = bytes.len() / BYTES_PER_FRAME;
+    let channels = rt.channels.load(Ordering::Relaxed) as usize;
+    let stride = channels * SAMPLE_BYTES;
+    let capacity = bytes.len() / stride;
     let frames = if requested == 0 {
         capacity
     } else {
         requested.min(capacity)
     };
-    render.render(&rt.faulted, input, &mut bytes[..frames * BYTES_PER_FRAME]);
+    render.render(&rt.faulted, input, &mut bytes[..frames * stride], channels);
     rt.buffer_frames.store(frames as u32, Ordering::Relaxed);
     let chunk = data.chunk_mut();
     *chunk.offset_mut() = 0;
-    *chunk.stride_mut() = BYTES_PER_FRAME as i32;
-    *chunk.size_mut() = (frames * BYTES_PER_FRAME) as u32;
+    *chunk.stride_mut() = stride as i32;
+    *chunk.size_mut() = (frames * stride) as u32;
 }
 
 /// Sets the sink's channel volume and mute on the capture stream, with the
