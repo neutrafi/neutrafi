@@ -130,7 +130,10 @@ async fn switch_profile_applies_it_and_refuses_an_unknown_id() {
     )
     .await;
     assert_eq!(state.active_profile_id.as_deref(), Some("prf_hd600"));
-    assert!(!state.correction_enabled, "the profile sets Correction");
+    assert!(
+        state.correction_enabled,
+        "a profile leaves Correction as it is"
+    );
 
     send(
         &mut socket,

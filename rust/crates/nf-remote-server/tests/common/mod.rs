@@ -183,7 +183,6 @@ impl RemoteBackend for TestBackend {
             .cloned()
             .ok_or_else(|| nf_remote_server::profile_not_available(profile_id))?;
         state.active_profile_id = Some(profile.id.clone());
-        state.correction_enabled = profile.correction_enabled;
         self.calls
             .lock()
             .unwrap()

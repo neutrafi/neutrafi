@@ -211,7 +211,6 @@ export class MockServer {
           return
         }
         this.state.activeProfileId = profile.id
-        this.state.correctionEnabled = profile.correctionEnabled
         this.ack(message)
         this.publishState()
         return

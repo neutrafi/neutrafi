@@ -84,6 +84,7 @@ describe('MockServer', () => {
     await server.connect({ demo: true })
     server.send(makeMessage('c-1', 'switch_profile', { profileId: 'prf_hd600' }))
     expect(last(ofType(events, 'state')).payload.activeProfileId).toBe('prf_hd600')
+    expect(last(ofType(events, 'state')).payload.correctionEnabled).toBe(true)
     server.send(makeMessage('c-2', 'switch_profile', { profileId: 'prf_missing' }))
     expect(last(ofType(events, 'error')).payload.code).toBe('not_available')
   })
