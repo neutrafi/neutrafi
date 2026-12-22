@@ -9,6 +9,46 @@ The desktop app's own program, `neutrafi`, is also its command-line tool. With n
 Commands never open a network port. The CLI talks to the app over a local Unix socket or Windows named pipe. If the app is not running, every command except `status` and `quit` starts it hidden in the tray (the menu bar on macOS), waits up to about 10 seconds for the socket, then runs the action. `open` also shows the window. `status` and `quit` never start the app.
 </Callout>
 
+## Get the command
+
+On Linux, the installed package puts `neutrafi` on your path. On macOS and Windows, do this once.
+
+<Steps>
+
+<Step>
+
+**macOS: link the program inside the app.** An update of the app keeps the link working.
+
+```sh
+sudo mkdir -p /usr/local/bin
+sudo ln -s /Applications/Neutrafi.app/Contents/MacOS/neutrafi /usr/local/bin/neutrafi
+```
+
+</Step>
+
+<Step>
+
+**Windows: add the install folder to your path.** Run this in PowerShell, then open a new terminal.
+
+```powershell
+$path = [Environment]::GetEnvironmentVariable('Path', 'User')
+[Environment]::SetEnvironmentVariable('Path', "$path;C:\Program Files\Neutrafi", 'User')
+```
+
+</Step>
+
+<Step>
+
+**Check it.**
+
+```sh
+neutrafi --version
+```
+
+</Step>
+
+</Steps>
+
 ## Start the app
 
 <Steps>
