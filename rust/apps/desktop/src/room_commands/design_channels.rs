@@ -472,21 +472,15 @@ fn channel_design(
             channel: channel.to_string(),
         })
         .collect();
-    // `design_filter` fits inside the caps' frequency range, so its predicted
-    // curves cover a prefix of our grid. Expand them back so every returned
-    // curve shares one frequency grid (and the L/R curves can be compared).
-    let nyquist = f64::from(sample_rate) * 0.5;
-    let usable: Vec<usize> = frequencies
-        .iter()
-        .enumerate()
-        .filter(|(_, hz)| {
-            **hz >= caps.min_frequency_hz && **hz <= caps.max_frequency_hz.min(nyquist * 0.95)
-        })
-        .map(|(index, _)| index)
-        .collect();
-    let mut correction_db = vec![0.0; frequencies.len()];
-    for (position, index) in usable.iter().enumerate() {
-        correction_db[*index] = design.correction_db[position] + gain_trim_db;
+    // `design_filter` predicts only inside the caps' frequency range, but its
+    // bands reach past both ends of it.
+    let mut correction_db =
+        nf_room::predicted_correction_db(&design.bands, sample_rate, frequencies)
+            .map_err(design_error)?;
+    if gain_trim_db.abs() > 1e-9 {
+        for value in &mut correction_db {
+            *value += gain_trim_db;
+        }
     }
     let predicted_db: Vec<f64> = measured_db
         .iter()

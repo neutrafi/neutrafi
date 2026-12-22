@@ -81,3 +81,49 @@ fn a_single_channel_design_names_that_channel_and_drops_the_stereo_view() {
         assert_eq!(design.sample_rate, 48_000);
     }
 }
+
+/// The correction curve must be what the saved bands do in the audio path, at
+/// every point of the chart.
+fn assert_correction_is_what_the_bands_play(design: &RoomDesignResult, side: &RoomChannelDesign) {
+    let rate = design.sample_rate as f32;
+    for point in &side.correction {
+        let played: f64 = side
+            .bands
+            .iter()
+            .map(|band| {
+                let coeffs = nf_eq::BiquadCoeffs::new(
+                    band.filter_kind(),
+                    rate,
+                    band.hz as f32,
+                    band.gain_db as f32,
+                    band.q as f32,
+                );
+                f64::from(coeffs.response_db(point.hz as f32, rate))
+            })
+            .sum();
+        assert!(
+            (played - point.db).abs() < 0.1,
+            "{:.0} Hz: the bands play {played:.2} dB, the chart says {:.2} dB",
+            point.hz,
+            point.db
+        );
+    }
+}
+
+#[test]
+fn the_predicted_curve_follows_the_filter_past_the_end_of_the_design_range() {
+    let (store, handles) = survey_store();
+    let analysis = analyze_captures_blocking(&store, "survey-a", &handles, None).expect("analysis");
+    for max_hz in [300.0, 10_000.0] {
+        let mut request = options(None);
+        request.caps = Some(RoomCapsInput {
+            max_hz,
+            ..normal_caps()
+        });
+        let design = design_blocking_with(Some(analysis.analysis_id.clone()), None, request)
+            .expect("design");
+        let channels = design.channels.as_ref().expect("per-channel design");
+        assert_correction_is_what_the_bands_play(&design, &channels.left);
+        assert_correction_is_what_the_bands_play(&design, &channels.right);
+    }
+}
