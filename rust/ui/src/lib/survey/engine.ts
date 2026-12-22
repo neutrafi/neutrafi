@@ -136,11 +136,11 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
           resolve()
         })
     })
-  /** The recordings of measured spots, without one that a replaced mic left unfinished. */
+  /** The recordings of measured spots. A spot with one speaker missing does not count. */
   const usedCaptures = () =>
     Array.from(captures.values()).filter(({ pointId, channel }) => {
       const point = state.draft.points.find((candidate) => candidate.id === pointId)
-      return point !== undefined && pointChannelDone(point, channel)
+      return point?.captured === true && pointChannelDone(point, channel)
     })
   const analyzeWithProvider = () => {
     if (!providers?.analyze) {
