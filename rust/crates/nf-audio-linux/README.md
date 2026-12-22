@@ -83,7 +83,8 @@ The process callbacks run on PipeWire's data thread. They follow
 2. Reads `default.configured.audio.sink` and `default.audio.sink`.
    `previous` is the configured value, or the restore file's value when the
    configured value is already `neutrafi` (a crash left it). A previous value
-   that names `neutrafi` is dropped.
+   that names `neutrafi` is dropped. A damaged restore file is logged and
+   counts as having no previous value.
 3. Picks the target (`graph::choose_target`): `previous`, then the effective
    default, then the highest `priority.session` real `Audio/Sink`, ties to the
    lowest node id. None means `NoOutput`.
@@ -103,7 +104,7 @@ While running:
   since Neutrafi is never a real sink.
 - When the target sink is removed, the playback stream moves to the
   highest-priority remaining real sink. With none left it keeps running silent
-  and reports an empty target.
+  and reports an empty target until a real sink appears, which it then uses.
 - Names kept across time (the restore file `previous`, pin names and
   `LiveInfo.target`) use the base name without WirePlumber's `.N` suffix.
   `Graph::sink` resolves a base name to the current full node name only when
@@ -113,6 +114,9 @@ While running:
 
 - Disconnect the playback stream, restore `previous` (clearing the key when it
   was unset), delete the restore file when no pins remain, and quit the loop.
+- A start that failed before step 4 leaves the default and the restore file
+  alone. When the default cannot be written, because the session manager is
+  down, the restore file stays for the next start.
 - Restore only the streams whose `target.object` still points at Neutrafi.
   A stream the user moved elsewhere with a mixer keeps that new route.
 
@@ -120,10 +124,11 @@ While running:
 
 - If the restore file exists and no `neutrafi` node exists, restores the saved
   default and every stream pin whose stream node still exists and matches the
-  stored base name, deletes the file and returns `Ok(true)`. Otherwise
-  `Ok(false)`. The file holds `pins` entries with the stream node id, base name
-  and old `target.object` (type and value, or none). A stream that went away is
-  skipped. Old files without `pins` still load.
+  stored base name, then deletes the file. A default the user chose since the
+  crash stays. Returns whether it restored anything. The file holds `pins`
+  entries with the stream node id, base name and old `target.object` (type and
+  value, or none). A stream that went away is skipped. Old files without `pins`
+  still load.
 
 `probe()` reports the target and rate without changing anything. `available()`
 says whether a PipeWire server answers.
@@ -147,9 +152,10 @@ never applies it to the audio, so the level moves only on the device.
   twice. The device is never set to 100 % by the engine.
 - `LinuxAudioSession::set_sink_volume` shows a new value on the sink without
   calling back, for the caller's own changes.
-- The loop guard is `volume::Level`. It writes only a value that differs by
-  more than 1e-4 from what the sink holds, and it reports only a change the
-  sink made itself. A report before the sink is known is ignored.
+- The loop guard is `volume::Level`. It writes only a value whose device level,
+  the cube root of the linear volume, differs by more than 1e-4 from what the
+  sink holds, and it reports only a change the sink made itself. A report
+  before the sink is known is ignored.
 - WirePlumber 0.5 honours `state.restore-props = "false"` on the sink.
   WirePlumber 0.4's Lua compares against the boolean false, so it ignores a
   property string. The capture stream also sets `device.routes = "1"`, which
@@ -197,6 +203,12 @@ metadata object.
   ports already have the configured format. The test harness resets the port
   configuration of existing Audio and Stream nodes before starting a new 0.4
   manager, so existing app streams and fake sinks get fresh ports there too.
+
+## PipeWire restart
+
+A restart of PipeWire itself breaks the engine's connection, so the session
+ends: `is_running` turns false, `stop` returns at once and the restore file
+stays. The desktop then starts a new session.
 
 ## Dropout counters
 

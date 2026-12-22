@@ -63,6 +63,8 @@ and can be revoked in System Settings → Privacy & Security → Microphone.
 ### Limitations
 
 - macOS 14.2+ only.
+- A capture or click track whose device goes away reports an error a few seconds
+  later; Core Audio sends no event the shims listen to.
 - The live tap is stopped rather than paused, so restoration rebuilds the
   aggregate (~100 ms of silence) after a measurement.
 - `measurement.m` is intentionally a small C/ObjC shim; the plan is to move it
@@ -91,6 +93,9 @@ measurement session.
 
 `src/live.m` is a small Objective-C/Core Audio shim: it creates a private system
 tap, a private aggregate, and one `AudioDeviceIOProc`, then calls a Rust
-`StereoProcessor` with interleaved stereo scratch buffers. Live callback
-verification is gated by macOS **System Audio Recording** permission. This shim
-is intentionally transitional; it stays separate from the measurement backend.
+`StereoProcessor` with interleaved stereo scratch buffers. A session keeps the
+default output and sample rate it started with. `output_changed` says when
+either is no longer in use, and the desktop then starts a new session. Live
+callback verification is gated by macOS **System Audio Recording** permission.
+This shim is intentionally transitional; it stays separate from the measurement
+backend.
