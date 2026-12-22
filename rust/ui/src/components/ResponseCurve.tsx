@@ -189,6 +189,8 @@ export function ResponseCurve({
         ? [20, 100, 1000, 10000, 20000]
         : [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000]
       for (const frequency of frequencyTicks) {
+        // In a narrow graph 10k would touch 20k.
+        if (frequency === 10000 && plotWidth < 340) continue
         ctx.textAlign = frequency === 20 ? 'left' : frequency === 20000 ? 'right' : 'center'
         ctx.fillStyle = axisLabel
         ctx.fillText(formatHz(frequency), x(frequency), canvasHeight - pad.bottom + 8)
