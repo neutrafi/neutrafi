@@ -135,8 +135,8 @@ export function HeadphonesRoute({
       <div className="mt-2">
         <h1 className="text-[28px] font-semibold leading-9 tracking-[-0.03em]">Headphones</h1>
         <p className="mt-1 max-w-[76ch] text-[13px] leading-5 text-[var(--nf-color-text-secondary)]">
-          Import a correction file you downloaded. This version of Neutrafi (v1) ships no headphone
-          profiles; the file is parsed, previewed and saved as a profile on this machine.
+          Import a correction file you downloaded. Neutrafi has no headphone profiles built in; the
+          file is read, previewed and saved as a profile on this computer.
         </p>
       </div>
 
