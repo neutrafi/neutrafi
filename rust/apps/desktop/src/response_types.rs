@@ -11,6 +11,8 @@ pub(crate) struct ResponsePoint {
 #[serde(rename_all = "camelCase")]
 pub(super) struct UiState {
     pub(super) settings: GlobalEq,
+    /// Library entry the EQ was loaded from or last saved to.
+    pub(super) entry_id: Option<String>,
     pub(super) suggested_preamp_db: f32,
     pub(super) sample_rate: u32,
     pub(super) response: Vec<ResponsePoint>,

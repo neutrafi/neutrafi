@@ -36,6 +36,9 @@ pub use snapshot::*;
 mod control;
 pub use control::*;
 
+mod saved;
+pub use saved::SoundStore;
+
 mod commands;
 pub use commands::*;
 

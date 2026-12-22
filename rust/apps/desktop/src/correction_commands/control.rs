@@ -1,7 +1,7 @@
 use super::{
     triple_buffer, Arc, AtomicBool, AtomicU32, ChainHeadroom, CheckControl, CorrectionBank,
     CorrectionRuntime, CorrectionSettings, CorrectionSnapshot, CorrectionStage, CrossfadeSelfTest,
-    EqEngine, EqPacket, GlobalEq, Ordering, Producer, Profile, CROSSFADE_TOLERANCE,
+    EqEngine, EqPacket, GlobalEq, Ordering, Producer, Profile, SoundStore, CROSSFADE_TOLERANCE,
 };
 
 /// Control-thread state for the Correction stage.
@@ -18,9 +18,14 @@ pub struct CorrectionControl {
     pub(super) compare: Arc<AtomicBool>,
     pub(super) producer: Option<Producer<CorrectionBank>>,
     pub(super) sample_rate: u32,
-    /// The EQ (user EQ) the live engine plays, used for the whole-chain
-    /// headroom search. Set from the app's settings via [`set_eq`](Self::set_eq).
+    /// The user's EQ. This is its only owner; see `saved.rs`.
     pub(super) eq: GlobalEq,
+    /// Library entry the EQ was loaded from or last saved to.
+    pub(super) eq_entry: Option<String>,
+    /// Another EQ the editor's A/B plays in place of the user's, never saved.
+    pub(super) audition: Option<GlobalEq>,
+    /// Where the switch and the EQ are kept over restarts.
+    pub(super) store: Option<SoundStore>,
     /// `safety.autoGain` of the active profile. On by default, as in the profile.
     pub(super) auto_headroom: bool,
     /// Applied whole-chain headroom per branch (<= 0 dB each), the values the
@@ -89,6 +94,9 @@ impl Default for CorrectionControl {
             producer: None,
             sample_rate,
             eq: GlobalEq::default(),
+            eq_entry: None,
+            audition: None,
+            store: None,
             auto_headroom: true,
             applied_headroom: ChainHeadroom::default(),
             compare_offset_db: 0.0,
@@ -196,7 +204,7 @@ impl CorrectionControl {
             bypassed: self.is_bypassed(),
             compare: self.compare.load(Ordering::Relaxed),
             auto_headroom: self.auto_headroom,
-            eq: self.eq.clone(),
+            eq: self.played_eq().clone(),
             compare_offset_db: self.compare_offset_db,
             check: self.check.live_params(),
             limiter_ceiling_dbfs: f32::from_bits(self.limiter_ceiling_dbfs.load(Ordering::Relaxed)),
@@ -291,14 +299,6 @@ impl CorrectionControl {
         self.change(|control| control.delay_ms = delay)
     }
 
-    /// Record the EQ (user EQ) the app plays and recompute the whole-chain
-    /// headroom against it. Called whenever the app's EQ settings change.
-    pub fn set_eq(&mut self, eq: GlobalEq) {
-        self.sync_live_rate();
-        self.eq = eq;
-        self.refresh_headroom();
-    }
-
     /// Whether the user's EQ is in the sound: Correction is on, and either
     /// nothing is bypassed or a comparison takes out the correction only.
     fn eq_heard(&self) -> bool {
@@ -348,7 +348,7 @@ impl CorrectionControl {
     /// the audio thread as one [`EqPacket`]. The headroom is zero when
     /// `safety.autoGain` is off. Control thread only.
     pub(super) fn refresh_headroom(&mut self) {
-        let engine = EqEngine::new(self.sample_rate, 2, self.eq.clone()).ok();
+        let engine = EqEngine::new(self.sample_rate, 2, self.played_eq().clone()).ok();
         let applied = nf_live::applied_headroom(
             &self.bank,
             engine.as_ref(),
@@ -501,7 +501,9 @@ impl CorrectionControl {
     /// the EQ on every profile; their settings are kept while it is off. A held
     /// bypass stays, as the phone protocol asks.
     pub fn switch(&mut self, enabled: bool) -> Result<CorrectionSnapshot, String> {
-        self.change(|control| control.settings.enabled = enabled)
+        let snapshot = self.change(|control| control.settings.enabled = enabled)?;
+        self.remember();
+        Ok(snapshot)
     }
 
     /// As [`switch`](Self::switch), and end a bypass when turning it off, so a
@@ -603,7 +605,8 @@ impl CorrectionControl {
         let bank = self.compile(sample_rate)?;
         self.bank = bank;
         self.refresh_headroom();
-        let eq = EqEngine::new(sample_rate, 2, self.eq.clone()).map_err(|e| e.to_string())?;
+        let eq =
+            EqEngine::new(sample_rate, 2, self.played_eq().clone()).map_err(|e| e.to_string())?;
         let (producer, consumer) = triple_buffer(bank);
         self.producer = Some(producer);
         let initial = EqPacket {

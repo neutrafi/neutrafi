@@ -75,12 +75,10 @@ pub(crate) use app_state::LiveEqProcessor;
 pub(crate) use command_error::CommandError;
 #[cfg(target_os = "macos")]
 pub(crate) use command_error::CORRECTION_FAULT_NOTICE;
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-pub(crate) use eq_commands::current_settings;
-
 mod eq_commands;
 pub(crate) use eq_commands::{
-    apply_apo, export_apo, get_state, make_band, offload, preview_response, reset, set_settings,
+    apply_apo, eq_audition, eq_load, eq_set_entry, export_apo, get_state, make_band, offload,
+    preview_response, reset, set_settings,
 };
 
 mod audio_commands;
@@ -184,6 +182,12 @@ fn run_gui(hidden: bool) {
                 captures: Arc::new(captures),
                 ..Default::default()
             });
+            // Before anything can play or read the sound.
+            if let Ok(mut control) = app.state::<AppState>().correction.lock() {
+                control.restore(correction_commands::SoundStore::new(
+                    data_dir.join("sound.json"),
+                ));
+            }
             device_commands::restore_software_volume(app.handle(), &app.state::<AppState>());
             bit_perfect::sync(app.handle());
             let root = app.path().app_data_dir()?.join("profiles");
@@ -284,6 +288,9 @@ fn run_gui(hidden: bool) {
             snap_picker::snap_picker_set_rect,
             app_icons::app_icon,
             set_settings,
+            eq_load,
+            eq_set_entry,
+            eq_audition,
             apply_apo,
             export_apo,
             reset,
@@ -459,6 +466,9 @@ fn run_gui(hidden: bool) {
                 // The default output goes back before the process ends.
                 #[cfg(target_os = "linux")]
                 stop_on_exit(app);
+                if let Ok(control) = app.state::<AppState>().correction.lock() {
+                    control.flush_saved();
+                }
                 logging::shutdown();
             }
             tray::on_run_event(app, event);

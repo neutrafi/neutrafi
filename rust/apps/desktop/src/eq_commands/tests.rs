@@ -92,7 +92,7 @@ fn ui_state_refuses_settings_outside_the_documented_limits() {
         ..ParametricBand::default()
     });
     for settings in [bad_preamp, bad_band] {
-        let error = ui_state(settings).expect_err("refused");
+        let error = ui_state(settings, None).expect_err("refused");
         let (code, _) = error_pair(&error);
         assert_eq!(code, "eq.invalid");
     }
@@ -108,7 +108,7 @@ fn ui_state_reports_bands_and_a_response_curve_for_the_settings() {
         q: 1.0,
         ..ParametricBand::default()
     });
-    let state = ui_state(settings.clone()).expect("ui state");
+    let state = ui_state(settings.clone(), None).expect("ui state");
     assert_eq!(state.band_count, 1);
     assert_eq!(state.graphic_band_count, GRAPHIC_BAND_COUNT);
     assert_eq!(state.sample_rate, SAMPLE_RATE);

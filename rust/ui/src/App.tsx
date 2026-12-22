@@ -529,7 +529,8 @@ function MainShell({
           onSaveTarget={onSaveTarget}
           activeProfile={activeProfile}
           onRoomProfile={onRoomProfile}
-          onLoadSettings={eq.replaceSettings}
+          onLoadEntry={eq.loadEntry}
+          onEntry={eq.setEntry}
           onAudition={eq.audition}
           onSaveHeadphoneProfile={onSaveHeadphoneProfile}
           eqLoadError={eq.loadError}

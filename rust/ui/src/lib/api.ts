@@ -78,6 +78,18 @@ export const getState = (): Promise<UiState> => call<UiState>('get_state')
 export const setSettings = (settings: GlobalEq): Promise<UiState> =>
   call<UiState>('set_settings', { settings })
 
+/** Load a library entry, or a new EQ for a null entry, in place of the EQ. */
+export const eqLoad = (settings: GlobalEq, entryId: string | null): Promise<UiState> =>
+  call<UiState>('eq_load', { settings, entryId })
+
+/** Record which library entry the EQ belongs to. The sound does not change. */
+export const eqSetEntry = (entryId: string | null): Promise<UiState> =>
+  call<UiState>('eq_set_entry', { entryId })
+
+/** Play another EQ for the A/B, or the user's again for null. Changes and saves nothing. */
+export const eqAudition = (settings: GlobalEq | null): Promise<void> =>
+  call<void>('eq_audition', { settings })
+
 export const applyApo = (text: string): Promise<UiState> => call<UiState>('apply_apo', { text })
 
 export const exportApo = (): Promise<string> => call<string>('export_apo')

@@ -1,11 +1,11 @@
-import { render, screen } from '@testing-library/react'
+import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { EqWorkspace, type EqWorkspaceProps } from './EqWorkspace'
 import { AppearanceProvider } from '@/components/AppearanceProvider'
 import * as api from '@/lib/api'
-import { defaultSettings, defaultUiState } from '@/lib/eq'
-import type { EqLibraryEntry } from '@/types'
+import { defaultBand, defaultSettings, defaultUiState } from '@/lib/eq'
+import type { EqLibraryEntry, GlobalEq } from '@/types'
 
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
@@ -39,7 +39,8 @@ function renderWorkspace(onReset = vi.fn(), overrides: Partial<EqWorkspaceProps>
     onRemoveBand: vi.fn(),
     onApplyApo: vi.fn(async () => {}),
     onExportApo: vi.fn(async () => ''),
-    onLoadSettings: vi.fn(async () => {}),
+    onLoadEntry: vi.fn(async () => {}),
+    onEntry: vi.fn(async () => {}),
     onAudition: vi.fn(async () => {}),
     onSaveHeadphoneProfile: vi.fn(async () => ({})),
     targetPreset: 'preference',
@@ -76,7 +77,7 @@ describe('EqWorkspace reset', () => {
     const user = userEvent.setup()
     vi.mocked(api.eqLibraryList).mockResolvedValue([savedEntry])
     renderWorkspace(vi.fn(), {
-      onLoadSettings: vi.fn(async () => {
+      onLoadEntry: vi.fn(async () => {
         throw new Error('engine refused the EQ')
       }),
     })
@@ -93,12 +94,13 @@ describe('EqWorkspace reset', () => {
     const user = userEvent.setup()
     vi.mocked(api.eqLibraryList).mockResolvedValue([savedEntry])
     renderWorkspace(vi.fn(), {
+      snapshot: { ...defaultUiState(), entryId: savedEntry.id },
       onAudition: vi.fn(async (eq: unknown) => {
         if (eq !== null) throw new Error('audio is busy')
       }),
     })
 
-    await user.click((await screen.findAllByRole('button', { name: /Bright night/ }))[0])
+    await screen.findByRole('heading', { name: 'Bright night' })
     await user.click(screen.getByRole('button', { name: /A · saved/ }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -108,5 +110,34 @@ describe('EqWorkspace reset', () => {
       'aria-pressed',
       'true',
     )
+  })
+})
+
+describe('EqWorkspace library state', () => {
+  const withBand = (gainDb: number): GlobalEq => {
+    const eq = defaultSettings()
+    eq.parametric.bands = [{ ...defaultBand(), gainDb }]
+    return eq
+  }
+
+  it('opens on the entry the backend restored, saved or with unsaved edits', async () => {
+    const entry = { ...savedEntry, eq: withBand(-9) }
+    vi.mocked(api.eqLibraryList).mockResolvedValue([entry])
+    const at = (settings: GlobalEq) => ({
+      ...defaultUiState(),
+      settings,
+      stageCount: 1,
+      entryId: entry.id,
+    })
+    renderWorkspace(vi.fn(), { snapshot: at(withBand(-9)) })
+    await screen.findByRole('heading', { name: 'Bright night' })
+    expect(screen.getByText(/1 band · Preamp .* · saved$/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    cleanup()
+
+    renderWorkspace(vi.fn(), { snapshot: at(withBand(-3)) })
+    await screen.findByRole('heading', { name: 'Bright night' })
+    expect(screen.getByText(/unsaved edits$/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
   })
 })

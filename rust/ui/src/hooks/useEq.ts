@@ -267,8 +267,8 @@ export function useEq() {
     }
   }, [])
 
-  /** Load a whole EQ (a library entry or an import) into the editor and engine. */
-  const replaceSettings = useCallback(async (next: GlobalEq, message = 'EQ loaded.') => {
+  /** Load a library entry, or a new EQ for a null entry, into the editor and engine. */
+  const loadEntry = useCallback(async (next: GlobalEq, entryId: string | null, message: string) => {
     generation.current += 1
     pending.current = null
     if (timer.current !== null) {
@@ -276,7 +276,7 @@ export function useEq() {
       timer.current = null
     }
     try {
-      const state = await api.setSettings(next)
+      const state = await api.eqLoad(next, entryId)
       setSnapshot(state)
       settingsRef.current = state.settings
       setToast({ text: message, tone: 'good' })
@@ -288,16 +288,22 @@ export function useEq() {
 
   /**
    * Compare A/B: play `other` without changing the editor, or the editor's
-   * EQ again for `null`. Pending edits are sent first so they cannot land
-   * on top of B. Nothing is saved.
+   * EQ again for `null`. Pending edits are sent first, because an edit ends
+   * the comparison. Nothing is saved.
    */
   const audition = useCallback(
     async (other: GlobalEq | null) => {
       await flush()
-      await api.setSettings(other ?? settingsRef.current)
+      await api.eqAudition(other)
     },
     [flush],
   )
+
+  /** The library entry the EQ now belongs to; edits made meanwhile stay. */
+  const setEntry = useCallback(async (entryId: string | null) => {
+    const state = await api.eqSetEntry(entryId)
+    setSnapshot((previous) => ({ ...previous, entryId: state.entryId }))
+  }, [])
 
   const toggleAudio = useCallback(async () => {
     if (busy) return
@@ -350,7 +356,8 @@ export function useEq() {
     resetAll,
     toggleAudio,
     refresh: load,
-    replaceSettings,
+    loadEntry,
+    setEntry,
     audition,
   }
 }

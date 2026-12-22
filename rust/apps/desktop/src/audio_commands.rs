@@ -6,8 +6,6 @@ use crate::app_state::LiveEqProcessor;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use crate::app_state::LiveSession;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-use crate::eq_commands::current_settings;
-#[cfg(any(target_os = "macos", target_os = "linux"))]
 use crate::tray;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -228,10 +226,6 @@ pub(crate) async fn start_audio(
         // A session that ended by itself, such as after a PipeWire restart,
         // still holds the engine.
         drop(ended);
-        let settings = current_settings(&state)?;
-        if let Ok(mut control) = state.correction.lock() {
-            control.set_eq(settings);
-        }
         let probe = tauri::async_runtime::spawn_blocking(LiveSession::probe)
             .await
             .map_err(|error| CommandError::internal(format!("audio worker failed: {error}")))?

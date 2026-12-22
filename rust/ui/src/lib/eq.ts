@@ -18,6 +18,7 @@ export function defaultSettings(): GlobalEq {
 export function defaultUiState(): UiState {
   return {
     settings: defaultSettings(),
+    entryId: null,
     suggestedPreampDb: 0,
     sampleRate: 48000,
     response: [],

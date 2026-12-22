@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
+import * as api from '@/lib/api'
 import type { AppsState } from '@/lib/appsApi'
 import { defaultBand, defaultSettings } from '@/lib/eq'
 import { resetMockBackend, resetOutputsMock } from '@/lib/mock'
@@ -186,6 +187,20 @@ describe('PopoverPage', () => {
     fireEvent.click(toggle)
     await waitFor(() => expect(lit()).not.toContain('EQ on'))
     expect(lit()).not.toContain('Correction on')
+  })
+
+  it('follows an EQ change made in another window', async () => {
+    mockState.audioRunning = true
+    render(<PopoverPage />)
+    const path = screen.getByRole('list', { name: 'Signal path' })
+    await waitFor(() => expect(path).toHaveTextContent(/Output on/))
+    expect(path).toHaveTextContent(/EQ off/)
+    const eq = defaultSettings()
+    eq.graphic.bandsDb[3] = 2
+    await act(async () => {
+      await api.setSettings(eq)
+    })
+    await waitFor(() => expect(path).toHaveTextContent(/EQ on/))
   })
 
   it('does not light Correction for a profile without filters', async () => {

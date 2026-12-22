@@ -9,7 +9,7 @@ import { trayCommands } from './tray'
 import { measureCommands } from './measure'
 import { eqOnlineCommands } from './eqOnline'
 import { mockState } from './mockState'
-import { emitMockRemoteStatus } from './mockEvents'
+import { emitMockCorrection, emitMockRemoteStatus } from './mockEvents'
 import { approximateResponse, defaultBand, defaultSettings } from '../eq'
 import { DEFAULT_PROFILE_ID } from '../profiles'
 import { targetResponseDb } from '../target'
@@ -74,6 +74,13 @@ const FILTER_SHORT_NAMES = new Map<string, FilterKind>([
 ])
 
 /** make_band: a default band of the named type; numbers not given keep the default. */
+/** The user's EQ, as every EQ command changes it: an edit ends an audition. */
+function setMockEq(eq: GlobalEq): void {
+  mockState.settings = clone(eq)
+  mockState.eqAudition = null
+  emitMockCorrection()
+}
+
 function mockMakeBand(args: Record<string, unknown>): ParametricBand {
   const name = String(args.typeName).toLowerCase()
   const kind =
@@ -222,11 +229,21 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
         const w = window as unknown as { __nfSetSettingsCalls?: number }
         w.__nfSetSettingsCalls = (w.__nfSetSettingsCalls ?? 0) + 1
       }
-      if (next) mockState.settings = structuredClone(next as GlobalEq)
+      if (next) setMockEq(next as GlobalEq)
       return state() as T
     }
+    case 'eq_load':
+      setMockEq(args?.settings as GlobalEq)
+      mockState.eqEntryId = (args?.entryId as string | null) ?? null
+      return state() as T
+    case 'eq_set_entry':
+      mockState.eqEntryId = (args?.entryId as string | null) ?? null
+      return state() as T
+    case 'eq_audition':
+      mockState.eqAudition = clone((args?.settings as GlobalEq | null) ?? null)
+      return undefined as T
     case 'reset':
-      mockState.settings = defaultSettings()
+      setMockEq(defaultSettings())
       return state() as T
     case 'export_apo':
       return exportApo(mockState.settings) as T
@@ -260,7 +277,7 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
       return checkSnapshot() as T
     case 'apply_apo':
       try {
-        mockState.settings = parseMockApo(String(args?.text ?? ''))
+        setMockEq(parseMockApo(String(args?.text ?? '')))
       } catch (error) {
         mockError('eq.import.invalid', error instanceof Error ? error.message : String(error))
       }

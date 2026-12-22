@@ -120,6 +120,7 @@ describe('import apply', () => {
     )
     expect(loadEq).toHaveBeenCalledWith(
       expect.objectContaining({ parametric: eq.parametric }),
+      'new',
       'Imported Desk speakers.',
     )
     expect(saveCorrection).not.toHaveBeenCalled()

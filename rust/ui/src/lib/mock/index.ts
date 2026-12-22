@@ -8,6 +8,7 @@ mockState.correction = initialCorrection()
 export function state(): UiState {
   return {
     settings: mockState.settings,
+    entryId: mockState.eqEntryId,
     suggestedPreampDb: suggestedPreamp(mockState.settings),
     sampleRate: 48000,
     response: responsePoints(mockState.settings),

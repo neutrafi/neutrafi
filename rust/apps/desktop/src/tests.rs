@@ -15,7 +15,7 @@ pub(super) fn command_errors_serialize_as_code_and_message_only() {
 
 #[test]
 pub(super) fn default_ui_state_has_flat_response_and_ten_bands() {
-    let state = ui_state(GlobalEq::default()).expect("ui state");
+    let state = ui_state(GlobalEq::default(), None).expect("ui state");
     assert_eq!(state.graphic_band_count, 10);
     assert_eq!(state.sample_rate, 48_000);
     assert!(state.response.iter().all(|point| point.db.abs() < 0.001));

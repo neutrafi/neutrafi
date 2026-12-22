@@ -1,4 +1,4 @@
-use super::{capture_store, Arc, CorrectionControl, GlobalEq, Mutex};
+use super::{capture_store, Arc, CorrectionControl, Mutex};
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use crate::correction_commands;
 #[cfg(target_os = "linux")]
@@ -14,8 +14,7 @@ pub(crate) type LiveSession = nf_audio_macos::MacAudioSession;
 pub(crate) type LiveSession = nf_audio_linux::LinuxAudioSession;
 
 pub(crate) struct AppState {
-    pub(super) settings: Mutex<GlobalEq>,
-    /// Shared with the remote backend and the plugin IPC endpoint so phone,
+    /// Owns the correction, the EQ and the main switch. Shared with the remote backend and the plugin IPC endpoint so phone,
     /// DAW and desktop UI Correction commands drive the same live stage.
     pub(crate) correction: Arc<Mutex<CorrectionControl>>,
     /// Live survey IRs kept on the desktop side; only handles cross IPC.
@@ -27,7 +26,6 @@ pub(crate) struct AppState {
 impl Default for AppState {
     fn default() -> Self {
         Self {
-            settings: Mutex::new(GlobalEq::default()),
             correction: Arc::new(Mutex::new(CorrectionControl::default())),
             captures: Arc::new(capture_store::CaptureStore::new()),
             #[cfg(any(target_os = "macos", target_os = "linux"))]

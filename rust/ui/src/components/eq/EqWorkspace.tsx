@@ -19,8 +19,6 @@ import {
   eqSummary,
   exportEq,
   nextUntitledName,
-  rememberEntry,
-  rememberedEntry,
   sameEq,
   unsavedDraft,
   type ImportChoice,
@@ -60,8 +58,10 @@ export interface EqWorkspaceProps {
   onRemoveBand: (index: number) => void
   onApplyApo: (text: string) => Promise<void>
   onExportApo: () => Promise<string>
-  /** Loads an EQ into the editor and the engine. */
-  onLoadSettings: (eq: GlobalEq, message?: string) => Promise<void>
+  /** Loads a library entry, or a new EQ for a null entry, into the editor and the engine. */
+  onLoadEntry: (eq: GlobalEq, entryId: string | null, message: string) => Promise<void>
+  /** Records the library entry the EQ belongs to; the sound does not change. */
+  onEntry: (entryId: string | null) => Promise<void>
   /** Plays `eq` (or the editor's EQ for null) without changing the editor. */
   onAudition: (eq: GlobalEq | null) => Promise<void>
   onSaveHeadphoneProfile: (correction: HeadphoneCorrection) => Promise<unknown>
@@ -93,15 +93,15 @@ export function EqWorkspace({
   onRemoveBand,
   onApplyApo,
   onExportApo,
-  onLoadSettings,
+  onLoadEntry,
+  onEntry,
   onAudition,
   onSaveHeadphoneProfile,
   targetPreset,
   onTarget,
 }: EqWorkspaceProps) {
-  const { settings } = snapshot
+  const { settings, entryId } = snapshot
   const library = useEqLibrary()
-  const [selectedId, setSelectedId] = useState<string | null>(rememberedEntry)
   const [mode, setMode] = useState<EditorMode>('parametric')
   const [compare, setCompare] = useState<Compare>('B')
   const [notice, setNotice] = useState('')
@@ -112,7 +112,7 @@ export function EqWorkspace({
   const graphRef = useRef<HTMLDivElement>(null)
 
   const selected: EqLibraryEntry | null =
-    library.entries.find((entry) => entry.id === selectedId) ?? null
+    library.entries.find((entry) => entry.id === entryId) ?? null
   const bands = settings.parametric.bands
   const activeBand =
     selection.selected !== null && selection.selected < bands.length
@@ -121,10 +121,6 @@ export function EqWorkspace({
         ? 0
         : null
   const dirty = selected === null || !sameEq(selected.eq, settings)
-
-  useEffect(() => {
-    rememberEntry(selectedId)
-  }, [selectedId])
 
   // Leaving the page ends compare mode on B: the engine plays the editor again.
   const auditionRef = useRef(onAudition)
@@ -205,13 +201,11 @@ export function EqWorkspace({
     await replace()
   }
 
-  // Select only after the load succeeds, so a failed load never shows the wrong name.
   const loadEntry = (entry: EqLibraryEntry) =>
     replaceEditor(async () => {
       setCompare('B')
       try {
-        await onLoadSettings(entry.eq, `Loaded ${entry.name}.`)
-        setSelectedId(entry.id)
+        await onLoadEntry(entry.eq, entry.id, `Loaded ${entry.name}.`)
       } catch (error) {
         setNotice(`Could not load ${entry.name}: ${messageOf(error)}`)
       }
@@ -221,8 +215,7 @@ export function EqWorkspace({
     replaceEditor(async () => {
       setCompare('B')
       try {
-        await onLoadSettings(defaultSettings(), 'New EQ loaded.')
-        setSelectedId(null)
+        await onLoadEntry(defaultSettings(), null, 'New EQ loaded.')
       } catch (error) {
         setNotice(`Could not start a new EQ: ${messageOf(error)}`)
       }
@@ -236,11 +229,8 @@ export function EqWorkspace({
     setNotice('')
     try {
       const saved = await library.save(draft)
-      setSelectedId(saved.id)
-      if (compare === 'A') {
-        setCompare('B')
-        void onAudition(null).catch(() => undefined)
-      }
+      await onEntry(saved.id)
+      endCompare()
     } catch (error) {
       setNotice(error instanceof Error ? error.message : String(error))
     }
@@ -258,14 +248,13 @@ export function EqWorkspace({
   const onImport = async (choice: ImportChoice) => {
     // An EQ import replaces the editor; a failure here keeps the sheet open with the error.
     if (choice.target === 'eq') await keepUnsaved()
-    const entry = await applyImport(choice, {
+    await applyImport(choice, {
       saveEntry: library.save,
-      loadEq: onLoadSettings,
+      loadEq: onLoadEntry,
       saveCorrection: onSaveHeadphoneProfile,
     })
     setImportOpen(null)
     setCompare('B')
-    if (choice.target === 'eq') setSelectedId(entry.id)
   }
 
   const addBand = (band = defaultBand()) => {
@@ -325,7 +314,7 @@ export function EqWorkspace({
       <LibraryRail
         entries={library.entries}
         error={library.error}
-        selectedId={selectedId}
+        selectedId={entryId}
         targetPreset={targetPreset}
         onTarget={onTarget}
         onSelect={(entry) => void loadEntry(entry)}
@@ -336,7 +325,7 @@ export function EqWorkspace({
         }}
         onDelete={async (entry) => {
           await library.remove(entry)
-          if (entry.id === selectedId) setSelectedId(null)
+          if (entry.id === entryId) await onEntry(null)
         }}
         onExport={(entry, format) => void runExport(entry.eq, format, entry.name)}
       />

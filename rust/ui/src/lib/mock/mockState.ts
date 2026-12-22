@@ -4,6 +4,7 @@ import type {
   CheckSettings,
   CorrectionSettings,
   EqLibraryEntry,
+  GlobalEq,
   Profile,
   RemoteDevice,
   RemotePairing,
@@ -30,6 +31,9 @@ interface MockCorrection {
 
 export interface MockState {
   settings: ReturnType<typeof defaultSettings>
+  eqEntryId: string | null
+  /** The EQ the A/B plays in place of `settings`. */
+  eqAudition: GlobalEq | null
   audioRunning: boolean
   correctionFaulted: boolean
   profiles: Profile[]
@@ -57,6 +61,8 @@ export interface MockState {
 
 export const mockState: MockState = {
   settings: defaultSettings(),
+  eqEntryId: null,
+  eqAudition: null,
   audioRunning: false,
   correctionFaulted: false,
   profiles: seedProfiles(),

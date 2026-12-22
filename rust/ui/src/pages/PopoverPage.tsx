@@ -13,7 +13,7 @@ import { correctionOffWord } from '@/lib/correctionStatus'
 import { cn } from '@/lib/utils'
 import { AppWindowIcon, CloseIcon, SettingsIcon } from '@/popover/icons'
 import { hidePopover, onTrayEvent, openMain, TRAY_EVENTS } from '@/popover/trayApi'
-import type { GlobalEq } from '@/types'
+import type { CorrectionSnapshot, GlobalEq } from '@/types'
 import { AppsTab } from './popover/AppsTab'
 import { DeviceTab } from './popover/DeviceTab'
 import { PopoverTabs, type PopoverTab } from './popover/PopoverTabs'
@@ -137,8 +137,11 @@ function useAppsState() {
   return { state, error, update: setState }
 }
 
-/** The user EQ for the footer's EQ stage; a failed read leaves the stage dim. */
-function useEqSettings(): GlobalEq | null {
+/**
+ * The user EQ for the footer's EQ stage; a failed read leaves the stage dim.
+ * Read again with every correction snapshot, which an EQ change also sends.
+ */
+function useEqSettings(correction: CorrectionSnapshot | null): GlobalEq | null {
   const [eq, setEq] = useState<GlobalEq | null>(null)
   useEffect(() => {
     let cancelled = false
@@ -151,7 +154,7 @@ function useEqSettings(): GlobalEq | null {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [correction])
   return eq
 }
 
@@ -203,10 +206,7 @@ function PopoverRoot() {
       onEnabledChange={correction.setEnabled}
       onBypassChange={correction.setBypass}
     >
-      <PopoverPanel
-        headroomDb={correction.snapshot?.headroomDb ?? null}
-        corrects={(correction.snapshot?.stageCount ?? 0) > 0}
-      />
+      <PopoverPanel correction={correction.snapshot} />
     </CorrectionProvider>
   )
 }
@@ -218,19 +218,12 @@ const ICON_BUTTON =
  * Layout follows the Liquid Glass popover design: header, tabs, the active
  * tab, and the signal-path footer. The footer and header stay on every tab.
  */
-function PopoverPanel({
-  headroomDb,
-  corrects,
-}: {
-  headroomDb: number | null
-  /** The active profile has filters to play. */
-  corrects: boolean
-}) {
+function PopoverPanel({ correction }: { correction: CorrectionSnapshot | null }) {
   const { enabled, bypassed, eqHeard } = useCorrection()
   const master = useMasterVolume()
   const audio = useSystemAudio()
   const apps = useAppsState()
-  const eq = useEqSettings()
+  const eq = useEqSettings(correction)
   const clipped = useClipped()
   const [tab, setTab] = useState<PopoverTab>('sound')
   // Loaded without an active output (none connected, or no device backend).
@@ -247,9 +240,9 @@ function PopoverPanel({
   )
   const lit = litStages(running && !outputMissing, {
     apps: appsActive(apps.state),
-    correction: enabled && !bypassed && corrects,
+    correction: enabled && !bypassed && (correction?.stageCount ?? 0) > 0,
     eq: eqHeard && eqActive(eq),
-    safety: safeActive(headroomDb),
+    safety: safeActive(correction?.headroomDb ?? null),
   })
 
   return (
@@ -296,7 +289,11 @@ function PopoverPanel({
           className="flex min-h-0 flex-1 flex-col"
         >
           {tab === 'sound' && (
-            <SoundTab master={master} outputMissing={outputMissing} headroomDb={headroomDb} />
+            <SoundTab
+              master={master}
+              outputMissing={outputMissing}
+              headroomDb={correction?.headroomDb ?? null}
+            />
           )}
           {tab === 'apps' && (
             <AppsTab

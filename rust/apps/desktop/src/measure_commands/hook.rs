@@ -17,7 +17,6 @@ use tauri::{AppHandle, Emitter, Manager};
 
 pub(super) struct DesktopLiveTapHook {
     pub(super) app: AppHandle,
-    pub(super) settings: nf_eq::GlobalEq,
     pub(super) was_running: bool,
 }
 
@@ -67,10 +66,11 @@ impl DesktopLiveTapHook {
         let sample_rate = LiveSession::probe()
             .map(|info| info.sample_rate.round() as u32)
             .unwrap_or(48_000);
-        let Ok(runtime) = state.correction.lock().map(|mut control| {
-            control.set_eq(self.settings.clone());
-            control.prepare_session(sample_rate)
-        }) else {
+        let Ok(runtime) = state
+            .correction
+            .lock()
+            .map(|mut control| control.prepare_session(sample_rate))
+        else {
             return;
         };
         let Ok(runtime) = runtime else {
@@ -94,9 +94,7 @@ impl DesktopLiveTapHook {
 
     /// No live engine here yet, so nothing was stopped.
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    fn restart(&self) {
-        let _ = &self.settings;
-    }
+    fn restart(&self) {}
 }
 
 pub(crate) fn build_hook(
@@ -115,13 +113,8 @@ pub(crate) fn build_hook(
         let _ = &state;
         false
     };
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    let settings = crate::current_settings(&state)?;
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    let settings = nf_eq::GlobalEq::default();
     Ok(Arc::new(DesktopLiveTapHook {
         app: app.clone(),
-        settings,
         was_running: was_running && suspend,
     }))
 }

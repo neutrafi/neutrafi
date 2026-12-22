@@ -38,6 +38,8 @@ export interface ResponsePoint {
 
 export interface UiState {
   settings: GlobalEq
+  /** Library entry the EQ was loaded from or last saved to. */
+  entryId: string | null
   suggestedPreampDb: number
   sampleRate: number
   response: ResponsePoint[]

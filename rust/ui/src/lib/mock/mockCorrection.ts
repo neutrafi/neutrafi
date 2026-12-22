@@ -125,6 +125,8 @@ export function initialCorrection(): typeof mockState.correction {
 export function resetMockBackend(): void {
   resetMockEvents()
   mockState.settings = defaultSettings()
+  mockState.eqEntryId = null
+  mockState.eqAudition = null
   mockState.audioRunning = false
   mockState.correctionFaulted = false
   mockState.profiles = seedProfiles()

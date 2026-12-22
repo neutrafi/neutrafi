@@ -110,18 +110,6 @@ export async function exportEq(
   return fileName
 }
 
-// The editor's library selection outlives a tab switch (the Sound page
-// unmounts) for as long as the live EQ does: this session.
-let rememberedEntryId: string | null = null
-
-export function rememberEntry(id: string | null): void {
-  rememberedEntryId = id
-}
-
-export function rememberedEntry(): string | null {
-  return rememberedEntryId
-}
-
 /** Case-insensitive substring match; an empty query matches everything. */
 export function matchesQuery(name: string, query: string): boolean {
   const needle = query.trim().toLowerCase()
@@ -181,7 +169,7 @@ export function importedEq(preview: EqImport, autoPreamp: boolean): GlobalEq {
 
 export interface ImportDeps {
   saveEntry: (draft: EqLibraryDraft) => Promise<EqLibraryEntry>
-  loadEq: (eq: GlobalEq, message: string) => Promise<void>
+  loadEq: (eq: GlobalEq, entryId: string, message: string) => Promise<void>
   saveCorrection: (correction: HeadphoneCorrection) => Promise<unknown>
 }
 
@@ -204,7 +192,7 @@ export async function applyImport(choice: ImportChoice, deps: ImportDeps): Promi
     if (!preview.correction) throw new Error('This file has no correction to apply.')
     await deps.saveCorrection(preview.correction)
   } else {
-    await deps.loadEq(eq, `Imported ${entry.name}.`)
+    await deps.loadEq(eq, entry.id, `Imported ${entry.name}.`)
   }
   return entry
 }

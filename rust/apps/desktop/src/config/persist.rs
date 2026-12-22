@@ -30,7 +30,8 @@ pub(crate) fn resolve_target(path: &Path) -> PathBuf {
 
 pub(super) static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-pub(super) fn write_atomic(target: &Path, text: &str) -> std::io::Result<()> {
+/// Replace `target` in one step, so a crash leaves the old file or the new one.
+pub(crate) fn write_atomic(target: &Path, text: &str) -> std::io::Result<()> {
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent)?;
     }
