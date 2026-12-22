@@ -102,11 +102,11 @@ pub struct Rt60Band {
     pub rt60_s: Option<f64>,
 }
 
-/// Estimate RT60 in octave bands by brick-wall band filtering and Schroeder
-/// integration.
+/// Estimate RT60 in octave bands by Schroeder integration behind the magnitude
+/// of a third-order Butterworth band filter, without its phase.
 ///
-/// Brick-wall filtering is intentionally simple; it adds ringing at the band
-/// edges, so treat very short bands as indicative rather than metrology.
+/// The filter itself decays: 0.09 s at 63 Hz, half as long in each band above.
+/// Hard band edges would ring for more than 2 s and hide the room.
 pub fn rt60_bands(
     ir: &[f64],
     sample_rate: u32,
@@ -118,7 +118,8 @@ pub fn rt60_bands(
     if !(8_000..=384_000).contains(&sample_rate) {
         return Err(AnalysisError::InvalidSampleRate(sample_rate));
     }
-    let fft_size = fft::next_power_of_two(ir.len().max(2048));
+    // Room for what the filter smears past both ends, so it does not wrap into the IR.
+    let fft_size = fft::next_power_of_two((ir.len() * 2).max(2048));
     let nyquist = f64::from(sample_rate) * 0.5;
     let mut result = Vec::with_capacity(centers_hz.len());
     for center in centers_hz {
@@ -130,11 +131,9 @@ pub fn rt60_bands(
         let mask: Vec<f64> = (0..=fft_size / 2)
             .map(|index| {
                 let frequency = index as f64 * f64::from(sample_rate) / fft_size as f64;
-                if frequency >= low && frequency <= high {
-                    1.0
-                } else {
-                    0.0
-                }
+                let detuning =
+                    (frequency * frequency - center * center) / (frequency * (high - low));
+                1.0 / (1.0 + detuning.powi(6)).sqrt()
             })
             .collect();
         let mut filtered = fft::apply_spectrum_mask(ir, fft_size, &mask)?;

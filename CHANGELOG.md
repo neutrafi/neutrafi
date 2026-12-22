@@ -403,3 +403,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - After the phone reconnects, live locating keeps the speakers it found and does not ask for the grille holds again.
 - A phone survey no longer picks up the default measurement mic's calibration file.
 - On Windows our own title bar no longer leaves an 11 px see-through gap around the window: the page runs to the window edge, the drop shadow stays outside it and the Mica backdrop behind the page is unchanged.
+- RT60 in the low bands is right. The band filter rang longer than the room, so a room with 0.3 s read about 2 s at 63 Hz.

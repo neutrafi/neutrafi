@@ -99,6 +99,38 @@ fn band_analysis_returns_one_entry_per_centre_in_order() {
     let centres: Vec<f64> = bands.iter().map(|band| band.center_hz).collect();
     assert_eq!(centres, vec![500.0, 1_000.0]);
     assert!(rt60_bands(&exponential(64), RATE, &[]).unwrap().is_empty());
-    let rt60 = bands[1].rt60_s.expect("band decays");
-    assert!(rt60 > 0.3 && rt60 < 1.5, "band rt60 {rt60}");
+}
+
+/// Noise that falls by 60 dB in `rt60_s`, after 5 ms of silence.
+fn decaying_noise(rt60_s: f64) -> Vec<f64> {
+    let mut state = 0x2545_F491_4F6C_DD1D_u64;
+    let mut noise = vec![0.0; 240];
+    noise.extend((0..48_000).map(|index| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        let sample = state as f64 / u64::MAX as f64 - 0.5;
+        sample * 10_f64.powf(-3.0 * f64::from(index) / 48_000.0 / rt60_s)
+    }));
+    noise
+}
+
+#[test]
+fn each_band_reads_the_decay_of_the_room_and_not_of_the_filter() {
+    let centers = [63.0, 125.0, 250.0, 500.0, 1_000.0, 4_000.0];
+    for rt60_s in [0.3, 0.8] {
+        for band in rt60_bands(&decaying_noise(rt60_s), 48_000, &centers).expect("bands") {
+            let measured = band.rt60_s.expect("a decay");
+            assert!(
+                (measured / rt60_s - 1.0).abs() < 0.35,
+                "{} Hz reads {measured:.2} s in a room of {rt60_s} s",
+                band.center_hz
+            );
+        }
+    }
+    let mut click = vec![0.0; 48_000];
+    click[240] = 1.0;
+    for band in rt60_bands(&click, 48_000, &centers).expect("bands") {
+        assert!(band.rt60_s.is_some_and(|rt60_s| rt60_s < 0.15));
+    }
 }
