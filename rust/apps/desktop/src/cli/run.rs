@@ -331,7 +331,7 @@ pub(crate) fn fail(message: impl AsRef<str>) -> i32 {
 
 pub(super) fn print_lines(lines: Vec<String>) -> i32 {
     for line in lines {
-        println!("{line}");
+        nf_cli::say!("{line}");
     }
     0
 }
@@ -339,7 +339,7 @@ pub(super) fn print_lines(lines: Vec<String>) -> i32 {
 pub(super) fn print_json(value: &Value) -> i32 {
     match serde_json::to_string_pretty(value) {
         Ok(text) => {
-            println!("{text}");
+            nf_cli::say!("{text}");
             0
         }
         Err(error) => fail(format!("could not encode JSON: {error}")),

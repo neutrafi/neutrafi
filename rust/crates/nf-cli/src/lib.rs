@@ -18,8 +18,34 @@ use nf_target::{sample, TargetParams};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Print a line of a command's result. `println!` panics when the reader of a
+/// pipe is gone, as in `neutrafi tools response | head`.
+#[macro_export]
+macro_rules! say {
+    ($($text:tt)*) => {
+        $crate::print_line(::std::format_args!($($text)*))
+    };
+}
+
+/// Behind [`say!`]: ends the program when nobody can read the result.
+pub fn print_line(line: std::fmt::Arguments<'_>) {
+    if let Err(error) = writeln!(io::stdout(), "{line}") {
+        std::process::exit(unread_exit_code(&error));
+    }
+}
+
+/// A reader that has seen enough is no failure; a full disk is one.
+fn unread_exit_code(error: &io::Error) -> i32 {
+    if error.kind() == io::ErrorKind::BrokenPipe {
+        return 0;
+    }
+    eprintln!("error: could not write the result: {error}");
+    1
+}
 
 #[derive(Debug, Subcommand)]
 pub enum ToolsCommand {
@@ -193,11 +219,11 @@ impl ToolsCommand {
                             .map(|(hz, db)| ResponsePoint { hz, db })
                             .collect(),
                     };
-                    println!("{}", serde_json::to_string_pretty(&document)?);
+                    say!("{}", serde_json::to_string_pretty(&document)?);
                 } else {
-                    println!("{:>10}  {:>8}", "Hz", "dB");
+                    say!("{:>10}  {:>8}", "Hz", "dB");
                     for (hz, db) in frequencies.iter().zip(values.iter()) {
-                        println!("{hz:>10.1}  {db:>8.2}");
+                        say!("{hz:>10.1}  {db:>8.2}");
                     }
                 }
             }
@@ -208,7 +234,7 @@ impl ToolsCommand {
             } => {
                 let eq = load_config(config.as_deref())?;
                 let report = process_wav_file(&input, &output, &eq)?;
-                println!(
+                say!(
                     "{} frames, {} channels, {} Hz; peak {:.5} -> {:.5}",
                     report.frames,
                     report.channels,
@@ -224,7 +250,7 @@ impl ToolsCommand {
                 let json = serde_json::to_string_pretty(&eq)?;
                 fs::write(&output, json)
                     .with_context(|| format!("writing {}", output.display()))?;
-                println!("wrote {}", output.display());
+                say!("wrote {}", output.display());
             }
             ToolsCommand::JsonToApo { input, output } => {
                 let json = fs::read_to_string(&input)
@@ -234,18 +260,18 @@ impl ToolsCommand {
                 eq.validate()?;
                 fs::write(&output, export(&eq))
                     .with_context(|| format!("writing {}", output.display()))?;
-                println!("wrote {}", output.display());
+                say!("wrote {}", output.display());
             }
             ToolsCommand::Demo { output } => {
                 demo_file(&output)?;
-                println!("wrote {}", output.display());
+                say!("wrote {}", output.display());
             }
             ToolsCommand::Profile { command } => match command {
                 ProfileCommand::Validate { file, json } => {
                     let profile = Profile::load(&file)
                         .with_context(|| format!("validating {}", file.display()))?;
                     if json {
-                        println!(
+                        say!(
                             "{}",
                             serde_json::to_string_pretty(&serde_json::json!({
                                 "valid": true,
@@ -289,11 +315,11 @@ impl ToolsCommand {
                                 .map(|(hz, db)| TargetSamplePoint { hz, db })
                                 .collect(),
                         };
-                        println!("{}", serde_json::to_string_pretty(&document)?);
+                        say!("{}", serde_json::to_string_pretty(&document)?);
                     } else {
-                        println!("{:>10}  {:>8}", "Hz", "dB");
+                        say!("{:>10}  {:>8}", "Hz", "dB");
                         for (hz, db) in frequencies.iter().zip(values.iter()) {
-                            println!("{hz:>10.1}  {db:>8.2}");
+                            say!("{hz:>10.1}  {db:>8.2}");
                         }
                     }
                 }
@@ -321,7 +347,7 @@ impl ToolsCommand {
                     profile
                         .save(&out)
                         .with_context(|| format!("writing {}", out.display()))?;
-                    println!(
+                    say!(
                         "wrote {} (profile {}, {} bands/points)",
                         out.display(),
                         profile.id,
@@ -502,32 +528,36 @@ fn build_imported_profile(
 }
 
 fn print_profile_summary(profile: &Profile) {
-    println!(
+    say!(
         "valid profile `{}` ({}, schema v{})",
-        profile.name, profile.id, profile.schema_version
+        profile.name,
+        profile.id,
+        profile.schema_version
     );
-    println!(
+    say!(
         "  output: {} / {} @ {} Hz [{}]",
         profile.output.platform,
         profile.output.device_uid,
         profile.output.sample_rate,
         profile.output.channel_map.join(", ")
     );
-    println!("  correction: {}", describe_correction(&profile.correction));
+    say!("  correction: {}", describe_correction(&profile.correction));
     let target = &profile.eq.target;
     let params = target.resolved_params();
-    println!(
+    say!(
         "  target: {} (bass {:+.1} dB, tilt {:+.1} dB at 20 kHz, treble {:+.1} dB)",
         target.preset.label(),
         params.bass_db,
         params.tilt_db_at_20k,
         params.treble_db
     );
-    println!(
+    say!(
         "  safety: headroom {:.1} dB, auto gain {}, ceiling {:.1} dBFS",
-        profile.safety.headroom_db, profile.safety.auto_gain, profile.safety.limiter_ceiling_dbfs
+        profile.safety.headroom_db,
+        profile.safety.auto_gain,
+        profile.safety.limiter_ceiling_dbfs
     );
-    println!(
+    say!(
         "  latency: {}",
         match profile.latency_mode {
             LatencyMode::ZeroLatency => "zero latency",
@@ -535,7 +565,7 @@ fn print_profile_summary(profile: &Profile) {
             LatencyMode::LinearPhase => "linear phase",
         }
     );
-    println!("  provenance: {} entries", profile.provenance.len());
+    say!("  provenance: {} entries", profile.provenance.len());
 }
 
 fn describe_correction(correction: &Correction) -> String {

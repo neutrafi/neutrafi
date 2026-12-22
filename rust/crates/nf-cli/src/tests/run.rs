@@ -275,3 +275,9 @@ fn headphone_import_writes_profile_and_reports_bad_source() {
     assert!(err.starts_with("importing "), "{err}");
     fs::remove_dir_all(dir).ok();
 }
+
+#[test]
+fn a_reader_that_went_away_is_no_failure_and_a_full_disk_is() {
+    assert_eq!(unread_exit_code(&io::ErrorKind::BrokenPipe.into()), 0);
+    assert_eq!(unread_exit_code(&io::ErrorKind::StorageFull.into()), 1);
+}
