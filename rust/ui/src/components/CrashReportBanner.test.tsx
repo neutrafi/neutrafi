@@ -25,18 +25,18 @@ describe('CrashReportBanner', () => {
     const user = userEvent.setup()
     const { unmount } = render(<CrashReportBanner />)
 
-    expect(await screen.findByText('Neutrafi quit unexpectedly')).toBeInTheDocument()
+    expect(await screen.findByText('Neutrafi had a problem last time')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Save report' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Report on GitHub' })).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Dismiss' }))
-    expect(screen.queryByText('Neutrafi quit unexpectedly')).not.toBeInTheDocument()
+    expect(screen.queryByText('Neutrafi had a problem last time')).not.toBeInTheDocument()
     expect(window.localStorage.getItem(CRASH_OFFER_KEY)).toBe('"crash-20261218-120000.txt"')
     unmount()
 
     render(<CrashReportBanner />)
     await waitFor(() => expect(diag.diagnosticsPendingCrash).toHaveBeenCalledTimes(2))
-    expect(screen.queryByText('Neutrafi quit unexpectedly')).not.toBeInTheDocument()
+    expect(screen.queryByText('Neutrafi had a problem last time')).not.toBeInTheDocument()
   })
 
   it('stays hidden when no crash file exists', async () => {

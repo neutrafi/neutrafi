@@ -9,7 +9,7 @@ import { saveReportBundle } from '@/lib/reportBundle'
 export const CRASH_OFFER_KEY = 'neutrafi.crashOffer.v1'
 
 /**
- * Offers the report after an unexpected quit. It shows once per crash file:
+ * Offers the report after a crash. It shows once per crash file:
  * acting on the offer records the file name, so the same crash never returns.
  */
 export function CrashReportBanner() {
@@ -73,7 +73,7 @@ export function CrashReportBanner() {
     <div className="mx-4 mt-3" data-testid="crash-report-banner">
       <PlatformNote
         tone="warning"
-        title="Neutrafi quit unexpectedly"
+        title="Neutrafi had a problem last time"
         actions={
           <>
             {savedTo === null && (

@@ -55,7 +55,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A crash writes a `crash-<time>.txt` report to the log folder with the panic message, location and backtrace. Paths, account names, addresses and secrets are redacted. Nothing is uploaded.
 - Settings › Diagnostics › Export report saves one `Neutrafi-report-<time>.zip` with the hardware check, the recent logs, crash reports, phone logs and system details. Everything in it is redacted again and it is never uploaded. The zip stays under GitHub's 25 MB attachment limit by leaving out the oldest logs, and says which it left out.
 - Settings › Diagnostics › Report on GitHub opens the bug report form with your version, system, overall check result and check table filled in. Attach the saved zip to the issue yourself. Log lines never go into the link.
-- After an unexpected quit, the main window shows "Neutrafi quit unexpectedly" with Save report, Report on GitHub and Dismiss. Each crash is offered once.
+- After a crash, the main window shows "Neutrafi had a problem last time" with Save report, Report on GitHub and Dismiss. Each crash is offered once.
 - The hardware check reports on Linux and Windows: the operating system name and version come from the system, the sweep and loopback checks run there too, and the report names the real platform instead of macOS.
 - A window that hits a display error shows "Neutrafi hit a problem" with a Reload button instead of a blank screen. The error is written to the log.
 - App rows show a live activity bar: on Windows for every playing app, on macOS for apps with their own level, mute or ducking role. Linux hides it.
