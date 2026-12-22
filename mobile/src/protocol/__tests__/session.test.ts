@@ -409,6 +409,24 @@ describe('NetworkSession mic stream', () => {
     session.disconnect()
   })
 
+  test('closes the mic when this phone leaves the survey or the desktop ends it', async () => {
+    const transport = new StreamingTransport()
+    const session = new NetworkSession(() => transport)
+    await session.connect(pair)
+    transport.deliver(streamRequest('s-30', 1))
+    await flush()
+    session.endSurvey('desktop_ended')
+    expect(transport.stopped).toBe(1)
+
+    transport.deliver(streamRequest('s-31', 2))
+    await flush()
+    transport.deliver(
+      makeMessage('s-32', 'survey_ended', { surveyId: 'srv_1', reason: 'desktop_ended' }),
+    )
+    expect(transport.stopped).toBe(2)
+    session.disconnect()
+  })
+
   test('answers permission_denied when the mic is off', async () => {
     const transport = new StreamingTransport()
     transport.failStart = Object.assign(new Error('denied'), { code: 'permission_denied' })

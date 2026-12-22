@@ -194,6 +194,7 @@ export class NetworkSession implements RemoteSession {
     this.unsubscribe = client.onEvent((event) => {
       if (event.type === 'mic_stream_request') void this.startMicStream(event)
       else if (event.type === 'mic_stream_stop') this.stopMicStream(event.payload)
+      else if (event.type === 'survey_ended') this.closeMicStream()
       for (const handler of this.handlers) handler(event)
     })
     this.closeUnsubscribe = client.onClose((reason) => this.handleClosed(client, reason))
@@ -326,6 +327,8 @@ export class NetworkSession implements RemoteSession {
   }
 
   endSurvey(_reason: SurveyEndReason): void {
+    // The desktop drops the stream with the survey and does not ask to stop it.
+    this.closeMicStream()
     this.leaveSeq += 1
     // Best effort: an older desktop answers unknown_message and learns of the
     // leave when the socket closes instead.
@@ -376,7 +379,12 @@ export class NetworkSession implements RemoteSession {
   }
 
   private stopMicStream(stop: MicStreamStop): void {
-    if (this.stream?.streamNo !== stop.streamNo) return
+    if (this.stream?.streamNo === stop.streamNo) this.closeMicStream()
+  }
+
+  /** Close the microphone if a stream is open or about to open. */
+  private closeMicStream(): void {
+    if (!this.stream) return
     this.stream = null
     this.transport?.stopMicStream?.()
   }
