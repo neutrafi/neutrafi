@@ -26,9 +26,11 @@ test('first-launch', async ({ page }) => {
     await clickLike(page, page.getByTestId('wizard-next'))
     await expect(page.getByTestId('wizard-step-volume-keys')).toBeVisible()
     const allow = page.getByTestId('wizard-volume-allow')
-    await zoomTo(page, allow, { scale: 1.7, ms: 550 })
+    await zoomTo(page, page.getByTestId('wizard-step-volume-keys'), { scale: 1.5, ms: 550 })
     await page.waitForTimeout(300)
+    // The step stays open: it lists what to press in System Settings.
     await clickLike(page, allow)
+    await clickLike(page, page.getByTestId('wizard-volume-later'))
     await expect(page.getByTestId('wizard-step-correction')).toBeVisible()
 
     await clickLike(page, wizard.getByRole('radio', { name: 'Measure my room' }))
