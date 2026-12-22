@@ -54,7 +54,7 @@ pub(super) async fn profile_save(
 }
 
 /// Remove the saved room versions kept for "Keep previous filter". The live
-/// room folder stays: a duplicated profile can still point at it.
+/// room folder stays: a copy that could not get its own can still point at it.
 pub(super) fn remove_profile_versions(app_data: &Path, id: &str) {
     let room = app_data.join("room");
     for version in ["previous", "refined"] {
@@ -156,6 +156,23 @@ pub(super) async fn profile_import(path: String) -> Result<Profile, CommandError
     offload(move || profile_store::read_import(std::path::Path::new(&path))).await
 }
 
+/// Save a new profile. A duplicated room profile gets a room folder of its own.
+pub(super) fn create_profile_blocking(
+    store: &ProfileStore,
+    app_data: Option<&Path>,
+    profile: &Profile,
+) -> Result<Profile, CommandError> {
+    let created = store.create(profile)?;
+    let Some(app_data) = app_data else {
+        return Ok(created);
+    };
+    crate::room_commands::own_room_folder(app_data, store, created).map_err(|error| {
+        // Without its own files the copy would change together with its original.
+        let _ = store.delete(&profile.id);
+        CommandError::new(error.code, error.message)
+    })
+}
+
 /// Save a new profile. Never replaces an existing one.
 #[tauri::command]
 pub(super) async fn profile_create(
@@ -164,7 +181,9 @@ pub(super) async fn profile_create(
     store: State<'_, ProfileStore>,
 ) -> Result<Profile, CommandError> {
     let store = store.inner().clone();
-    let created = offload(move || store.create(&profile)).await;
+    let app_data = app.path().app_data_dir().ok();
+    let created =
+        offload(move || create_profile_blocking(&store, app_data.as_deref(), &profile)).await;
     let created = announce_list_change(created, || {
         let _ = app.emit(tray::PROFILE_EVENT, ());
     });

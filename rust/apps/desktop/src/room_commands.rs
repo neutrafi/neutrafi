@@ -170,10 +170,13 @@ use redesign::write_design_input;
 use redesign::DESIGN_INPUT_FILE;
 pub use restore::__cmd__room_restore_profile;
 pub use restore::__tauri_command_name_room_restore_profile;
+pub(crate) use restore::own_room_folder;
 #[cfg(test)]
 use restore::restore_profile_blocking;
 pub use restore::room_restore_profile;
-use restore::{backup_previous_profile, copy_dir_all, recover_interrupted_restore, StagedRoom};
+use restore::{
+    backup_previous_profile, copy_dir_all, name_room_file, recover_interrupted_restore, StagedRoom,
+};
 pub use save::__cmd__room_save_profile;
 pub use save::__tauri_command_name_room_save_profile;
 pub use save::room_save_profile;
@@ -242,8 +245,8 @@ static NEXT_TEMP_FILE: AtomicU64 = AtomicU64::new(1);
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RoomCommandError {
-    code: String,
-    message: String,
+    pub(super) code: String,
+    pub(super) message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     line: Option<usize>,
 }

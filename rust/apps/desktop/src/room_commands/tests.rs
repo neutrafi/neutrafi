@@ -6,6 +6,7 @@ mod captures_edges;
 mod captures_mic;
 mod catalog_import;
 mod channel_design;
+mod copies;
 mod design;
 mod design_edges;
 mod design_input;

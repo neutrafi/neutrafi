@@ -186,6 +186,72 @@ impl Drop for StagedRoom {
     }
 }
 
+/// Let the document of a room profile name the file in its own room folder.
+pub(super) fn name_room_file(profile: &mut Profile, sha256: &str) {
+    let Correction::Room(room) = &mut profile.correction else {
+        return;
+    };
+    let path = format!("room/{}/profile.json", profile.id);
+    for entry in &mut profile.provenance {
+        if entry.source == room.path {
+            entry.source = path.clone();
+            entry.sha256 = sha256.to_string();
+        }
+    }
+    room.profile_id = profile.id.clone();
+    room.path = path;
+    room.sha256 = sha256.to_string();
+}
+
+/// The other profile whose room folder `profile` reads. A duplicated profile
+/// starts that way.
+fn borrowed_folder(profile: &Profile) -> Option<&str> {
+    let Correction::Room(room) = &profile.correction else {
+        return None;
+    };
+    let other = room.profile_id.as_str();
+    // An imported document can name any path; only a room folder is copied.
+    (other != profile.id
+        && crate::profile_store::validate_id(other).is_ok()
+        && room.path == format!("room/{other}/profile.json"))
+    .then_some(other)
+}
+
+/// Copy the room folder a duplicated profile reads into one of its own, so a
+/// change to one of the two never reaches the other.
+pub(crate) fn own_room_folder(
+    app_data: &Path,
+    store: &ProfileStore,
+    mut profile: Profile,
+) -> Result<Profile, RoomCommandError> {
+    let Some(other) = borrowed_folder(&profile).map(str::to_string) else {
+        return Ok(profile);
+    };
+    let guard = lock_room_folders();
+    if let Ok(original) = store.get(&other) {
+        recover_room_dir(app_data, &original)?;
+    }
+    recover_room_dir(app_data, &profile)?;
+    let shared = app_data.join("room").join(&other);
+    if !shared.join("profile.json").is_file() {
+        return Ok(profile);
+    }
+    let staged = StagedRoom::locked(app_data, &profile.id, guard)?;
+    copy_dir_all(&shared, &staged.dir)?;
+    let file = staged.dir.join("profile.json");
+    let mut room_profile = RoomProfile::load(&file)
+        .map_err(|error| RoomCommandError::new("room.copy.invalid", error.to_string()))?;
+    room_profile.id.clone_from(&profile.id);
+    let json = room_profile
+        .to_json_pretty()
+        .map_err(|error| RoomCommandError::new("room.copy.invalid", error.to_string()))?;
+    fs::write(&file, &json).map_err(|error| io_error("write room profile", error))?;
+    name_room_file(&mut profile, &sha256_hex(json.as_bytes()));
+    staged.install(store, &profile, |error| {
+        RoomCommandError::new("room.copy.profile", error.to_string())
+    })
+}
+
 fn write_slot(
     app_data: &Path,
     profile_id: &str,

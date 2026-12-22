@@ -325,7 +325,7 @@ fn document_text(profile: &Profile) -> Result<String, ProfileError> {
     Ok(format!("{}\n", profile.to_json_pretty()?))
 }
 
-fn validate_id(id: &str) -> Result<(), StoreError> {
+pub(crate) fn validate_id(id: &str) -> Result<(), StoreError> {
     let valid = !id.is_empty()
         && id.len() <= 64
         && id.chars().all(|character| {

@@ -165,6 +165,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A duplicated room profile has its own copy of the room. Before, a new target, a refine or "Keep previous filter" on one could change the other, and "Keep previous filter" never worked on a copy.
 - On macOS, every way to quit asks before it ends a running survey. Logging out never waits.
 - On Linux, opening the settings file or a link no longer freezes the app on desktops without an opener service.
 - The plugin warns about two corrections only while system audio runs.

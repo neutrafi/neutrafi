@@ -214,7 +214,7 @@ fn restoring_refuses_a_backup_whose_room_file_does_not_match_its_document() {
 }
 
 /// A profile that was refined once: the saved result of the refine, and its live room folder.
-fn refined_room(temp: &TempDir, store: &ProfileStore) -> (RoomSaveResult, PathBuf) {
+pub(super) fn refined_room(temp: &TempDir, store: &ProfileStore) -> (RoomSaveResult, PathBuf) {
     let analysis = simulated();
     let toward = |preset| {
         design_toward(
@@ -293,8 +293,7 @@ fn with_read_only_profiles<T>(temp: &TempDir, work: impl FnOnce() -> T) -> T {
 }
 
 /// Every file below a folder with its content, by relative path.
-#[cfg(unix)]
-fn folder_content(dir: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+pub(super) fn folder_content(dir: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
     let mut content = std::collections::BTreeMap::new();
     for entry in fs::read_dir(dir).expect("folder") {
         let path = entry.expect("entry").path();

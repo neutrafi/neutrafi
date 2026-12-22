@@ -103,8 +103,7 @@ pub(super) fn apply_target_blocking(
         .get(profile_id)
         .map_err(|error| RoomCommandError::new("room.redesign.profile", error.to_string()))?;
     let (stored, design) = redesign_blocking(app_data, &profile, room_target)?;
-    let room_path = room_ref_of(&profile)?.path.clone();
-    let room_profile_path = app_data.join(&room_path);
+    let room_profile_path = app_data.join(&room_ref_of(&profile)?.path);
     let existing = RoomProfile::load(&room_profile_path)
         .map_err(|error| RoomCommandError::new("room.redesign.room_profile", error.to_string()))?;
     let created_at = existing
@@ -112,7 +111,7 @@ pub(super) fn apply_target_blocking(
         .clone()
         .unwrap_or_else(|| utc_timestamp(unix_seconds()));
     let rebuilt = build_room_profile(
-        &existing.id,
+        profile_id,
         &stored.analysis,
         &design,
         existing.measurements,
@@ -123,25 +122,19 @@ pub(super) fn apply_target_blocking(
     let room_json = rebuilt
         .to_json_pretty()
         .map_err(|error| RoomCommandError::new("room.save.invalid", error.to_string()))?;
-    let room_sha256 = sha256_hex(room_json.as_bytes());
     if let Correction::Room(room) = &mut profile.correction {
         room.bands = profile_bands(&design);
         room.preamp_db = design.preamp_db as f32;
         room.channel_delay_ms = design.channel_delay_ms;
         room.target = design.room_target;
-        room.sha256 = room_sha256.clone();
     }
+    name_room_file(&mut profile, &sha256_hex(room_json.as_bytes()));
     profile.safety.headroom_db = (-design.preamp_db).max(0.0) as f32;
-    for entry in &mut profile.provenance {
-        if entry.source == room_path {
-            entry.sha256 = room_sha256.clone();
-        }
-    }
     // Validate before writing so a rejected profile leaves both files as they were.
     profile
         .validate()
         .map_err(|error| RoomCommandError::new("room.redesign.profile", error.to_string()))?;
-    let staged = StagedRoom::new(app_data, &existing.id)?;
+    let staged = StagedRoom::new(app_data, profile_id)?;
     if let Some(live) = room_profile_path.parent() {
         copy_dir_all(live, &staged.dir)?;
     }
