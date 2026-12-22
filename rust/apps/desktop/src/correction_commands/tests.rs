@@ -1,3 +1,4 @@
+use super::control::PUBLISHED;
 use super::*;
 use nf_correction::CorrectionSource;
 use nf_eq::{Channel, FilterKind, GlobalEq, ParametricBand};
@@ -266,6 +267,26 @@ pub(super) fn setting_correction_recompiles_and_validates() {
         CorrectionSource::Headphone
     );
 }
+
+/// The Windows effect plays the published settings, not the control's own state.
+#[test]
+pub(super) fn every_change_is_published_for_the_windows_effect() {
+    let mut control = CorrectionControl::default();
+    let published = |control: &CorrectionControl, change: &str| {
+        assert_eq!(PUBLISHED.take(), Some(control.live_params()), "{change}");
+    };
+    let mut profile = room_profile("Quiet");
+    profile.safety.limiter_ceiling_dbfs = -2.5;
+    control.apply_profile(&profile).expect("apply");
+    published(&control, "profile");
+    control.set_bypass(true);
+    published(&control, "bypass");
+    control.set_compare(true);
+    published(&control, "compare");
+    control.set_enabled(false).expect("off");
+    published(&control, "switch");
+}
+
 #[test]
 pub(super) fn profile_limiter_ceiling_reaches_the_session_runtime() {
     let mut control = CorrectionControl::default();

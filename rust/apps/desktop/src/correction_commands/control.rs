@@ -4,6 +4,13 @@ use super::{
     EqEngine, EqPacket, GlobalEq, Ordering, Producer, Profile, SoundStore, CROSSFADE_TOLERANCE,
 };
 
+#[cfg(test)]
+thread_local! {
+    /// What `publish_live_params` sent last, in place of the Windows writer.
+    pub(super) static PUBLISHED: std::cell::Cell<Option<nf_live::LiveParams>> =
+        const { std::cell::Cell::new(None) };
+}
+
 /// Control-thread state for the Correction stage.
 pub struct CorrectionControl {
     /// The active profile's correction. Its `enabled` is the main switch, which
@@ -383,8 +390,10 @@ impl CorrectionControl {
     /// Hands the latest plain settings to the Windows settings writer. On
     /// other platforms the chain publishes directly and this does nothing.
     pub(crate) fn publish_live_params(&self) {
-        #[cfg(target_os = "windows")]
+        #[cfg(all(target_os = "windows", not(test)))]
         crate::windows_audio::publish_live(self.live_params());
+        #[cfg(test)]
+        PUBLISHED.set(Some(self.live_params()));
     }
 
     /// Offline self-test of the bypass crossfade on the live stage code.
@@ -603,6 +612,7 @@ impl CorrectionControl {
         let ceiling = nf_live::sanitize_limiter_ceiling_dbfs(profile.safety.limiter_ceiling_dbfs);
         self.limiter_ceiling_dbfs
             .store(ceiling.to_bits(), Ordering::Relaxed);
+        self.publish_live_params();
         applied
     }
 
