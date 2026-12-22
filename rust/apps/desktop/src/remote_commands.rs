@@ -186,11 +186,9 @@ pub fn remote_survey_stop(app: AppHandle) -> Result<RemoteSurveyStatus, RemoteEr
     let manager = manager(&app)?;
     manager.stop_tracking();
     let survey_id = manager.surveys.snapshot().map(|survey| survey.survey_id);
-    if let Some(server) = manager.current() {
-        server.clear_remote_view();
-        if let Some(survey_id) = survey_id.as_deref() {
-            server.end_survey(survey_id, SurveyEndReason::DesktopEnded);
-        }
+    manager.listener.show(None)?;
+    if let (Some(server), Some(survey_id)) = (manager.current(), survey_id.as_deref()) {
+        server.end_survey(survey_id, SurveyEndReason::DesktopEnded);
     }
     manager.surveys.stop(SurveyEndReason::DesktopEnded)?;
     publish_state_soon();
@@ -425,27 +423,26 @@ pub fn remote_view_publish(
     data: Option<Value>,
 ) -> Result<(), RemoteError> {
     let manager = manager(&app)?;
-    let (Some(server), Some(survey)) = (manager.current(), manager.surveys.snapshot()) else {
+    let Some(survey) = manager.surveys.snapshot() else {
         return Ok(());
     };
     let revision = manager.view_revision.fetch_add(1, Ordering::Relaxed) + 1;
-    server
-        .publish_remote_view(RemoteView {
+    manager
+        .listener
+        .show(Some(RemoteView {
             survey_id: survey.survey_id,
             revision,
             view,
             actions,
             data: data.unwrap_or(Value::Object(Default::default())),
-        })
+        }))
         .map_err(|error| RemoteError::new("remote.view", error.to_string()))
 }
 
 /// Stop showing a survey step on the phone.
 #[tauri::command]
 pub fn remote_view_clear(app: AppHandle) -> Result<(), RemoteError> {
-    if let Some(server) = manager(&app)?.current() {
-        server.clear_remote_view();
-    }
+    manager(&app)?.listener.show(None)?;
     Ok(())
 }
 

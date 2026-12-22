@@ -1,25 +1,111 @@
-//! The LAN listener's life: started at launch or by the user, retried while the
-//! computer has no local network, stopped when Remote is switched off.
+//! The LAN listener's life: started at launch or by the user, started anew when
+//! the computer's network changes, stopped when Remote is switched off.
 
 use super::manager::{emit_status, manager, RemoteManager};
 use super::{
     computer_name, AppHandle, AppState, Arc, CorrectionControl, CorrectionEventSink,
     CorrectionSnapshot, DesktopRemoteBackend, Manager, Mutex, PathBuf, ProfileEventSink,
-    ProfileStore, RemoteError, RemoteServer, RemoteServerConfig, StatusEventSink, VolumeChange,
-    VolumeEventSink, NO_NETWORK_CODE,
+    ProfileStore, RemoteError, RemoteServer, RemoteServerConfig, RemoteView, ServerError,
+    StatusEventSink, VolumeChange, VolumeEventSink, NO_NETWORK_CODE,
 };
+use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
 
 /// Status line while Remote waits for the computer to get a local network.
 pub(super) const WAITING_FOR_NETWORK: &str =
     "Waiting for a local network. Connect to Wi-Fi or Ethernet and Remote starts by itself.";
 
-/// Pause between start attempts while the Mac has no local network.
-const NETWORK_RETRY: std::time::Duration = std::time::Duration::from_secs(10);
+/// How often the computer's address is checked while Remote is on.
+const NETWORK_CHECK: std::time::Duration = std::time::Duration::from_secs(10);
 
-/// Whether a failed start is tried again: only for a missing local network,
-/// and only while the wait that started it is still the current one.
-pub(super) fn should_retry_start(error: &RemoteError, still_waiting: bool) -> bool {
-    still_waiting && error.code == NO_NETWORK_CODE
+/// The running listener and whether Remote is on. A start takes a moment and
+/// can overlap a second start or switching off, so all of them meet here.
+#[derive(Default)]
+pub(super) struct ListenerSlot {
+    /// Names the current time Remote is on; 0 while it is off.
+    on: AtomicU64,
+    last_id: AtomicU64,
+    server: Mutex<Option<Arc<RemoteServer>>>,
+    /// The survey step for the phone. The survey screen sends each step once,
+    /// so a listener that starts later gets it from here.
+    view: Mutex<Option<RemoteView>>,
+    /// Held during a start, so two starts give one listener.
+    starting: tauri::async_runtime::Mutex<()>,
+}
+
+impl ListenerSlot {
+    /// Remote goes on: the id of this time, or `None` when it was on already.
+    pub(super) fn switch_on(&self) -> Option<u64> {
+        let id = self.last_id.fetch_add(1, SeqCst) + 1;
+        self.on
+            .compare_exchange(0, id, SeqCst, SeqCst)
+            .is_ok()
+            .then_some(id)
+    }
+
+    /// Remote goes off, also for a listener that is still starting.
+    pub(super) fn switch_off(&self) {
+        self.on.store(0, SeqCst);
+        self.shut_down();
+    }
+
+    pub(super) fn is_on(&self) -> bool {
+        self.on.load(SeqCst) != 0
+    }
+
+    pub(super) fn current(&self) -> Option<Arc<RemoteServer>> {
+        self.slot().clone()
+    }
+
+    /// Keep a listener that started, or shut it down when Remote went off
+    /// during the start.
+    pub(super) fn keep(&self, server: Arc<RemoteServer>) {
+        let mut slot = self.slot();
+        if self.is_on() {
+            if let Some(view) = lock(&self.view).clone() {
+                let _ = server.publish_remote_view(view);
+            }
+            *slot = Some(server);
+        } else {
+            server.shutdown();
+        }
+    }
+
+    /// Show a survey step on the phone, or none.
+    pub(super) fn show(&self, view: Option<RemoteView>) -> Result<(), ServerError> {
+        lock(&self.view).clone_from(&view);
+        match (self.current(), view) {
+            (Some(server), Some(view)) => server.publish_remote_view(view)?,
+            (Some(server), None) => server.clear_remote_view(),
+            (None, _) => {}
+        }
+        Ok(())
+    }
+
+    /// The status line for a failed start. Only a missing local network keeps
+    /// Remote on, because `watch_network` tries that again.
+    pub(super) fn failed(&self, error: &RemoteError) -> String {
+        if error.code == NO_NETWORK_CODE {
+            return WAITING_FOR_NETWORK.to_string();
+        }
+        self.switch_off();
+        error.message.clone()
+    }
+
+    fn shut_down(&self) {
+        if let Some(server) = self.slot().take() {
+            server.shutdown();
+        }
+    }
+
+    fn slot(&self) -> std::sync::MutexGuard<'_, Option<Arc<RemoteServer>>> {
+        lock(&self.server)
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 pub(super) fn server_config_for_launch(
@@ -88,12 +174,8 @@ pub(crate) async fn start_server(
 }
 
 pub(super) fn stop_remote(app: &AppHandle, manager: &RemoteManager) {
-    manager.cancel_wait();
     manager.stop_tracking();
-    if let Some(server) = manager.current() {
-        server.shutdown();
-        manager.replace(None);
-    }
+    manager.listener.switch_off();
     manager.set_error(None);
     emit_status(app);
 }
@@ -148,17 +230,24 @@ pub(super) async fn sync_remote_config(app: &AppHandle, enabled: bool) -> Result
         stop_remote(app, &manager);
         return Ok(());
     }
-    match start_listener(app, &manager).await {
-        Err(error) if error.code == NO_NETWORK_CODE => {
-            wait_for_network(app, &manager);
-            Ok(())
-        }
+    let went_on = manager.listener.switch_on();
+    let started = start_listener(app, &manager).await;
+    if let Some(id) = went_on {
+        watch_network(app, &manager, id);
+    }
+    match started {
+        Err(error) if error.code == NO_NETWORK_CODE => Ok(()),
         result => result,
     }
 }
 
-/// Start the listener unless it runs. A failure sets the status line.
+/// Start the listener unless it runs or Remote is off. A failure sets the
+/// status line.
 async fn start_listener(app: &AppHandle, manager: &Arc<RemoteManager>) -> Result<(), RemoteError> {
+    let _one_at_a_time = manager.listener.starting.lock().await;
+    if !manager.listener.is_on() {
+        return Ok(());
+    }
     if manager.current().is_some() {
         manager.set_error(None);
         return Ok(());
@@ -180,18 +269,14 @@ async fn start_listener(app: &AppHandle, manager: &Arc<RemoteManager>) -> Result
     .ok_or_else(|| RemoteError::new("remote.config", "Remote is off."))?;
     match start_server(app, manager, config, store, correction).await {
         Ok(server) => {
-            manager.replace(Some(server));
+            manager.listener.keep(server);
             manager.set_error(None);
-            manager.cancel_wait();
             emit_status(app);
             Ok(())
         }
+        Err(_) if !manager.listener.is_on() => Ok(()),
         Err(error) => {
-            let message = if error.code == NO_NETWORK_CODE {
-                WAITING_FOR_NETWORK.to_string()
-            } else {
-                error.message.clone()
-            };
+            let message = manager.listener.failed(&error);
             let changed = manager.error().as_deref() != Some(message.as_str());
             manager.set_error(Some(message));
             if changed {
@@ -202,24 +287,26 @@ async fn start_listener(app: &AppHandle, manager: &Arc<RemoteManager>) -> Result
     }
 }
 
-/// Retry the start every 10 seconds until it works, Remote is switched off
-/// (which cancels the wait) or the app quits.
-fn wait_for_network(app: &AppHandle, manager: &Arc<RemoteManager>) {
-    let id = manager.begin_wait();
+/// While Remote is on: start the listener once the computer has a local
+/// network, and start it anew when the computer's address changed, because it
+/// listens on one address only.
+fn watch_network(app: &AppHandle, manager: &Arc<RemoteManager>, id: u64) {
     let app = app.clone();
     let manager = Arc::clone(manager);
     // A thread, not a runtime task: the sleep must not hold a runtime worker.
     std::thread::spawn(move || loop {
-        std::thread::sleep(NETWORK_RETRY);
-        if !manager.still_waiting(id) {
+        std::thread::sleep(NETWORK_CHECK);
+        if manager.listener.on.load(SeqCst) != id {
             return;
         }
-        let result = tauri::async_runtime::block_on(start_listener(&app, &manager));
-        let retry =
-            matches!(&result, Err(error) if should_retry_start(error, manager.still_waiting(id)));
-        if !retry {
-            manager.end_wait(id);
-            return;
+        if let Some(server) = manager.current() {
+            if !server.should_move() {
+                continue;
+            }
+            tracing::info!("the computer's local address changed; Remote starts again");
+            manager.listener.shut_down();
         }
+        // A failure is in the status line already.
+        let _ = tauri::async_runtime::block_on(start_listener(&app, &manager));
     });
 }

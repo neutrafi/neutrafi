@@ -1,3 +1,4 @@
+use super::listener::ListenerSlot;
 use super::{
     live_tracking, AppHandle, AppState, Arc, AtomicU64, Emitter, KeptTracking, Listener, Manager,
     MicStreamChunk, Mutex, NoticeSink, OnceLock, PathBuf, RemoteActionNotice, RemoteError,
@@ -38,7 +39,7 @@ pub(crate) fn emit_status(app: &AppHandle) {
 pub(crate) struct RemoteManager {
     pub(super) data_dir: PathBuf,
     pub(super) surveys: Arc<SurveyHub>,
-    pub(super) server: Mutex<Option<Arc<RemoteServer>>>,
+    pub(super) listener: ListenerSlot,
     pub(super) tracking: Mutex<Option<TrackingSession>>,
     /// Locating kept when the phone's mic stream ended: survey id, speaker
     /// channels and state. The next start for the same survey and channels
@@ -51,10 +52,6 @@ pub(crate) struct RemoteManager {
     pub(super) on_action: Arc<dyn Fn(&RemoteActionNotice) + Send + Sync>,
     /// Why the listener could not start, shown in Settings > Remote devices.
     pub(super) start_error: Mutex<Option<String>>,
-    /// Id of the active wait for a local network; 0 when none runs.
-    network_wait: AtomicU64,
-    /// Last wait id handed out.
-    wait_seq: AtomicU64,
 }
 
 /// Live locating for the active phone survey: the click train, the phone's
@@ -125,7 +122,7 @@ impl RemoteManager {
         Self {
             data_dir,
             surveys,
-            server: Mutex::new(None),
+            listener: ListenerSlot::default(),
             tracking: Mutex::new(None),
             kept_tracking: Mutex::new(None),
             view_revision: AtomicU64::new(0),
@@ -134,8 +131,6 @@ impl RemoteManager {
                 let _ = action_app.emit(REMOTE_ACTION_EVENT, notice);
             }),
             start_error: Mutex::new(None),
-            network_wait: AtomicU64::new(0),
-            wait_seq: AtomicU64::new(0),
         }
     }
 
@@ -260,38 +255,7 @@ impl RemoteManager {
     }
 
     pub(super) fn current(&self) -> Option<Arc<RemoteServer>> {
-        self.server.lock().ok().and_then(|slot| slot.clone())
-    }
-
-    pub(super) fn replace(&self, server: Option<Arc<RemoteServer>>) {
-        if let Ok(mut slot) = self.server.lock() {
-            *slot = server;
-        }
-    }
-
-    /// Start waiting for a local network; the id names this wait.
-    pub(super) fn begin_wait(&self) -> u64 {
-        let id = self.wait_seq.fetch_add(1, SeqCst) + 1;
-        self.network_wait.store(id, SeqCst);
-        id
-    }
-
-    pub(super) fn waiting(&self) -> bool {
-        self.network_wait.load(SeqCst) != 0
-    }
-
-    pub(super) fn still_waiting(&self, id: u64) -> bool {
-        self.network_wait.load(SeqCst) == id
-    }
-
-    /// Clear the wait only if it is still `id`.
-    pub(super) fn end_wait(&self, id: u64) {
-        let _ = self.network_wait.compare_exchange(id, 0, SeqCst, SeqCst);
-    }
-
-    /// Stop any wait for a local network.
-    pub(super) fn cancel_wait(&self) {
-        self.network_wait.store(0, SeqCst);
+        self.listener.current()
     }
 }
 

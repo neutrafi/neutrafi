@@ -22,6 +22,17 @@ fn lan_bind_ip(private: Option<std::net::Ipv4Addr>) -> Result<IpAddr, ServerErro
     private.map(IpAddr::from).ok_or(ServerError::NoLocalNetwork)
 }
 
+/// Whether a listener on `bound` should start anew on `preferred`, the address
+/// a new start would pick: when its own is gone, or when nobody is connected.
+fn should_move_from(
+    bound: IpAddr,
+    preferred: Option<std::net::Ipv4Addr>,
+    gone: bool,
+    connected: bool,
+) -> bool {
+    preferred.map(IpAddr::from) != Some(bound) && (gone || !connected)
+}
+
 #[cfg(test)]
 mod tests;
 
@@ -123,6 +134,22 @@ impl RemoteServer {
     /// Bound listener address (port may be ephemeral when configured as 0).
     pub fn local_addr(&self) -> SocketAddr {
         self.local_addr
+    }
+
+    /// Whether the computer's local address changed, so phones look for this
+    /// desktop elsewhere. The listener does not move by itself: start a new one.
+    pub fn should_move(&self) -> bool {
+        let config = &self.inner.config;
+        if config.bind_addr.is_some() || !matches!(config.bind, config::BindMode::Lan) {
+            return false;
+        }
+        let bound = self.local_addr.ip();
+        should_move_from(
+            bound,
+            config::first_private_ipv4(),
+            config::address_gone(bound),
+            self.live_connections().connections > 0,
+        )
     }
 
     /// `sha256:<64 lowercase hex>` pin for the QR/TXT.

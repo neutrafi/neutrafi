@@ -1,17 +1,84 @@
+use super::super::listener::{ListenerSlot, WAITING_FOR_NETWORK};
 use super::*;
 use nf_remote_server::ServerError;
 
+async fn loopback_server(root: &std::path::Path) -> Arc<RemoteServer> {
+    let mut config = RemoteServerConfig::new(root.join("remote"));
+    config.port = 0;
+    config.bind = nf_remote_server::BindMode::Loopback;
+    config.advertise = false;
+    let (backend, _, _) = backend_with_correction(root, ProfileStore::new(root.to_path_buf()));
+    RemoteServer::start(config, Arc::new(backend))
+        .await
+        .expect("listener starts")
+}
+
 #[test]
-pub(super) fn only_a_missing_local_network_is_retried_while_waiting() {
+fn only_a_missing_local_network_keeps_remote_on_after_a_failed_start() {
     let no_network: RemoteError = ServerError::NoLocalNetwork.into();
     let other: RemoteError = ServerError::PairingUnavailable.into();
-    assert_eq!(no_network.code, NO_NETWORK_CODE);
-    assert_eq!(other.code, "remote");
-
-    let retry = super::listener::should_retry_start;
-    assert!(retry(&no_network, true));
-    // Switched off or replaced during the wait: stop.
-    assert!(!retry(&no_network, false));
+    let slot = ListenerSlot::default();
+    slot.switch_on();
+    assert_eq!(slot.failed(&no_network), WAITING_FOR_NETWORK);
+    assert!(slot.is_on());
     // Any other start failure is shown, not retried.
-    assert!(!retry(&other, true));
+    assert_eq!(slot.failed(&other), other.message);
+    assert!(!slot.is_on());
+}
+
+#[test]
+fn each_time_remote_goes_on_has_its_own_id() {
+    let slot = ListenerSlot::default();
+    let first = slot.switch_on().expect("it was off");
+    assert_eq!(slot.switch_on(), None);
+    slot.switch_off();
+    let second = slot.switch_on().expect("it was off");
+    assert_ne!(first, second);
+}
+
+#[tokio::test]
+async fn a_listener_that_finishes_starting_after_remote_went_off_is_shut_down() {
+    let (root, _) = temp_store();
+    let slot = ListenerSlot::default();
+    slot.switch_on();
+    let server = loopback_server(&root).await;
+    let address = server.local_addr();
+    slot.switch_off();
+    slot.keep(server);
+    assert!(slot.current().is_none());
+    let closed = async {
+        while tokio::net::TcpStream::connect(address).await.is_ok() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(5), closed)
+        .await
+        .expect("the listener closes");
+    let _ = fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn a_listener_that_starts_anew_gets_the_survey_step_shown_now() {
+    let (root, _) = temp_store();
+    let slot = ListenerSlot::default();
+    slot.switch_on();
+    let view = RemoteView {
+        survey_id: "srv_test".to_string(),
+        revision: 7,
+        view: RemoteViewId::Measure,
+        actions: Vec::new(),
+        data: serde_json::json!({ "title": "Measure" }),
+    };
+    // Sent while no listener runs, as after a change of network.
+    slot.show(Some(view.clone())).unwrap();
+    let server = loopback_server(&root).await;
+    slot.keep(Arc::clone(&server));
+    // The server has this revision already, so it refuses it.
+    let again = server.publish_remote_view(view).unwrap_err();
+    assert!(
+        again.to_string().contains("revision must increase"),
+        "{again}"
+    );
+    slot.switch_off();
+    let _ = fs::remove_dir_all(root);
 }

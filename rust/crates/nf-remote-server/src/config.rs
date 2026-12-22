@@ -198,6 +198,12 @@ pub(crate) fn first_private_ipv4() -> Option<Ipv4Addr> {
         .next()
 }
 
+/// Whether no network interface has `ip` any more.
+pub(crate) fn address_gone(ip: IpAddr) -> bool {
+    if_addrs::get_if_addrs()
+        .is_ok_and(|interfaces| interfaces.iter().all(|interface| interface.ip() != ip))
+}
+
 /// All local addresses useful for mDNS/TXT display and certificate SANs.
 pub(crate) fn local_ipv4s() -> Vec<Ipv4Addr> {
     let mut addresses = vec![Ipv4Addr::LOCALHOST];
