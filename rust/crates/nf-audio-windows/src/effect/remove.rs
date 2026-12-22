@@ -25,9 +25,11 @@ pub fn remove<H: Host>(host: &mut H, paths: &EffectPaths) -> Result<RemoveReport
         return Err(EffectError::NotElevated);
     }
     let log = Log::new(&paths.log_file());
-    host.stop_services()?;
-    let outcome = restore_and_delete(host, paths, &log);
-    // Start the services even after a failure, so the machine is left with audio.
+    let outcome = host
+        .stop_services()
+        .and_then(|()| restore_and_delete(host, paths, &log));
+    // Start the services even after a failure, also one of two that did not stop, so the
+    // machine is left with audio.
     let started = host.start_services();
     let report = outcome?;
     started?;

@@ -124,6 +124,16 @@ fn remove_stops_at_a_failure_keeps_the_backups_and_starts_audio_again() {
 }
 
 #[test]
+fn remove_starts_audio_again_when_a_service_does_not_stop() {
+    let mut host = machine();
+    setup(&mut host, &paths(), None).expect("setup");
+    host.reset_call_counts();
+    host.fail_on("stop_services", 1);
+    remove(&mut host, &paths()).expect_err("remove fails");
+    assert!(host.services_running, "the machine is left with audio");
+}
+
+#[test]
 fn remove_refuses_without_elevation() {
     let mut host = machine();
     host.elevated = false;

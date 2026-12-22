@@ -372,8 +372,9 @@ impl Audio for FakeHost {
     }
 
     fn stop_services(&mut self) -> Result<()> {
-        self.check("stop_services")?;
+        // A failure comes from the second service, when the first has already stopped.
         self.services_running = false;
+        self.check("stop_services")?;
         self.service_events.push("stop");
         Ok(())
     }
