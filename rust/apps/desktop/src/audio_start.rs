@@ -11,6 +11,7 @@
 use crate::CommandError;
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
+use tauri::async_runtime::Mutex as AsyncMutex;
 use tauri::{AppHandle, Emitter};
 
 /// A start that takes longer than this waits for the user.
@@ -89,13 +90,36 @@ pub(crate) fn devices_ready() -> Result<(), CommandError> {
     }
 }
 
-static TEST_SOUNDS: Mutex<TestSounds> = Mutex::new(TestSounds {
-    playing: 0,
-    asked: None,
-});
+static GATE: Gate = Gate {
+    starting: AsyncMutex::const_new(()),
+    sounds: Mutex::new(TestSounds {
+        playing: 0,
+        asked: None,
+    }),
+};
+
+/// Keeps starts of live audio apart from each other and from test sounds.
+struct Gate {
+    /// Held for a whole start.
+    starting: AsyncMutex<()>,
+    sounds: Mutex<TestSounds>,
+}
+
+impl Gate {
+    fn sounds(&self) -> MutexGuard<'_, TestSounds> {
+        self.sounds.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn sound_begins<T>(&self, stop: impl FnOnce() -> T) -> T {
+        self.sounds().playing += 1;
+        let _no_start = self.starting.blocking_lock();
+        stop()
+    }
+}
 
 /// The sounds a measurement plays: sweeps, level checks and locating clicks,
-/// for a wired mic, the phone and the hardware check.
+/// for a wired mic, the phone and the hardware check. A check of the saved
+/// Correction is not one of them: it needs live audio.
 struct TestSounds {
     playing: usize,
     /// What the user or an output change asked for meanwhile: live audio, or none.
@@ -124,44 +148,50 @@ impl TestSounds {
         }
     }
 
-    /// Live audio that runs may start again: a check plays through it.
-    fn refuse_start(&mut self, session_exists: bool) -> Result<(), CommandError> {
-        if self.playing == 0 || session_exists {
+    fn refuse_start(&mut self) -> Result<(), CommandError> {
+        if self.playing == 0 {
             return Ok(());
         }
         self.ask(true);
         Err(CommandError::new(
-            "audio.measuring",
+            MEASURING,
             "A measurement is running. System audio stays off until it ends.",
         ))
     }
 }
 
-fn test_sounds() -> MutexGuard<'static, TestSounds> {
-    TEST_SOUNDS.lock().unwrap_or_else(PoisonError::into_inner)
+/// The error code of a start that waits for the end of a test sound.
+pub(crate) const MEASURING: &str = "audio.measuring";
+
+/// Lock this for a whole start. A second start would fail and detach the
+/// running session from its controls: turning Correction on while Neutrafi is
+/// out of the audio path starts audio from the switch and from `bit_perfect`.
+pub(crate) fn one_at_a_time() -> &'static AsyncMutex<()> {
+    &GATE.starting
 }
 
-/// Call before a measurement stops live audio and plays. Each call needs one
-/// `test_sound_ended`.
-pub(crate) fn test_sound_begins() {
-    test_sounds().playing += 1;
+/// Call before a measurement plays. `stop` stops live audio. It runs after a
+/// start under way, and no start goes through from then on. Each call needs one
+/// `test_sound_ended`. Blocks, so never call it in async code.
+pub(crate) fn test_sound_begins<T>(stop: impl FnOnce() -> T) -> T {
+    GATE.sound_begins(stop)
 }
 
 /// Whether live audio must start now: it ran before the sound, or a start was
 /// refused meanwhile and the main switch is on.
 pub(crate) fn test_sound_ended(ran_before: bool, switch_on: bool) -> bool {
-    test_sounds().end(ran_before, switch_on)
+    GATE.sounds().end(ran_before, switch_on)
 }
 
-/// Fails while a measurement plays and no session exists. The start is not
-/// lost: `test_sound_ended` asks for it.
-pub(crate) fn refuse_in_a_measurement(session_exists: bool) -> Result<(), CommandError> {
-    test_sounds().refuse_start(session_exists)
+/// Fails while a measurement plays. The start is not lost: `test_sound_ended`
+/// asks for it.
+pub(crate) fn refuse_in_a_measurement() -> Result<(), CommandError> {
+    GATE.sounds().refuse_start()
 }
 
 /// The user stopped live audio, so a measurement must not bring it back.
 pub(crate) fn stopped() {
-    test_sounds().ask(false);
+    GATE.sounds().ask(false);
 }
 
 #[cfg(test)]
@@ -175,31 +205,54 @@ mod tests {
             asked: None,
         };
         let mut sounds = quiet();
-        let refused = sounds.refuse_start(false).unwrap_err();
-        assert_eq!(refused.code, "audio.measuring");
+        assert_eq!(sounds.refuse_start().unwrap_err().code, MEASURING);
         assert!(sounds.end(false, true), "starts once the sound is over");
-        assert!(sounds.refuse_start(false).is_ok());
+        assert!(sounds.refuse_start().is_ok());
         sounds.playing = 1;
         assert!(!sounds.end(false, true), "and only once");
 
         let mut sounds = quiet();
-        assert!(sounds.refuse_start(false).is_err());
+        assert!(sounds.refuse_start().is_err());
         assert!(!sounds.end(false, false), "the switch went off again");
 
         assert!(!quiet().end(false, true), "nobody asked for audio");
         assert!(quiet().end(true, false), "it ran before");
-        assert!(quiet().refuse_start(true).is_ok(), "a check needs it");
 
         let mut sounds = quiet();
-        assert!(sounds.refuse_start(false).is_err());
+        assert!(sounds.refuse_start().is_err());
         sounds.ask(false);
         assert!(!sounds.end(true, true), "the user stopped it");
 
         let mut sounds = quiet();
         sounds.playing = 2;
-        assert!(sounds.refuse_start(false).is_err());
+        assert!(sounds.refuse_start().is_err());
         assert!(!sounds.end(false, true), "another sound still plays");
         assert!(sounds.end(false, true));
+    }
+
+    #[test]
+    fn a_start_under_way_does_not_outlive_the_start_of_a_sound() {
+        let gate = Gate {
+            starting: AsyncMutex::const_new(()),
+            sounds: Mutex::new(TestSounds {
+                playing: 0,
+                asked: None,
+            }),
+        };
+        let session = Mutex::new(None);
+        std::thread::scope(|threads| {
+            let start = gate.starting.blocking_lock();
+            let (gate, session) = (&gate, &session);
+            let sound = threads.spawn(|| gate.sound_begins(|| session.lock().unwrap().take()));
+            while gate.sounds().playing == 0 {
+                std::thread::yield_now();
+            }
+            assert!(!sound.is_finished(), "the sound waits for the start");
+            *session.lock().unwrap() = Some("session");
+            drop(start);
+            assert_eq!(sound.join().unwrap(), Some("session"), "stopped before it");
+        });
+        assert!(gate.sounds().refuse_start().is_err(), "nor a later start");
     }
 
     #[test]

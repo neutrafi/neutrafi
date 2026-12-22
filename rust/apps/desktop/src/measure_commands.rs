@@ -121,6 +121,13 @@ pub async fn measure_start(
     app: AppHandle,
     request: StartRequest,
 ) -> Result<StartResponse, CommandError> {
+    // Stopping live audio waits for a start under way.
+    tauri::async_runtime::spawn_blocking(move || start_job(app, request))
+        .await
+        .map_err(|error| CommandError::internal(format!("measurement worker failed: {error}")))?
+}
+
+fn start_job(app: AppHandle, request: StartRequest) -> Result<StartResponse, CommandError> {
     let keep_processing = request.keep_live_processing;
     if let Some(target) = &request.capture {
         target.validate()?;
@@ -204,7 +211,7 @@ pub async fn measure_start(
 
 /// Cancel the running measurement. The worker still restores live audio and
 /// emits a terminal `measure://error` with code `measure.cancelled`.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn measure_cancel() -> Result<CancelResponse, CommandError> {
     let active = ACTIVE_JOB
         .lock()

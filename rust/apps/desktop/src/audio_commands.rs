@@ -6,11 +6,6 @@ use crate::correction_commands::default_output;
 use crate::tray;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-/// One start at a time. Turning Correction on while Neutrafi is out of the
-/// audio path starts audio twice: from the switch and from `bit_perfect`. The
-/// slower start would fail and detach the running session from its controls.
-static STARTING: tauri::async_runtime::Mutex<()> = tauri::async_runtime::Mutex::const_new(());
-
 /// The output an automatic restart failed on. The outer `Option` is empty
 /// when nothing waits for a retry; the inner one when no output was in use.
 static RETRY_AFTER: Mutex<Option<Option<String>>> = Mutex::new(None);
@@ -307,7 +302,7 @@ async fn start_live(
     app: &AppHandle,
     state: &State<'_, AppState>,
 ) -> Result<AudioStatus, CommandError> {
-    let _one_at_a_time = STARTING.lock().await;
+    let _one_at_a_time = crate::audio_start::one_at_a_time().lock().await;
     if crate::bit_perfect::blocks_start(app) {
         return Err(CommandError::new(
             STEPPED_ASIDE,
@@ -327,6 +322,7 @@ async fn start_live(
     };
     // A session that ended by itself still holds the engine.
     drop(ended);
+    crate::audio_start::refuse_in_a_measurement()?;
     // A start fails on an output that is not set up, and changes nothing there.
     // The next device change tries again, so another output needs no click.
     #[cfg(target_os = "windows")]
@@ -391,39 +387,33 @@ async fn start_live(
 /// The error code while Neutrafi keeps out of the audio path on purpose.
 const STEPPED_ASIDE: &str = "audio.stepped_aside";
 
-/// Keep why a start failed. Staying out of the audio path is no failure.
+/// Keep why a start failed. Staying out of the audio path is no failure, and
+/// neither is waiting for the end of a measurement.
 fn remember_failure(error: Option<&CommandError>) {
     *start_error() = error
-        .filter(|error| error.code != STEPPED_ASIDE)
+        .filter(|error| {
+            ![STEPPED_ASIDE, crate::audio_start::MEASURING].contains(&error.code.as_str())
+        })
         .map(|error| error.message.clone());
 }
 
 /// Start live audio, and keep the reason when it fails.
-async fn start_and_remember(
-    app: &AppHandle,
-    state: &State<'_, AppState>,
-) -> Result<AudioStatus, CommandError> {
-    let started = start_live(app, state).await;
-    remember_failure(started.as_ref().err());
-    if started.is_err() {
-        tray::audio_changed(app);
-    } else if !crate::device_commands::system_audio_explained(app) {
-        // Audio runs, so there is nothing left that macOS could ask.
-        if let Err(error) = crate::device_commands::save_system_audio_explained(app) {
-            tracing::warn!("could not save that audio ran: {}", error.message);
-        }
-    }
-    started
-}
-
 #[tauri::command]
 pub(crate) async fn start_audio(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<AudioStatus, CommandError> {
-    let session_exists = state.live.lock().is_ok_and(|live| live.is_some());
-    crate::audio_start::refuse_in_a_measurement(session_exists)?;
-    start_and_remember(&app, &state).await
+    let started = start_live(&app, &state).await;
+    remember_failure(started.as_ref().err());
+    if started.is_err() {
+        tray::audio_changed(&app);
+    } else if !crate::device_commands::system_audio_explained(&app) {
+        // Audio runs, so there is nothing left that macOS could ask.
+        if let Err(error) = crate::device_commands::save_system_audio_explained(&app) {
+            tracing::warn!("could not save that audio ran: {}", error.message);
+        }
+    }
+    started
 }
 
 #[tauri::command]
@@ -479,7 +469,6 @@ pub(super) async fn restart_audio(
         .lock()
         .map_err(|_| CommandError::internal("live audio lock poisoned"))?
         .take();
-    crate::audio_start::refuse_in_a_measurement(session.is_some())?;
     if let Some(session) = session {
         session.stop();
         #[cfg(target_os = "linux")]
@@ -488,7 +477,7 @@ pub(super) async fn restart_audio(
     if let Ok(mut control) = state.correction.lock() {
         control.clear_session();
     }
-    start_and_remember(&app, &state).await
+    start_audio(app, state).await
 }
 
 pub(crate) fn audio_status_for(state: &AppState) -> Result<AudioStatus, CommandError> {

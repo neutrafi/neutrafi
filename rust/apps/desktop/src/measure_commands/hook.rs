@@ -12,30 +12,23 @@ use nf_eq::GlobalEq;
 use nf_measure::{
     LiveTapHook, MeasureError, MeasureWarning, MeasurementResult, MeasurementSession, SessionEvent,
 };
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 
 struct DesktopLiveTapHook {
     app: AppHandle,
-    was_running: bool,
     /// The sweep checks the saved Correction, so it plays through the live chain.
     checks: bool,
+    /// `suspend` stopped live audio.
+    stopped: AtomicBool,
     rates: Mutex<Option<RatesInUse>>,
 }
 
 impl LiveTapHook for DesktopLiveTapHook {
     fn suspend(&self) -> Result<(), MeasureError> {
-        crate::audio_start::test_sound_begins();
-        if self.was_running {
-            if let Err(error) = self.stop_live() {
-                // Without a suspend that worked, no `restore` follows.
-                crate::audio_start::test_sound_ended(false, false);
-                return Err(error);
-            }
-            // The software level cannot reach the output until `restore`.
-            crate::volume_control::emit_current_from_watcher(&self.app);
-        } else if self.checks {
+        if self.checks {
             // The target is for the Correction alone, so the EQ stays out, and
             // so does Night, which adds nothing at full volume.
             set_extras(
@@ -43,6 +36,10 @@ impl LiveTapHook for DesktopLiveTapHook {
                 Some(GlobalEq::default()),
                 1.0,
             );
+        } else if crate::audio_start::test_sound_begins(|| self.stop_live()) {
+            self.stopped.store(true, Ordering::Release);
+            // The software level cannot reach the output until `restore`.
+            crate::volume_control::emit_current_from_watcher(&self.app);
         }
         self.use_rates(Some(RatesInUse::new()));
         Ok(())
@@ -54,15 +51,17 @@ impl LiveTapHook for DesktopLiveTapHook {
         if self.checks {
             let volume = crate::volume_control::current_in(&state).level;
             set_extras(&state.correction, None, volume);
+            return;
         }
         #[cfg(target_os = "windows")]
-        if self.was_running {
+        {
             // Also after a stop meanwhile: the next session must process sound.
             crate::windows_audio::set_measurement_suspended(false);
             crate::windows_audio::publish_current(&state.correction);
         }
+        let stopped = self.stopped.swap(false, Ordering::AcqRel);
         let switch_on = crate::audio_commands::switch_is_on(&state);
-        if crate::audio_start::test_sound_ended(self.was_running, switch_on) {
+        if crate::audio_start::test_sound_ended(stopped, switch_on) {
             self.restart();
             crate::tray::audio_changed(&self.app);
         }
@@ -84,21 +83,26 @@ impl DesktopLiveTapHook {
         *self.rates.lock().unwrap_or_else(PoisonError::into_inner) = rates;
     }
 
+    /// Whether there was live audio to stop. A session that died is stopped
+    /// too: left in place, a device change would start it again.
     #[cfg(any(target_os = "macos", target_os = "linux"))]
-    fn stop_live(&self) -> Result<(), MeasureError> {
+    fn stop_live(&self) -> bool {
         let state = self.app.state::<AppState>();
-        let mut live = state.live.lock().map_err(|_| {
-            MeasureError::Backend("live audio lock poisoned while suspending".to_string())
-        })?;
-        if let Some(session) = live.take() {
-            session.stop();
-            #[cfg(target_os = "linux")]
-            crate::linux_audio::session_ended();
-        }
+        let taken = state
+            .live
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        let Some(session) = taken else {
+            return false;
+        };
+        session.stop();
+        #[cfg(target_os = "linux")]
+        crate::linux_audio::session_ended();
         if let Ok(mut control) = state.correction.lock() {
             control.clear_session();
         }
-        Ok(())
+        true
     }
 
     /// Start live audio again. On Windows only a session that ended meanwhile
@@ -143,17 +147,16 @@ impl DesktopLiveTapHook {
 
     /// The session stays: its effect only passes sound through for the sweep.
     #[cfg(target_os = "windows")]
-    fn stop_live(&self) -> Result<(), MeasureError> {
+    fn stop_live(&self) -> bool {
         crate::windows_audio::set_measurement_suspended(true);
         let state = self.app.state::<AppState>();
         crate::windows_audio::publish_current(&state.correction);
-        if let Ok(live) = state.live.lock() {
-            if let Some(session) = live.as_ref() {
-                // Wait until the effect's state file confirms the switch, at most 1 s.
-                session.wait_processing(false, Duration::from_secs(1));
-            }
-        };
-        Ok(())
+        let live = state.live.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(session) = live.as_ref() {
+            // Wait until the effect's state file confirms the switch, at most 1 s.
+            session.wait_processing(false, Duration::from_secs(1));
+        }
+        live.is_some()
     }
 }
 
@@ -183,23 +186,19 @@ pub(crate) fn build_hook(
     app: &AppHandle,
     suspend: bool,
 ) -> Result<Arc<dyn LiveTapHook>, CommandError> {
-    // A session that died is stopped for a sweep too: left in place, a device
-    // change would start it again while the sweep plays.
-    let (present, running, faulted) = {
-        let state = app.state::<AppState>();
-        let live = state
-            .live
-            .lock()
-            .map_err(|_| CommandError::internal("live audio lock poisoned"))?;
-        let session = live.as_ref();
-        (
-            session.is_some(),
-            session.is_some_and(LiveSession::is_running),
-            session.is_some_and(LiveSession::faulted),
-        )
-    };
     if !suspend {
         let state = app.state::<AppState>();
+        let (running, faulted) = {
+            let live = state
+                .live
+                .lock()
+                .map_err(|_| CommandError::internal("live audio lock poisoned"))?;
+            let session = live.as_ref();
+            (
+                session.is_some_and(LiveSession::is_running),
+                session.is_some_and(LiveSession::faulted),
+            )
+        };
         let correction = state
             .correction
             .lock()
@@ -210,8 +209,8 @@ pub(crate) fn build_hook(
     }
     Ok(Arc::new(DesktopLiveTapHook {
         app: app.clone(),
-        was_running: present && suspend,
-        checks: running && !suspend,
+        checks: !suspend,
+        stopped: AtomicBool::new(false),
         rates: Mutex::new(None),
     }))
 }
