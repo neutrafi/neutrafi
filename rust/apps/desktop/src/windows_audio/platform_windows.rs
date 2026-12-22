@@ -49,6 +49,7 @@ impl Platform for WindowsPlatform {
             return Ok(None);
         };
         Ok(Some(OutputInfo {
+            enhancements_off: self.enhancements_off(&uid),
             id: uid,
             name: device.name,
             sample_rate_hz: device.nominal_sample_rate.round() as u32,
@@ -98,6 +99,10 @@ impl Platform for WindowsPlatform {
 
     fn audio_activity(&self, output_id: &str) -> bool {
         nf_devices::output_playing(output_id).unwrap_or(false)
+    }
+
+    fn enhancements_off(&self, output_id: &str) -> bool {
+        nf_audio_windows::enhancements_off(&WindowsHost, output_id).unwrap_or(false)
     }
 }
 

@@ -46,6 +46,43 @@ fn a_format_changed_while_running_is_followed() {
 }
 
 #[test]
+fn audio_enhancements_turned_off_and_on_are_followed() {
+    let _guard = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+    let dir = temp("enhancements");
+    let platform = Arc::new(FakePlatform::new(&dir));
+    let session = WindowsLiveSession::start_on(
+        platform.clone(),
+        params(-3.0),
+        platform.notify(),
+        Duration::from_secs(2),
+    )
+    .expect("start");
+    let turn_off = |off: bool| {
+        platform.set_output(Some(OutputInfo {
+            enhancements_off: off,
+            ..output(OUT_A, "Speakers")
+        }));
+    };
+    let shows = |code: &str| wait_for(1500, || session.info().state.code() == code);
+    assert_eq!(session.info().state, LiveState::Ready);
+
+    // Windows sends no device event for the switch.
+    let before = platform.notifications.load(Ordering::SeqCst);
+    turn_off(true);
+    assert!(shows("enhancements_off"), "{:?}", session.info().state);
+    assert!(platform.notifications.load(Ordering::SeqCst) > before);
+    assert_eq!(
+        platform.releases.load(Ordering::SeqCst),
+        0,
+        "the session stays ready for the moment they are on again"
+    );
+    turn_off(false);
+    assert!(shows("ready"), "{:?}", session.info().state);
+    session.stop();
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn a_failed_setup_check_is_shown_instead_of_a_missing_output() {
     let dir = temp("idle-error");
     let platform = FakePlatform::new(&dir);

@@ -5,8 +5,8 @@ mod support;
 use nf_audio_windows::host::{Files, FolderKind, Registry};
 use nf_audio_windows::ids;
 use nf_audio_windows::value::RegValue;
-use nf_audio_windows::{remove, render_text, setup, status, EffectError};
-use support::{machine, paths, REALTEK_ID, USB_ID};
+use nf_audio_windows::{enhancements_off, remove, render_text, setup, status, EffectError};
+use support::{machine, paths, CAPTURE_ID, REALTEK_ID, USB_ID};
 
 fn fx(guid: &str) -> String {
     ids::fx_key(guid)
@@ -409,6 +409,37 @@ fn an_unreadable_backup_is_a_warning_and_the_outputs_are_still_listed() {
     let text = render_text(&report);
     assert!(text.contains("Warning: backup"), "{text}");
     assert!(text.contains("USB DAC"), "{text}");
+}
+
+#[test]
+fn audio_enhancements_that_are_off_are_named_by_setup_and_status() {
+    let text =
+        "Audio enhancements are off for Speakers. Turn them on in the Windows Sound settings to use Correction.";
+    let mut host = machine();
+    let turn_off = |host: &mut nf_audio_windows::fake::FakeHost, off: u32| {
+        let value = RegValue::dword(ids::DISABLE_EFFECTS, off);
+        host.set_value(&fx(REALTEK_GUID), &value).expect("switch");
+    };
+    turn_off(&mut host, 1);
+    let report = setup(&mut host, &paths(), None).expect("setup");
+    assert_eq!(report.warnings, [text]);
+
+    let status_of =
+        |host: &nf_audio_windows::fake::FakeHost| status(host, &paths()).expect("status");
+    let off: Vec<bool> = status_of(&host)
+        .outputs
+        .iter()
+        .map(|output| output.enhancements_off)
+        .collect();
+    assert_eq!(off, [true, false]);
+    assert!(render_text(&status_of(&host)).contains(text));
+    assert!(enhancements_off(&host, REALTEK_ID).expect("read"));
+    assert!(!enhancements_off(&host, CAPTURE_ID).expect("read"));
+
+    // Windows writes 0 when the user turns them on again.
+    turn_off(&mut host, 0);
+    assert!(!render_text(&status_of(&host)).contains("Audio enhancements"));
+    assert!(!enhancements_off(&host, REALTEK_ID).expect("read"));
 }
 
 #[test]

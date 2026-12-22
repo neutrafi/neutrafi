@@ -5,11 +5,12 @@ use super::folders::prepare;
 use super::journal::{Journal, Log, Undo};
 use super::register::register;
 use super::restore::apply_plan;
+use super::status::enhancements_off_text;
 use crate::backup::BackupFile;
 use crate::error::{EffectError, Result};
 use crate::host::{Audio, Host, Output};
 use crate::ids::{self, EffectPaths};
-use crate::plan::{plan_setup, replaced_since, stripped, MakerEffects};
+use crate::plan::{enhancements_off, plan_setup, replaced_since, stripped, MakerEffects};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SetupReport {
@@ -25,6 +26,8 @@ pub struct SetupOutput {
     pub maker: MakerEffects,
     /// True when an earlier setup had already written the backup, which is kept.
     pub kept_backup: bool,
+    /// True when the user turned the output's audio enhancements off, so the effect stays silent.
+    pub enhancements_off: bool,
 }
 
 /// Sets the effect up on every render output, or on the one with `only`.
@@ -125,7 +128,11 @@ fn run<H: Host>(
     let mut outputs = Vec::new();
     for target in targets {
         journal.step(&format!("set up {}", target.id));
-        outputs.push(set_up_output(host, paths, target, journal, log)?);
+        let output = set_up_output(host, paths, target, journal, log)?;
+        if output.enhancements_off {
+            warnings.push(enhancements_off_text(&output.name));
+        }
+        outputs.push(output);
     }
 
     journal.step("start the audio services");
@@ -211,6 +218,7 @@ fn set_up_output<H: Host>(
         name: target.name.clone(),
         maker: plan.maker,
         kept_backup,
+        enhancements_off: enhancements_off(live),
     })
 }
 

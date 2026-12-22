@@ -10,6 +10,8 @@ pub struct OutputInfo {
     pub name: String,
     pub sample_rate_hz: u32,
     pub channels: u32,
+    /// The user turned its audio enhancements off, so Windows loads no effect on it.
+    pub enhancements_off: bool,
 }
 
 /// Whether the effect is installed and set up on an output.
@@ -42,6 +44,10 @@ pub enum LiveState {
     },
     NotSetUp {
         output_id: String,
+        output_name: String,
+    },
+    /// The effect is set up, but the user turned the output's audio enhancements off.
+    EnhancementsOff {
         output_name: String,
     },
     NoOutput,
@@ -78,6 +84,7 @@ impl LiveState {
         match self {
             Self::NotInstalled { .. } => "not_installed",
             Self::NotSetUp { .. } => "not_set_up",
+            Self::EnhancementsOff { .. } => "enhancements_off",
             Self::NoOutput => "no_output",
             Self::Stopped => "stopped",
             Self::Ready => "ready",
@@ -94,6 +101,9 @@ impl LiveState {
         match self {
             Self::NotInstalled { output_name, .. } | Self::NotSetUp { output_name, .. } => {
                 format!("Correction is not set up on {output_name}.")
+            }
+            Self::EnhancementsOff { output_name } => {
+                nf_audio_windows::enhancements_off_text(output_name)
             }
             Self::NoOutput => "No output device is connected.".to_string(),
             Self::Stopped => {
@@ -202,11 +212,16 @@ pub fn classify(inputs: Inputs<'_>) -> LiveState {
         }
         SetupState::SetUp => {}
     }
+    let locked = inputs.effect.filter(|effect| effect.locked);
+    if output.enhancements_off && locked.is_none() {
+        return LiveState::EnhancementsOff {
+            output_name: output.name.clone(),
+        };
+    }
     if !inputs.active {
         return LiveState::Stopped;
     }
     // What the effect locked is newer than the format read when the session started.
-    let locked = inputs.effect.filter(|effect| effect.locked);
     let sample_rate = locked
         .and_then(|effect| effect.sample_rate)
         .unwrap_or(output.sample_rate_hz);
@@ -276,6 +291,7 @@ mod tests {
             name: "Speakers".to_string(),
             sample_rate_hz: 48_000,
             channels: 2,
+            enhancements_off: false,
         }
     }
 
@@ -405,6 +421,31 @@ mod tests {
         effect.fault = None;
         effect.locked = false;
         assert_eq!(classify(inputs(&output, &setup, &effect)), LiveState::Ready);
+    }
+
+    #[test]
+    fn switched_off_enhancements_are_named_unless_the_effect_runs() {
+        let mut output = output();
+        output.enhancements_off = true;
+        let setup = SetupState::SetUp;
+        let running = effect();
+        assert!(classify(inputs(&output, &setup, &running)).is_live());
+
+        // Also before a session starts, and before a guess about why nothing loaded.
+        for (active, not_loaded) in [(true, false), (true, true), (false, false)] {
+            let state = classify(Inputs {
+                active,
+                effect: None,
+                not_loaded,
+                ..inputs(&output, &setup, &running)
+            });
+            assert_eq!(state.code(), "enhancements_off");
+            assert_eq!(
+                state.message(),
+                "Audio enhancements are off for Speakers. Turn them on in the Windows Sound settings to use Correction."
+            );
+            assert!(!state.is_running() && !state.is_faulted());
+        }
     }
 
     #[test]

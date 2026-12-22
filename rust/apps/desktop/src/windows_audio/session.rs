@@ -91,6 +91,7 @@ impl Core {
         if let Some(output) = self.output.as_mut() {
             output.sample_rate_hz = effect.sample_rate.unwrap_or(output.sample_rate_hz);
             output.channels = effect.channels.map_or(output.channels, u32::from);
+            output.enhancements_off = false;
         }
     }
 }
@@ -569,7 +570,8 @@ fn changed_snapshot(shared: &Shared) -> (Option<EffectState>, Option<String>, bo
     )
 }
 
-/// One activity check: sound playing with no effect lock for the grace
+/// One check while the effect is silent: whether its audio enhancements are off, which Windows
+/// sends no device event for, and whether sound plays. Sound with no effect lock for the grace
 /// period becomes `NotLoaded`; silence clears it.
 fn tick_activity(shared: &Shared, now: Instant) -> bool {
     let (output, reported, changed) = {
@@ -582,11 +584,20 @@ fn tick_activity(shared: &Shared, now: Instant) -> bool {
         let reported = core.report().is_some_and(|effect| effect.locked);
         (output, reported, before != reported)
     };
-    if output.is_none() || reported || changed {
-        return output.is_some() && changed;
+    let Some(id) = output else {
+        return false;
+    };
+    if reported || changed {
+        return changed;
     }
-    let playing = output.is_some_and(|id| shared.platform.audio_activity(&id));
+    let off = shared.platform.enhancements_off(&id);
+    let playing = shared.platform.audio_activity(&id);
     let mut core = shared.lock_core();
+    let output = core.output.as_mut().filter(|output| output.id == id);
+    if let Some(output) = output.filter(|output| output.enhancements_off != off) {
+        output.enhancements_off = off;
+        return true;
+    }
     if !playing {
         let changed = core.activity_since.is_some() || core.not_loaded;
         core.activity_since = None;

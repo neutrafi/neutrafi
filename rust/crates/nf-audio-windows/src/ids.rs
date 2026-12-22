@@ -20,6 +20,10 @@ pub const EFFECT_SET: &str = "{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}";
 /// Processing-mode property set. Index 5, 6 and 7 match the stream, mode and endpoint lists.
 pub const MODE_SET: &str = "{d3993a3f-99c2-4402-b5ec-a92a0367664b}";
 
+/// Windows' "Audio enhancements" switch of one endpoint, in its FxProperties: a DWORD that is not
+/// 0 turns every effect off, ours too. A missing value means on.
+pub const DISABLE_EFFECTS: &str = "{1da5d803-d492-4edd-8c23-e0c0ffee7f0e},5";
+
 pub const DLL_NAME: &str = "NeutrafiEffect.dll";
 /// Prefix of every versioned copy of the DLL in the effect folder.
 pub const VERSIONED_DLL_PREFIX: &str = "NeutrafiEffect-";
@@ -42,10 +46,12 @@ pub mod index {
 }
 
 const RENDER_ROOT: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render";
+const CAPTURE_ROOT: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Capture";
 const CLSID_ROOT: &str = r"SOFTWARE\Classes\CLSID";
 const APO_ROOT: &str = r"SOFTWARE\Classes\AudioEngine\AudioProcessingObjects";
 /// Render endpoint IDs start with this; the GUID after it names the registry key.
 const RENDER_ID_PREFIX: &str = "{0.0.0.00000000}.";
+const CAPTURE_ID_PREFIX: &str = "{0.0.1.00000000}.";
 
 /// The three registered effect CLSIDs with their display names.
 pub const EFFECT_CLSIDS: [(&str, &str); 3] = [
@@ -67,6 +73,16 @@ pub fn mode_value(index: u32) -> String {
 /// Registry key of one output's FxProperties, relative to HKLM.
 pub fn fx_key(endpoint_guid: &str) -> String {
     format!(r"{RENDER_ROOT}\{endpoint_guid}\FxProperties")
+}
+
+/// The FxProperties key of an output or a microphone, or `None` for any other ID. Read only:
+/// setup changes outputs alone, see [`render_guid`].
+pub fn endpoint_fx_key(endpoint_id: &str) -> Option<String> {
+    if let Some(guid) = render_guid(endpoint_id) {
+        return Some(fx_key(guid));
+    }
+    let guid = endpoint_id.strip_prefix(CAPTURE_ID_PREFIX)?;
+    is_guid(guid).then(|| format!(r"{CAPTURE_ROOT}\{guid}\FxProperties"))
 }
 
 pub fn clsid_key(clsid: &str) -> String {

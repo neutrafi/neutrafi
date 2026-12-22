@@ -111,6 +111,7 @@ impl FakePlatform {
             name: "Speakers".to_string(),
             sample_rate_hz: 48_000,
             channels: 2,
+            enhancements_off: false,
         };
         let mut setup = HashMap::new();
         setup.insert(OUT_A.to_string(), SetupState::SetUp);
@@ -204,6 +205,13 @@ impl Platform for FakePlatform {
     fn audio_activity(&self, output_id: &str) -> bool {
         self.activity.load(Ordering::SeqCst) && *self.playing_on.lock().unwrap() == output_id
     }
+
+    fn enhancements_off(&self, output_id: &str) -> bool {
+        let output = self.output.lock().expect("output");
+        output
+            .as_ref()
+            .is_some_and(|output| output.id == output_id && output.enhancements_off)
+    }
 }
 
 fn output(id: &str, name: &str) -> OutputInfo {
@@ -212,6 +220,7 @@ fn output(id: &str, name: &str) -> OutputInfo {
         name: name.to_string(),
         sample_rate_hz: 48_000,
         channels: 2,
+        enhancements_off: false,
     }
 }
 

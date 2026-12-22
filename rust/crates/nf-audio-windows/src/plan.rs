@@ -122,6 +122,12 @@ pub fn names_our_endpoint(values: &[RegValue]) -> bool {
     })
 }
 
+/// True when the user turned the endpoint's audio enhancements off, so Windows loads no effect.
+pub fn enhancements_off(values: &[RegValue]) -> bool {
+    find(values, ids::DISABLE_EFFECTS)
+        .is_some_and(|value| matches!(value.data, RegData::Dword(off) if off != 0))
+}
+
 /// True when something other than setup changed the effect lists after `original` was
 /// backed up, as a driver update does. After an interrupted setup or removal each value is
 /// still either the original or ours, and no composite list is missing.

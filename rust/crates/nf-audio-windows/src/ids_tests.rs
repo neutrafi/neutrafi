@@ -47,6 +47,22 @@ fn fx_key_and_registration_keys_match_the_lab() {
 }
 
 #[test]
+fn microphones_have_a_key_to_read_but_none_to_set_up() {
+    let guid = "{b0a636dc-770c-42ba-b8e9-e86babf5c3f1}";
+    let output = format!("{{0.0.0.00000000}}.{guid}");
+    assert_eq!(endpoint_fx_key(&output), Some(fx_key(guid)));
+    let microphone = format!("{{0.0.1.00000000}}.{guid}");
+    assert_eq!(
+        endpoint_fx_key(&microphone).as_deref(),
+        Some(
+            r"SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Capture\{b0a636dc-770c-42ba-b8e9-e86babf5c3f1}\FxProperties"
+        )
+    );
+    assert_eq!(render_guid(&microphone), None);
+    assert_eq!(endpoint_fx_key(r"{0.0.1.00000000}.{..\Render}"), None);
+}
+
+#[test]
 fn effect_values_use_the_composite_and_mode_sets() {
     assert_eq!(
         effect_value(index::COMPOSITE_ENDPOINT),

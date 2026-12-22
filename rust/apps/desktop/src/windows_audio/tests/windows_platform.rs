@@ -30,6 +30,10 @@ impl Platform for TempWindowsPlatform {
     fn audio_activity(&self, _output_id: &str) -> bool {
         false
     }
+
+    fn enhancements_off(&self, _output_id: &str) -> bool {
+        false
+    }
 }
 
 #[test]

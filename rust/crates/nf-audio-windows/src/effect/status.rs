@@ -3,9 +3,9 @@
 
 use crate::backup::BackupFile;
 use crate::error::Result;
-use crate::host::Host;
+use crate::host::{Host, Registry};
 use crate::ids::{self, EffectPaths};
-use crate::plan::{maker_effects, names_our_endpoint, replaced_since, MakerEffects};
+use crate::plan::{self, maker_effects, names_our_endpoint, replaced_since, MakerEffects};
 use serde::Serialize;
 use std::fmt::Write;
 use std::path::Path;
@@ -28,6 +28,8 @@ pub struct OutputStatus {
     pub backup: bool,
     /// The maker's effects, from the backup when there is one, else from the live values.
     pub maker: MakerEffects,
+    /// True when the user turned the output's audio enhancements off: Windows then loads no effect.
+    pub enhancements_off: bool,
 }
 
 pub fn status<H: Host>(host: &H, paths: &EffectPaths) -> Result<StatusReport> {
@@ -54,9 +56,26 @@ pub fn status<H: Host>(host: &H, paths: &EffectPaths) -> Result<StatusReport> {
             set_up: names_our_endpoint(&live),
             backup: backup.is_some(),
             maker: maker_effects(source),
+            enhancements_off: plan::enhancements_off(&live),
         });
     }
     Ok(StatusReport { outputs, warnings })
+}
+
+/// Whether the user turned the audio enhancements of an output or a microphone off.
+pub fn enhancements_off<R: Registry>(host: &R, endpoint_id: &str) -> Result<bool> {
+    let Some(key) = ids::endpoint_fx_key(endpoint_id) else {
+        return Ok(false);
+    };
+    let values = host.read_values(&key)?.unwrap_or_default();
+    Ok(plan::enhancements_off(&values))
+}
+
+/// What to tell the user about an output whose audio enhancements are off.
+pub fn enhancements_off_text(output_name: &str) -> String {
+    format!(
+        "Audio enhancements are off for {output_name}. Turn them on in the Windows Sound settings to use Correction."
+    )
 }
 
 /// The backup at `path`, or `None` when the output has none.
@@ -91,7 +110,12 @@ pub fn render_text(report: &StatusReport) -> String {
             maker_text,
         );
     }
-    for warning in &report.warnings {
+    let off = report
+        .outputs
+        .iter()
+        .filter(|output| output.set_up && output.enhancements_off)
+        .map(|output| enhancements_off_text(&output.name));
+    for warning in off.chain(report.warnings.iter().cloned()) {
         let _ = writeln!(text, "Warning: {warning}");
     }
     text

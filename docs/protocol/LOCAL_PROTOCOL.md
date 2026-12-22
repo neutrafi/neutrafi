@@ -683,7 +683,7 @@ intermediate values are coalesced. `seq` increases by one per emitted snapshot.
 | `headroomDb` | number | yes | Current safety headroom, −24…24 dB. Negative means the limiter is engaged. |
 | `survey` | object \| absent | no | `{surveyId, pointIndex, pointCount, role}` while joined. |
 | `updatedAt` | RFC 3339 string | no | Desktop clock; display only. |
-| `effectState` | string \| absent | no | Live-correction state code when the desktop reports one: `not_installed`, `not_set_up`, `ready`, `live`, `refused`, `fault`, `not_loaded`, `unsupported_format`, `no_output` or `stopped`. |
+| `effectState` | string \| absent | no | Live-correction state code when the desktop reports one: `not_installed`, `not_set_up`, `ready`, `live`, `refused`, `fault`, `not_loaded`, `unsupported_format`, `enhancements_off`, `no_output` or `stopped`. |
 | `effectMessage` | string \| absent | no | Short plain-text state for the phone, such as `Correction is not set up on Speakers.` (1–300 characters). |
 
 A phone MUST render `bypassed` and `correctionEnabled` independently. It MUST

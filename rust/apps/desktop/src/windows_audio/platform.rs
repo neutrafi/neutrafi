@@ -50,6 +50,8 @@ pub trait Platform: Send + Sync {
     }
     /// Whether an app plays on this output now.
     fn audio_activity(&self, output_id: &str) -> bool;
+    /// Whether the user turned this output's audio enhancements off.
+    fn enhancements_off(&self, output_id: &str) -> bool;
 }
 
 /// Takes the lock file, retrying sharing collisions for `retry` and pausing
@@ -127,6 +129,9 @@ impl Platform for StubPlatform {
     fn audio_activity(&self, _output_id: &str) -> bool {
         false
     }
+    fn enhancements_off(&self, _output_id: &str) -> bool {
+        false
+    }
 }
 
 #[cfg(test)]
@@ -165,6 +170,9 @@ mod tests {
             }
         }
         fn audio_activity(&self, _output_id: &str) -> bool {
+            false
+        }
+        fn enhancements_off(&self, _output_id: &str) -> bool {
             false
         }
     }
