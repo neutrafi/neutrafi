@@ -105,7 +105,8 @@ impl LiveState {
                 "Windows refused the correction settings ({kind}). Restart correction to try again."
             ),
             Self::Fault { detail } if !detail.is_empty() => {
-                format!("{detail} Restart correction to try again.")
+                let reason = detail.trim_end_matches('.');
+                format!("{reason}. Restart correction to try again.")
             }
             Self::Fault { .. } => {
                 "Correction stopped after an internal error. Restart correction to try again."

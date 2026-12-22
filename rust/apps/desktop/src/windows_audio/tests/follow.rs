@@ -170,6 +170,10 @@ fn a_second_neutrafi_leaves_the_settings_of_the_first_alone() {
     std::thread::sleep(Duration::from_millis(100));
     assert_eq!(fs::read(paths_for(&dir, OUT_B).settings).unwrap(), theirs);
     assert_eq!(session.info().state.code(), "fault");
+    assert_eq!(
+        session.info().state.message(),
+        "Could not start live correction: Another Neutrafi is already running for this output. Restart correction to try again."
+    );
     session.stop();
     let _ = fs::remove_dir_all(dir);
 }
