@@ -32,6 +32,8 @@ function Cards({ className, ...props }: CardsProps) {
 export function getMDXComponents(components?: MDXComponents) {
   return {
     ...defaultMdxComponents,
+    // The page shows its own title. An included file repeats it, so only its place stays.
+    h1: ({ id }: ComponentProps<'h1'>) => <span id={id} />,
     Callout,
     Cards,
     Steps,

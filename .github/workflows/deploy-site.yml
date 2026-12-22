@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - "site/**"
+      - "docs/protocol/LOCAL_PROTOCOL.md"
       - ".github/workflows/deploy-site.yml"
   workflow_dispatch:
 

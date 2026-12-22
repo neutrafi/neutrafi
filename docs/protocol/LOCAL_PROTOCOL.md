@@ -5,9 +5,9 @@
 
 **Licence.** This specification prose is licensed
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (SPDX:
-`CC-BY-4.0`). The JSON Schema, example messages and reference code in this
-directory are licensed `MIT OR Apache-2.0` (SPDX:
-`MIT OR Apache-2.0`). You may implement the protocol without a licence from
+`CC-BY-4.0`). The JSON Schema, example messages and reference code in
+[`docs/protocol`](https://github.com/neutrafi/neutrafi/tree/main/docs/protocol)
+are licensed `MIT OR Apache-2.0` (SPDX: `MIT OR Apache-2.0`). You may implement the protocol without a licence from
 the Neutrafi project; the licence grants are for the artefacts here.
 
 The mobile companion is a separate MIT/Apache-2.0 client. Nothing in this
@@ -239,8 +239,10 @@ minor revision). It MUST reject unknown `type` values and unknown enum values
 with `unknown_message` / `invalid_argument` rather than guessing. Arrays are
 order-significant only where stated.
 
-The JSON Schema is [`schema.json`](schema.json). Examples are in
-[`examples/`](examples/).
+The JSON Schema is
+[`schema.json`](https://github.com/neutrafi/neutrafi/blob/main/docs/protocol/schema.json).
+Examples are in
+[`examples/`](https://github.com/neutrafi/neutrafi/tree/main/docs/protocol/examples).
 
 ### 5.2 Correlation
 
@@ -1221,8 +1223,9 @@ remote support.
 * Rust types live in `rust/crates/nf-remote-proto` under
   `MIT OR Apache-2.0`; the desktop may use them without affecting the phone's
   licence.
-* Fixtures in [`examples/`](examples/) are the interoperability tests. Both
-  the Rust crate and the mobile Jest suite read the same files.
+* Fixtures in
+  [`examples/`](https://github.com/neutrafi/neutrafi/tree/main/docs/protocol/examples)
+  are the interoperability tests. Both the Rust crate and the mobile Jest suite read the same files.
 
 ## 14. Change log
 

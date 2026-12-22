@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { createMDX } from 'fumadocs-mdx/next';
 
 const withMDX = createMDX();
@@ -11,6 +12,8 @@ const config = {
     unoptimized: true,
   },
   reactStrictMode: true,
+  // The remote protocol page includes docs/protocol, which is outside this folder.
+  turbopack: { root: fileURLToPath(new URL('..', import.meta.url)) },
 };
 
 export default withMDX(config);
