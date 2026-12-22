@@ -151,7 +151,8 @@ export function AppShell({
             <span className="nf-brand-name nf-wordmark text-[14px]">Neutrafi</span>
             {hideTabs && (
               <span className="hidden truncate text-[13px] font-medium text-[var(--nf-color-text-secondary)] sm:block">
-                · {APP_TABS[activeIndex]?.label ?? 'Home'}
+                <span className="nf-brand-name">· </span>
+                {APP_TABS[activeIndex]?.label ?? 'Home'}
               </span>
             )}
           </div>
