@@ -73,7 +73,10 @@ pub trait Files {
     /// Creates a folder and its missing parents.
     fn create_dir_all(&mut self, path: &Path) -> Result<()>;
 
-    /// Copies one file over another path. The source must exist.
+    /// Whether two existing files hold the same bytes.
+    fn same_content(&self, one: &Path, other: &Path) -> Result<bool>;
+
+    /// Copies one file over another path, in one step. The source must exist.
     fn copy(&mut self, from: &Path, to: &Path) -> Result<()>;
 
     /// Names of the files directly inside a folder. Empty when the folder is absent.

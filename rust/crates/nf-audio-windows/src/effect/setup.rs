@@ -134,10 +134,14 @@ fn run<H: Host>(
 
     journal.step("copy the effect DLL");
     let registered = paths.registered_dll();
-    if host.exists(&registered)? {
+    let present = host.exists(&registered)?;
+    if present && host.same_content(&paths.dll_source(), &registered)? {
         log.line(host, &format!("kept {}", registered.display()))?;
     } else {
-        journal.push(Undo::RemoveFile(registered.clone()));
+        // A copy an interrupted setup left cut, or one from another build of this version.
+        if !present {
+            journal.push(Undo::RemoveFile(registered.clone()));
+        }
         host.copy(&paths.dll_source(), &registered)?;
         log.line(host, &format!("copied to {}", registered.display()))?;
     }

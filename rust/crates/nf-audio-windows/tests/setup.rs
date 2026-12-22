@@ -154,6 +154,20 @@ fn copies_the_dll_writes_the_log_and_removes_older_copies() {
 }
 
 #[test]
+fn a_damaged_or_different_copy_of_this_version_is_replaced() {
+    let mut host = machine();
+    // An earlier setup ended while it copied.
+    host.put_file(&paths().registered_dll(), "dl");
+    setup(&mut host, &paths(), None).expect("setup");
+    assert_eq!(host.file_text(&paths().registered_dll()), Some("dll-0.1.0"));
+
+    // The same copy stays: Windows keeps a loaded DLL locked.
+    host.reset_call_counts();
+    host.fail_on("copy", 1);
+    setup(&mut host, &paths(), None).expect("second setup");
+}
+
+#[test]
 fn data_folder_is_locked_down_and_live_opens_to_users() {
     let mut host = machine();
     setup(&mut host, &paths(), None).expect("setup");

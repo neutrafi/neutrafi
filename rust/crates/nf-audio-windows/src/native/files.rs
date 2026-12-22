@@ -27,9 +27,7 @@ pub fn exists(path: &Path) -> Result<bool> {
 /// Text of a file. Bytes that are not UTF-8 become replacement characters, so damaged
 /// content fails where it is parsed and not as a file that cannot be read.
 pub fn read_text(path: &Path) -> Result<String> {
-    fs::read(path)
-        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-        .map_err(|error| file_error("read", path, error))
+    read_bytes(path).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
 }
 
 pub fn write_text(path: &Path, text: &str) -> Result<()> {
@@ -49,10 +47,16 @@ pub fn create_dir_all(path: &Path) -> Result<()> {
     fs::create_dir_all(path).map_err(|error| file_error("create folder", path, error))
 }
 
+fn read_bytes(path: &Path) -> Result<Vec<u8>> {
+    fs::read(path).map_err(|error| file_error("read", path, error))
+}
+
+pub fn same_content(one: &Path, other: &Path) -> Result<bool> {
+    Ok(read_bytes(one)? == read_bytes(other)?)
+}
+
 pub fn copy(from: &Path, to: &Path) -> Result<()> {
-    fs::copy(from, to)
-        .map(drop)
-        .map_err(|error| file_error("copy", to, error))
+    write_atomic(to, &read_bytes(from)?).map_err(|error| file_error("copy", to, error))
 }
 
 /// Names of the files directly in `dir`. An absent folder has none.

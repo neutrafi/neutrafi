@@ -83,6 +83,10 @@ impl Files for WindowsHost {
         files::create_dir_all(path)
     }
 
+    fn same_content(&self, one: &Path, other: &Path) -> Result<bool> {
+        files::same_content(one, other)
+    }
+
     fn copy(&mut self, from: &Path, to: &Path) -> Result<()> {
         files::copy(from, to)
     }

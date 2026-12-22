@@ -318,6 +318,10 @@ impl Files for FakeHost {
         Ok(())
     }
 
+    fn same_content(&self, one: &Path, other: &Path) -> Result<bool> {
+        Ok(self.read_text(one)? == self.read_text(other)?)
+    }
+
     fn copy(&mut self, from: &Path, to: &Path) -> Result<()> {
         self.check("copy")?;
         let text = self.read_text(from)?;
