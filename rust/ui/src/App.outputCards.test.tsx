@@ -37,7 +37,7 @@ describe('the sound of each output on the Outputs page', () => {
     expect(screen.getByLabelText(`Sound of ${HDMI}`)).toHaveTextContent(
       'CorrectionNo correctionTargetBass-forwardEQFlat',
     )
-    await user.click(screen.getByRole('button', { name: `Edit the sound of ${HDMI}` }))
+    await user.click(screen.getByRole('button', { name: `Edit sound of ${HDMI}` }))
     expect(await screen.findByRole('heading', { name: 'EQ' })).toBeInTheDocument()
     expect(screen.getByTestId('viewed-output-notice')).toHaveTextContent(`You are editing ${HDMI}`)
     expect((await outputSounds()).playing).toBe('out-main')
@@ -51,7 +51,7 @@ describe('the sound of each output on the Outputs page', () => {
 
     await user.click(
       screen.getByRole('button', {
-        name: `Copy the target and EQ of another output to ${HDMI}`,
+        name: `Copy from another output: target and EQ for ${HDMI}`,
       }),
     )
     const menu = screen.getByRole('menu')

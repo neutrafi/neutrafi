@@ -195,7 +195,7 @@ export function AddAppDialog({
               setError(null)
             }}
           />
-          <Button type="submit" variant="secondary" disabled={busy} aria-label="Add identifier">
+          <Button type="submit" variant="secondary" disabled={busy} aria-label="Add ID">
             Add ID
           </Button>
         </div>

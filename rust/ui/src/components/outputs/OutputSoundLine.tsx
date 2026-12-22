@@ -73,7 +73,7 @@ export function OutputSoundLine({
           type="button"
           variant="secondary"
           size="sm"
-          aria-label={`Edit the sound of ${output.name}`}
+          aria-label={`Edit sound of ${output.name}`}
           onClick={() => {
             view(output.id)
             navigateTo('sound')
@@ -83,7 +83,7 @@ export function OutputSoundLine({
         </Button>
         {others.length > 0 && (
           <MenuButton
-            label={`Copy the target and EQ of another output to ${output.name}`}
+            label={`Copy from another output: target and EQ for ${output.name}`}
             align="left"
             variant="ghost"
             disabled={busy}
