@@ -4,12 +4,14 @@
 //! collection, `LockForProcess`, then `APOProcess`. The device collection and the
 //! media types are fakes. Every file lives in a temporary data folder.
 
-use super::{DllGetClassObject, BUFFER_VALID, CLSID_ENDPOINT, CLSID_MODE, CLSID_STREAM, S_OK};
+use super::{
+    DllGetClassObject, BUFFER_VALID, CLSID_ENDPOINT, CLSID_MODE, CLSID_STREAM, IID_IAPO, S_OK,
+};
 use crate::fixtures::{params, TempDir};
 use crate::paths::data_dir;
 use nf_audio_windows::ids::{
-    effect_state_path, live_lock_path, live_settings_path, ENDPOINT_EFFECT_CLSID, MODE_HOST_CLSID,
-    STREAM_HOST_CLSID,
+    effect_state_path, live_lock_path, live_settings_path, APO_INTERFACE, ENDPOINT_EFFECT_CLSID,
+    MODE_HOST_CLSID, STREAM_HOST_CLSID,
 };
 use nf_audio_windows::state::{parse_state, SettingsStatus};
 use std::ffi::c_void;
@@ -308,17 +310,25 @@ impl Drop for Session {
     }
 }
 
+/// A GUID as setup writes it to the registry. `GUID::try_from` takes no braces.
+fn registry_guid(text: &str) -> GUID {
+    let bare = text
+        .strip_prefix('{')
+        .and_then(|text| text.strip_suffix('}'))
+        .expect("the registry form has braces");
+    GUID::try_from(bare).expect("a GUID")
+}
+
 #[test]
-fn clsids_match_the_registered_strings() {
+fn registered_ids_match_the_dll() {
+    assert_eq!(registry_guid(ENDPOINT_EFFECT_CLSID), CLSID_ENDPOINT);
+    assert_eq!(registry_guid(STREAM_HOST_CLSID), CLSID_STREAM);
+    assert_eq!(registry_guid(MODE_HOST_CLSID), CLSID_MODE);
     assert_eq!(
-        GUID::try_from(ENDPOINT_EFFECT_CLSID).expect("endpoint"),
-        CLSID_ENDPOINT
+        registry_guid(APO_INTERFACE),
+        IID_IAPO,
+        "setup registers the interface the DLL answers to"
     );
-    assert_eq!(
-        GUID::try_from(STREAM_HOST_CLSID).expect("stream"),
-        CLSID_STREAM
-    );
-    assert_eq!(GUID::try_from(MODE_HOST_CLSID).expect("mode"), CLSID_MODE);
 }
 
 #[test]
