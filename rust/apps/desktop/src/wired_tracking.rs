@@ -8,9 +8,9 @@ use neutrafi_desktop::live_tracking::{NoticeSink, TrackingSetup, TRACKING_EVENT}
 use neutrafi_desktop::live_tracking::{
     TrackingWorker, DEFAULT_EAR_HEIGHT_M, DEFAULT_SPEAKER_HEIGHT_M,
 };
-use nf_measure::{ClickTrainPlayer, LiveInput, LiveInputConfig, LiveInputSink};
+use nf_measure::{ClickTrainPlayer, LiveInput, LiveInputConfig, LiveInputSink, MeasureError};
 use serde::Deserialize;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::sync::Mutex;
 use tauri::Emitter;
@@ -51,6 +51,8 @@ struct Source {
     channels: [u16; 2],
     /// Index the tracker gives the next sample, across all mic streams.
     next_sample: Arc<AtomicU64>,
+    /// Set when the mic stream ended by itself.
+    lost: Arc<AtomicBool>,
 }
 
 impl Source {
@@ -60,7 +62,14 @@ impl Source {
         chunks: impl FnMut(u64, Vec<f32>) + Send + 'static,
     ) -> Result<(LiveInput, ClickTrainPlayer), RemoteError> {
         let sink = numbered(Arc::clone(&self.next_sample), self.mic.sample_rate, chunks);
-        let input = nf_measure::start_live_input(&self.mic, None, sink)
+        let (lost, owner) = (Arc::clone(&self.lost), app.clone());
+        let on_lost = Box::new(move |error: &MeasureError| {
+            tracing::warn!("wired live input was lost: {error}");
+            lost.store(true, Ordering::Release);
+            // Ending the session waits for the thread this runs on.
+            std::thread::spawn(move || end_lost_session(&owner));
+        });
+        let input = nf_measure::start_live_input(&self.mic, None, sink, on_lost)
             .map_err(|error| RemoteError::new("remote.tracking.input", error.to_string()))?;
         // On failure `input` drops here, which stops the stream.
         let clicks =
@@ -110,6 +119,18 @@ fn end_session(session: WiredSession, reason: &str) {
         silence(running);
     }
     session.worker.end(reason);
+}
+
+/// End the wired session when its mic stream is lost, so the clicks do not
+/// play on for a microphone that hears nothing.
+fn end_lost_session(app: &AppHandle) {
+    let session = app.try_state::<WiredTracking>().and_then(|state| {
+        let mut slot = state.0.lock().ok()?;
+        slot.take_if(|session| session.source.lost.load(Ordering::Acquire))
+    });
+    if let Some(session) = session {
+        end_session(session, "the microphone stopped sending sound");
+    }
 }
 
 /// Stop the clicks and the mic stream, and wait for both.
@@ -246,6 +267,7 @@ pub fn room_tracking_start_wired(
     let source = Source {
         channels: channels_for(request.output_pair, request.swapped),
         next_sample: Arc::default(),
+        lost: Arc::default(),
         mic: LiveInputConfig {
             output_uid: request.output_uid,
             input_uid: request.input_uid,
@@ -276,6 +298,9 @@ pub fn room_tracking_start_wired(
         source,
         _rates: rates,
     });
+    drop(slot);
+    // The mic may have gone while the clicks started.
+    end_lost_session(&app);
     Ok(())
 }
 

@@ -9,10 +9,13 @@ use super::{
     OutputRoute,
 };
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// How often the ring is drained.
 pub const DRAIN_INTERVAL: Duration = Duration::from_millis(20);
+/// A stream without samples for this long is lost, as when its microphone is
+/// unplugged. A Bluetooth microphone may take two seconds to begin.
+const STALL: Duration = Duration::from_secs(3);
 /// Ring size in seconds; a stalled reader overflows after this long.
 const RING_SECONDS: usize = 4;
 /// Length of the silent timeline that starts the engine.
@@ -30,6 +33,10 @@ pub struct LiveInputConfig {
 
 /// Receives mono samples: the index of the first one since the start, and the samples.
 pub type LiveInputSink = Box<dyn FnMut(u64, Vec<f32>) + Send>;
+
+/// Called once when the stream ends by itself. It runs on the stream's own
+/// thread, so it must not stop or drop the [`LiveInput`], which waits for it.
+pub type LiveInputLost = Box<dyn FnOnce(&MeasureError) + Send>;
 
 /// A running wired input stream. Dropping it stops it.
 pub struct LiveInput {
@@ -61,12 +68,14 @@ impl Drop for LiveInput {
     }
 }
 
-/// Start streaming `config`'s input to `sink` on a worker thread.
+/// Start streaming `config`'s input to `sink` on a worker thread. `on_lost`
+/// hears of a stream that ends before it is stopped.
 /// `backend` is for tests; `None` uses the platform engine.
 pub fn start_live_input(
     config: &LiveInputConfig,
     backend: Option<Box<dyn MeasurementBackend>>,
     mut sink: LiveInputSink,
+    on_lost: LiveInputLost,
 ) -> Result<LiveInput, MeasureError> {
     if config.output_uid.trim().is_empty() || config.input_uid.trim().is_empty() {
         return Err(MeasureError::InvalidConfig(
@@ -111,12 +120,14 @@ pub fn start_live_input(
         .name("nf-live-input".to_string())
         .spawn(move || {
             let mut next: u64 = 0;
+            let mut heard = Instant::now();
             let result = loop {
                 let samples = ring.drain();
                 if !samples.is_empty() {
                     let count = samples.len() as u64;
                     sink(next, samples);
                     next += count;
+                    heard = Instant::now();
                 }
                 if capture.overflowed() {
                     break Err(MeasureError::RingOverflow);
@@ -124,9 +135,17 @@ pub fn start_live_input(
                 if worker_cancel.is_cancelled() {
                     break Ok(());
                 }
+                if heard.elapsed() > STALL {
+                    break Err(MeasureError::Backend(
+                        "the microphone stopped sending sound".to_string(),
+                    ));
+                }
                 std::thread::sleep(DRAIN_INTERVAL);
             };
             backend.stop();
+            if let Err(error) = &result {
+                on_lost(error);
+            }
             result
         })
         .map_err(|error| MeasureError::Backend(format!("cannot start the live input: {error}")))?;
@@ -194,6 +213,10 @@ mod tests {
         Box::new(|_, _| {})
     }
 
+    fn never_lost() -> LiveInputLost {
+        Box::new(|error| panic!("the stream was lost: {error}"))
+    }
+
     #[test]
     fn the_stream_delivers_samples_in_order() {
         let samples: Vec<f32> = (0..10_000).map(|i| i as f32 / 10_000.0).collect();
@@ -210,6 +233,7 @@ mod tests {
                 samples: samples.clone(),
             })),
             sink,
+            never_lost(),
         )
         .unwrap();
         thread::sleep(Duration::from_millis(100));
@@ -235,13 +259,37 @@ mod tests {
             &config,
             Some(Box::new(PushBackend { samples: vec![] })),
             no_op_sink(),
+            never_lost(),
         );
         assert!(matches!(result, Err(MeasureError::InvalidConfig(_))));
     }
 
     #[test]
     fn a_start_failure_is_returned() {
-        let result = start_live_input(&config(), Some(Box::new(FailingBackend)), no_op_sink());
+        let result = start_live_input(
+            &config(),
+            Some(Box::new(FailingBackend)),
+            no_op_sink(),
+            never_lost(),
+        );
         assert!(matches!(result, Err(MeasureError::Backend(_))));
+    }
+
+    #[test]
+    fn a_microphone_that_goes_silent_is_reported_once() {
+        let (lost, reports) = std::sync::mpsc::channel();
+        let input = start_live_input(
+            &config(),
+            Some(Box::new(PushBackend {
+                samples: vec![0.1; 480],
+            })),
+            no_op_sink(),
+            Box::new(move |error| lost.send(error.to_string()).unwrap()),
+        )
+        .unwrap();
+        let report = reports.recv_timeout(STALL * 2).unwrap();
+        assert!(report.contains("stopped sending sound"), "{report}");
+        assert!(input.stop().is_err());
+        assert!(reports.recv().is_err());
     }
 }

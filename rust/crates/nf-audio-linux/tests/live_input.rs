@@ -16,14 +16,15 @@ use std::time::Duration;
 const SAMPLE_RATE: u32 = 48_000;
 
 #[test]
-fn the_stream_records_until_it_is_stopped() {
+fn the_stream_records_until_it_is_stopped_or_the_microphone_goes() {
     let Some(_pipe) = pipe::start() else { return };
     loopback::wait_for_sinks();
-    let Some(mic) = loopback::start("fake-mic", "fake-speakers") else {
+    let Some(mut mic) = loopback::start("fake-mic", "fake-speakers") else {
         return;
     };
     mic.await_node("fake-mic");
     install_platform(&PLATFORM);
+    let (lost, reports) = std::sync::mpsc::channel();
     let received = Arc::new(AtomicU64::new(0));
     let count = Arc::clone(&received);
     let input = start_live_input(
@@ -37,6 +38,7 @@ fn the_stream_records_until_it_is_stopped() {
         Box::new(move |first, samples| {
             count.store(first + samples.len() as u64, Ordering::SeqCst);
         }),
+        Box::new(move |error| lost.send(error.to_string()).unwrap()),
     )
     .expect("the stream starts");
     // One second of sound; a person holds the microphone still for longer.
@@ -49,5 +51,11 @@ fn the_stream_records_until_it_is_stopped() {
         "the stream stopped after {} samples",
         received.load(Ordering::SeqCst)
     );
-    input.stop().expect("the stream ends without an error");
+    assert!(reports.try_recv().is_err(), "a running stream was lost");
+    mic.kill();
+    let report = reports
+        .recv_timeout(Duration::from_secs(8))
+        .expect("the unplugged microphone is reported");
+    assert!(report.contains("stopped sending sound"), "{report}");
+    assert!(input.stop().is_err());
 }

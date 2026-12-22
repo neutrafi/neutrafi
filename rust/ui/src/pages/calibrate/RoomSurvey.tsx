@@ -112,12 +112,18 @@ export function RoomSurvey({
   const { turn } = useMainSwitch()
   const host = useHostPermissions()
   const measurementAvailable = host?.roomMeasurement !== false
+  const wired = wiredMic(state)
   const tracking = useLiveTrackingSession(
     liveLocating(state),
     state.draft.setup.outputSwapped,
     state.draft.setup.outputPair ?? 0,
-    wiredMic(state),
+    wired,
   )
+  // A wired mic that went silent may be unplugged: a new device list names it.
+  const micLost = wired !== null && tracking.ended !== null && tracking.ended !== 'stopped'
+  useEffect(() => {
+    if (micLost) void engine.loadDevices()
+  }, [engine, micLost])
   // The paired phone follows each step; Listen and Apply publish their own view.
   const remoteOn = remoteFollows(state) && !verifyMode
   const { catalog } = useRoomTargetCatalog()

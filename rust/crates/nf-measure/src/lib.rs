@@ -55,7 +55,7 @@ pub use diagnostics::{
 };
 pub use drift::DriftEstimate as ClockDrift;
 pub use level::{level_check, level_check_with, pink_noise, LevelCheckConfig, LevelCheckResult};
-pub use live_input::{start_live_input, LiveInput, LiveInputConfig, LiveInputSink};
+pub use live_input::{start_live_input, LiveInput, LiveInputConfig, LiveInputLost, LiveInputSink};
 pub use playback::{
     play_noise_burst, play_sweep, start_click_train, ClickTrainConfig, ClickTrainPlayer,
     NoiseBurstConfig, PlaybackBackend, PlaybackOptions, PlaybackPlan, SweepPlaybackConfig,
