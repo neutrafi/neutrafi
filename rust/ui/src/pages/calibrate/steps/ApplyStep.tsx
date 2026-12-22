@@ -43,6 +43,12 @@ export function ApplyStep({ state, engine, onRefine }: StepProps & { onRefine?: 
     verification: VerificationResult | null
     pick: WorsePick
   } | null>(null)
+  const switching = useRef(Promise.resolve())
+  const [lastSwitchFailure, setSwitchFailure] = useState<{
+    verification: VerificationResult | null
+    pick: WorsePick
+    message: string
+  } | null>(null)
   const [reminderMonths, setReminderMonths, reminderError] = useReminderMonths()
 
   useEffect(() => {
@@ -68,39 +74,48 @@ export function ApplyStep({ state, engine, onRefine }: StepProps & { onRefine?: 
   const worsePick: WorsePick | null =
     worseChoice && worseChoice.verification === state.verification ? worseChoice.pick : null
 
-  const chooseWorse = (pick: WorsePick) => {
-    setWorseChoice({ verification: state.verification, pick })
+  const switchFailure =
+    lastSwitchFailure?.verification === state.verification ? lastSwitchFailure : null
+  /** The filter that is on: a failed switch leaves the other one. */
+  const activePick: WorsePick | null = switchFailure
+    ? switchFailure.pick === 'keep'
+      ? 'use'
+      : 'keep'
+    : worsePick
+
+  /** Turn on the filter `pick` names; rejects when the other one is still on. */
+  const switchFilter = async (pick: WorsePick, verification: VerificationResult | null) => {
     const savedId = state.savedProfile?.profileId ?? refineId
     if (pick === 'use') {
       if (!savedId) return
-      if (savedId && restoredPrevious.current === state.verification) {
-        void restoreProfileVersion(savedId, 'refined').catch(() => undefined)
-      } else {
-        void profileActivate(savedId).catch(() => undefined)
-      }
+      if (restoredPrevious.current === verification) await restoreProfileVersion(savedId, 'refined')
+      else await profileActivate(savedId)
+      restoredPrevious.current = null
       return
     }
-    if (refineId && savedId) {
-      restoredPrevious.current = state.verification
-      void restoreProfileVersion(savedId, 'previous').catch(() => undefined)
-      return
+    const previousId = refineId ?? (await previousActive.current)
+    if (previousId && previousId !== savedId) await profileActivate(previousId)
+    else if (previousId && savedId) {
+      await restoreProfileVersion(savedId, 'previous')
+      restoredPrevious.current = verification
+    } else {
+      // No filter came before this one, so the profile without one plays.
+      const flat = (await profileList()).profiles.find((profile) => profile.kind === 'flat')
+      if (!flat) throw new Error('no profile without a filter was found')
+      await profileActivate(flat.id)
     }
-    void (previousActive.current ?? Promise.resolve(null)).then(async (previousId) => {
-      try {
-        if (previousId && previousId !== savedId) {
-          await profileActivate(previousId)
-        } else if (previousId && savedId) {
-          restoredPrevious.current = state.verification
-          await restoreProfileVersion(savedId, 'previous')
-        } else {
-          // No filter came before this one, so the profile without one plays.
-          const flat = (await profileList()).profiles.find((profile) => profile.kind === 'flat')
-          if (flat) await profileActivate(flat.id)
-        }
-      } catch {
-        // The choice stays shown; the active profile stays as it is.
-      }
-    })
+  }
+
+  const chooseWorse = (pick: WorsePick) => {
+    const verification = state.verification
+    setWorseChoice({ verification, pick })
+    // One switch at a time: a later choice must not overtake the one before it.
+    switching.current = switching.current
+      .then(() => switchFilter(pick, verification))
+      .then(
+        () => setSwitchFailure(null),
+        (error: unknown) => setSwitchFailure({ verification, pick, message: messageOf(error) }),
+      )
   }
 
   // Keep previous filter is the recommended answer, so it applies until changed.
@@ -113,7 +128,7 @@ export function ApplyStep({ state, engine, onRefine }: StepProps & { onRefine?: 
 
   // The paired phone follows the check; only the worse choice is asked there.
   const remoteOn = remoteFollows(state)
-  usePublishRemoteView(applyRemoteView(state, phase, worsePick, reminderMonths), remoteOn)
+  usePublishRemoteView(applyRemoteView(state, phase, activePick, reminderMonths), remoteOn)
   useRemoteActions((notice) => {
     if (phase !== 'worse' || state.accepted) return
     if (notice.action === 'keep_previous') chooseWorse('keep')
@@ -124,7 +139,7 @@ export function ApplyStep({ state, engine, onRefine }: StepProps & { onRefine?: 
     return (
       <AllSet
         state={state}
-        keptPrevious={worsePick === 'keep'}
+        keptPrevious={activePick === 'keep'}
         onRefine={onRefine}
         reminderMonths={reminderMonths}
         reminderError={reminderError}
@@ -168,10 +183,19 @@ export function ApplyStep({ state, engine, onRefine }: StepProps & { onRefine?: 
             label="Use new filter"
             onSelect={() => chooseWorse('use')}
           />
+          {switchFailure && (
+            <p role="alert" className="text-[12px] text-[var(--nf-color-feedback-danger)]">
+              {`The ${switchFailure.pick === 'keep' ? 'new' : 'previous'} filter is still on: ${switchFailure.message}`}
+            </p>
+          )}
         </div>
       )}
     </SeatVerification>
   )
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
 }
 
 /** The phone's `apply` or `done` view (LOCAL_PROTOCOL §7, copy sheet "Phone"). */

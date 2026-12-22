@@ -159,6 +159,47 @@ describe('ApplyStep', () => {
     )
   })
 
+  it('says so when the previous filter could not be brought back', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.restoreProfileVersion).mockRejectedValue(
+      new api.ApiError({ code: 'io', message: 'read profile backup: disk error' }),
+    )
+    renderStep({
+      savedProfile,
+      verification: worseVerification,
+      refine: { profileId: 'room-new', kept: 5 },
+    })
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The new filter is still on: read profile backup: disk error',
+    )
+
+    // The new filter never left, so choosing it needs no restore.
+    await user.click(screen.getByRole('radio', { name: 'Use new filter' }))
+    await waitFor(() => expect(api.profileActivate).toHaveBeenCalledWith('room-new'))
+    expect(api.restoreProfileVersion).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+  })
+
+  it('switches filters in the order they were chosen', async () => {
+    const user = userEvent.setup()
+    let finishRestore = () => {}
+    vi.mocked(api.restoreProfileVersion).mockImplementationOnce(
+      () => new Promise((resolve) => (finishRestore = () => resolve({} as never))),
+    )
+    renderStep({
+      savedProfile,
+      verification: worseVerification,
+      refine: { profileId: 'room-new', kept: 5 },
+    })
+    await waitFor(() => expect(api.restoreProfileVersion).toHaveBeenCalledTimes(1))
+    await user.click(screen.getByRole('radio', { name: 'Use new filter' }))
+    expect(api.restoreProfileVersion).toHaveBeenCalledTimes(1)
+    finishRestore()
+    await waitFor(() =>
+      expect(api.restoreProfileVersion).toHaveBeenLastCalledWith('room-new', 'refined'),
+    )
+  })
+
   it('goes back to the profile without a filter when none came before', async () => {
     const list = await vi.importActual<typeof api>('@/lib/api')
     vi.mocked(api.profileList).mockResolvedValue({
