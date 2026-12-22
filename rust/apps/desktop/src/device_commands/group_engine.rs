@@ -115,6 +115,8 @@ pub(super) fn start_group_engine(
         );
         error
     };
+    // From here to the running group, nobody else picks the sound that plays.
+    let starting = crate::audio_start::begin(app);
     let runtime = state
         .correction
         .lock()
@@ -129,9 +131,15 @@ pub(super) fn start_group_engine(
             control
                 .prepare_session(sample_rate.round() as u32)
                 .map_err(CommandError::internal)
-        })
-        // Only here is the control free again: starting system audio needs it.
-        .map_err(&fail)?;
+        });
+    // Only here is the control free again: starting system audio needs it.
+    let runtime = match runtime {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            drop(starting);
+            return Err(fail(error));
+        }
+    };
     let destinations = targets
         .iter()
         .map(|target| GroupDestination {
@@ -142,11 +150,7 @@ pub(super) fn start_group_engine(
             muted: target.muted,
         })
         .collect();
-    let started = {
-        let _starting = crate::audio_start::begin(app);
-        GroupSession::start(destinations, Box::new(crate::LiveEqProcessor::new(runtime)))
-    };
-    match started {
+    match GroupSession::start(destinations, Box::new(crate::LiveEqProcessor::new(runtime))) {
         Ok(session) => {
             if let Ok(mut control) = state.correction.lock() {
                 control.refresh_after_start();
@@ -157,6 +161,7 @@ pub(super) fn start_group_engine(
                 targets,
                 resume_live,
             });
+            drop(starting);
             // Every window and the phone now see the group's software path.
             crate::volume_control::emit_current(app, None);
             group_changed(app);
@@ -166,6 +171,7 @@ pub(super) fn start_group_engine(
             if let Ok(mut control) = state.correction.lock() {
                 control.clear_session();
             }
+            drop(starting);
             Err(fail(group_start_error(&error)))
         }
     }

@@ -288,6 +288,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Compare pair saves every click and keeps at most two routes.
 - A group that cannot start names the group and the sample rates that do not match.
 - On macOS, a group plays the sound with Neutrafi's processing. It could stay silent, because it recorded its own output.
+- A group plays with its own Correction, Target and EQ from the first moment. It could keep those of the output that played before.
 - While a group plays, Home, the tray and `neutrafi status` show the group as running, and Stop and Restart system audio work on it. A room measurement asks you to stop the group first.
 - On macOS, Neutrafi plays on outputs that Audio MIDI Setup combined from several devices, and measures through them. Before, they stayed silent while Neutrafi said it was running. A group refuses such an output and says to use routes instead.
 - On macOS, a room measurement with an output that also has inputs, such as an audio interface, and another microphone records that microphone. It recorded the input of the output. Repeat a measurement that you made with such devices.

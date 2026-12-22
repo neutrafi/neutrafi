@@ -143,10 +143,12 @@ pub(crate) fn default_output() -> Option<String> {
 
 /// Load the sound of the output in use: a running group, or `output`. A live
 /// session does this itself at the moment it moves to an output, so that
-/// nothing plays with the wrong sound; without one, nothing plays through
+/// nothing plays with the wrong sound, and so does a start under way, which
+/// changes the list of devices itself. Without one, nothing plays through
 /// Neutrafi and any moment is right.
 pub(crate) fn load_output_in_use(app: &AppHandle, output: Option<String>) {
-    if crate::live_tap_running(&app.state::<AppState>()) {
+    if crate::audio_start::message().is_some() || crate::live_tap_running(&app.state::<AppState>())
+    {
         return;
     }
     if let Some(output) = crate::device_commands::running_group_id().or(output) {
