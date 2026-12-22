@@ -322,18 +322,18 @@ impl RemoteBackend for DesktopRemoteBackend {
         Ok(())
     }
 
-    fn bypass_hold(&self) -> Result<(), BackendError> {
+    fn bypass_hold(&self) -> Result<bool, BackendError> {
         let snapshot = {
             let mut control = self.correction()?;
-            let enabled = control.snapshot().settings.enabled;
-            if !enabled {
+            let now = control.snapshot();
+            if !now.settings.enabled || now.bypassed {
                 // Product rule: no correction to compare, so this is a no-op.
-                return Ok(());
+                return Ok(false);
             }
             control.set_bypass(true)
         };
         self.emit_correction(&snapshot);
-        Ok(())
+        Ok(true)
     }
 
     fn bypass_release(&self) -> Result<(), BackendError> {

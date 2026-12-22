@@ -31,7 +31,9 @@ pub trait RemoteBackend: Send + Sync + 'static {
     fn set_correction(&self, enabled: bool) -> Result<(), BackendError>;
 
     /// Momentary bypass. Must never clear the user's Correction switch.
-    fn bypass_hold(&self) -> Result<(), BackendError>;
+    /// `true` when this call started the bypass, so it must end with the phone
+    /// that asked; `false` when nothing changed.
+    fn bypass_hold(&self) -> Result<bool, BackendError>;
 
     /// End a momentary bypass without enabling Correction that was off.
     fn bypass_release(&self) -> Result<(), BackendError>;

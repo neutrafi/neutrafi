@@ -29,8 +29,8 @@ macro_rules! required_methods {
             Ok(())
         }
 
-        fn bypass_hold(&self) -> Result<(), BackendError> {
-            Ok(())
+        fn bypass_hold(&self) -> Result<bool, BackendError> {
+            Ok(false)
         }
 
         fn bypass_release(&self) -> Result<(), BackendError> {
@@ -118,7 +118,7 @@ impl RemoteBackend for Scripted {
         self.inner.set_correction(enabled)
     }
 
-    fn bypass_hold(&self) -> Result<(), BackendError> {
+    fn bypass_hold(&self) -> Result<bool, BackendError> {
         self.inner.bypass_hold()
     }
 

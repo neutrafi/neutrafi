@@ -300,7 +300,11 @@ pub(super) fn backend_drives_the_live_correction_stage_and_reports_it() {
 
     backend.set_volume(72.5).unwrap();
     backend.set_mute(true).unwrap();
-    backend.bypass_hold().unwrap();
+    assert!(backend.bypass_hold().unwrap());
+    assert!(
+        !backend.bypass_hold().unwrap(),
+        "a second hold did not start the bypass"
+    );
 
     let state = backend.state();
     assert_eq!(state.volume, 72.5);

@@ -153,12 +153,13 @@ impl RemoteBackend for TestBackend {
         Ok(())
     }
 
-    fn bypass_hold(&self) -> Result<(), BackendError> {
+    fn bypass_hold(&self) -> Result<bool, BackendError> {
         let mut state = self.state.lock().unwrap();
+        let started = state.correction_enabled && !state.bypassed;
         // Never clears correction_enabled.
         state.bypassed = state.correction_enabled;
         self.calls.lock().unwrap().push("bypass_hold".to_string());
-        Ok(())
+        Ok(started)
     }
 
     fn bypass_release(&self) -> Result<(), BackendError> {

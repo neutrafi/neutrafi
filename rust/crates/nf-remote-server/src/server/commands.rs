@@ -61,7 +61,8 @@ impl RemoteServer {
             }
             MessageBody::BypassHold(BypassHold {}) => {
                 let result = self.inner.backend.bypass_hold();
-                connection.bypass_held = connection.bypass_held || result.is_ok();
+                connection.bypass_held |= result == Ok(true);
+                let result = result.map(|_| ());
                 self.apply(websocket, connection, &id, &request_type, result)
                     .await
             }
