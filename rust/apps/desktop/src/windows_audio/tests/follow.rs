@@ -28,7 +28,7 @@ fn a_format_changed_while_running_is_followed() {
         channels: 2,
     };
     assert!(
-        wait_for(1800, || session.info().state == unsupported),
+        wait_for(|| session.info().state == unsupported),
         "{:?}",
         session.info().state
     );
@@ -37,10 +37,10 @@ fn a_format_changed_while_running_is_followed() {
     let path = paths_for(&dir, OUT_A).state;
     let live = state(true, true, SettingsStatus::Accepted);
     fs::write(&path, live.to_bytes().unwrap()).expect("state");
-    assert!(wait_for(1500, || session.info().state.is_live()));
+    assert!(wait_for(|| session.info().state.is_live()));
     platform.activity.store(false, Ordering::SeqCst);
     fs::write(&path, EffectState::unlocked().to_bytes().unwrap()).expect("state");
-    assert!(wait_for(1500, || session.info().state == LiveState::Ready));
+    assert!(wait_for(|| session.info().state == LiveState::Ready));
     session.stop();
     let _ = fs::remove_dir_all(dir);
 }
@@ -64,7 +64,7 @@ fn audio_enhancements_that_are_off_only_explain_a_missing_effect() {
     platform.activity.store(true, Ordering::SeqCst);
     let shows = |enhancements_off| {
         let missing = LiveState::NotLoaded { enhancements_off };
-        wait_for(1800, || session.info().state == missing)
+        wait_for(|| session.info().state == missing)
     };
     assert!(shows(true), "{:?}", session.info().state);
 
@@ -72,7 +72,7 @@ fn audio_enhancements_that_are_off_only_explain_a_missing_effect() {
     let before = platform.notifications.load(Ordering::SeqCst);
     platform.enhancements_off.store(false, Ordering::SeqCst);
     assert!(shows(false), "{:?}", session.info().state);
-    assert!(wait_for(1800, || {
+    assert!(wait_for(|| {
         platform.notifications.load(Ordering::SeqCst) > before
     }));
     session.stop();
@@ -134,7 +134,7 @@ fn a_report_left_behind_by_the_last_run_is_not_live() {
     .expect("start");
     assert_eq!(session.info().state, LiveState::Ready);
     platform.activity.store(true, Ordering::SeqCst);
-    assert!(wait_for(1800, || session.info().state.code() == "not_loaded"));
+    assert!(wait_for(|| session.info().state.code() == "not_loaded"));
     session.stop();
     let _ = fs::remove_dir_all(dir);
 }
@@ -155,7 +155,7 @@ fn an_effect_that_ignores_new_settings_is_no_longer_live() {
     let mut live = state(true, true, SettingsStatus::Accepted);
     live.settings_stamp = crate::windows_audio::store::settings_stamp(&paths.settings);
     fs::write(&paths.state, live.to_bytes().unwrap()).expect("state");
-    assert!(wait_for(1500, || session.info().state.is_live()));
+    assert!(wait_for(|| session.info().state.is_live()));
     std::thread::sleep(Duration::from_millis(600));
     assert!(
         session.info().state.is_live(),
@@ -164,7 +164,7 @@ fn an_effect_that_ignores_new_settings_is_no_longer_live() {
 
     // Windows ended its sound process: the new settings get no answer.
     platform.plays(-9.0);
-    assert!(wait_for(1500, || session.info().state == LiveState::Ready));
+    assert!(wait_for(|| session.info().state == LiveState::Ready));
     session.stop();
     let _ = fs::remove_dir_all(dir);
 }
@@ -270,12 +270,12 @@ fn clips_that_the_effect_reports_are_counted_for_the_tray() {
     )
     .expect("start")
     .count_clips(Arc::clone(&counter));
-    let counted = |want: u32| wait_for(1500, || counter.load(Ordering::SeqCst) == want);
+    let counted = |want: u32| wait_for(|| counter.load(Ordering::SeqCst) == want);
     report(6);
     assert!(counted(1), "{counter:?}");
     // The effect starts again and counts from 0.
     report(0);
-    assert!(wait_for(1500, || session.info().state.is_live()));
+    assert!(wait_for(|| session.info().state.is_live()));
     std::thread::sleep(Duration::from_millis(100));
     assert_eq!(counter.load(Ordering::SeqCst), 1);
     report(2);

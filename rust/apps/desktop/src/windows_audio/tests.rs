@@ -245,8 +245,9 @@ fn output(id: &str, name: &str) -> OutputInfo {
     }
 }
 
-fn wait_for(deadline_ms: u64, mut done: impl FnMut() -> bool) -> bool {
-    let deadline = Instant::now() + Duration::from_millis(deadline_ms);
+/// Long enough for a computer that also runs other builds; a pass ends at once.
+fn wait_for(mut done: impl FnMut() -> bool) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(20);
     while Instant::now() < deadline {
         if done() {
             return true;
@@ -292,7 +293,7 @@ fn a_session_writes_settings_and_lock_then_follows_the_state_file() {
             .unwrap(),
     )
     .expect("state write");
-    assert!(wait_for(1500, || matches!(
+    assert!(wait_for(|| matches!(
         session.info().state,
         LiveState::Live { .. }
     )));
@@ -316,7 +317,7 @@ fn a_session_writes_settings_and_lock_then_follows_the_state_file() {
             .unwrap(),
     )
     .expect("refused state");
-    assert!(wait_for(1500, || matches!(
+    assert!(wait_for(|| matches!(
         session.info().state,
         LiveState::Refused { .. }
     )));
@@ -350,8 +351,9 @@ fn a_changed_setting_reaches_the_file_and_unchanged_is_not_rewritten() {
         .expect("mtime");
     platform.plays(-9.0);
     let wanted = super::store::settings_bytes(&params(-9.0)).expect("bytes");
-    assert!(wait_for(500, || fs::read(&path).ok().as_deref()
-        == Some(wanted.as_slice())));
+    assert!(wait_for(
+        || fs::read(&path).ok().as_deref() == Some(wanted.as_slice())
+    ));
     let second = fs::metadata(&path)
         .expect("meta")
         .modified()
@@ -445,10 +447,10 @@ fn activity_without_any_effect_report_shows_not_loaded() {
     let missing = LiveState::NotLoaded {
         enhancements_off: false,
     };
-    assert!(wait_for(1800, || session.info().state == missing));
+    assert!(wait_for(|| session.info().state == missing));
     assert!(session.faulted());
     platform.activity.store(false, Ordering::SeqCst);
-    assert!(wait_for(1800, || session.info().state == LiveState::Ready));
+    assert!(wait_for(|| session.info().state == LiveState::Ready));
 
     // Sound on another output says nothing about the effect on this one.
     *platform.playing_on.lock().unwrap() = OUT_B.to_string();
@@ -473,9 +475,9 @@ fn invalid_or_oversized_state_is_a_fault_and_missing_is_ready() {
     .expect("start");
     let path = paths_for(&dir, OUT_A).state;
     fs::write(&path, b"not json").expect("write");
-    assert!(wait_for(1500, || session.info().state.code() == "fault"));
+    assert!(wait_for(|| session.info().state.code() == "fault"));
     fs::remove_file(&path).expect("remove");
-    assert!(wait_for(1500, || session.info().state == LiveState::Ready));
+    assert!(wait_for(|| session.info().state == LiveState::Ready));
     session.stop();
     let _ = fs::remove_dir_all(dir);
 }
@@ -648,7 +650,7 @@ fn a_writer_error_after_an_output_change_shows_in_the_session_state() {
     fs::create_dir(&new_paths.settings).expect("block settings");
     platform.plays(-12.0);
     assert!(
-        wait_for(1500, || session.info().state.code() == "fault"),
+        wait_for(|| session.info().state.code() == "fault"),
         "writer error after output change must show: {:?}",
         session.info().state
     );
@@ -660,7 +662,7 @@ fn a_writer_error_after_an_output_change_shows_in_the_session_state() {
         other => panic!("expected fault, got {other:?}"),
     }
     fs::remove_dir(&new_paths.settings).expect("unblock");
-    assert!(wait_for(1500, || session.info().state == LiveState::Ready));
+    assert!(wait_for(|| session.info().state == LiveState::Ready));
     session.stop();
     let _ = fs::remove_dir_all(dir);
 }

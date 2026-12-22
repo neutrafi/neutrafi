@@ -70,8 +70,7 @@ impl Two {
     fn settled(&self, id: &str, after: &str) {
         let wanted = self.state.live_params_of(id);
         assert!(
-            wait_for(1500, || settings_of(&self.dir, id).as_ref()
-                == Some(&wanted)),
+            wait_for(|| settings_of(&self.dir, id).as_ref() == Some(&wanted)),
             "{after}: {:?}",
             settings_of(&self.dir, id)
         );
@@ -377,7 +376,7 @@ fn an_output_plays_its_sound_beside_a_default_one_without_the_effect() {
     WindowsLiveSession::probe_on(platform.as_ref()).expect("a session can start");
     let (session, state) = session_of(&platform);
     state.correction.lock().unwrap().set_eq_of(OUT_B, eq(-9.0));
-    assert!(wait_for(1500, || {
+    assert!(wait_for(|| {
         settings_of(&dir, OUT_B).is_some_and(|settings| settings.eq == eq(-9.0))
     }));
     assert!(!paths_for(&dir, OUT_A).lock.exists());

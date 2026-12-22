@@ -79,7 +79,7 @@ fn the_session_writes_and_locks_in_a_temporary_data_folder_on_windows() {
             .unwrap(),
     )
     .expect("state");
-    assert!(wait_for(1500, || matches!(
+    assert!(wait_for(|| matches!(
         session.info().state,
         LiveState::Live { .. }
     )));

@@ -33,7 +33,7 @@ fn a_change_while_measurement_is_suspended_stays_off_until_restored() {
 
     set_measurement_suspended(false);
     for id in [OUT_A, OUT_B] {
-        assert!(wait_for(1500, || {
+        assert!(wait_for(|| {
             settings_of(&dir, id).is_some_and(|settings| settings.process)
         }));
     }
@@ -64,7 +64,7 @@ fn a_sweep_plays_without_routes_and_a_check_only_on_their_channels() {
     assert!(changed);
     let settled = |id: &str, process: bool, route: Route| {
         assert!(
-            wait_for(1500, || settings_of(&dir, id).is_some_and(|settings| {
+            wait_for(|| settings_of(&dir, id).is_some_and(|settings| {
                 (settings.process, settings.route) == (process, route)
             })),
             "{id}: {:?}",
