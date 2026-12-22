@@ -1,4 +1,5 @@
 import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as api from '@/lib/api'
 import { resetMockBackend, simulateRemotePhoneJoin } from '@/lib/mock'
@@ -25,6 +26,15 @@ describe('PairingSheet', () => {
     expect(await screen.findByText('Waiting for your phone…')).toBeInTheDocument()
     simulateRemotePhoneJoin()
     expect(await screen.findByText('Pixel 8 connected')).toBeInTheDocument()
+  })
+
+  it('keeps the focus inside when the pressed button goes away', async () => {
+    const user = userEvent.setup()
+    render(<PairingSheet variant="survey" onClose={() => {}} />)
+    await user.click(await screen.findByRole('button', { name: 'Simulate pairing' }))
+    expect(await screen.findByText('Pixel 8 connected')).toBeInTheDocument()
+    const dialog = screen.getByRole('dialog', { name: 'Use your phone as the mic' })
+    expect(dialog.contains(document.activeElement)).toBe(true)
   })
 
   it('stops showing a code that no longer works', async () => {

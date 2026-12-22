@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import * as api from '@/lib/api'
 import { isTauri } from '@/lib/api'
 import { useHostPermissions } from '@/hooks/useHostPermissions'
+import { useModalFocus } from '@/hooks/useModalFocus'
 // eslint-disable-next-line no-restricted-imports -- browser preview simulates the paired phone joining
 import { simulateRemotePhoneJoin } from '@/lib/mock'
 import type { RemotePairing, RemoteSurveyStatus } from '@/types'
@@ -65,7 +66,6 @@ export function PairingSheet({
 }: PairingSheetProps) {
   const surveyMode = variant === 'survey'
   const dialogRef = useRef<HTMLDivElement>(null)
-  const previousFocus = useRef<HTMLElement | null>(null)
   const booted = useRef(false)
   const [status, setStatus] = useState<RemoteSurveyStatus | null>(null)
   const [pairing, setPairing] = useState<RemotePairing | null>(null)
@@ -123,12 +123,7 @@ export function PairingSheet({
     void start()
   }, [start])
 
-  useEffect(() => {
-    if (inline) return
-    previousFocus.current = document.activeElement as HTMLElement | null
-    dialogRef.current?.querySelector<HTMLElement>('button')?.focus()
-    return () => previousFocus.current?.focus()
-  }, [inline])
+  useModalFocus(dialogRef, close, !inline)
 
   useEffect(() => {
     let cancelled = false
@@ -177,33 +172,6 @@ export function PairingSheet({
       cancelled = true
     }
   }, [pairing])
-
-  useEffect(() => {
-    if (inline) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        close()
-        return
-      }
-      if (event.key !== 'Tab') return
-      const focusable = dialogRef.current?.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
-      )
-      if (!focusable || focusable.length === 0) return
-      const first = focusable[0]
-      const last = focusable[focusable.length - 1]
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault()
-        last.focus()
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault()
-        first.focus()
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [close, inline])
 
   const survey = status?.survey
   const remaining = pairing ? Math.ceil((pairing.expiresAtMs - now) / 1_000) : 0
@@ -394,6 +362,7 @@ export function PairingSheet({
       />
       <div
         ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="phone-handoff-title"

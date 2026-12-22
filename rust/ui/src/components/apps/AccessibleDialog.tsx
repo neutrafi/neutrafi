@@ -1,13 +1,8 @@
 import { X } from 'lucide-react'
-import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { useId, useRef, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
+import { useModalFocus } from '@/hooks/useModalFocus'
 import { cn } from '@/lib/utils'
-
-const FOCUSABLE =
-  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-
-/** Open dialogs, the newest last. Only that one reads the keyboard. */
-const openDialogs: HTMLElement[] = []
 
 interface AccessibleDialogProps {
   title: string
@@ -40,78 +35,7 @@ export function AccessibleDialog({
   const titleId = useId()
   const descriptionId = useId()
   const dialogRef = useRef<HTMLDivElement>(null)
-  const closeRef = useRef(onClose)
-  const previousFocus = useRef<HTMLElement | null>(null)
-
-  useEffect(() => {
-    closeRef.current = onClose
-  }, [onClose])
-
-  useEffect(() => {
-    previousFocus.current = document.activeElement as HTMLElement | null
-    const dialog = dialogRef.current
-    const preferred = dialog?.querySelector<HTMLElement>('[data-autofocus]')
-    const first = dialog?.querySelector<HTMLElement>(FOCUSABLE)
-    ;(preferred ?? first)?.focus()
-
-    const previousOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => {
-      document.body.style.overflow = previousOverflow
-      previousFocus.current?.focus()
-    }
-  }, [])
-
-  useEffect(() => {
-    const dialog = dialogRef.current
-    if (!dialog) return
-    openDialogs.push(dialog)
-    const onKeyDown = (event: KeyboardEvent) => {
-      // An open list inside the dialog takes its own Escape.
-      if (openDialogs.at(-1) !== dialog || event.defaultPrevented) return
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        closeRef.current()
-        return
-      }
-      if (event.key !== 'Tab') return
-      const focusable = dialog.querySelectorAll<HTMLElement>(FOCUSABLE)
-      if (focusable.length === 0) {
-        event.preventDefault()
-        dialog.focus()
-        return
-      }
-      const first = focusable[0]
-      const last = focusable[focusable.length - 1]
-      const { activeElement } = document
-      // The dialog itself, or anything behind it, counts as the edge.
-      const outside = activeElement === dialog || !dialog.contains(activeElement)
-      if (event.shiftKey && (outside || activeElement === first)) {
-        event.preventDefault()
-        last.focus()
-      } else if (!event.shiftKey && (outside || activeElement === last)) {
-        event.preventDefault()
-        first.focus()
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => {
-      window.removeEventListener('keydown', onKeyDown)
-      openDialogs.splice(openDialogs.indexOf(dialog), 1)
-    }
-  }, [])
-
-  // A control that goes away when it is pressed, such as Rename, takes the focus with it.
-  useEffect(() => {
-    const dialog = dialogRef.current
-    if (!dialog) return
-    const observer = new MutationObserver(() => {
-      if (openDialogs.at(-1) !== dialog || document.activeElement !== document.body) return
-      ;(dialog.querySelector<HTMLElement>('[data-autofocus]') ?? dialog).focus()
-    })
-    observer.observe(dialog, { childList: true, subtree: true })
-    return () => observer.disconnect()
-  }, [])
+  useModalFocus(dialogRef, onClose)
 
   return (
     <div
@@ -121,7 +45,7 @@ export function AccessibleDialog({
       <div
         className="absolute inset-0 bg-[var(--nf-color-surface-scrim)]"
         aria-hidden="true"
-        onClick={() => closeRef.current()}
+        onClick={() => onClose()}
       />
       <div
         ref={dialogRef}
@@ -156,7 +80,7 @@ export function AccessibleDialog({
             size="icon-sm"
             className="nf-control rounded-full"
             aria-label={closeLabel}
-            onClick={() => closeRef.current()}
+            onClick={() => onClose()}
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />
           </Button>
