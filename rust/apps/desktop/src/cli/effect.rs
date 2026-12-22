@@ -67,9 +67,9 @@ fn run_platform(command: EffectCommand) -> i32 {
                     .map(|output| output.name.clone())
                     .collect();
                 if names.is_empty() {
-                    println!("Windows effect set up. No render outputs were found.");
+                    nf_cli::say!("Windows effect set up. No render outputs were found.");
                 } else {
-                    println!(
+                    nf_cli::say!(
                         "Windows effect set up on {}: {}.",
                         names.len(),
                         names.join(", ")
@@ -78,7 +78,7 @@ fn run_platform(command: EffectCommand) -> i32 {
                 for warning in &report.warnings {
                     eprintln!("Warning: {warning}");
                 }
-                println!("Log: {}", paths.log_file().display());
+                nf_cli::say!("Log: {}", paths.log_file().display());
                 0
             }
             Err(error) => {
@@ -91,7 +91,7 @@ fn run_platform(command: EffectCommand) -> i32 {
         },
         EffectCommand::Remove => match remove(&mut host, &paths) {
             Ok(report) => {
-                println!(
+                nf_cli::say!(
                     "Windows effect removed. Restored {} output(s); {} had no settings to restore.",
                     report.restored.len(),
                     report.skipped.len()
@@ -112,7 +112,7 @@ fn run_platform(command: EffectCommand) -> i32 {
         EffectCommand::Status { json } => match status(&host, &paths) {
             Ok(report) if json => match serde_json::to_string_pretty(&report) {
                 Ok(text) => {
-                    println!("{text}");
+                    nf_cli::say!("{text}");
                     0
                 }
                 Err(error) => {
@@ -121,7 +121,7 @@ fn run_platform(command: EffectCommand) -> i32 {
                 }
             },
             Ok(report) => {
-                print!("{}", render_text(&report));
+                nf_cli::say!("{}", render_text(&report).trim_end());
                 0
             }
             Err(error) => {
