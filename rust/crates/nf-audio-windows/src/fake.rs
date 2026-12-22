@@ -11,6 +11,9 @@ use std::path::{Path, PathBuf};
 /// SDDL a key gets when the fake creates it.
 pub const DEFAULT_SDDL: &str = "O:BAG:SYD:PAI(A;CI;KA;;;BA)(A;CI;KR;;;BU)";
 
+/// Every key with its values (sorted by name) and SDDL.
+pub type Snapshot = BTreeMap<String, (Vec<RegValue>, String)>;
+
 /// BUILTIN\Users, as `set_acl` grants name it.
 const USERS_SID: &str = "*S-1-5-32-545:";
 
@@ -35,6 +38,8 @@ pub struct FakeHost {
     pub services_running: bool,
     /// Service calls in order: `stop` and `start`.
     pub service_events: Vec<&'static str>,
+    /// Every key when the services last started: what the audio engine loaded.
+    pub loaded: Option<Snapshot>,
     /// Ownership takes per key, lower case.
     pub ownership_takes: BTreeMap<String, u32>,
     fail_on: Option<(String, usize)>,
@@ -86,8 +91,8 @@ impl FakeHost {
         );
     }
 
-    /// Every key with its values (sorted by name) and SDDL. Equal snapshots mean equal machines.
-    pub fn snapshot(&self) -> BTreeMap<String, (Vec<RegValue>, String)> {
+    /// Equal snapshots mean equal machines.
+    pub fn snapshot(&self) -> Snapshot {
         self.keys
             .iter()
             .map(|(key, data)| (key.clone(), (sorted(&data.values), data.sddl.clone())))
@@ -382,6 +387,9 @@ impl Audio for FakeHost {
 
     fn start_services(&mut self) -> Result<()> {
         self.check("start_services")?;
+        if !self.services_running {
+            self.loaded = Some(self.snapshot());
+        }
         self.services_running = true;
         self.service_events.push("start");
         Ok(())

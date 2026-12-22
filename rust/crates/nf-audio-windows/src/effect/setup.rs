@@ -126,6 +126,12 @@ fn run<H: Host>(
     }
     log.line(host, "data folder access set")?;
 
+    // First, so a rollback starts the services last, when everything they load is back.
+    journal.step("stop the audio services");
+    journal.push(Undo::StartServices);
+    host.stop_services()?;
+    log.line(host, "audio services stopped")?;
+
     journal.step("copy the effect DLL");
     let registered = paths.registered_dll();
     if host.exists(&registered)? {
@@ -140,11 +146,6 @@ fn run<H: Host>(
     register(host, journal, paths)?;
     log.line(host, "registered the effect CLSIDs")?;
 
-    journal.step("stop the audio services");
-    journal.push(Undo::StartServices);
-    host.stop_services()?;
-    log.line(host, "audio services stopped")?;
-
     let mut outputs = Vec::new();
     for target in targets {
         journal.step(&format!("set up {}", target.id));
@@ -153,11 +154,10 @@ fn run<H: Host>(
 
     journal.step("start the audio services");
     host.start_services()?;
-    log.line(host, "audio services started")?;
 
-    journal.step("delete older DLL copies");
-    let warnings = delete_older_copies(host, paths, log)?;
-    log.line(host, "setup done")?;
+    // The services have loaded the new setup: nothing from here on may undo it.
+    let warnings = delete_older_copies(host, paths, log);
+    let _ = log.line(host, "audio services started, setup done");
     Ok(SetupReport { outputs, warnings })
 }
 
@@ -240,14 +240,10 @@ fn set_up_output<H: Host>(
 
 /// Deletes `NeutrafiEffect-*.dll` copies of other versions. A copy that cannot be
 /// deleted is a warning, not a failure: the registration no longer uses it.
-fn delete_older_copies<H: Host>(
-    host: &mut H,
-    paths: &EffectPaths,
-    log: &Log,
-) -> Result<Vec<String>> {
+fn delete_older_copies<H: Host>(host: &mut H, paths: &EffectPaths, log: &Log) -> Vec<String> {
     let current = paths.registered_file_name();
     let mut warnings = Vec::new();
-    for name in host.list_files(&paths.effect_dir())? {
+    for name in host.list_files(&paths.effect_dir()).unwrap_or_default() {
         if !ids::is_versioned_copy(&name) || name.eq_ignore_ascii_case(&current) {
             continue;
         }
@@ -255,8 +251,8 @@ fn delete_older_copies<H: Host>(
         if let Err(error) = host.remove_file(&path) {
             warnings.push(format!("could not delete {}: {error}", path.display()));
         } else {
-            log.line(host, &format!("deleted older copy {name}"))?;
+            let _ = log.line(host, &format!("deleted older copy {name}"));
         }
     }
-    Ok(warnings)
+    warnings
 }

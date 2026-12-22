@@ -226,6 +226,7 @@ fn a_failure_at_any_step_restores_the_machine() {
         "remove_file",
         "stop_services",
         "start_services",
+        "append_line",
     ];
     let mut cases = 0;
     for operation in operations {
@@ -237,6 +238,12 @@ fn a_failure_at_any_step_restores_the_machine() {
                 Ok(_) => break,
                 Err(EffectError::Failed { ref step, .. }) => {
                     cases += 1;
+                    if let Some(loaded) = &host.loaded {
+                        assert_eq!(
+                            loaded, &initial,
+                            "{operation} #{nth}: audio started after the rollback"
+                        );
+                    }
                     assert!(
                         !step.is_empty(),
                         "{operation} #{nth}: the failing step is named"
