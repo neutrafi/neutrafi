@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent, type DragEvent } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react'
 import { save } from '@tauri-apps/plugin-dialog'
 import { AlertTriangle, ArrowLeft, Check, FileAudio, Info, Upload } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -21,10 +21,19 @@ import type { Profile } from '@/types'
 
 const CHANNELS = ['L+R', 'L', 'R'] as const
 const RATES = [48000, 44100, 96000] as const
+type Channels = (typeof CHANNELS)[number]
 type FileKind = 'measurement' | 'correction'
 type ExportFormat = 'json' | 'camilla' | 'wav'
 
-function channelSelection(channel: (typeof CHANNELS)[number]): 'both' | 'left' | 'right' {
+interface Designed {
+  analysis: RoomAnalysis
+  fileKind: FileKind
+  channels: Channels
+  /** Null when the design failed. */
+  design: RoomDesignResult | null
+}
+
+function channelSelection(channel: Channels): 'both' | 'left' | 'right' {
   if (channel === 'L') return 'left'
   if (channel === 'R') return 'right'
   return 'both'
@@ -57,13 +66,12 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
   const [summary, setSummary] = useState<IrSummary | null>(null)
   const [errors, setErrors] = useState<string[]>([])
   const [fileKind, setFileKind] = useState<FileKind>('measurement')
-  const [channels, setChannels] = useState<(typeof CHANNELS)[number]>('L+R')
+  const [channels, setChannels] = useState<Channels>('L+R')
   const [exportRate, setExportRate] = useState<number>(48000)
   const [exportFormat, setExportFormat] = useState<ExportFormat>('json')
   const [saved, setSaved] = useState<string | null>(null)
   const [analysis, setAnalysis] = useState<RoomAnalysis | null>(null)
-  const [design, setDesign] = useState<RoomDesignResult | null>(null)
-  const [designing, setDesigning] = useState(false)
+  const [designed, setDesigned] = useState<Designed | null>(null)
   const [busy, setBusy] = useState(false)
   const [saving, setSaving] = useState(false)
   const [savedProfile, setSavedProfile] = useState<Profile | null>(null)
@@ -73,80 +81,87 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
   const [dragging, setDragging] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
 
-  const runDesign = async (
-    nextAnalysis: RoomAnalysis,
-    nextKind: FileKind,
-    nextChannel: (typeof CHANNELS)[number],
-  ) => {
-    setDesigning(true)
-    try {
-      const result = await roomDesign({
-        analysisId: nextAnalysis.irAvailable ? nextAnalysis.analysisId : undefined,
-        magnitude: nextAnalysis.irAvailable ? undefined : nextAnalysis.magnitude,
-        target: targetParams(DEFAULT_TARGET_VALUES),
-        caps: strengthCaps('normal', 'calibrated'),
-        correctLevel: false,
-        alignArrival: false,
-        roomTarget: nextKind === 'measurement' ? DEFAULT_ROOM_TARGET : undefined,
-        fitMagnitude: nextKind === 'correction',
-        channelSelection: channelSelection(nextChannel),
-      })
-      setDesign(result)
-      setSavedProfile(null)
-      setInUse(false)
-      setSaved(null)
-      setErrors([])
-    } catch (error) {
-      setDesign(null)
-      setErrors([messageOf(error)])
-    } finally {
-      setDesigning(false)
+  const latestFile = useRef<File | null>(null)
+
+  // Only the design of the choices on screen counts. One that was asked for
+  // earlier can finish later.
+  const current =
+    designed?.analysis === analysis &&
+    designed?.fileKind === fileKind &&
+    designed?.channels === channels
+      ? designed
+      : null
+  const design = current?.design ?? null
+  const designing = analysis !== null && current === null
+
+  useEffect(() => {
+    if (!analysis) return
+    let replaced = false
+    const finish = (result: RoomDesignResult | null, problems: string[]) => {
+      if (replaced) return
+      setDesigned({ analysis, fileKind, channels, design: result })
+      setErrors(problems)
     }
+    roomDesign({
+      analysisId: analysis.irAvailable ? analysis.analysisId : undefined,
+      magnitude: analysis.irAvailable ? undefined : analysis.magnitude,
+      target: targetParams(DEFAULT_TARGET_VALUES),
+      caps: strengthCaps('normal', 'calibrated'),
+      correctLevel: false,
+      alignArrival: false,
+      roomTarget: fileKind === 'measurement' ? DEFAULT_ROOM_TARGET : undefined,
+      fitMagnitude: fileKind === 'correction',
+      channelSelection: channelSelection(channels),
+    }).then(
+      (result) => finish(result, []),
+      (error: unknown) => finish(null, [messageOf(error)]),
+    )
+    return () => {
+      replaced = true
+    }
+  }, [analysis, fileKind, channels])
+
+  const forgetSaved = () => {
+    setSaved(null)
+    setSavedProfile(null)
+    setInUse(false)
   }
 
   const handleFile = async (file: File | null | undefined) => {
     if (!file) return
-    setSaved(null)
-    setSavedProfile(null)
-    setInUse(false)
-    setDesign(null)
+    latestFile.current = file
+    forgetSaved()
+    setAnalysis(null)
     setErrors([])
     setBusy(true)
-    const result = await parseIrFile(file)
-    if (result.ok) {
+    try {
+      const result = await parseIrFile(file)
+      if (latestFile.current !== file) return
+      if (!result.ok) {
+        setSummary(null)
+        setErrors(result.errors)
+        return
+      }
       setSummary(result.summary)
-      setErrors([])
       setChannels('L+R')
       setExportRate(result.summary.sampleRate)
-    } else {
-      setSummary(null)
-      setErrors(result.errors)
-    }
-    try {
-      if (!result.ok) return
       const room = await roomImportIrFile(file)
-      setAnalysis(room)
-      if (isTauri) setErrors([])
-      await runDesign(room, fileKind, 'L+R')
+      if (latestFile.current === file) setAnalysis(room)
     } catch (error) {
-      setErrors([messageOf(error)])
+      if (latestFile.current === file) setErrors([messageOf(error)])
     } finally {
-      setBusy(false)
+      if (latestFile.current === file) setBusy(false)
     }
   }
 
   const chooseFileKind = (next: FileKind) => {
     setFileKind(next)
-    setSavedProfile(null)
-    setSaved(null)
-    if (analysis) void runDesign(analysis, next, channels)
+    forgetSaved()
   }
 
-  const chooseChannels = (next: (typeof CHANNELS)[number]) => {
+  const chooseChannels = (next: Channels) => {
     setChannels(next)
-    setSavedProfile(null)
-    setSaved(null)
-    if (analysis) void runDesign(analysis, fileKind, next)
+    forgetSaved()
   }
 
   const onInput = (event: ChangeEvent<HTMLInputElement>) => {
