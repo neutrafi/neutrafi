@@ -111,9 +111,19 @@ impl ActiveSurvey {
         Some(resume_hint_for(&self.survey_id, &self.points, true))
     }
 
-    /// Rebuild the per-position state from restored recordings. A restored
-    /// position is captured, so it is never requested from the phone again.
+    /// Rebuild the per-position state from restored recordings. The survey is
+    /// complete only when no speaker is missing: a phone cannot join a complete
+    /// survey, so it could not record the speaker that is missing.
     pub(super) fn restore_positions(&mut self, restored: &[CaptureSummary]) {
+        let has = |id: &str, channel| {
+            restored
+                .iter()
+                .any(|summary| summary.point_id == id && summary.channel == channel)
+        };
+        let complete = |point: &SurveyPoint| {
+            has(&point.id, CaptureChannel::Both)
+                || (has(&point.id, CaptureChannel::Left) && has(&point.id, CaptureChannel::Right))
+        };
         for point in self.points.iter_mut() {
             match restored.iter().find(|summary| summary.point_id == point.id) {
                 Some(summary) => {
@@ -132,15 +142,16 @@ impl ActiveSurvey {
             .points
             .iter()
             .position(|point| !point.captured)
+            .or_else(|| self.points.iter().position(|point| !complete(point)))
             .unwrap_or(self.points.len().saturating_sub(1));
-        self.completed = self.points.iter().all(|point| point.captured);
+        self.completed = self.points.iter().all(complete);
         if !self.completed {
             self.points[self.current].phase = CapturePhase::Ready;
         }
         self.link.captured_point_ids = self
             .points
             .iter()
-            .filter(|point| point.captured)
+            .filter(|point| complete(point))
             .map(|point| point.id.clone())
             .collect();
     }

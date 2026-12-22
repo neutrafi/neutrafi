@@ -87,6 +87,38 @@ fn a_completed_survey_refuses_new_phone_joins() {
 }
 
 #[test]
+fn a_phone_can_record_the_speaker_that_a_restart_left_out() {
+    let root = restart_root("one-speaker");
+    let hub = SurveyHub::new(&root);
+    hub.start_linked(
+        None,
+        Some(3),
+        SweepSettings::default(),
+        Some("draft-left".into()),
+        Some(PIN.into()),
+    )
+    .unwrap();
+    hub.join("dev_owner", None, SurveyRole::PhoneMic).unwrap();
+    // The desktop restarts during the last sweep: spot 3 has its left speaker only.
+    drop(hub);
+    let hub = SurveyHub::new(&root);
+    let link = survey_link::find_for_draft(&root, "draft-left").unwrap();
+    let left_only = CaptureSummary {
+        channel: CaptureChannel::Left,
+        ..pt(3)
+    };
+    let resumed = hub.resume(link, &[pt(1), pt(2), left_only], PIN).unwrap();
+    assert!(!resumed.completed);
+    assert_eq!(resumed.point_index, 3);
+    hub.join("dev_owner", None, SurveyRole::PhoneMic)
+        .expect("the phone records the right speaker");
+    // The phone is still offered this survey after another restart.
+    drop(hub);
+    assert!(SurveyHub::new(&root).resume_hint("dev_owner").is_some());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
 fn a_resumed_link_that_has_expired_since_resume_stops_the_phone() {
     let root = restart_root("expired-live");
     let hub = SurveyHub::new(&root);
