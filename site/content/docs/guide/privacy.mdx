@@ -28,11 +28,13 @@ Neutrafi asks for access only when a feature needs it. Change any answer later i
 | What asks | When | Why | What stops working if you refuse |
 | --- | --- | --- | --- |
 | SmartScreen warning | The first time you run a build, because alpha builds are not code-signed | Windows checks unsigned programs. Neutrafi does not control this warning. | Neutrafi has no setting for it. Run only builds you trust. |
+| Administrator prompt | When you press <Ui>Set up</Ui> to set up Correction on an output, and when you install or remove Neutrafi | Adds Neutrafi's effect to the output and restarts the Windows audio service. Removing it puts the output's settings back. | Correction does not run on that output. Your sound stays as it is. |
+| Microphone | No prompt. Windows keeps microphone access in Settings › Privacy & security › Microphone. | Records your measurement microphone during a room measurement. Recordings stay on this computer. | A room measurement with this computer's microphone cannot record. A phone can still be the microphone. |
 | Keyboard hook for the volume keys | No prompt. Neutrafi installs the hook while the volume keys are on in <Ui>Settings</Ui> › <Ui>General</Ui>. | Reads the volume keys so they change Neutrafi's volume and show its display. | Turn the switch off in <Ui>Settings</Ui> › <Ui>General</Ui> and the keys use Windows' own volume and display. |
 | Firewall prompt | When Remote starts, if Windows Defender Firewall asks about private networks | Lets a phone on your private network reach this computer. | If you block it, phones cannot connect. The pairing sheet says Remote needs the firewall to allow Neutrafi. |
 | Login item | No prompt. Set by <Ui>Open at login</Ui> in <Ui>Settings</Ui> › <Ui>General</Ui>. | Starts Neutrafi hidden in the tray when you sign in. | Neutrafi does not start at sign-in. |
 
-Windows builds in this alpha do not use the microphone or System Audio Recording. Room measurement and live Correction need macOS 14.2 or newer, or PipeWire on Linux, so <Ui>Settings</Ui> › <Ui>Permissions</Ui> shows them as not available on Windows.
+Windows has no permission for system audio. Correction runs as an effect inside the Windows audio service, so Neutrafi asks for nothing there.
 
 ### Linux
 
@@ -62,7 +64,7 @@ On Linux, Neutrafi does not ask for microphone access. Room measurement can use 
 
 <Step>
 
-**Keep playback in memory.** The system-audio path uses a macOS Core Audio tap on macOS and PipeWire on Linux. Playback audio stays in memory. Room measurement recordings are saved locally so you can resume a measurement, as described below.
+**Keep playback in memory.** The system-audio path uses a macOS Core Audio tap on macOS, PipeWire on Linux and an effect in the audio service on Windows. Playback audio stays in memory. Room measurement recordings are saved locally so you can resume a measurement, as described below.
 
 </Step>
 
@@ -209,7 +211,7 @@ From [SECURITY.md](https://github.com/neutrafi/neutrafi/blob/main/SECURITY.md) a
 
 ### Audio and microphone
 
-- The system-audio path uses a macOS Core Audio tap on macOS and PipeWire on Linux.
+- The system-audio path uses a macOS Core Audio tap on macOS, PipeWire on Linux and an effect in the audio service on Windows.
 - Playback audio stays in memory.
 - Every room measurement capture is saved locally as described above.
 - The phone companion talks only to a desktop on the local network.

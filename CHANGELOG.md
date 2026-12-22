@@ -11,6 +11,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - On Windows, Correction runs live through Neutrafi's audio effect on the default output. It follows output changes, and Home, the tray, the CLI and Remote show what the effect is doing.
 - Room measurement works on Windows. A sweep pauses live Correction, and Verify keeps it on.
 - Set up the Windows effect on an output from Home, Outputs, the tray or `neutrafi effect setup --output`. The app explains the administrator prompt first.
+- On Windows, Neutrafi says when the audio enhancements of an output are off, because Windows then runs no effect there. Setup, Home, Outputs, the tray, `neutrafi status` and `neutrafi effect status` name it, and a button opens the Sound settings.
+- On Windows, Neutrafi says when the output plays a format that Correction cannot handle.
+- On Windows, the tray and the app show Clipping.
+- On Windows, room measurement records the microphone without its noise suppression and gain control, and says when it cannot.
+- On Windows, outputs show whether they are built in or connected by USB or Bluetooth.
 - Verify measures the saved Correction at your seat: a Setup step, then a Check step with the measured before and after numbers and curves. It refuses while another output plays and offers to switch to the measured one, and says when the measured output is not connected.
 - On Linux with PipeWire, Correction runs live. Neutrafi adds a Neutrafi output, makes it the default, moves playing apps into it and passes the sound on to the output you chose. Quitting or stopping puts the default output and the apps back; after a crash, the next start does.
 - On Linux, the system volume and mute, and the Neutrafi output's own slider, set the volume of the real output. The sound is never scaled twice.
@@ -38,7 +43,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Settings › Diagnostics › Export report saves one `Neutrafi-report-<time>.zip` with the hardware check, the recent logs, crash reports, phone logs and system details. Everything in it is redacted again and it is never uploaded. The zip stays under GitHub's 25 MB attachment limit by leaving out the oldest logs, and says which it left out.
 - Settings › Diagnostics › Report on GitHub opens the bug report form with your version, system, overall check result and check table filled in. Attach the saved zip to the issue yourself. Log lines never go into the link.
 - After an unexpected quit, the main window shows "Neutrafi quit unexpectedly" with Save report, Report on GitHub and Dismiss. Each crash is offered once.
-- The hardware check reports on Linux and Windows: the operating system name and version come from the system, the Core Audio sweep and loopback checks show as not available there, and the report names the real platform instead of macOS.
+- The hardware check reports on Linux and Windows: the operating system name and version come from the system, the sweep and loopback checks run there too, and the report names the real platform instead of macOS.
 - A window that hits a display error shows "Neutrafi hit a problem" with a Reload button instead of a blank screen. The error is written to the log.
 - App rows show a live activity bar: on Windows for every playing app, on macOS for apps with their own level, mute or ducking role. Linux hides it.
 - The website adds SEO metadata (`robots.txt`, `sitemap.xml`, canonical URLs, per-page Open Graph and Twitter cards, JSON-LD structured data, web app manifest, and a custom 404 page), single-theme hero loading, and GitHub Sponsors (`Kallz02`) links alongside the updated README, funding configuration, and monochrome banners.
@@ -88,7 +93,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `neutrafi` exits with code 3 when Neutrafi is not running. `neutrafi quit` waits for the survey dialog and exits with code 1 if you keep the app open.
 - Correction status uses the glossary words everywhere: Correction on, Correction off, Bypassed and System audio idle.
 - EQ edits reach the running audio at once, so the Apply live button is gone. Reset asks before it sets the EQ to flat, and forgetting a paired phone asks first.
-- On Linux and Windows, live Correction, room measurement, Transparency and the window button position say why they are unavailable, and Calibrate points to headphone import, impulse-response import and EQ.
+- Where live Correction or room measurement is not available, such as on Linux without PipeWire, they say why, and on Linux and Windows so do Transparency and the window button position. Calibrate then points to headphone import, impulse-response import and EQ.
 - Leaving a room survey uses one set of words: Exit measurement, Keep draft and exit, Discard and exit. Design and analysis show a busy indicator instead of made-up progress.
 - The plugin's Balanced and Linear phase modes show as Not available yet, and its status text is larger.
 - On macOS the app no longer declares Input Monitoring or Screen Recording, and it declares local network use for Remote.
@@ -123,6 +128,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The noise floor of a room measurement no longer counts the silence before a recording starts.
 - On macOS, Correction follows the output in use when it or its sample rate changes, plays on mono outputs such as a headset in a call, and keeps playing when the buffer size grows.
 - On Linux, volumes from 1 to 4 % are audible, and Correction recovers after PipeWire restarts or the only output returns.
 - On Linux, a failed start or a crash no longer replaces the output you chose.
@@ -234,7 +240,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A new room survey in the desktop app starts without a made-up microphone, output or timing test, and a draft saved with mock devices resumes without them.
 - `neutrafi status` and `neutrafi correction` report `Not running` when the switch is on without the live audio path, and on systems without an engine the Correction command still saves the choice.
 - On Linux the output list refreshes by itself after PipeWire or PulseAudio restarts: the device monitor reconnects with a 1 s to 30 s backoff and sends a change event.
-- The hardware check disables sweep playback and loopback on Linux and Windows and says they need macOS, instead of failing when pressed.
+- The hardware check disables sweep playback and loopback where room measurement is not available and says so, instead of failing when pressed.
 - Tab tooltips show Ctrl+1 to Ctrl+7 on Linux and Windows instead of Command shortcuts.
 - The desktop app says `this computer` instead of `this Mac` in profile, pairing, calibration, level, measurement and remote text on every system, shows the online pairing step as `Open Neutrafi Remote on the phone`, and says `System follows your system setting` in Settings.
 - Room modes and RT60 bands on the Results step use the same rounded Hz and kHz format as the other frequency labels.
