@@ -277,7 +277,8 @@ pub(super) fn play_survey_sweep(
     };
 
     let output_uid = nf_measure::default_output_uid().map_err(|error| error.to_string())?;
-    let hook = crate::measure_commands::build_hook(app, !keep_live_processing)
+    let check_rate = keep_live_processing.then_some(f64::from(settings.sample_rate_hz));
+    let hook = crate::measure_commands::build_hook(app, check_rate)
         .map_err(|error| error.message.clone())?;
     let config = SweepPlaybackConfig {
         output_uid,
@@ -447,7 +448,7 @@ pub(crate) fn start_clicks(
     let clicks_error = |message: String| RemoteError::new("remote.tracking.clicks", message);
     let output_uid =
         nf_measure::default_output_uid().map_err(|error| clicks_error(error.to_string()))?;
-    let hook = crate::measure_commands::build_hook(app, true)
+    let hook = crate::measure_commands::build_hook(app, None)
         .map_err(|error| clicks_error(error.message.clone()))?;
     start_click_train(
         &ClickTrainConfig {

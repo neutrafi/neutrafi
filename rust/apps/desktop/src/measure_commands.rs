@@ -93,7 +93,7 @@ pub async fn measure_level_check(
         let config = request.into_config()?;
         let job = LevelJob::begin()?;
         let _pause = crate::wired_tracking::pause_for_sweep(&app);
-        let hook = build_hook(&app, true)?;
+        let hook = build_hook(&app, None)?;
         level_check_with(
             &config,
             SessionOptions::new().with_hook(hook),
@@ -171,7 +171,10 @@ fn start_job(app: AppHandle, request: StartRequest) -> Result<StartResponse, Com
     }
     // Wired live locating: the clicks stop for the sweep and restart after it.
     let pause = crate::wired_tracking::pause_for_sweep(&app);
-    let hook = build_hook(&app, !keep_processing)?;
+    let hook = build_hook(
+        &app,
+        keep_processing.then_some(f64::from(config.sample_rate)),
+    )?;
     let mut active = ACTIVE_JOB
         .lock()
         .map_err(|_| CommandError::internal("measurement lock poisoned"))?;

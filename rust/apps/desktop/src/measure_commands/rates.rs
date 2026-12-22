@@ -4,6 +4,7 @@
 
 use nf_devices::{AudioDevice, DeviceBackend};
 use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
 
 static RATES: Mutex<DeviceRates> = Mutex::new(DeviceRates {
     noted: Vec::new(),
@@ -97,6 +98,28 @@ fn same(left: f64, right: f64) -> bool {
     (left - right).abs() < 0.5
 }
 
+/// Whether an output runs at another rate than `rate`.
+pub(super) fn runs_at_another_rate(backend: &dyn DeviceBackend, uid: &str, rate: f64) -> bool {
+    devices(backend)
+        .iter()
+        .any(|device| device.uid == uid && !same(device.nominal_sample_rate, rate))
+}
+
+/// Set the rate of an output and wait until it runs there. Core Audio answers
+/// before the device has changed.
+pub(super) fn change_rate(backend: &dyn DeviceBackend, uid: &str, rate: f64) -> Result<(), String> {
+    backend
+        .set_sample_rate(uid, rate)
+        .map_err(|error| error.to_string())?;
+    for _ in 0..100 {
+        if !runs_at_another_rate(backend, uid, rate) {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    Err(format!("The output did not change to {rate} Hz."))
+}
+
 fn on_macos(change: fn(&mut DeviceRates, &dyn DeviceBackend)) {
     if cfg!(target_os = "macos") {
         let mut rates = RATES.lock().unwrap_or_else(PoisonError::into_inner);
@@ -178,6 +201,19 @@ mod tests {
         backend.set_sample_rate("dac", 44_100.0).expect("rate");
         rates.measuring_over(&backend);
         assert_eq!(rate(&backend), 44_100.0, "chosen after the last sweep");
+    }
+
+    #[test]
+    fn a_check_moves_the_output_to_the_rate_of_its_sweep() {
+        let (mut rates, backend) = setup();
+        rates.sweep_starts(&backend);
+        assert!(runs_at_another_rate(&backend, "dac", 48_000.0));
+        change_rate(&backend, "dac", 48_000.0).expect("rate");
+        assert!(!runs_at_another_rate(&backend, "dac", 48_000.0));
+        assert!(change_rate(&backend, "dac", 12_345.0).is_err());
+        rates.sweep_ended(&backend);
+        rates.measuring_over(&backend);
+        assert_eq!(rate(&backend), 44_100.0, "and gives the old one back");
     }
 
     #[test]

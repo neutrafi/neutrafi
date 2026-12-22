@@ -82,7 +82,7 @@ fn play_check_sweep(app: &AppHandle, request: &SweepRequest) -> Result<SweepOutc
     };
     let options = PlaybackOptions::new()
         .with_output_route(route_for(&request.channels))
-        .with_hook(build_hook(app, true)?)
+        .with_hook(build_hook(app, None)?)
         .with_cancel(token.clone());
     let result = play_sweep(&config, options);
     let stopped = token.is_cancelled();

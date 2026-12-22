@@ -3,7 +3,7 @@ use super::dto::{
     SpectrumPointDto, TakeDto, WarningDto,
 };
 use super::job::{clear_active, measure_error};
-use super::rates::RatesInUse;
+use super::rates::{change_rate, runs_at_another_rate, RatesInUse};
 use crate::app_state::{AppState, LiveSession};
 use crate::capture_store::{CaptureStoreError, NewCapture};
 use crate::correction_commands::CorrectionControl;
@@ -19,8 +19,9 @@ use tauri::{AppHandle, Emitter, Manager};
 
 struct DesktopLiveTapHook {
     app: AppHandle,
-    /// The sweep checks the saved Correction, so it plays through the live chain.
-    checks: bool,
+    /// The sample rate of a sweep that checks the saved Correction, so it plays
+    /// through the live chain. Empty for any other sweep.
+    check_rate: Option<f64>,
     /// `suspend` stopped live audio.
     stopped: AtomicBool,
     rates: Mutex<Option<RatesInUse>>,
@@ -28,7 +29,7 @@ struct DesktopLiveTapHook {
 
 impl LiveTapHook for DesktopLiveTapHook {
     fn suspend(&self) -> Result<(), MeasureError> {
-        if self.checks {
+        if self.check_rate.is_some() {
             // The target is for the Correction alone, so the EQ stays out, and
             // so do Night, which adds nothing at full volume, and the mode and
             // the level of the route.
@@ -43,13 +44,19 @@ impl LiveTapHook for DesktopLiveTapHook {
             crate::volume_control::emit_current_from_watcher(&self.app);
         }
         self.use_rates(Some(RatesInUse::new()));
+        if let Some(rate) = self.check_rate.filter(|_| cfg!(target_os = "macos")) {
+            if let Err(error) = self.move_live_to(rate) {
+                self.restore();
+                return Err(error);
+            }
+        }
         Ok(())
     }
 
     fn restore(&self) {
         self.use_rates(None);
         let state = self.app.state::<AppState>();
-        if self.checks {
+        if self.check_rate.is_some() {
             let volume = crate::volume_control::current_in(&state).level;
             set_extras(&state.correction, None, volume);
             return;
@@ -83,6 +90,35 @@ pub(super) fn set_extras(correction: &Mutex<CorrectionControl>, eq: Option<Globa
 impl DesktopLiveTapHook {
     fn use_rates(&self, rates: Option<RatesInUse>) {
         *self.rates.lock().unwrap_or_else(PoisonError::into_inner) = rates;
+    }
+
+    /// A sweep sets its rate on the output. Live audio at another rate would
+    /// start again in the middle of the check to follow it, so it moves first.
+    fn move_live_to(&self, rate: f64) -> Result<(), MeasureError> {
+        let backend = nf_devices::platform_backend();
+        let Some(output) = crate::correction_commands::default_output() else {
+            return Ok(());
+        };
+        if !runs_at_another_rate(backend.as_ref(), &output, rate) {
+            return Ok(());
+        }
+        // As for a test sound, nothing else starts live audio meanwhile.
+        let stopped = crate::audio_start::test_sound_begins(|| self.stop_live());
+        let moved = change_rate(backend.as_ref(), &output, rate);
+        let state = self.app.state::<AppState>();
+        let switch_on = crate::audio_commands::switch_is_on(&state);
+        if crate::audio_start::test_sound_ended(stopped, switch_on) {
+            crate::audio_commands::start_after_a_sound(&self.app);
+        }
+        crate::tray::audio_changed(&self.app);
+        moved.map_err(MeasureError::Backend)?;
+        if crate::live_tap_running(&state) {
+            Ok(())
+        } else {
+            Err(MeasureError::Backend(format!(
+                "Live audio did not start at the {rate} Hz of the check."
+            )))
+        }
     }
 
     /// Whether there was live audio to stop. A session that died is stopped
@@ -141,14 +177,14 @@ pub(super) fn check_obstacle(
     }
 }
 
-/// `suspend` stops the live chain for the sweep. Without it the sweep is a
-/// check of the saved Correction, so it is refused when it would not play
-/// through that Correction.
+/// The live chain stops for the sweep. With `check_rate`, the sample rate of
+/// the sweep, it stays: the sweep is a check of the saved Correction, so it is
+/// refused when it would not play through that Correction.
 pub(crate) fn build_hook(
     app: &AppHandle,
-    suspend: bool,
+    check_rate: Option<f64>,
 ) -> Result<Arc<dyn LiveTapHook>, CommandError> {
-    if !suspend {
+    if check_rate.is_some() {
         let state = app.state::<AppState>();
         let (running, faulted) = {
             let live = state
@@ -171,7 +207,7 @@ pub(crate) fn build_hook(
     }
     Ok(Arc::new(DesktopLiveTapHook {
         app: app.clone(),
-        checks: !suspend,
+        check_rate,
         stopped: AtomicBool::new(false),
         rates: Mutex::new(None),
     }))

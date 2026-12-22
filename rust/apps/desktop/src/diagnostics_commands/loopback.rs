@@ -249,7 +249,7 @@ fn run_loopback(app: &AppHandle, request: &LoopbackRequest) -> Result<LoopbackCh
             CommandError::new("diagnostics.invalid", "Output channel out of range.")
         })?;
         let options = SessionOptions::new()
-            .with_hook(build_hook(app, true)?)
+            .with_hook(build_hook(app, None)?)
             .with_output_route(OutputRoute::Channel(channel_u16));
         let session = MeasurementSession::start_with(config, options)
             .map_err(|error| CommandError::new(error.code(), error.to_string()))?;

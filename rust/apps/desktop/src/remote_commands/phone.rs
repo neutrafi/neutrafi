@@ -104,7 +104,7 @@ pub(super) fn phone_level_check_blocking(
         let noise = manager.level_tap.take();
         let output_uid = nf_measure::default_output_uid()
             .map_err(|error| RemoteError::new("remote.level.output", error.to_string()))?;
-        let hook = crate::measure_commands::build_hook(app, true)
+        let hook = crate::measure_commands::build_hook(app, None)
             .map_err(|error| RemoteError::new("remote.level.output", error.message.clone()))?;
         let mut options = PlaybackOptions::new()
             .with_hook(hook)
