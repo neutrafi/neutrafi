@@ -53,9 +53,8 @@ const appShortcuts = (
   {
     title: 'Correction',
     rows: [
-      { keys: ['Space'], does: 'Hold to hear without correction; release to go back' },
-      { keys: ['Hold Space 0.6 s'], does: 'Keep correction bypassed after you let go' },
-      { keys: ['B'], does: 'Bypass correction on or off' },
+      { keys: ['Space', 'B'], does: 'Hold to hear the original sound; release to go back' },
+      { keys: ['Hold 0.6 s'], does: 'Keep the original sound after you let go' },
     ],
   },
   {
