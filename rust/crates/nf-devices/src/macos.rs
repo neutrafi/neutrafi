@@ -233,6 +233,15 @@ impl FfiDeviceInfo {
     }
 }
 
+/// The devices a user can pick: everything Core Audio lists except our own.
+fn devices_from(items: Vec<FfiDeviceInfo>) -> Vec<AudioDevice> {
+    items
+        .into_iter()
+        .map(FfiDeviceInfo::into_device)
+        .filter(|device| !crate::is_own_device(&device.uid))
+        .collect()
+}
+
 /// Real CoreAudio backend.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct MacOsBackend;
@@ -331,7 +340,7 @@ impl MacOsBackend {
                 continue;
             }
             items.truncate(count as usize);
-            return Ok(items.into_iter().map(FfiDeviceInfo::into_device).collect());
+            return Ok(devices_from(items));
         }
     }
 }

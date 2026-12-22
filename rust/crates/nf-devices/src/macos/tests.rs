@@ -31,6 +31,28 @@ fn macos_backend_lists_devices_without_touching_the_default() {
     }
 }
 
+#[test]
+fn our_own_aggregate_devices_are_not_listed() {
+    let named = |uid: &str| {
+        let mut info = FfiDeviceInfo {
+            output_channels: 2,
+            ..FfiDeviceInfo::default()
+        };
+        for (to, from) in info.uid.iter_mut().zip(uid.bytes()) {
+            *to = from as c_char;
+        }
+        info
+    };
+    let listed = devices_from(vec![
+        named("com.neutrafi.live.21C4B11F"),
+        named("BuiltInSpeakerDevice"),
+        named("com.neutrafi.group.21C4B11F"),
+        named("com.neutrafi.measure.21C4B11F"),
+    ]);
+    let uids: Vec<&str> = listed.iter().map(|device| device.uid.as_str()).collect();
+    assert_eq!(uids, ["BuiltInSpeakerDevice"]);
+}
+
 /// `AudioStreamBasicDescription`.
 #[repr(C)]
 struct StreamFormat {

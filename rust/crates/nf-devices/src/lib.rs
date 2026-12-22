@@ -48,6 +48,15 @@ pub const LINUX_SINK_NODE_NAME: &str = "neutrafi";
 /// `nf_audio_linux::OUTPUT_NODE_NAME`.
 pub const LINUX_OUTPUT_NODE_NAME: &str = "neutrafi-output";
 
+/// UID prefix of the private aggregate devices the macOS engine makes for live
+/// audio, output groups and measurements.
+pub const OWN_DEVICE_UID_PREFIX: &str = "com.neutrafi.";
+
+/// Whether a device is one of Neutrafi's own, which no list may offer.
+pub fn is_own_device(uid: &str) -> bool {
+    uid.starts_with(OWN_DEVICE_UID_PREFIX)
+}
+
 pub fn platform_backend() -> Box<dyn DeviceBackend> {
     #[cfg(target_os = "macos")]
     {

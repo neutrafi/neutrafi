@@ -145,7 +145,27 @@ fn permission_from_code(code: i32) -> PermissionStatus {
     }
 }
 
-/// Enumerate every Core Audio device that exposes input channels.
+fn input_devices(items: Vec<FfiDeviceInfo>) -> Vec<InputDevice> {
+    items
+        .into_iter()
+        .map(|item| InputDevice {
+            uid: c_string(&item.uid),
+            name: c_string(&item.name),
+            input_channels: item.input_channels,
+            output_channels: item.output_channels,
+            transport: transport_from_code(item.transport),
+            nominal_sample_rate: item.nominal_sample_rate,
+            available_sample_rates: item.sample_rates
+                [..item.sample_rate_count.min(RATE_MAX as u32) as usize]
+                .to_vec(),
+            is_default: item.is_default_input,
+        })
+        .filter(|device| !nf_devices::is_own_device(&device.uid))
+        .collect()
+}
+
+/// Enumerate every Core Audio device that exposes input channels, except the
+/// aggregates Neutrafi makes for itself.
 pub fn list_input_devices() -> Result<Vec<InputDevice>, MeasureError> {
     let mut capacity = 16_u32;
     loop {
@@ -169,21 +189,7 @@ pub fn list_input_devices() -> Result<Vec<InputDevice>, MeasureError> {
         }
         if count <= capacity {
             items.truncate(count as usize);
-            return Ok(items
-                .into_iter()
-                .map(|item| InputDevice {
-                    uid: c_string(&item.uid),
-                    name: c_string(&item.name),
-                    input_channels: item.input_channels,
-                    output_channels: item.output_channels,
-                    transport: transport_from_code(item.transport),
-                    nominal_sample_rate: item.nominal_sample_rate,
-                    available_sample_rates: item.sample_rates
-                        [..item.sample_rate_count.min(RATE_MAX as u32) as usize]
-                        .to_vec(),
-                    is_default: item.is_default_input,
-                })
-                .collect());
+            return Ok(input_devices(items));
         }
         capacity = count.saturating_add(8);
     }
@@ -403,5 +409,36 @@ unsafe extern "C" fn capture_sink_callback(ctx: *mut c_void, frames: *const f32,
     .is_ok();
     if !finished {
         crate::dropouts::note_panic();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn our_own_aggregate_devices_are_not_offered_as_inputs() {
+        let named = |uid: &str| {
+            let mut info = FfiDeviceInfo::default();
+            for (to, from) in info.uid.iter_mut().zip(uid.bytes()) {
+                *to = from as c_char;
+            }
+            info
+        };
+        let listed = input_devices(vec![
+            named("com.neutrafi.live.21C4B11F"),
+            named("BuiltInMicrophoneDevice"),
+        ]);
+        let uids: Vec<&str> = listed.iter().map(|device| device.uid.as_str()).collect();
+        assert_eq!(uids, ["BuiltInMicrophoneDevice"]);
+        // The engine names its devices in Objective-C; the filter knows them by this prefix.
+        for source in [
+            include_str!("../live.m"),
+            include_str!("../group.m"),
+            include_str!("../measurement.m"),
+        ] {
+            let own = format!("@\"{}", nf_devices::OWN_DEVICE_UID_PREFIX);
+            assert!(source.contains(&own), "an aggregate UID without our prefix");
+        }
     }
 }
