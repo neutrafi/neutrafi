@@ -76,7 +76,7 @@ export function SettingsPage({
       </h1>
 
       <div className="mt-5 grid gap-6 lg:grid-cols-[180px_minmax(0,760px)]">
-        <nav aria-label="Settings sections" className="lg:sticky lg:top-4 lg:self-start">
+        <nav aria-label="Settings sections" className="min-w-0 lg:sticky lg:top-4 lg:self-start">
           <ul className="nf-card flex gap-0.5 overflow-x-auto !rounded-[20px] !p-1.5 lg:flex-col lg:overflow-visible">
             {SECTIONS.map((item) => (
               <li key={item.id}>
