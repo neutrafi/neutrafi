@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import {
   AlertTriangle,
   Armchair,
@@ -12,13 +12,14 @@ import {
 import { Panel, Hint, Details, Segmented, type StepProps } from './shared'
 import { Button } from '@/components/ui/button'
 import { knownMicFromName, rememberMicForDevice, type KnownMic } from '@/lib/deviceHints'
-import * as api from '@/lib/api'
+import { isTauri } from '@/lib/api'
 import { MIC_FILES, timingInUse, type MicSource, type TimingReference } from '@/lib/survey'
 import { useMicImport } from './MicStep'
 import { ChangeSetupSheet } from './ChangeSetupSheet'
 import { ROOM_MEASUREMENT_UNAVAILABLE } from '@/lib/measureApi'
 import { NO_MIC_PROMPT_LINUX, WINDOWS_MIC_PRIVACY, hostOpenSystemSettings } from '@/lib/hostApi'
 import { useHostPermissions } from '@/hooks/useHostPermissions'
+import { usePhone } from '@/hooks/usePhone'
 import { PhoneCalibrationPanel } from './PhoneCalibrationPanel'
 
 /* ------------------------------------------------------------------ */
@@ -193,25 +194,12 @@ export function SetupStep({
         : 'Unknown'
   const phoneMic = draft.setup.micSource === 'phone'
   const [changeOpen, setChangeOpen] = useState(false)
-  const [phoneName, setPhoneName] = useState<string | null>(null)
+  // The phone names itself when it pairs; the label is what the row shows.
+  const phoneName = usePhone(draft.setup.phoneId)?.label ?? null
   const micImport = useMicImport(state, engine)
   const host = useHostPermissions()
   const onMac = host?.platform === 'macos'
   const [settingsError, setSettingsError] = useState<string | null>(null)
-
-  // The phone names itself when it pairs; the label is what the row shows.
-  useEffect(() => {
-    let cancelled = false
-    api
-      .remoteDevicesList()
-      .then(({ devices }) => {
-        if (!cancelled) setPhoneName(devices[0]?.label ?? null)
-      })
-      .catch(() => undefined)
-    return () => {
-      cancelled = true
-    }
-  }, [])
 
   const selectedDevice = state.inputs.find((device) => device.uid === draft.setup.inputUid) ?? null
   const imported = draft.importedMic ?? null
@@ -225,7 +213,8 @@ export function SetupStep({
     // The shipped phone-model table is empty; no approved model is listed.
     phoneApproved: false,
   })
-  const flat = draft.micId === 'native' && draft.setup.flatMicFor === draft.setup.inputUid
+  const flat =
+    !phoneMic && draft.micId === 'native' && draft.setup.flatMicFor === draft.setup.inputUid
   const flatNote = MIC_FILES[0].note
   const fileOrientation = importedActive ? (imported?.orientation ?? 0) : 0
   const mismatch = importedActive && fileOrientation !== draft.orientation
@@ -455,7 +444,7 @@ export function SetupStep({
           </div>
         </Details>
 
-        {phoneMic && api.isTauri && (
+        {phoneMic && isTauri && (
           <PhoneCalibrationPanel
             state={state}
             phoneName={phoneName}

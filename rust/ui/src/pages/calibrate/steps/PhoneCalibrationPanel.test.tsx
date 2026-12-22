@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppearanceProvider } from '@/components/AppearanceProvider'
-import { loadMicLibrary, saveMicLibrary, type SavedMic } from '@/lib/micLibrary'
+import { loadMicLibrary } from '@/lib/micLibrary'
 import { roomPhoneTransfer } from '@/lib/roomApi'
 import { recordCalibrationTake } from '@/lib/phoneCalibration'
 import { createDraft, createInitialState, type SurveyState } from '@/lib/survey'
@@ -109,26 +109,6 @@ describe('PhoneCalibrationPanel', () => {
     )
     expect(loadMicLibrary().mics).toHaveLength(1)
     expect(loadMicLibrary().mics[0].model).toBe('Test Phone')
-  })
-
-  it('uses a saved file for the same phone', () => {
-    const saved: SavedMic = {
-      id: 'Test Phone-1',
-      model: 'Test Phone',
-      serial: null,
-      orientation: null,
-      sensitivityDb: null,
-      range: '100–1000 Hz',
-      points: 2,
-      fileName: 'Test Phone calibration.txt',
-      calibrationText: FILE_TEXT,
-      addedAt: '2026-01-01T00:00:00.000Z',
-    }
-    saveMicLibrary({ mics: [saved], defaultId: saved.id })
-
-    const { importText } = renderPanel()
-
-    expect(importText).toHaveBeenCalledWith(FILE_TEXT, saved.fileName)
   })
 
   it('does not make the phone calibration the wired default on a fresh library', async () => {

@@ -1,17 +1,59 @@
+import { useEffect, useRef } from 'react'
 import { CircleAlert, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { PhoneResumeNotice } from '@/lib/phoneResume'
+import { usePhone } from '@/hooks/usePhone'
 import { calibrationFileFor, rememberMicForDevice } from '@/lib/deviceHints'
+import { phoneCalibrationFor } from '@/lib/phoneCalibration'
+import type { SavedMic } from '@/lib/micLibrary'
 import { capturedPoints, STEP_INDEX, type SurveyEngine, type SurveyState } from '@/lib/survey'
-import { levelCheckNeeded, micFileNeeded } from '@/lib/survey/surveyMic'
-import { useMicImport } from './steps/MicStep'
+import { levelCheckNeeded, micFileNeeded, micKey } from '@/lib/survey/surveyMic'
+import { useMicImport, type MicImport } from './steps/MicStep'
+
+/**
+ * The name and the saved calibration file of the phone that measures; null for
+ * a wired mic. The file is used without asking, except on spots the phone
+ * measured without it.
+ */
+function usePhoneFile(state: SurveyState, engine: SurveyEngine, micImport: MicImport) {
+  const { draft } = state
+  const { importText, library } = micImport
+  const isPhone = draft.setup.micSource === 'phone'
+  const phone = usePhone(draft.setup.phoneId)
+  const saved = isPhone && phone ? phoneCalibrationFor(library, phone.label) : null
+  const wanted =
+    draft.micId === 'native' &&
+    draft.setup.flatMicFor !== micKey(draft.setup) &&
+    (micFileNeeded(draft) || capturedPoints(state).length === 0)
+  const tried = useRef('')
+
+  useEffect(() => {
+    const attempt = `${phone?.id} ${saved?.id}`
+    if (!wanted || !phone || !saved || tried.current === attempt) return
+    tried.current = attempt
+    // The file is this phone's, so another one that joins later is another mic.
+    engine.setSetup({ phoneId: phone.id })
+    void importText(saved.calibrationText, saved.fileName)
+  }, [engine, importText, phone, saved, wanted])
+
+  return isPhone ? { name: phone?.label ?? 'The new phone', saved } : null
+}
 
 /** Asks for the calibration file of a mic that replaced another during the survey. */
-function ReplacementMicNotice({ state, engine }: { state: SurveyState; engine: SurveyEngine }) {
-  const micImport = useMicImport(state, engine, false)
+function ReplacementMicNotice({
+  state,
+  engine,
+  micImport,
+  phone,
+}: {
+  state: SurveyState
+  engine: SurveyEngine
+  micImport: MicImport
+  phone: { name: string; saved: SavedMic | null } | null
+}) {
   const { inputUid, input } = state.draft.setup
   const device = state.inputs.find((candidate) => candidate.uid === inputUid)
-  const saved = device && calibrationFileFor(device, micImport.library)
+  const saved = phone ? phone.saved : device && calibrationFileFor(device, micImport.library)
   const measured = capturedPoints(state).length > 0
   return (
     <div
@@ -22,7 +64,8 @@ function ReplacementMicNotice({ state, engine }: { state: SurveyState; engine: S
     >
       <div className="min-w-0 flex-1 text-[12px] leading-[18px]">
         <p>
-          {input} needs its own calibration file. Measuring is paused until you choose.
+          {phone?.name ?? input} needs its own calibration file. Measuring is paused until you
+          choose.
           {measured && ' Spots measured before keep the file of the earlier microphone.'}
         </p>
         {micImport.importError && <p className="mt-1">{micImport.importError}</p>}
@@ -48,8 +91,8 @@ function ReplacementMicNotice({ state, engine }: { state: SurveyState; engine: S
         variant="ghost"
         size="sm"
         onClick={() => {
-          rememberMicForDevice(inputUid, null)
-          engine.setSetup({ flatMicFor: inputUid })
+          if (!phone) rememberMicForDevice(inputUid, null)
+          engine.setSetup({ flatMicFor: micKey(state.draft.setup) })
         }}
       >
         Continue uncalibrated
@@ -69,6 +112,8 @@ export function SurveyNotices({
   engine: SurveyEngine
   phoneNotice: PhoneResumeNotice | null
 }) {
+  const micImport = useMicImport(state, engine, false)
+  const phone = usePhoneFile(state, engine, micImport)
   return (
     <>
       {phoneNotice ? (
@@ -100,7 +145,7 @@ export function SurveyNotices({
         </div>
       )}
       {!state.pendingInput && state.stepIndex > STEP_INDEX.setup && micFileNeeded(state.draft) && (
-        <ReplacementMicNotice state={state} engine={engine} />
+        <ReplacementMicNotice state={state} engine={engine} micImport={micImport} phone={phone} />
       )}
       {!state.pendingInput &&
         !state.busy &&

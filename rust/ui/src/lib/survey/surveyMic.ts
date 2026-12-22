@@ -1,8 +1,15 @@
 import type { ImportedMicInfo, SurveyDraft, SurveySetup, SurveyState } from './types'
 
-/** The microphone a setup measures with: an input's uid, or `phone`. */
+/** A phone that has not given its id yet. */
+const UNKNOWN_PHONE = 'phone'
+const PHONE_WITH_ID = 'phone:'
+
+const isPhone = (mic: string) => mic === UNKNOWN_PHONE || mic.startsWith(PHONE_WITH_ID)
+
+/** The microphone a setup measures with: an input's uid, or `phone:` and the phone's id. */
 export function micKey(setup: SurveySetup): string {
-  return setup.micSource === 'phone' ? 'phone' : setup.inputUid
+  if (setup.micSource !== 'phone') return setup.inputUid
+  return setup.phoneId ? `${PHONE_WITH_ID}${setup.phoneId}` : UNKNOWN_PHONE
 }
 
 /** The calibration file of the mic that measures `draft`; null for an uncalibrated mic. */
@@ -18,25 +25,48 @@ export function micFileOfSpot(draft: SurveyDraft, pointId: string): ImportedMicI
     : (draft.earlierMics?.[mic] ?? null)
 }
 
+/** `draft` with `phone` in place of the phone that had not given its id. */
+function withPhoneId(draft: SurveyDraft, phone: string): SurveyDraft {
+  const known = <T extends string | undefined>(mic: T) => (mic === UNKNOWN_PHONE ? phone : mic)
+  return {
+    ...draft,
+    levelMic: known(draft.levelMic),
+    earlierMics:
+      draft.earlierMics &&
+      Object.fromEntries(
+        Object.entries(draft.earlierMics).map(([mic, file]) => [known(mic), file]),
+      ),
+    points: draft.points.map((point) =>
+      point.mic === UNKNOWN_PHONE ? { ...point, mic: phone } : point,
+    ),
+    setup: { ...draft.setup, flatMicFor: known(draft.setup.flatMicFor) },
+  }
+}
+
 /**
  * Apply a setup that may name another microphone. A calibration file belongs to
  * one mic: the old file stays with the spots it measured, and a mic this survey
- * used before gets its own file back.
+ * used before gets its own file back. A phone that gives its id is no other mic.
  */
 export function withSetup(draft: SurveyDraft, setup: SurveySetup): SurveyDraft {
-  const from = micKey(draft.setup)
+  const before = micKey(draft.setup)
   const to = micKey(setup)
-  if (!from || from === to) return { ...draft, setup }
-  const earlierMics = { ...draft.earlierMics, [from]: currentMicFile(draft) }
+  const phone = [before, to].find((mic) => mic.startsWith(PHONE_WITH_ID))
+  const next = phone ? withPhoneId({ ...draft, setup }, phone) : { ...draft, setup }
+  const from = before === UNKNOWN_PHONE && phone ? phone : before
+  if (!from || from === to) return next
+  const earlierMics = { ...next.earlierMics, [from]: currentMicFile(draft) }
   const file = earlierMics[to] ?? null
+  // Setup offers a phone's calibration itself, so only a phone that takes over is asked for it.
+  const takesOver = !isPhone(to) || isPhone(from) || draft.points.some((point) => point.captured)
   return {
-    ...draft,
-    setup: { ...setup, askMicFile: !(to in earlierMics) && to !== 'phone' },
+    ...next,
+    setup: { ...next.setup, askMicFile: !(to in earlierMics) && takesOver },
     earlierMics,
-    levelMic: draft.levelMic ?? from,
+    levelMic: next.levelMic ?? from,
     importedMic: file,
     micId: file ? 'imported' : 'native',
-    points: draft.points.map((point) =>
+    points: next.points.map((point) =>
       point.captured
         ? { ...point, mic: point.mic ?? from }
         : // A spot with one speaker left to measure starts again with the new mic.
@@ -45,20 +75,15 @@ export function withSetup(draft: SurveyDraft, setup: SurveySetup): SurveyDraft {
   }
 }
 
-/** The mic a level belongs to: `micKey`, and which phone it was. */
-export function levelKey(setup: SurveySetup): string {
-  const mic = micKey(setup)
-  return mic === 'phone' && setup.phoneId ? `phone:${setup.phoneId}` : mic
-}
-
 /** Whether a level of `levelMic` holds for `setup`. A phone without an id may be this one. */
 function levelHolds(levelMic: string, setup: SurveySetup): boolean {
-  return levelMic === levelKey(setup) || (levelMic === 'phone' && micKey(setup) === 'phone')
+  const mic = micKey(setup)
+  return levelMic === mic || (levelMic === UNKNOWN_PHONE && isPhone(mic))
 }
 
 /** The level results that stay valid with `setup`: a level belongs to the mic it was read with. */
 export function keptLevel(state: SurveyState, setup: SurveySetup): Partial<SurveyState> {
-  return levelHolds(levelKey(state.draft.setup), setup) ? {} : { level: null, levelAccepted: false }
+  return levelHolds(micKey(state.draft.setup), setup) ? {} : { level: null, levelAccepted: false }
 }
 
 /** Whether measuring waits for the level check of a mic that replaced another. */
@@ -68,6 +93,6 @@ export function levelCheckNeeded(draft: SurveyDraft): boolean {
 
 /** Whether measuring waits for the calibration file of a mic that replaced another. */
 export function micFileNeeded(draft: SurveyDraft): boolean {
-  const { askMicFile, flatMicFor, inputUid } = draft.setup
-  return askMicFile === true && !currentMicFile(draft) && flatMicFor !== inputUid
+  const { askMicFile, flatMicFor } = draft.setup
+  return askMicFile === true && !currentMicFile(draft) && flatMicFor !== micKey(draft.setup)
 }

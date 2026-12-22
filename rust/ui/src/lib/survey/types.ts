@@ -94,7 +94,7 @@ export interface SurveySetup {
   micSource?: MicSource
   /** The paired phone that records, once it was the only one connected. */
   phoneId?: string
-  /** The input the person measures without a calibration file, by choice. */
+  /** The mic (`micKey`) the person measures without a calibration file, by choice. */
   flatMicFor?: string
   /** Another microphone was replaced by this one, whose calibration file is not known yet. */
   askMicFile?: boolean

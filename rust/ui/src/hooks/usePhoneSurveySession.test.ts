@@ -80,7 +80,7 @@ const status = (phoneConnected: boolean, ...connectedDeviceIds: string[]) => ({
 })
 
 describe('followPhone', () => {
-  it('asks for a new level check when another phone takes over', () => {
+  it('asks for the file and a new level check when another phone takes over', () => {
     const draft = createDraft()
     const setup = { ...draft.setup, micSource: 'phone' as const }
     const engine = createMockSurveyEngine({
@@ -102,6 +102,10 @@ describe('followPhone', () => {
     expect(replacedDeviceHold(engine.getState())).toBeNull()
 
     followPhone(engine, status(true, 'phone-b'))
+    expect(replacedDeviceHold(engine.getState())).toBe(
+      'Choose the calibration file of the new microphone first.',
+    )
+    engine.setSetup({ flatMicFor: 'phone:phone-b' })
     expect(replacedDeviceHold(engine.getState())).toBe(
       'Check the level of the new microphone first.',
     )

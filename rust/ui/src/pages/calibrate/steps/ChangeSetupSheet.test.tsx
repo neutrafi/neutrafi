@@ -195,6 +195,28 @@ describe('Change setup', () => {
     )
   })
 
+  it('keeps the file of a wired microphone from a phone', async () => {
+    const umik = savedFile()
+    const { engine, importText, onClose } = renderSheet(calibratedWith(umik), [umik])
+    fireEvent.click(screen.getByRole('radio', { name: /Volt 2/ }))
+    fireEvent.click(screen.getByRole('radio', { name: /Studio iPhone.*uncalibrated phone/ }))
+    expect(screen.getByRole('radio', { name: /Flat mic assumed/ })).toBeChecked()
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(importText).not.toHaveBeenCalled()
+    expect(engine.getState().draft.micId).toBe('native')
+    // Nobody chose "no file" for the phone.
+    expect(engine.getState().draft.setup.flatMicFor).toBeUndefined()
+  })
+
+  it('remembers that a phone measures without a file by choice', async () => {
+    const { engine, onClose } = renderSheet(sheetState({ micSource: 'phone', phoneId: 'a' }))
+    fireEvent.click(screen.getByRole('radio', { name: /Flat mic assumed/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(engine.getState().draft.setup.flatMicFor).toBe('phone:a')
+  })
+
   it('discards the picks on Cancel', () => {
     const { engine, onClose } = renderSheet()
 

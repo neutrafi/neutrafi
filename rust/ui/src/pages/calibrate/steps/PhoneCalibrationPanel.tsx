@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { guessSetup } from '@/lib/deviceHints'
 import {
@@ -8,11 +8,7 @@ import {
   setDefaultMic,
   type MicLibrary,
 } from '@/lib/micLibrary'
-import {
-  PHONE_CALIBRATION_TAKES,
-  phoneCalibrationFor,
-  recordCalibrationTake,
-} from '@/lib/phoneCalibration'
+import { PHONE_CALIBRATION_TAKES, recordCalibrationTake } from '@/lib/phoneCalibration'
 import { roomPhoneTransfer, type PhoneTransferResult } from '@/lib/roomApi'
 import type { SurveyState } from '@/lib/survey'
 import { Hint, Panel } from './shared'
@@ -25,7 +21,7 @@ interface Take {
 /**
  * Calibrate the phone against the wired measurement mic: take pairs at one
  * spot, then a calibration file saved under the phone's name and used for
- * this survey. A saved file for the same phone is used without asking.
+ * this survey. `SurveyNotices` uses a file saved before without asking.
  */
 export function PhoneCalibrationPanel({
   state,
@@ -45,9 +41,7 @@ export function PhoneCalibrationPanel({
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<PhoneTransferResult | null>(null)
   const [open, setOpen] = useState(false)
-  const autoUsed = useRef(false)
 
-  const saved = phoneName ? phoneCalibrationFor(library, phoneName) : null
   const usingFile = state.draft.micId === 'imported' && state.draft.importedMic !== null
   // shortcut: the reference is the best wired mic guessSetup finds; add a picker if people ask.
   const reference = guessSetup(state.inputs, library)
@@ -65,11 +59,6 @@ export function PhoneCalibrationPanel({
     onUnsavedChange?.(takes.length > 0)
   }, [takes.length, onUnsavedChange])
   useEffect(() => () => onUnsavedChange?.(false), [onUnsavedChange])
-  useEffect(() => {
-    if (autoUsed.current || !saved || state.draft.micId !== 'native') return
-    autoUsed.current = true
-    void importText(saved.calibrationText, saved.fileName)
-  }, [importText, saved, state.draft.micId])
 
   const record = async () => {
     if (!referenceInput) return

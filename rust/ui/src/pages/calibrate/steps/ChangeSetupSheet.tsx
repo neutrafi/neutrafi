@@ -16,7 +16,8 @@ import {
   type SurveyState,
   type TimingReference,
 } from '@/lib/survey'
-import { currentMicFile } from '@/lib/survey/surveyMic'
+import { currentMicFile, micKey } from '@/lib/survey/surveyMic'
+import { phoneCalibrationFor } from '@/lib/phoneCalibration'
 
 interface ChangeSetupSheetProps {
   state: SurveyState
@@ -70,7 +71,12 @@ export function ChangeSetupSheet({
   const [error, setError] = useState<string | null>(null)
 
   const imported = draft.micId === 'imported' ? (draft.importedMic ?? null) : null
-  const activeSaved = imported && savedMicFor(micImport.library, imported)
+  const usesPhone = draft.setup.micSource === 'phone'
+  const picksPhone = micSource === 'phone' && !usesPhone
+  // A phone picked here starts with the file saved under its name.
+  const phoneFile =
+    !usesPhone && phoneName ? phoneCalibrationFor(micImport.library, phoneName) : null
+  const activeSaved = picksPhone ? phoneFile : imported && savedMicFor(micImport.library, imported)
   const shownChoice: 'native' | SavedMic =
     micChoice === null
       ? (activeSaved ?? 'native')
@@ -87,6 +93,12 @@ export function ChangeSetupSheet({
     setMicChoice(file ? { saved: file } : 'native')
   }
 
+  const choosePhone = () => {
+    setMicSource('phone')
+    // The pick for the wired mic does not fit the phone.
+    if (micSource !== 'phone') setMicChoice(null)
+  }
+
   const apply = async () => {
     if (micSource === 'device' && inputUid !== draft.setup.inputUid) engine.setInput(inputUid)
     engine.setSetup({
@@ -97,15 +109,17 @@ export function ChangeSetupSheet({
       ...(timing !== draft.setup.timing ? { timingTested: false } : {}),
       name,
       seat,
+      ...(picksPhone ? { flatMicFor: undefined } : {}),
     })
     // A calibration file belongs to one mic, so another one starts without it.
     const inUse = currentMicFile(engine.getState().draft)
+    // Also before an import, so the phone's own file does not replace the one picked here.
+    if (micChoice === 'native' || (micChoice && micSource === 'phone')) {
+      engine.setSetup({ flatMicFor: micKey(engine.getState().draft.setup) })
+    }
     if (micChoice === 'native') {
       if (inUse) engine.setMic('native', draft.orientation)
-      if (micSource === 'device') {
-        engine.setSetup({ flatMicFor: inputUid })
-        rememberMicForDevice(inputUid, null)
-      }
+      if (micSource === 'device') rememberMicForDevice(inputUid, null)
     } else if (micChoice) {
       const { saved } = micChoice
       const ok =
@@ -175,7 +189,7 @@ export function ChangeSetupSheet({
           type="button"
           role="radio"
           aria-checked={micSource === 'phone'}
-          onClick={() => setMicSource('phone')}
+          onClick={choosePhone}
           className="nf-tile flex w-full items-start gap-3 !rounded-[14px] p-3.5 text-left"
         >
           <span className="nf-radio mt-0.5" data-checked={micSource === 'phone'} aria-hidden="true">
@@ -184,7 +198,7 @@ export function ChangeSetupSheet({
           <span className="min-w-0 flex-1">
             <span className="text-[12px] font-semibold">{phoneName ?? 'Your phone'}</span>
             <span className="mt-0.5 block font-mono text-[11px] text-[var(--nf-color-text-secondary)]">
-              {`Neutrafi Remote · ${imported ? 'calibration file found' : 'uncalibrated phone'}`}
+              {`Neutrafi Remote · ${phoneFile || (usesPhone && imported) ? 'calibration file found' : 'uncalibrated phone'}`}
             </span>
           </span>
         </button>

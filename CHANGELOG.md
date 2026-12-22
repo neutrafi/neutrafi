@@ -11,7 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Switch between the two routes of the Compare pair with a shortcut (Settings › Shortcuts), in the tray menu or with `neutrafi output switch-pair`.
 - The level check has Stop test. Leaving the survey stops its sound at once too, with a wired microphone and with the phone.
 - The first spot of each microphone plays every sweep twice, and the measurement is refused when the two differ, so noise suppression or automatic gain shows in a normal survey. The step says why this spot takes longer.
-- When another microphone takes over during a survey, Neutrafi asks for its own calibration file. Each spot is corrected with the file of the microphone that measured it.
+- When another microphone or another phone takes over during a survey, Neutrafi asks for its own calibration file. A phone with a calibration saved under its name uses that file by itself. Each spot is corrected with the file of the microphone that measured it.
 - Apply measures your seat through the filter in use before it saves the new one, so "worse than your previous filter" compares two measurements of the same seat.
 - The phone can measure a spot again after a restart, also when every spot of the survey was measured.
 - With the main switch on, audio starts by itself when Neutrafi opens. On macOS this begins after setup has explained the system audio permission.
