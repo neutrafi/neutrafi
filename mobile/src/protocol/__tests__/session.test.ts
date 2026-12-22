@@ -398,6 +398,25 @@ describe('NetworkSession mic stream', () => {
     session.disconnect()
   })
 
+  test('a stop that arrives while the mic is still starting stops it and sends no ack', async () => {
+    const transport = new StreamingTransport()
+    let started!: () => void
+    transport.startMicStream = () => new Promise<void>((resolve) => (started = resolve))
+    const session = new NetworkSession(() => transport)
+    await session.connect(pair)
+    transport.deliver(streamRequest('s-20', 8))
+    await flush()
+    transport.deliver(
+      makeMessage('s-21', 'mic_stream_stop', { surveyId: 'srv_1', streamNo: 8, reason: 'stopped' }),
+    )
+    const [sent, stopped] = [transport.sent.length, transport.stopped]
+    started()
+    await flush()
+    expect(transport.stopped).toBe(stopped + 1)
+    expect(transport.sent).toHaveLength(sent)
+    session.disconnect()
+  })
+
   test('answers permission_denied when the mic is off', async () => {
     const transport = new StreamingTransport()
     transport.failStart = Object.assign(new Error('denied'), { code: 'permission_denied' })

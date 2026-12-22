@@ -352,12 +352,19 @@ export class NetworkSession implements RemoteSession {
     const transport = this.transport
     if (!client || !transport) return
     const request = message.payload
+    // Set before the microphone opens, so a stop that arrives meanwhile is seen.
+    const stream = { surveyId: request.surveyId, streamNo: request.streamNo }
+    this.stream = stream
     try {
       if (!transport.startMicStream || !transport.canStreamMic?.()) {
         throw new Error('This build cannot stream the microphone.')
       }
       await transport.startMicStream(request.streamNo, request.frameSamples, request.maxSeconds)
-      this.stream = { surveyId: request.surveyId, streamNo: request.streamNo }
+      if (this.stream !== stream) {
+        // A newer stream has replaced this one already; only a stop leaves none.
+        if (this.stream === null) transport.stopMicStream?.()
+        return
+      }
       this.replyNow(
         makeMessage(this.nextStreamMessageId(), 'ack', {
           replyTo: message.id,
@@ -366,6 +373,8 @@ export class NetworkSession implements RemoteSession {
         }),
       )
     } catch (error) {
+      if (this.stream !== stream) return
+      this.stream = null
       const denied = (error as { code?: unknown }).code === 'permission_denied'
       this.replyNow(
         makeMessage(this.nextStreamMessageId(), 'error', {
