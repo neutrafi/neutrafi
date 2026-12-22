@@ -371,6 +371,17 @@ pub struct RoomChannelDesigns {
     pub delay_match_ms: Option<f64>,
 }
 
+/// The main seat's own curves. A check records one seat, so it is compared
+/// with these and not with the average of every spot.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomSeatCurves {
+    /// Survey position id.
+    pub point_id: String,
+    pub left: Option<Vec<RoomPoint>>,
+    pub right: Option<Vec<RoomPoint>>,
+}
+
 /// Designer output, including the curves the UI overlays.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -407,6 +418,9 @@ pub struct RoomDesignResult {
     /// 20 Hz to 10 kHz, when the design fitted a finished correction.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fit_max_error_db: Option<f64>,
+    /// `None` for an imported room and one saved before spots were kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seat: Option<RoomSeatCurves>,
 }
 
 #[derive(Clone, Debug, Deserialize)]

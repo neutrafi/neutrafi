@@ -111,7 +111,7 @@ describe('ApplyStep', () => {
     expect(screen.getByText('The new filter measured worse')).toBeInTheDocument()
     expect(
       screen.getByText(
-        'At your seat it is 0.6 dB further from the target than your previous filter.',
+        'At your seat it is 0.6 dB further from the target than without correction.',
       ),
     ).toBeInTheDocument()
     await waitFor(() => expect(api.profileActivate).toHaveBeenCalledWith('room-previous'))

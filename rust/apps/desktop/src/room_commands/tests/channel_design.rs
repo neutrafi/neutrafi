@@ -160,3 +160,18 @@ fn matching_the_level_turns_the_louder_speaker_down_over_the_whole_range() {
         design.preamp_db
     );
 }
+
+#[test]
+fn a_design_carries_the_curves_of_the_main_seat_not_of_the_average() {
+    let (store, handles) = survey_store();
+    let analysis = analyze_captures_blocking(&store, "survey-a", &handles, None).expect("analysis");
+    let design = design_for(&analysis);
+    let seat = design.seat.expect("seat");
+    assert_eq!(seat.point_id, "p0");
+    let alone = analyze_captures_blocking(&store, "survey-a", &handles[..2], None).expect("p0");
+    let alone = alone.channels.expect("channels");
+    assert_eq!(seat.left, alone.left.map(|left| left.magnitude));
+    assert_eq!(seat.right, alone.right.map(|right| right.magnitude));
+    let channels = design.channels.expect("channels");
+    assert_ne!(seat.left, Some(channels.left.measured));
+}

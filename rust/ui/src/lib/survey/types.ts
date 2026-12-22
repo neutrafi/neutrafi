@@ -403,6 +403,8 @@ export interface SurveyRoomDesign {
   correctLevel?: boolean
   /** Largest fitted-vs-file difference, 20 Hz to 10 kHz, for a finished correction. */
   fitMaxErrorDb?: number | null
+  /** The main seat's own curves; absent for imports and rooms saved before spots were kept. */
+  seat?: { pointId: string; left: ResponsePoint[] | null; right: ResponsePoint[] | null } | null
 }
 
 export interface AnalysisResult {

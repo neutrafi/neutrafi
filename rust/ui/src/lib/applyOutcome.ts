@@ -53,7 +53,7 @@ export function seatOutcome(
         pill: 'Fail',
         tone: 'danger',
         title: 'The new filter measured worse',
-        body: `At your seat it is ${(-closer).toFixed(1)} dB further from the target than your previous filter.`,
+        body: `At your seat it is ${(-closer).toFixed(1)} dB further from the target than without correction.`,
       }
     default: {
       const pill = phase === 'marginal' ? 'Marginal' : 'Fail'

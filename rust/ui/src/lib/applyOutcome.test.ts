@@ -97,7 +97,7 @@ describe('seatOutcome', () => {
     expect(seatOutcome('worse', { rmsBeforeDb: 2.2, rmsAfterDb: 3.4 })).toMatchObject({
       pill: 'Fail',
       title: 'The new filter measured worse',
-      body: 'At your seat it is 1.2 dB further from the target than your previous filter.',
+      body: 'At your seat it is 1.2 dB further from the target than without correction.',
     })
   })
 })

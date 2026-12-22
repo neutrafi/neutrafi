@@ -220,6 +220,7 @@ pub use types::RoomPoint;
 pub use types::RoomRt60;
 pub use types::RoomRt60Band;
 pub use types::RoomSaveResult;
+pub use types::RoomSeatCurves;
 pub use types::RoomSpotCurve;
 
 /// Points in the smoothed magnitude curve returned to the UI.

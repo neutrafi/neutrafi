@@ -3,6 +3,22 @@
 #[allow(clippy::wildcard_imports)]
 use super::*;
 
+/// The curves of the first spot, which is the main seat.
+fn seat_curves(analysis: &RoomAnalysis) -> Option<RoomSeatCurves> {
+    let point_id = &analysis.captures.first()?.point_id;
+    let channels = analysis.channels.as_ref()?;
+    let curve = |channel: &Option<RoomChannelSummary>| {
+        let spots = &channel.as_ref()?.spots;
+        let spot = spots.iter().find(|spot| spot.point_id == *point_id)?;
+        Some(spot.magnitude.clone())
+    };
+    Some(RoomSeatCurves {
+        point_id: point_id.clone(),
+        left: curve(&channels.left),
+        right: curve(&channels.right),
+    })
+}
+
 pub(super) fn design_from_input_with(
     input: DesignInput,
     options: DesignOptions,
@@ -23,6 +39,7 @@ pub(super) fn design_from_input_with(
         points,
         analysis,
     } = input;
+    let seat = analysis.as_ref().and_then(seat_curves);
     let caps_input = caps.unwrap_or_default();
     if !caps_input.amount.is_finite() || !(0.1..=1.0).contains(&caps_input.amount) {
         return Err(RoomCommandError::new(
@@ -162,6 +179,7 @@ pub(super) fn design_from_input_with(
                 room_target,
                 correct_level,
                 fit_max_error_db,
+                seat,
             });
         }
         let frequencies: Vec<f64> = left.magnitude.iter().map(|point| point.hz).collect();
@@ -354,6 +372,7 @@ pub(super) fn design_from_input_with(
             room_target,
             correct_level,
             fit_max_error_db,
+            seat,
         });
     }
 
@@ -405,6 +424,7 @@ pub(super) fn design_from_input_with(
         room_target,
         correct_level,
         fit_max_error_db,
+        seat,
     })
 }
 

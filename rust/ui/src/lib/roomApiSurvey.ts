@@ -30,6 +30,7 @@ import type {
 import { curveDeviation } from './survey'
 import { releaseRecordings } from './survey/refineDiscard'
 import type { RoomMicSummary, RoomSaveInput } from './roomApiTypes'
+import { mergeSpotChannels } from './roomApiAdapt'
 import { roomAnalyzeCaptures } from './roomApiRoom'
 
 /** The level check through the phone's mic stream (desktop only; needs live locating). */
@@ -364,7 +365,17 @@ export async function verifyPosition(
       design.room.target.length > 0
         ? design.room.target
         : targetResponsePoints(roomTargetValues(draft.targetValues))
-    const before = design.room.deviationBefore
+    // The check hears one seat. The average of every spot is smoother, so against
+    // it a seat that got better can look worse.
+    const own = design.room.seat?.pointId === seat.id ? design.room.seat : null
+    const [seatBefore] = mergeSpotChannels(
+      own?.left ? [{ pointId: seat.id, magnitude: own.left }] : [],
+      own?.right ? [{ pointId: seat.id, magnitude: own.right }] : [],
+    )
+    const beforeCurve = seatBefore?.magnitude ?? design.room.measured
+    const before = seatBefore
+      ? curveDeviation(seatBefore.magnitude, target)
+      : design.room.deviationBefore
     const measured = analysis.magnitude
     const after = curveDeviation(measured, target)
     const predicted = design.room.deviationAfter
@@ -382,7 +393,7 @@ export async function verifyPosition(
             left:
               design.room.channels.left && analysis.channels.left
                 ? {
-                    before: design.room.channels.left.measured,
+                    before: own?.left ?? design.room.channels.left.measured,
                     after: analysis.channels.left.magnitude,
                     target: design.room.channels.left.target,
                   }
@@ -390,7 +401,7 @@ export async function verifyPosition(
             right:
               design.room.channels.right && analysis.channels.right
                 ? {
-                    before: design.room.channels.right.measured,
+                    before: own?.right ?? design.room.channels.right.measured,
                     after: analysis.channels.right.magnitude,
                     target: design.room.channels.right.target,
                   }
@@ -457,7 +468,7 @@ export async function verifyPosition(
               : `Measured with the saved correction active, but 100–300 Hz deviation is ${after.rms100To300Db.toFixed(2)} dB against ${before.rms100To300Db.toFixed(2)} dB before. Keep the previous filter and re-run the survey.`,
         rows,
         curves: {
-          before: design.room.measured.length > 0 ? design.room.measured : measured,
+          before: beforeCurve.length > 0 ? beforeCurve : measured,
           after: measured,
           target,
           channels: channelCurves,
