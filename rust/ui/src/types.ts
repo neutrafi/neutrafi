@@ -187,10 +187,12 @@ export interface CorrectionSettings {
 export interface CorrectionSnapshot {
   settings: CorrectionSettings
   bypassed: boolean
-  /** False while Correction is off or bypassed, so the user's EQ is not in the sound. */
+  /** False while Correction is off or bypassed, so the target and the EQ are not in the sound. */
   eqHeard: boolean
   /** The EQ has a filter or a preamp to apply; a flat one changes nothing. */
   eqActive: boolean
+  /** The output's target has a filter to apply. Never with a room correction. */
+  targetActive: boolean
   /** Listen-step loudness offset in dB matching the two Compare branches; 0 when closed. */
   compareOffsetDb: number
   /** Automatic attenuation (<= 0 dB) of the sound heard now; 0 while Correction is off. */

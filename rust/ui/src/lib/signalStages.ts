@@ -30,9 +30,9 @@ export function litStages(
   lit.add('Output')
   if (appsActive(apps)) lit.add('Apps')
   if (!correction) return lit
-  const { settings, bypassed, stageCount, eqHeard, eqActive, headroomDb } = correction
+  const { settings, bypassed, stageCount, eqHeard, eqActive, targetActive, headroomDb } = correction
   if (settings.enabled && !bypassed && stageCount > 0) lit.add('Correction')
-  if (eqHeard && eqActive) lit.add('EQ')
+  if (eqHeard && (eqActive || targetActive)) lit.add('EQ')
   if (headroomDb <= -0.05) lit.add('Safety')
   return lit
 }

@@ -26,6 +26,13 @@ describe('Home correction curve', () => {
     expect(largestCorrection(appliedResponse(flatEq, null))).toBeNull()
   })
 
+  it('adds the target where it is a layer of its own', () => {
+    const bass = { bassDb: 6, tiltDb: 0, trebleDb: 0, earGainDb: 0 }
+    const [low] = appliedResponse(flatEq, null, bass)
+    expect(low.db).toBeCloseTo(6, 0)
+    expect(appliedResponse(flatEq, null)[0].db).toBe(0)
+  })
+
   it('counts a filter of one side for that side only', () => {
     const cut = profile.bands[0]
     const bands = [

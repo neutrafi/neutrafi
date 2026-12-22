@@ -25,6 +25,7 @@ function correction(enabled: boolean, extra: Partial<CorrectionSnapshot> = {}): 
     headroomDb: enabled ? -4 : 0,
     eqHeard: enabled,
     eqActive: false,
+    targetActive: false,
     preampDb: 0,
     peakGainDb: 3,
     peakFrequencyHz: 80,
@@ -111,6 +112,9 @@ describe('signal path steps', () => {
       return [value, text, changesSamples]
     }
     expect(line({ eqActive: true })).toEqual(['On', '9 filters · your EQ · −4.0 dB headroom', true])
+    expect(line({ eqActive: true, targetActive: true, headroomDb: 0 })[1]).toBe(
+      '9 filters · target · your EQ',
+    )
     expect(line({ stageCount: 0, headroomDb: 0 })).toEqual([
       'On',
       'Nothing to apply. Sound is not changed.',

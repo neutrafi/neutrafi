@@ -57,6 +57,7 @@ function snapshot(enabled: boolean): CorrectionSnapshot {
     headroomDb: -4,
     eqHeard: enabled,
     eqActive: false,
+    targetActive: false,
     preampDb: 0,
     peakGainDb: 3,
     peakFrequencyHz: 80,

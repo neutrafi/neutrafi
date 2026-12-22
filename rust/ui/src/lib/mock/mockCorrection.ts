@@ -1,7 +1,7 @@
 import { MOCK_OUTPUT_ID, mockState } from './mockState'
 import { resolvePlatform } from '../platform'
 import { defaultSettings, usesGain } from '../eq'
-import { DEFAULT_PROFILE_ID, seedProfiles } from '../profiles'
+import { DEFAULT_PROFILE_ID, seedProfiles, targetValues } from '../profiles'
 import { IDLE_CHECK, MAX_CHECK_OFFSET_DB, MIN_CHECK_OFFSET_DB, TRANSLATION_DEVICES } from '../check'
 import type {
   AudioStatus,
@@ -32,6 +32,7 @@ export function correctionSnapshot(
   state = mockState.correction,
   eq = mockState.eqAudition ?? mockState.settings,
   output = mockState.playing,
+  target = mockState.target,
 ): CorrectionSnapshot {
   const { on, design, preview, bypassed, keepEq, compareOffsetDb } = state
   const settings = { ...clone(preview ?? design), enabled: on }
@@ -58,6 +59,7 @@ export function correctionSnapshot(
     bypassed,
     eqHeard: on && (!bypassed || keepEq),
     eqActive: eqActive(eq),
+    targetActive: settings.source !== 'room' && Object.values(targetValues(target)).some(Boolean),
     compareOffsetDb,
     headroomDb,
     preampDb,

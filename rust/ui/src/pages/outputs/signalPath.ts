@@ -24,7 +24,7 @@ export interface SignalInputs {
   volume: VolumeChange | null
 }
 
-/** What Correction and the EQ do to the samples, from the backend's own numbers. */
+/** What Correction, the target and the EQ do to the samples, from the backend's own numbers. */
 function correctionStep({
   correction,
   running,
@@ -42,11 +42,12 @@ function correctionStep({
   if (!running) return step('Not running', 'Sound is not changed.')
   if (faulted) return step('Stopped', 'Correction hit an error. Sound is not changed.')
 
-  const { bypassed, stageCount, eqHeard, eqActive, headroomDb } = correction
+  const { bypassed, stageCount, eqHeard, eqActive, targetActive, headroomDb } = correction
   const parts: string[] = []
   if (!bypassed && stageCount > 0) {
     parts.push(stageCount === 1 ? '1 filter' : `${stageCount} filters`)
   }
+  if (eqHeard && targetActive) parts.push('target')
   if (eqHeard && eqActive) parts.push('your EQ')
   if (headroomDb <= -0.05) {
     parts.push(bypassed ? `level ${formatDb(headroomDb)}` : `${formatDb(headroomDb)} headroom`)

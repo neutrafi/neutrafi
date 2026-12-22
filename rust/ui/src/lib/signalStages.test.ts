@@ -39,6 +39,7 @@ function snapshot(patch: Partial<CorrectionSnapshot> = {}): CorrectionSnapshot {
     bypassed: false,
     eqHeard: true,
     eqActive: true,
+    targetActive: false,
     compareOffsetDb: 0,
     headroomDb: -2.4,
     preampDb: 0,
@@ -61,6 +62,9 @@ describe('lit stages of the signal path', () => {
     expect(lit(snapshot(), null, false)).toEqual([])
     // A flat profile and a flat EQ with the switch on change nothing.
     expect(lit(snapshot({ stageCount: 0, eqActive: false, headroomDb: 0 }))).toEqual(['Output'])
+    // A target is a filter of its own, next to a flat EQ.
+    const target = { stageCount: 0, eqActive: false, targetActive: true, headroomDb: 0 }
+    expect(lit(snapshot(target))).toEqual(['EQ', 'Output'])
     expect(lit(snapshot({ headroomDb: -0.01 }))).not.toContain('Safety')
   })
 
