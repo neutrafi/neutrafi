@@ -536,7 +536,8 @@ export function DesignStep({ state, engine }: StepProps) {
                   </div>
                 </Details>
                 <p className="mt-2 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
-                  Caps are enforced on the summed correction. Narrow nulls are never boosted.
+                  Caps are enforced on the summed correction. Narrow nulls are not filled: they get
+                  at most 0.25 dB.
                 </p>
               </div>
             </div>

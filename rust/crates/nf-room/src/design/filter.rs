@@ -1,7 +1,7 @@
 use super::{
     build_candidates, deviation_metrics, enforce_caps, narrow_null_mask, optimal_gain,
     refine_gains, squared_error, DesignError, DesignRequest, FilterDesign, RoomBand,
-    ABOVE_RANGE_BOOST_DB, DEFAULT_MAX_BANDS,
+    DEFAULT_MAX_BANDS, SKIRT_BOOST_DB,
 };
 
 /// Fit peaking IIR bands to `target - measured` under the request's caps.
@@ -82,8 +82,11 @@ pub fn design_filter(request: &DesignRequest<'_>) -> Result<FilterDesign, Design
     let above = above_range(caps.max_frequency_hz, nyquist);
     let max_boost_db: Vec<f64> = null_mask
         .iter()
-        .map(|null| if *null { 0.0 } else { caps.max_boost_db })
-        .chain(above.iter().map(|_| ABOVE_RANGE_BOOST_DB))
+        .map(|null| match null {
+            true => SKIRT_BOOST_DB.min(caps.max_boost_db),
+            false => caps.max_boost_db,
+        })
+        .chain(above.iter().map(|_| SKIRT_BOOST_DB))
         .collect();
     let watched: Vec<f64> = frequencies.iter().copied().chain(above).collect();
 

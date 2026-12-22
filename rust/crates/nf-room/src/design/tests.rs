@@ -71,7 +71,7 @@ fn design_reduces_one_third_octave_deviation_by_thirty_percent() {
 }
 
 #[test]
-fn narrow_null_is_not_boosted() {
+fn narrow_null_is_not_filled() {
     let freqs = log_frequencies(20.0, 4_000.0, 400);
     let mut measured = vec![0.0; freqs.len()];
     let null = freqs
@@ -94,10 +94,46 @@ fn narrow_null_is_not_boosted() {
         .map(|(index, _)| index)
         .unwrap();
     assert!(
-        design.correction_db[index] <= 1e-6,
+        design.correction_db[index] <= SKIRT_BOOST_DB + 1e-6,
         "null got {} dB of boost",
         design.correction_db[index]
     );
+}
+
+#[test]
+fn a_narrow_null_does_not_stop_the_boost_around_it() {
+    // 5 dB short from 60 to 400 Hz, with a narrow null in the middle.
+    let freqs = log_frequencies(20.0, 20_000.0, 480);
+    let mut measured: Vec<f64> = freqs
+        .iter()
+        .map(|hz| {
+            if (60.0..400.0).contains(hz) {
+                -5.0
+            } else {
+                0.0
+            }
+        })
+        .collect();
+    let null = freqs.iter().position(|hz| *hz > 150.0).unwrap();
+    for (offset, depth) in [(0, 6.0), (1, 12.0), (2, 6.0)] {
+        measured[null - 1 + offset] -= depth;
+    }
+    let target = vec![0.0; freqs.len()];
+    let design = design_filter(&DesignRequest::new(&freqs, &measured, &target, 48_000)).unwrap();
+    assert!(
+        design.correction_db[null] <= SKIRT_BOOST_DB + 1e-6,
+        "null got {} dB of boost",
+        design.correction_db[null]
+    );
+    let around: Vec<f64> = freqs
+        .iter()
+        .zip(&design.correction_db)
+        .filter(|(hz, _)| (75.0..120.0).contains(*hz) || (190.0..320.0).contains(*hz))
+        .map(|(_, db)| *db)
+        .collect();
+    let mean = around.iter().sum::<f64>() / around.len() as f64;
+    // With no allowance at all in the null this was 0 dB.
+    assert!(mean > 1.0, "only {mean:.2} dB around the null");
 }
 
 #[test]
@@ -124,7 +160,7 @@ fn a_limited_range_is_not_boosted_above_its_end() {
         };
         // The bands are only checked at 24 frequencies per octave.
         assert!(
-            most(true) <= ABOVE_RANGE_BOOST_DB + 0.05,
+            most(true) <= SKIRT_BOOST_DB + 0.05,
             "{end_hz} Hz: {:.2} dB above the range",
             most(true)
         );
