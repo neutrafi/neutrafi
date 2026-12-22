@@ -86,7 +86,7 @@ fn footer_status_names_the_first_condition_that_applies() {
         let mut snapshot = EditorSnapshot::default();
         snapshot.status.state = state;
         snapshot.status.sample_rate_mismatch = mismatch;
-        let (actual_text, actual_tone) = footer_status(&snapshot, systemwide, bypassed);
+        let (actual_text, actual_tone) = footer_status(&snapshot, systemwide, true, bypassed);
         assert_eq!(
             actual_text, text,
             "{state:?} systemwide={systemwide} mismatch={mismatch} bypassed={bypassed}"
@@ -185,7 +185,7 @@ fn a_profile_error_names_the_last_good_profile_only_when_one_is_kept() {
     let mut snapshot = EditorSnapshot::default();
     snapshot.status.state = ProfileRuntimeState::Error;
     snapshot.status.profile_id = Some("studio".to_string());
-    let (text, tone) = footer_status(&snapshot, false, false);
+    let (text, tone) = footer_status(&snapshot, false, true, false);
     assert_eq!(text, "Profile error \u{00B7} last good kept");
     assert_eq!(tone, FooterTone::Danger);
 }

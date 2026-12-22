@@ -223,13 +223,13 @@ fn footer_shows_bypassed_in_amber_while_bypass_is_active() {
     snapshot.status.state = ProfileRuntimeState::Loaded;
     let theme = Theme::resolve(AppearanceSettings::default());
 
-    let (text, tone) = footer_status(&snapshot, false, true);
+    let (text, tone) = footer_status(&snapshot, false, true, true);
     assert_eq!(text, "Bypassed");
     assert_eq!(tone, FooterTone::Warning);
     assert_eq!(status_color(tone, &theme), theme.warning);
     assert_eq!(status_dot_color(tone, &theme), theme.warning);
 
-    let (text, tone) = footer_status(&snapshot, false, false);
+    let (text, tone) = footer_status(&snapshot, false, true, false);
     assert_eq!(text, "Correction active · local only");
     assert_eq!(tone, FooterTone::Active);
     assert_eq!(status_dot_color(tone, &theme), theme.live);

@@ -303,3 +303,18 @@ fn a_bypass_the_host_ended_is_no_longer_held() {
     assert!(!state.held_bypass);
     assert!(!state.bypass_hold.latched);
 }
+
+#[test]
+fn a_switched_off_plugin_does_not_say_that_correction_is_active() {
+    let (mut state, _commands) = test_state();
+    Arc::get_mut(&mut state.params)
+        .expect("unique params")
+        .correction_enabled = nice_plug::prelude::BoolParam::new("Correction enabled", false);
+    let snapshot = snapshot_with(|_| {});
+    let texts = panel_texts(&mut state, &snapshot, 600.0, 360.0, true);
+    assert!(
+        texts.iter().any(|text| text == "Correction off"),
+        "{texts:?}"
+    );
+    assert!(!texts.iter().any(|text| text.contains("Correction active")));
+}

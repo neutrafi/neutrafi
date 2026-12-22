@@ -10,6 +10,7 @@ pub(super) fn draw_footer(
     systemwide_active: bool,
     theme: &Theme,
 ) {
+    let correction_on = state.params.correction_enabled.value();
     let bypassed = state.params.bypass.value();
     Frame::new()
         .fill(theme.base)
@@ -49,7 +50,8 @@ pub(super) fn draw_footer(
                     Layout::right_to_left(Align::Center),
                     |ui| {
                         ui.spacing_mut().item_spacing.x = FOOTER_GAP;
-                        let (status, tone) = footer_status(snapshot, systemwide_active, bypassed);
+                        let (status, tone) =
+                            footer_status(snapshot, systemwide_active, correction_on, bypassed);
                         let latency = latency_text(snapshot.latency_samples, snapshot.sample_rate);
                         let status_width = footer_text_width(ui, status);
                         let latency_width = footer_text_width(ui, &latency);
@@ -119,9 +121,12 @@ pub(super) enum FooterTone {
 pub(super) fn footer_status(
     snapshot: &EditorSnapshot,
     systemwide_active: bool,
+    correction_on: bool,
     bypassed: bool,
 ) -> (&'static str, FooterTone) {
-    if bypassed {
+    if !correction_on {
+        ("Correction off", FooterTone::Idle)
+    } else if bypassed {
         ("Bypassed", FooterTone::Warning)
     } else if systemwide_active {
         ("Double correction · warning", FooterTone::Warning)
