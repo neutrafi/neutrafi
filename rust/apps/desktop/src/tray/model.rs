@@ -5,6 +5,8 @@
 //! running app, and the tray only rebuilds the native menu when the snapshot
 //! changes.
 
+use crate::correction_commands::SWITCH_NAME;
+
 /// Menu item ids. Profile, saved target and output items carry their id after
 /// the prefix.
 pub mod ids {
@@ -144,6 +146,7 @@ impl TrayState {
 
     /// Tooltip line, e.g. "Neutrafi · Studio room · Live".
     pub fn tooltip(&self) -> String {
+        let off = format!("{SWITCH_NAME} off");
         let mut parts = vec!["Neutrafi"];
         if let Some(profile) = self.active_name(&self.profiles, &self.active_profile) {
             parts.push(profile);
@@ -153,7 +156,7 @@ impl TrayState {
             Status::NotRunning => "Not running",
             Status::Clip => "Clipping",
             Status::CorrectionOff if self.stepped_aside => "Direct to device",
-            Status::CorrectionOff => "Correction off",
+            Status::CorrectionOff => &off,
             Status::Bypassed => "Bypassed",
             Status::Live => "Live",
         });
@@ -291,19 +294,19 @@ pub fn menu_entries(state: &TrayState) -> Vec<Entry> {
     ));
     entries.push(check(
         ids::CORRECTION,
-        "Correction",
+        SWITCH_NAME,
         state.correction_enabled,
         true,
     ));
     // A/B listening only means something while Correction is on (HOM-11).
     let bypass_label = if state.correction_enabled {
-        "Bypass (latched)"
+        "Bypass (latched)".to_string()
     } else {
-        "Bypass (latched) — turn Correction on"
+        format!("Bypass (latched) — turn {SWITCH_NAME} on")
     };
     entries.push(check(
         ids::BYPASS,
-        bypass_label,
+        &bypass_label,
         state.correction_enabled && state.bypassed,
         state.correction_enabled,
     ));

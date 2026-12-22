@@ -4,6 +4,7 @@ use super::{
     Menu, MenuItem, MessageDialogButtons, MessageDialogKind, Navigate, PredefinedMenuItem,
     ProfileStore, Submenu, Tray, Wry, MAIN_WINDOW, NAVIGATE_EVENT, PROFILE_EVENT,
 };
+use crate::correction_commands::SWITCH_NAME;
 
 pub(super) fn build_menu(app: &AppHandle, entries: &[Entry]) -> tauri::Result<Menu<Wry>> {
     let items = build_items(app, entries)?;
@@ -189,7 +190,7 @@ pub(super) fn toggle_correction(app: &AppHandle) {
                 spawn_processing(app, true);
             }
         }
-        Err(message) => report(app, "Couldn't change Correction.", &message),
+        Err(message) => report(app, &format!("Couldn't change {SWITCH_NAME}."), &message),
     }
 }
 

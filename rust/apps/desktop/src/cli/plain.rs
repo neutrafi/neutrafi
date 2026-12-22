@@ -1,4 +1,5 @@
 use super::{Action, Value};
+use crate::correction_commands::SWITCH_NAME;
 
 pub(super) fn plain_action_change(action: &Action, value: &Value) -> Result<Vec<String>, String> {
     match action {
@@ -61,31 +62,7 @@ pub(super) fn plain_status(value: &Value) -> Result<Vec<String>, String> {
         .and_then(|engine| engine.get("running"))
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    let correction = value
-        .get("correction")
-        .and_then(Value::as_object)
-        .map(|correction| {
-            let enabled = correction
-                .get("enabled")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            let bypassed = correction
-                .get("bypassed")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            if !enabled {
-                return "off".to_string();
-            }
-            if !engine_running {
-                return "not running".to_string();
-            }
-            let mut text = "on".to_string();
-            if bypassed {
-                text.push_str(" (bypassed)");
-            }
-            text
-        })
-        .unwrap_or_else(|| "off".to_string());
+    let correction = value.get("correction").unwrap_or(&Value::Null);
     let engine = engine_object
         .map(|engine| {
             let rate = engine
@@ -117,7 +94,7 @@ pub(super) fn plain_status(value: &Value) -> Result<Vec<String>, String> {
         named_line("Output", value.get("output"), "none"),
         volume,
         format!("Mute: {mute}"),
-        format!("Correction: {correction}"),
+        correction_line(correction, engine_running),
         named_line("Active profile", value.get("activeProfile"), "none"),
         format!("Engine: {engine}"),
     ])
@@ -160,29 +137,28 @@ pub(super) fn plain_mute_change(value: &Value) -> Result<Vec<String>, String> {
 }
 
 pub(super) fn plain_correction_change(value: &Value) -> Result<Vec<String>, String> {
-    let enabled = value
-        .get("enabled")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let bypassed = value
-        .get("bypassed")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
     let running = value
         .get("running")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    if !enabled {
-        return Ok(vec!["Correction: off".to_string()]);
-    }
-    if !running {
-        return Ok(vec!["Correction: not running".to_string()]);
-    }
-    let mut text = "Correction: on".to_string();
-    if bypassed {
-        text.push_str(" (bypassed)");
-    }
-    Ok(vec![text])
+    Ok(vec![correction_line(value, running)])
+}
+
+/// The main switch, and whether the sound follows it.
+fn correction_line(correction: &Value, running: bool) -> String {
+    let flag = |key: &str| {
+        correction
+            .get(key)
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    };
+    let state = match (flag("enabled"), running, flag("bypassed")) {
+        (false, _, _) => "off",
+        (true, false, _) => "not running",
+        (true, true, true) => "on (bypassed)",
+        (true, true, false) => "on",
+    };
+    format!("{SWITCH_NAME}: {state}")
 }
 
 pub(super) fn plain_profile_list(value: &Value) -> Result<Vec<String>, String> {

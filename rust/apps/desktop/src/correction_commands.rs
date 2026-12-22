@@ -30,6 +30,10 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, State};
 
+/// Name of the main switch in the tray menu and the command line. The words of
+/// the windows are in `rust/ui/src/lib/correctionStatus.ts`.
+pub const SWITCH_NAME: &str = "Correction";
+
 mod snapshot;
 pub use snapshot::*;
 
