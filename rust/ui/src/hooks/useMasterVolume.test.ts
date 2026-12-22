@@ -22,7 +22,8 @@ vi.mock('@/lib/volumeApi', () => ({
   toggleMute: vi.fn(),
 }))
 
-vi.mock('@/lib/outputsApi', () => ({
+vi.mock('@/lib/outputsApi', async (importOriginal) => ({
+  playingGroup: (await importOriginal<typeof import('@/lib/outputsApi')>()).playingGroup,
   getOutputsState: vi.fn(),
   subscribeDeviceChanges: vi.fn(),
 }))
@@ -44,7 +45,7 @@ function output(overrides: Partial<AudioDevice>): AudioDevice {
 }
 
 function outputs(device: AudioDevice): OutputsState {
-  return { devices: [device], activeOutputId: device.id } as unknown as OutputsState
+  return { devices: [device], groups: [], activeOutputId: device.id } as unknown as OutputsState
 }
 
 function change(overrides: Partial<VolumeChange> = {}): VolumeChange {
@@ -219,7 +220,7 @@ describe('useMasterVolume', () => {
 
   it('reloads the output name and level after a system output switch', async () => {
     const { result } = renderHook(() => useMasterVolume())
-    await waitFor(() => expect(result.current.device?.name).toBe('Main Output'))
+    await waitFor(() => expect(result.current.output?.name).toBe('Main Output'))
 
     const hdmi = output({ id: 'out-hdmi', name: 'HDMI Display Audio', volumeLevel: 0.2 })
     vi.mocked(getOutputsState).mockResolvedValue(outputs(hdmi))
@@ -233,7 +234,7 @@ describe('useMasterVolume', () => {
         }),
       ),
     )
-    await waitFor(() => expect(result.current.device?.name).toBe('HDMI Display Audio'))
+    await waitFor(() => expect(result.current.output?.name).toBe('HDMI Display Audio'))
     expect(result.current.value).toBe(20)
 
     act(() => result.current.setValue(55))
@@ -242,11 +243,11 @@ describe('useMasterVolume', () => {
 
   it('reloads the output name on device://changed', async () => {
     const { result } = renderHook(() => useMasterVolume())
-    await waitFor(() => expect(result.current.device?.name).toBe('Main Output'))
+    await waitFor(() => expect(result.current.output?.name).toBe('Main Output'))
     const renamed = output({ id: 'out-main', name: 'Desk Speakers', volumeLevel: 0.5 })
     vi.mocked(getOutputsState).mockResolvedValue(outputs(renamed))
     act(() => emitDevice())
-    await waitFor(() => expect(result.current.device?.name).toBe('Desk Speakers'))
+    await waitFor(() => expect(result.current.output?.name).toBe('Desk Speakers'))
   })
 
   it('keeps the optimistic value mid-drag and settles on what the device took', async () => {
@@ -270,7 +271,7 @@ describe('useMasterVolume', () => {
     const other = output({ id: 'out-2', name: 'Speakers', volumeLevel: 0.25 })
     vi.mocked(getOutputsState).mockResolvedValue(outputs(other))
     act(() => emitVolume(change({ level: 0.25, deviceName: 'Speakers', deviceId: 'out-2' })))
-    await waitFor(() => expect(result.current.device?.name).toBe('Speakers'))
+    await waitFor(() => expect(result.current.output?.name).toBe('Speakers'))
     await waitFor(() => expect(result.current.value).toBe(25))
   })
 
@@ -289,10 +290,16 @@ describe('useMasterVolume', () => {
     await waitFor(() => expect(result.current.writable).toBe(true))
     await waitFor(() => expect(subscribeVolumeChanges).toHaveBeenCalled())
 
+    const group = { id: 'group-desk', name: 'Desk pair', playing: true }
+    vi.mocked(getOutputsState).mockResolvedValue({
+      ...outputs(output({})),
+      groups: [group],
+    } as unknown as OutputsState)
     act(() =>
       emitVolume(change({ level: 0.4375, path: 'software', deviceName: null, deviceId: null })),
     )
     expect(result.current.value).toBe(44)
     expect(result.current.mode).toBe('software')
+    await waitFor(() => expect(result.current.output?.name).toBe('Desk pair'))
   })
 })

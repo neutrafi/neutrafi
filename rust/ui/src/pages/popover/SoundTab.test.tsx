@@ -54,7 +54,7 @@ describe('Sound tab', () => {
       writable: false,
       mode: 'software',
       path: 'software',
-      device: null,
+      output: null,
       reason: 'This output has no volume of its own.',
       muted: true,
       writeError: null,

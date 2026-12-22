@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { getOutputsState, subscribeDeviceChanges, type AudioDevice } from '@/lib/outputsApi'
+import {
+  getOutputsState,
+  playingGroup,
+  subscribeDeviceChanges,
+  type AudioDevice,
+} from '@/lib/outputsApi'
 import {
   getVolume,
   setVolume,
@@ -10,6 +15,9 @@ import {
 import { VolumeThrottle } from '@/lib/volumeThrottle'
 
 type MasterVolumeMode = 'hardware' | 'software'
+
+/** The device or the playing group the knob drives; a group has no volume of its own. */
+type MasterOutput = Pick<AudioDevice, 'id' | 'name' | 'volumeWritable' | 'volumeLevel'>
 
 export interface MasterVolume {
   /** 0–100, or null while loading or when the output reports no level. */
@@ -22,7 +30,7 @@ export interface MasterVolume {
   mode: MasterVolumeMode
   /** The backend's volume path (`usb`, `hardware`, `virtualMain` or `software`); `mode` until it reports one. */
   path: string
-  device: AudioDevice | null
+  output: MasterOutput | null
   /** Why the knob is limited right now, or null when it is live. */
   reason: string | null
   /** Whether the active output is muted. */
@@ -54,7 +62,7 @@ function failure(what: string, cause: unknown): string {
  * which is reloaded when `deviceId` changes and on `device://changed`.
  */
 export function useMasterVolume(): MasterVolume {
-  const [device, setDevice] = useState<AudioDevice | null>(null)
+  const [output, setOutput] = useState<MasterOutput | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [volume, setReported] = useState<VolumeChange | null>(null)
   const [draft, setDraft] = useState<number | null>(null)
@@ -69,7 +77,7 @@ export function useMasterVolume(): MasterVolume {
 
   // The backend's path is the truth (a playing group uses software volume even
   // on a writable device); the device flag only covers the moment before it reports.
-  const software = volume ? volume.path === 'software' : !device?.volumeWritable
+  const software = volume ? volume.path === 'software' : !output?.volumeWritable
   const mode: MasterVolumeMode = software ? 'software' : 'hardware'
 
   const loadDevice = useCallback(async () => {
@@ -78,7 +86,11 @@ export function useMasterVolume(): MasterVolume {
       const state = await getOutputsState()
       // A slower, older answer must not bring the previous output back.
       if (load !== loadRef.current) return
-      setDevice(state.devices.find((entry) => entry.id === state.activeOutputId) ?? null)
+      setOutput(
+        playingGroup(state) ??
+          state.devices.find((entry) => entry.id === state.activeOutputId) ??
+          null,
+      )
     } catch {
       // Keep the last known output when the list cannot be read.
     }
@@ -173,7 +185,7 @@ export function useMasterVolume(): MasterVolume {
     )
   }, [adopt])
 
-  const level = volume?.level ?? (software ? null : device?.volumeLevel) ?? null
+  const level = volume?.level ?? (software ? null : output?.volumeLevel) ?? null
   const adjustable = volume?.adjustable ?? true
 
   let reason: string | null = null
@@ -186,7 +198,7 @@ export function useMasterVolume(): MasterVolume {
     writable: loaded && adjustable,
     mode,
     path: volume?.path ?? mode,
-    device,
+    output,
     reason,
     muted: volume?.muted ?? false,
     writeError,

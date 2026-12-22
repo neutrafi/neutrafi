@@ -291,7 +291,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A group plays with its own Correction, Target and EQ from the first moment. It could keep those of the output that played before.
 - Choosing another output or a route ends a playing group. Before, the group kept playing and the new choice did nothing you could hear.
 - The button of a playing group says Stop, as its messages do. It said Pause.
-- While a group plays, the tray, its window, the phone and `neutrafi output list` show it as the output in use.
+- While a group plays, the Outputs page, the tray, its window, the phone and `neutrafi output list` show it as the output in use.
 - While a group plays, Home, the tray and `neutrafi status` show the group as running, and Stop and Restart system audio work on it. A room measurement asks you to stop the group first.
 - On macOS, Neutrafi plays on outputs that Audio MIDI Setup combined from several devices, and measures through them. Before, they stayed silent while Neutrafi said it was running. A group refuses such an output and says to use routes instead.
 - Setup no longer asks for a timing test before a measurement with a wired microphone. The button for it was hidden under Advanced and tested nothing. A sweep is lined up by its own sound unless you choose the loopback cable; before, an input with two channels expected the cable.

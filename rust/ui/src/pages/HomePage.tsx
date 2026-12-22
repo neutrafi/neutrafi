@@ -315,7 +315,7 @@ export function HomePage({
                 Master volume
               </h2>
               <p className="truncate text-[12.5px] leading-4 text-[var(--nf-color-text-secondary)]">
-                {master.device?.name ?? (master.loaded ? 'No active output' : ' ')}
+                {master.output?.name ?? (master.loaded ? 'No active output' : ' ')}
               </p>
             </div>
             {/* Which volume the knob drives; an indicator, the backend picks the path. */}

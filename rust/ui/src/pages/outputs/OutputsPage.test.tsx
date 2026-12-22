@@ -32,6 +32,25 @@ describe('Outputs page', () => {
     expect(screen.queryByText(/Scan complete/)).not.toBeInTheDocument()
   })
 
+  it('shows a playing group as the output in use and offers every device and route', async () => {
+    const state = await outputsApi.getOutputsState()
+    const device = state.devices.find((entry) => entry.id === state.activeOutputId)
+    const route = state.routes.find((entry) => entry.id === state.activeRouteId)
+    const group = { ...state.groups[0], playing: true }
+    vi.spyOn(outputsApi, 'getOutputsState').mockResolvedValue({ ...state, groups: [group] })
+    render(<OutputsPage />)
+
+    const card = await screen.findByRole('region', { name: group.name })
+    expect(card).toHaveTextContent('In use')
+    expect(screen.queryByTestId('signal-path-card')).toBeNull()
+    expect(screen.getByText(new RegExp(`${group.name} active`))).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: `Listen here: ${device?.name}` })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Routes & Compare' }))
+    const row = (await screen.findByText(route?.name ?? '', { selector: 'span' })).closest('li')
+    expect(row).not.toHaveTextContent('In use')
+  })
+
   it.each([
     { muteWritable: false, button: 'Mute' },
     { muteWritable: true, button: 'Unmute' },

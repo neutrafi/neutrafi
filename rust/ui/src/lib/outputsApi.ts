@@ -330,9 +330,14 @@ export function isPlainRoute(route: OutputRoute): boolean {
   )
 }
 
+/** The group that plays, in place of any single output or route. */
+export function playingGroup(state: OutputsState): OutputGroup | null {
+  return state.groups.find((group) => group.playing) ?? null
+}
+
 /** The route the sound has on the output in use. A group plays without one. */
 export function routeInUse(state: OutputsState): OutputRoute | null {
-  if (state.groups.some((group) => group.playing)) return null
+  if (playingGroup(state)) return null
   return (
     state.routes.find(
       (route) =>

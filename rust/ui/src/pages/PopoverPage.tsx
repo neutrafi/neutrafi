@@ -102,7 +102,7 @@ function PopoverPanel({ correction }: { correction: CorrectionSnapshot | null })
   const clipped = useClipped()
   const [tab, setTab] = useState<PopoverTab>('sound')
   // Loaded without an active output (none connected, or no device backend).
-  const outputMissing = master.loaded && master.device === null
+  const outputMissing = master.loaded && master.output === null
   const running = audio.audio.running
   const status = popoverStatus(
     {

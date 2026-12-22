@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import {
   getOutputFormat,
   getOutputsState,
+  playingGroup,
   selectOutput,
   subscribeDeviceChanges,
   type AudioDevice,
@@ -49,9 +50,7 @@ export function DeviceTab({ audio }: { audio: AudioStatus }) {
   // The bit depth follows the rate, so it is read again when the rate changes.
   // Keyed by output and rate: a result for an earlier key is never shown.
   const [read, setRead] = useState<{ key: string; bitDepth: number | null } | null>(null)
-  const activeId = state?.groups.some((group) => group.playing)
-    ? null
-    : (state?.activeOutputId ?? null)
+  const activeId = !state || playingGroup(state) ? null : state.activeOutputId
   const activeRate = state?.devices.find((device) => device.id === activeId)?.sampleRate ?? null
   const readKey = `${activeId}|${activeRate}`
   const bitDepth = read?.key === readKey ? read.bitDepth : null
@@ -119,7 +118,7 @@ export function DeviceTab({ audio }: { audio: AudioStatus }) {
 
   const outputs = state.devices.filter((device) => device.kind === 'output')
   // While a group plays, no device is the output in use, so each can be picked.
-  const group = state.groups.find((entry) => entry.playing) ?? null
+  const group = playingGroup(state)
   const active = group
     ? null
     : (outputs.find((device) => device.id === state.activeOutputId) ?? null)

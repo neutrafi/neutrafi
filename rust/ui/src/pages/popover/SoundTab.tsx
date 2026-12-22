@@ -90,7 +90,7 @@ export function SoundTab({
 }) {
   const profiles = useProfiles()
   const { enabled } = useCorrection()
-  const outputId = master.device?.id
+  const outputId = master.output?.id
   const room = useMemo(
     () =>
       loadRoomProfile(profiles.activeId ? { id: outputId, correction: profiles.activeId } : null),
@@ -121,8 +121,8 @@ export function SoundTab({
         <span className="min-w-0 truncate">
           {outputMissing
             ? 'No output · choose one in Outputs'
-            : master.device
-              ? outputLine(master.device.name, master.path)
+            : master.output
+              ? outputLine(master.output.name, master.path)
               : 'Reading output…'}
         </span>
         {master.muted && (

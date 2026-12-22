@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
   deleteRoute,
+  playingGroup,
   saveRoute,
   setComparePair,
   setActiveRoute,
@@ -82,7 +83,9 @@ export function RoutesView({
   }
 
   const nonStereo = state.routes.filter((route) => route.mode !== 'stereo')
-  const active = state.routes.find((route) => route.id === state.activeRouteId) ?? null
+  // A playing group uses no route, so each one can be chosen.
+  const activeId = playingGroup(state) ? null : state.activeRouteId
+  const active = state.routes.find((route) => route.id === activeId) ?? null
   const suggested = rebinding
     ? state.devices.find(
         (device) =>
@@ -155,7 +158,7 @@ export function RoutesView({
             deviceName={
               state.devices.find((device) => device.id === route.deviceId)?.name ?? 'Missing device'
             }
-            active={route.id === state.activeRouteId}
+            active={route.id === activeId}
             comparePair={state.comparePair}
             onUse={() =>
               void run(() => setActiveRoute(route.id), `${route.name} is now the active route.`)

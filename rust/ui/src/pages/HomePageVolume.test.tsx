@@ -14,7 +14,7 @@ const state = vi.hoisted(() => ({
     writable: true,
     mode: 'hardware' as const,
     path: 'hardware',
-    device: null as null,
+    output: null as null,
     reason: null as string | null,
     muted: false,
     writeError: null as string | null,

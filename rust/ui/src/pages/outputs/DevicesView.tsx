@@ -12,6 +12,7 @@ import { Switch } from '@/components/ui/switch'
 import { useOutputView } from '@/hooks/useOutputView'
 import {
   changeSampleRate,
+  playingGroup,
   routeInUse,
   selectOutput,
   setDeviceMute,
@@ -23,6 +24,7 @@ import {
   SYSTEM_DEFAULT,
   type AudioDevice,
   type FallbackPolicy,
+  type OutputGroup,
   type OutputsState,
 } from '@/lib/outputsApi'
 import { sampleRateNote, supportsSampleRateChange } from '@/lib/platform'
@@ -42,6 +44,15 @@ const FALLBACK_HELP: Record<FallbackPolicy, string> = {
 }
 const RETURN_HELP =
   'Neutrafi goes back to the lost output when it reappears, unless you chose another one since.'
+
+/** The devices a group plays on, in words. */
+function groupOutputs(state: OutputsState, group: OutputGroup): string {
+  const names = group.destinations.map(({ routeId }) => {
+    const route = state.routes.find((entry) => entry.id === routeId)
+    return state.devices.find((device) => device.id === route?.deviceId)?.name ?? routeId
+  })
+  return new Intl.ListFormat('en').format(names)
+}
 
 export function DevicesView({
   state,
@@ -72,7 +83,10 @@ export function DevicesView({
     ({ id, kind }) => kind === 'device' && !state.devices.some((device) => device.id === id),
   )
   const disconnected = outputs.find((device) => !device.connected) ?? null
-  const active = outputs.find((device) => device.id === state.activeOutputId) ?? null
+  const group = playingGroup(state)
+  const active = group
+    ? null
+    : (outputs.find((device) => device.id === state.activeOutputId) ?? null)
   const fallback = outputs.find((device) => device.connected) ?? null
 
   useEffect(() => {
@@ -104,6 +118,18 @@ export function DevicesView({
 
   return (
     <div className="mt-5">
+      {group && (
+        <section className="nf-card mb-5 p-5" aria-labelledby="group-in-use-title">
+          <h2 id="group-in-use-title" className="text-[15px] font-semibold">
+            {group.name}
+          </h2>
+          <p className="nf-meta mt-0.5">In use</p>
+          <p className="mt-3 text-[13px] leading-5 text-[var(--nf-color-text-secondary)]">
+            This group plays on {groupOutputs(state, group)}. Choose an output below to end the
+            group.
+          </p>
+        </section>
+      )}
       {active?.connected && (
         <SignalPathCard
           device={active}
@@ -118,8 +144,9 @@ export function DevicesView({
         <div>
           <h2 className="text-[15px] font-semibold">Stereo outputs</h2>
           <p className="nf-meta mt-0.5">
-            {outputs.length} found · {active ? `${active.name} active` : 'none active'} · only
-            stereo outputs appear
+            {outputs.length} found ·{' '}
+            {group || active ? `${(group ?? active)?.name} active` : 'none active'} · only stereo
+            outputs appear
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -156,8 +183,9 @@ export function DevicesView({
           <div className="min-w-0 flex-1">
             <p className="nf-note-title">{disconnected.name} is disconnected</p>
             <p>
-              Playing through {active?.name ?? 'the system default'}, with its own sound. The sound
-              of {disconnected.name} and the Compare pair are kept; routes wait for a rebind.
+              Playing through {(group ?? active)?.name ?? 'the system default'}, with its own sound.
+              The sound of {disconnected.name} and the Compare pair are kept; routes wait for a
+              rebind.
             </p>
           </div>
           <Button type="button" variant="secondary" size="sm" onClick={() => setLostOpen(true)}>
@@ -188,7 +216,7 @@ export function DevicesView({
             <DeviceRow
               key={device.id}
               device={device}
-              selected={device.id === (view.playing?.id ?? state.activeOutputId)}
+              selected={!group && device.id === (view.playing?.id ?? state.activeOutputId)}
               sound={sound(device.id)}
               platform={state.platform}
               surveyActive={state.surveyActive}
