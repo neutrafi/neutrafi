@@ -55,7 +55,10 @@ fn strict_parse_reports_the_earlier_of_a_skip_or_an_over_budget_filter() {
     let skip_first = format!("Delay: 5 ms\n{filters}");
     assert_eq!(
         line_error(parse(&skip_first)),
-        (1, "unsupported Equalizer APO command `Delay`".to_string())
+        (
+            1,
+            "unsupported Equalizer APO command `Delay`: delay is not supported".to_string()
+        )
     );
 
     // Overflow on line 1 comes before the skip on the last line.

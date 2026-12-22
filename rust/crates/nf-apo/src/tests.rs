@@ -86,6 +86,37 @@ fn channel_applies_to_following_filters() {
 }
 
 #[test]
+fn a_preamp_or_graphic_eq_for_one_side_is_skipped_not_applied_to_both() {
+    let report = parse_report(
+        "Preamp: -2 dB\n\
+         Channel: L\n\
+         Preamp: -5 dB\n\
+         GraphicEQ: 20 6; 20000 6\n\
+         Channel: all\n\
+         Filter: ON PK Fc 1000 Hz Gain 3 dB Q 1\n",
+    )
+    .expect("parse");
+    assert_eq!(report.eq.preamp_db, -2.0);
+    assert_eq!(report.eq.graphic.bands_db, [0.0; GRAPHIC_BAND_COUNT]);
+    assert_eq!(report.graphic_points, 0);
+    let skipped: Vec<(usize, &str)> = report
+        .skipped
+        .iter()
+        .map(|skip| (skip.line, skip.command.as_str()))
+        .collect();
+    assert_eq!(skipped, [(3, "Preamp"), (4, "GraphicEQ")]);
+}
+
+#[test]
+fn a_second_graphic_eq_adds_to_the_first() {
+    let eq = parse("GraphicEQ: 20 6; 20000 6\nGraphicEQ: 20 -2; 20000 -2").expect("parse");
+    for hz in GRAPHIC_FREQUENCIES_HZ {
+        let played = played_db(&eq, hz);
+        assert!((played - 4.0).abs() < 0.2, "{hz} Hz plays {played} dB");
+    }
+}
+
+#[test]
 fn channel_numeric_and_all_forms() {
     assert_eq!(parse_channel("1", 1).unwrap(), Channel::Left);
     assert_eq!(parse_channel("2", 1).unwrap(), Channel::Right);
@@ -124,8 +155,8 @@ fn graphic_eq_interpolates_log_frequency_and_is_flat_outside() {
     assert!((played_db(&eq, 250.0) - 2.388).abs() < 0.05);
     assert!((played_db(&eq, 500.0) - 4.194).abs() < 0.05);
     // 31 Hz and 16 kHz are outside the supplied range.
-    assert_eq!(eq.graphic.bands_db[0], 0.0);
-    assert_eq!(eq.graphic.bands_db[9], 0.0);
+    assert!(played_db(&eq, 31.0).abs() < 0.05);
+    assert!(played_db(&eq, 16_000.0).abs() < 0.05);
 }
 
 #[test]

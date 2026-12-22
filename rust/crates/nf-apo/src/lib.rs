@@ -54,7 +54,7 @@ pub struct ApoReport {
     pub eq: GlobalEq,
     /// Line number of each parametric filter, in order.
     pub filter_lines: Vec<usize>,
-    /// Points on the GraphicEQ line (0 when there is none).
+    /// Points on the GraphicEQ lines (0 when there is none).
     pub graphic_points: usize,
     pub skipped: Vec<SkippedLine>,
 }
@@ -90,7 +90,10 @@ pub fn parse(input: &str) -> Result<GlobalEq, ApoError> {
     let skipped = report.skipped.first().map(|skip| {
         (
             skip.line,
-            format!("unsupported Equalizer APO command `{}`", skip.command),
+            format!(
+                "unsupported Equalizer APO command `{}`: {}",
+                skip.command, skip.reason
+            ),
         )
     });
     let over = report.filter_lines.get(MAX_PARAMETRIC_BANDS).map(|line| {
@@ -141,15 +144,30 @@ pub fn parse_report(input: &str) -> Result<ApoReport, ApoError> {
         };
 
         let normalized = command.to_ascii_lowercase();
-        if normalized == "preamp" {
+        if current_channel != Channel::Both && matches!(normalized.as_str(), "preamp" | "graphiceq")
+        {
+            skipped.push(SkippedLine {
+                line: line_number,
+                command: command.to_string(),
+                reason: "it is for one side; only filters can be left or right".to_string(),
+            });
+        } else if normalized == "preamp" {
             let value = parse_leading_number(rest).map_err(|message| {
                 ApoError::line(line_number, format!("invalid Preamp: {message}"))
             })?;
             eq.preamp_db = (eq.preamp_db + value).clamp(MIN_PREAMP_DB, MAX_PREAMP_DB);
         } else if normalized == "graphiceq" {
             let points = parse_graphic_points(rest, line_number)?;
-            graphic_points = points.len();
-            eq.graphic.bands_db = graphic_bands_from_points(&points);
+            graphic_points += points.len();
+            // Equalizer APO runs every GraphicEQ line, one after the other.
+            for (band, gain) in eq
+                .graphic
+                .bands_db
+                .iter_mut()
+                .zip(graphic_bands_from_points(&points))
+            {
+                *band = (*band + gain).clamp(-MAX_GRAPHIC_GAIN_DB, MAX_GRAPHIC_GAIN_DB);
+            }
         } else if normalized == "channel" {
             current_channel = parse_channel(rest, line_number)?;
         } else if normalized == "filter" || normalized.starts_with("filter ") {
