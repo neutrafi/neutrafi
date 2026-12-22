@@ -116,6 +116,12 @@ export function HomeScreen() {
     if (!controlsEnabled) gesture.current = initialBypassGesture
   }, [controlsEnabled])
 
+  const bypassed = snapshot?.bypassed ?? false
+  useEffect(() => {
+    // The desktop ended a latched bypass, so the next press starts a new one.
+    if (!bypassed && gesture.current.latched) gesture.current = initialBypassGesture
+  }, [bypassed])
+
   if (!snapshot) {
     const paired = phase === 'ready'
     const title =
@@ -189,7 +195,11 @@ export function HomeScreen() {
   }
   const onBypassActivate = () => {
     if (!controlsEnabled) return
-    const next = bypassActivate(gesture.current)
+    // A bypass started on the desktop ends here too, as the label says.
+    const next = bypassActivate({
+      ...gesture.current,
+      latched: gesture.current.latched || bypassed,
+    })
     gesture.current = next.state
     if (next.send === 'hold') bypassHold()
     else if (next.send === 'release') bypassRelease()
@@ -197,7 +207,6 @@ export function HomeScreen() {
 
   const volume = snapshot.volume
   const correctionOn = snapshot.correctionEnabled
-  const bypassed = snapshot.bypassed
   const profileName = activeProfile?.name ?? 'No profile'
   const outputs = snapshot.outputs ?? []
   const output = snapshot.output

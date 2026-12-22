@@ -98,20 +98,20 @@ function fire(root: ReturnType<typeof createRoot>, match: string, event = 'onPre
   throw new Error(`no ${event} for ${match}`)
 }
 
+const screen = () => (
+  <SafeAreaProvider
+    initialMetrics={{
+      frame: { x: 0, y: 0, width: 390, height: 844 },
+      insets: { top: 0, left: 0, right: 0, bottom: 0 },
+    }}
+  >
+    <HomeScreen />
+  </SafeAreaProvider>
+)
+
 function mount() {
   const root = createRoot()
-  act(() => {
-    root.render(
-      <SafeAreaProvider
-        initialMetrics={{
-          frame: { x: 0, y: 0, width: 390, height: 844 },
-          insets: { top: 0, left: 0, right: 0, bottom: 0 },
-        }}
-      >
-        <HomeScreen />
-      </SafeAreaProvider>,
-    )
-  })
+  act(() => root.render(screen()))
   return root
 }
 
@@ -198,18 +198,7 @@ describe('HomeScreen', () => {
 
     mockApp.connection = 'offline'
     mockApp.retryAt = Date.now() + 5_000
-    act(() => {
-      root.render(
-        <SafeAreaProvider
-          initialMetrics={{
-            frame: { x: 0, y: 0, width: 390, height: 844 },
-            insets: { top: 0, left: 0, right: 0, bottom: 0 },
-          }}
-        >
-          <HomeScreen />
-        </SafeAreaProvider>,
-      )
-    })
+    act(() => root.render(screen()))
     expect(text(root)).not.toContain('Use Speakers')
     expect(text(root)).toContain('Desktop offline')
   })
@@ -252,5 +241,39 @@ describe('HomeScreen', () => {
     fire(root, 'Output USB DAC. Change output.')
     expect(text(root)).toContain('Speakers')
     expect(text(root)).toContain('44.1 kHz')
+  })
+
+  it('starts a new bypass after the desktop ended a latched one', () => {
+    jest.useFakeTimers()
+    mockApp.phase = 'ready'
+    mockApp.connection = 'connected'
+    mockApp.snapshot = CONNECTED
+    const root = mount()
+    const show = (bypassed: boolean) => {
+      mockApp.snapshot = { ...CONNECTED, bypassed }
+      act(() => root.render(screen()))
+    }
+    fire(root, 'Hold to bypass correction', 'onPressIn')
+    show(true)
+    jest.advanceTimersByTime(700)
+    fire(root, 'Hold to bypass correction', 'onPressOut')
+    expect(mockApp.bypassRelease).not.toHaveBeenCalled()
+    show(false)
+
+    fire(root, 'Hold to bypass correction', 'onPressIn')
+    expect(mockApp.bypassHold).toHaveBeenCalledTimes(2)
+    jest.useRealTimers()
+    act(() => root.unmount())
+  })
+
+  it('lets a screen reader end a bypass the desktop started', () => {
+    mockApp.phase = 'ready'
+    mockApp.connection = 'connected'
+    mockApp.snapshot = { ...CONNECTED, bypassed: true }
+    const root = mount()
+    fire(root, 'Hold to bypass correction', 'onAccessibilityAction')
+    expect(mockApp.bypassRelease).toHaveBeenCalledTimes(1)
+    expect(mockApp.bypassHold).not.toHaveBeenCalled()
+    act(() => root.unmount())
   })
 })
