@@ -132,7 +132,7 @@ Set your speakers to the level you usually use. With a calibrated microphone, th
 
 <Step>
 
-**Put the room right before the check.** The saved profile must be active, Correction must be on and not bypassed, the sound must play on the output that was measured, and Neutrafi must process audio. If one of these is false, Check names it and offers one button to put it right. If the measured output is not connected, connect it before checking.
+**Put the room right before the check.** The saved profile must be active, Correction must be on and not bypassed, the sound must play on the output and the channels that were measured, and Neutrafi must process audio. If one of these is false, Check names it and offers one button to put it right. If the measured output is not connected, connect it before checking.
 
 </Step>
 
@@ -254,10 +254,11 @@ The Measure flow has ten steps in four phases: Setup, Measure, Review, and Liste
 - <Ui>Apply</Ui> turns Correction on, measures the seat through the filter in use, saves the new filter and measures the seat again. The result is <Ui>Verified</Ui>, <Ui>Marginal</Ui> or <Ui>Fail</Ui>.
 - The seat check leaves your EQ and <Ui>Night</Ui> out, so it judges the Correction alone. They come back after the sweep.
 - When there is no filter in use, the check compares with the room without correction and says so.
+- When the sound plays on other channels than the measured ones, <Ui>Apply</Ui> saves the room and says so instead of checking it. Use <Ui>Re-verify</Ui> then: it moves the sound to the measured channels.
 - A new room with the name of another room gets a number behind its name.
 - The demo room has no seat, so Apply skips the seat verification and says so.
 - If the seat result is more than 0.5 dB worse than with your previous filter, Neutrafi keeps the previous filter by default. In a refine, the previous saved filter is restored and stays active. Use <Ui>Use new filter</Ui> to switch. When there was no previous filter, the status becomes <Ui>Correction off</Ui>.
-- Use <Ui>Verify</Ui> or <Ui>Re-verify this room</Ui> to measure at the seat again after the Correction is applied. Setup confirms the saved microphone, output and level; Check runs one sweep through the saved filter with the profile active, Correction on and not bypassed, sound playing on the measured output, and audio processing.
+- Use <Ui>Verify</Ui> or <Ui>Re-verify this room</Ui> to measure at the seat again after the Correction is applied. Setup confirms the saved microphone, output and level; Check runs one sweep through the saved filter with the profile active, Correction on and not bypassed, sound playing on the measured output and its measured channels, and audio processing.
 - Check reports <Ui>Verified</Ui>, <Ui>Marginal</Ui> or <Ui>Fail</Ui> with measured before and after numbers and curves. Nothing is designed or saved, check recordings are released after the check, and only a finished check updates the saved room's verified date, RMS and stale state. A worse result offers <Ui>Check again</Ui> and <Ui>Measure again</Ui>.
 - A room without a saved measurement or a stored design input cannot be checked; <Ui>Re-verify</Ui> is disabled with the reason and <Ui>New measurement</Ui>. The demo room has no seat and cannot be checked.
 - Set a re-measure reminder to Off, 1, 3 or 6 months. The default is 3 months.

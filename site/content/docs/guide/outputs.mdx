@@ -73,12 +73,13 @@ Outputs that are not connected now are listed under <Ui>Outputs used before</Ui>
 
 ## The signal path card
 
-The card at the top of Devices describes the output in use. It has five steps, from left to right:
+The card at the top of Devices describes the output in use. It lists these steps in order:
 
 - **Source** shows <Ui>Unknown</Ui>. Neutrafi does not read an app's own sample rate, so it never guesses it.
 - **System mixer** shows the rate the system mixes at. Every app is mixed here, and apps at another rate are converted.
 - **Correction** shows <Ui>Off</Ui>, <Ui>On</Ui>, <Ui>Bypassed</Ui> or <Ui>Not running</Ui>. When it is on, the line under it lists the number of filters, the Target, your EQ and the headroom, or says that there is nothing to apply.
 - **Volume** shows the level and whether it is set on the device, by the system mixer, or by Neutrafi.
+- **Route** shows only when the route in use changes something. It lists the channels, the mode, the trim and the balance that are applied now.
 - **Output** shows the rate and bit depth the device receives, with the buffer size.
 
 A step with a warning edge changes the samples. The card's status uses the same words as Home, such as <Ui>Correction on</Ui>, <Ui>Bypassed</Ui> and <Ui>Not running</Ui>. With Correction off it reads <Ui>Correction off</Ui>, because Neutrafi is still in the audio path. The sound then passes with no filter, no EQ and no headroom cut. It reads <Ui>Direct to device</Ui> only when the Bit-perfect switch below takes Neutrafi out of the path.
@@ -89,7 +90,7 @@ A step with a warning edge changes the samples. The card's status uses the same 
 
 On macOS and Linux, <Ui>Bit-perfect when Correction is off</Ui> lets apps play straight to the output while Correction is off. The switch sits in the signal path card, under the steps. It is saved as `bit_perfect_when_off` under `[outputs]` in `config.toml`.
 
-With the switch on and Correction off, Neutrafi leaves the audio path. On macOS it stops its system-audio tap. On Linux it stops the live engine, so no processing sits between the app and the device.
+With the switch on and Correction off, Neutrafi leaves the audio path. It stays only when the route in use needs it: other channels than 1 and 2, a mode, a trim or a balance. The card then says which route keeps it there. On macOS it stops its system-audio tap. On Linux it stops the live engine, so no processing sits between the app and the device.
 
 - The status reads <Ui>Direct to device</Ui>. The same word shows on the card, in the Correction control and in the tray window.
 - On macOS, app controls pause. Per-app levels, mutes and exclusions cannot change until you turn Correction on. The Apps tab in the tray window and the Apps page say so. On Linux, app levels and mute still work.
@@ -197,6 +198,20 @@ A change needs the `wireplumber.service` user service. If your session has none,
 
 The Routes & Compare and Groups views sit beside Devices. You can leave them unused.
 
-- **Routes** map channels of one device. Press <Ui>New route</Ui> to add one. A route with a left-only or right-only mode silences the other channel.
-- **Compare pair** keeps up to two routes, saved as you tick them. Press <Ui>Switch</Ui> to move between them; it needs two routes and says so otherwise. A [shortcut](/docs/guide/shortcuts) and `neutrafi output switch-ab` do the same. Each keeps its own level, and Correction does not change.
-- **Groups** play one mix on several devices at once, each with its own trim and mute. This is experimental and works on macOS only. Make a group from at least two routes, then press <Ui>Play</Ui>. The devices must share a sample rate; otherwise the group shows <Ui>Blocked</Ui> and cannot start. Long-run stability is not qualified yet.
+- **Routes** say how one device is used. Press <Ui>New route</Ui> to add one, and <Ui>Use</Ui> to play with it. See [What a route changes](#what-a-route-changes).
+- **Compare pair** keeps up to two routes, saved as you tick them. Press <Ui>Switch</Ui> to move between them; it needs two routes and says so otherwise. A [shortcut](/docs/guide/shortcuts) and `neutrafi output switch-ab` do the same. Each keeps its own level. Two routes of the same output share its Correction and EQ, so you hear only what the routes change.
+- **Groups** play one mix on several devices at once, each with its own trim and mute. This is experimental and works on macOS only. Make a group from at least two routes, then press <Ui>Play</Ui>. A group uses the device and the channels of each route, not its mode, trim or balance. The devices must share a sample rate; otherwise the group shows <Ui>Blocked</Ui> and cannot start. Long-run stability is not qualified yet.
+
+### What a route changes
+
+| Setting | What you hear |
+| --- | --- |
+| <Ui>Channels L</Ui> and <Ui>R</Ui> | The channels of the device that play left and right. On macOS and Linux every other channel is silent. On Windows the other channels are silent unless the route plays on channels 1 and 2; then surround sound keeps them |
+| <Ui>Mode</Ui> | <Ui>Stereo</Ui>, <Ui>Swap L/R</Ui>, <Ui>Mono</Ui> (the same sum on both sides), <Ui>Left only</Ui> or <Ui>Right only</Ui> (the other side is silent) |
+| <Ui>Trim</Ui> | The level of both sides, from −24 to +12 dB, on top of the volume. A positive trim goes through the limiter, so it does not clip |
+| <Ui>Balance</Ui> | Turns the other side down, to silence at the end. It never makes a side louder |
+
+- A route applies while Neutrafi processes audio, also with Correction off, during a bypass and in a comparison. So neither changes the level or the speakers.
+- Correction belongs to a speaker. With <Ui>Swap L/R</Ui>, the left speaker plays the right side of the music with its own Correction. If your cables are swapped, choose the channels the other way round instead.
+- A room measurement plays on the channels you chose for it, whatever the route is. Verify needs a route on the measured channels, and offers one button to use them. Its sweep leaves out the mode, the trim and the balance.
+- On Windows, a route works on outputs with 2 to 8 channels.

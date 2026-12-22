@@ -25,6 +25,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Each output has its own Correction, Target and EQ. Choose another output in the window, in the tray, on the phone or with a shortcut, or let a fallback do it: it plays with its own sound. A new output starts flat. Your EQ and active Profile go to the output that plays at the first start.
 - The menu in the top bar lists your outputs. Choose one to see and edit its sound while another one plays; a notice names both and leads back. Listen here moves the sound.
 - The Outputs page shows the Correction, Target and EQ of each output, with Edit sound and Copy from… to take the Target and EQ of another output.
+- The routes on the Outputs page are heard, on macOS, Linux and Windows. A route plays on the channels you choose and applies its mode, trim and balance, also with Correction off, during a bypass and in a comparison. Compare fades between two routes of one output. The signal path card shows what the route in use does, and a route that changes something keeps Neutrafi in the audio path when Bit-perfect when Correction is off is on.
+- Verify and Apply check a room on the channels it was measured on. When the sound plays on others, Verify moves it there with one button, and Apply saves the room and says why it is not checked.
 - `neutrafi status` names the output that plays.
 - Verify measures the saved Correction at your seat: a Setup step, then a Check step with the measured before and after numbers and curves. It refuses while another output plays and offers to switch to the measured one, and says when the measured output is not connected.
 - On Linux with PipeWire, Correction runs live. Neutrafi adds a Neutrafi output, makes it the default, moves playing apps into it and passes the sound on to the output you chose. Quitting or stopping puts the default output and the apps back; after a crash, the next start does.
@@ -205,6 +207,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The Home chart draws shelves correctly and no longer adds left and right together.
 - The window and the menu bar popover show why turning Correction or Bypass on or off failed.
 - A crash while saving no longer damages a profile.
+- On Linux, a mono output plays both sides of the sound instead of only the left one.
+- A measurement stays free of live audio that was about to start, and with Bit-perfect when Correction is off, Neutrafi stays out of the audio path when Correction is turned off during a sweep.
 - On macOS, Correction follows the output in use when it or its sample rate changes, plays on mono outputs such as a headset in a call, and keeps playing when the buffer size grows.
 - On Linux, volumes from 1 to 4 % are audible, and Correction recovers after PipeWire restarts or the only output returns.
 - On Linux, a failed start or a crash no longer replaces the output you chose.
