@@ -94,12 +94,35 @@ fn channel_numeric_and_all_forms() {
     assert!(parse_channel("C", 1).is_err());
 }
 
+/// What the engine plays at `hz`, with every overlapping band counted.
+fn played_db(eq: &GlobalEq, hz: f32) -> f32 {
+    nf_eq::EqEngine::new(48_000, 2, eq.clone())
+        .expect("engine")
+        .response_db(hz)
+}
+
+#[test]
+fn a_graphic_eq_curve_plays_at_its_own_level() {
+    let eq = parse("GraphicEQ: 20 -6; 20000 -6").expect("parse");
+    for hz in GRAPHIC_FREQUENCIES_HZ {
+        let played = played_db(&eq, hz);
+        assert!((played + 6.0).abs() < 0.05, "{hz} Hz plays {played} dB");
+    }
+}
+
+#[test]
+fn graphic_eq_points_at_the_ten_centres_are_the_band_gains() {
+    let mut eq = parse("").expect("flat");
+    eq.graphic.bands_db = vec![3.0, 3.0, 0.0, -2.0, -2.0, 0.0, 1.5, 0.0, 6.0, -12.0];
+    assert_eq!(parse(&export(&eq)).expect("reparse"), eq);
+}
+
 #[test]
 fn graphic_eq_interpolates_log_frequency_and_is_flat_outside() {
     let eq = parse("GraphicEQ: 100 0; 1000 6; 10000 0").expect("parse");
     // 250 and 500 are between 100 and 1000; log interpolation is positive.
-    assert!(eq.graphic.bands_db[3] > 0.0);
-    assert!(eq.graphic.bands_db[4] > eq.graphic.bands_db[3]);
+    assert!((played_db(&eq, 250.0) - 2.388).abs() < 0.05);
+    assert!((played_db(&eq, 500.0) - 4.194).abs() < 0.05);
     // 31 Hz and 16 kHz are outside the supplied range.
     assert_eq!(eq.graphic.bands_db[0], 0.0);
     assert_eq!(eq.graphic.bands_db[9], 0.0);
@@ -283,7 +306,7 @@ fn graphic_eq_accepts_autoeq_sized_point_lists() {
         .collect();
     let report = parse_report(&format!("GraphicEQ: {}", points.join("; "))).expect("graphic");
     assert_eq!(report.graphic_points, 127);
-    assert!((report.eq.graphic.bands_db[5] + 1.0).abs() < 1e-4);
+    assert!((played_db(&report.eq, 1_000.0) + 1.0).abs() < 0.05);
 }
 
 #[test]

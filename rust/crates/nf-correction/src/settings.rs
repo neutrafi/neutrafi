@@ -7,7 +7,10 @@
 //! path. Imported headphone correction uses its own wider caps (±20 dB).
 
 use crate::{MAX_SAMPLE_RATE, MIN_SAMPLE_RATE};
-use nf_eq::{Channel, FilterKind, ParametricBand, GRAPHIC_BAND_COUNT, GRAPHIC_FREQUENCIES_HZ};
+use nf_eq::{
+    graphic_gains_for_curve, Channel, FilterKind, ParametricBand, GRAPHIC_BAND_COUNT,
+    GRAPHIC_FREQUENCIES_HZ, GRAPHIC_Q,
+};
 use nf_profile::{Correction, HeadphoneCorrectionKind, Profile};
 use serde::{Deserialize, Serialize};
 
@@ -243,15 +246,21 @@ impl CorrectionSettings {
     }
 }
 
+/// Ten bands that together play the imported curve at their centres.
 fn sample_graphic_bands(headphone: &nf_profile::HeadphoneCorrection) -> Vec<ParametricBand> {
+    let curve = GRAPHIC_FREQUENCIES_HZ.map(|hz| headphone.point_response_db(hz).unwrap_or(0.0));
     GRAPHIC_FREQUENCIES_HZ
-        .iter()
-        .map(|frequency_hz| ParametricBand {
+        .into_iter()
+        .zip(graphic_gains_for_curve(
+            curve,
+            nf_profile::MAX_HEADPHONE_CORRECTION_BOOST_DB,
+        ))
+        .map(|(frequency_hz, gain_db)| ParametricBand {
             enabled: true,
             kind: FilterKind::Peaking,
-            frequency_hz: *frequency_hz,
-            gain_db: headphone.point_response_db(*frequency_hz).unwrap_or(0.0),
-            q: 1.0,
+            frequency_hz,
+            gain_db,
+            q: GRAPHIC_Q,
             channel: Channel::Both,
         })
         .collect()

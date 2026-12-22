@@ -32,6 +32,41 @@ pub const GRAPHIC_FREQUENCIES_HZ: [f32; GRAPHIC_BAND_COUNT] = [
     31.0, 62.0, 125.0, 250.0, 500.0, 1_000.0, 2_000.0, 4_000.0, 8_000.0, 16_000.0,
 ];
 
+/// Q of every graphic band.
+pub const GRAPHIC_Q: f32 = 1.0;
+
+/// Band gains that make the ten graphic filters together read `wanted_db` at
+/// their centres, each kept within ±`limit_db`.
+///
+/// Neighbouring bands overlap: ten bands at -6 dB play as about -11 dB. A curve
+/// read from a file therefore cannot be used as band gains directly. Not for
+/// the audio thread.
+pub fn graphic_gains_for_curve(
+    wanted_db: [f32; GRAPHIC_BAND_COUNT],
+    limit_db: f32,
+) -> [f32; GRAPHIC_BAND_COUNT] {
+    // shortcut: solved at 48 kHz, so the 16 kHz band is slightly off at other
+    // rates; solve per device rate if that is ever measured to matter.
+    const RATE: f32 = 48_000.0;
+    let mut gains = wanted_db;
+    // Each pass corrects one band after the other for what the others add. The
+    // error shrinks by more than half per pass, so 24 passes reach f32 noise.
+    for _ in 0..24 {
+        for index in 0..GRAPHIC_BAND_COUNT {
+            let played: f32 = GRAPHIC_FREQUENCIES_HZ
+                .iter()
+                .zip(gains)
+                .map(|(centre, gain)| {
+                    BiquadCoeffs::new(FilterKind::Peaking, RATE, *centre, gain, GRAPHIC_Q)
+                        .response_db(GRAPHIC_FREQUENCIES_HZ[index], RATE)
+                })
+                .sum();
+            gains[index] = (gains[index] + wanted_db[index] - played).clamp(-limit_db, limit_db);
+        }
+    }
+    gains
+}
+
 #[derive(Debug, thiserror::Error, Clone, PartialEq)]
 pub enum EqError {
     #[error("sample rate must be between 8000 and 384000 Hz (got {0})")]

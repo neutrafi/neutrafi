@@ -3,7 +3,7 @@
 //! into the document the live stage applies.
 
 use nf_correction::{
-    CorrectionError, CorrectionSettings, CorrectionSource, MAX_CORRECTION_BANDS,
+    CorrectionBank, CorrectionError, CorrectionSettings, CorrectionSource, MAX_CORRECTION_BANDS,
     MAX_ROOM_CORRECTION_BOOST_DB, MIN_ROOM_CORRECTION_GAIN_DB,
 };
 use nf_eq::{Channel, FilterKind, ParametricBand, GRAPHIC_BAND_COUNT, GRAPHIC_FREQUENCIES_HZ};
@@ -253,7 +253,7 @@ fn headphone_bands_outside_the_correction_caps_are_a_profile_error() {
 }
 
 #[test]
-fn graphic_and_response_imports_are_sampled_at_the_iso_centres() {
+fn graphic_and_response_imports_play_the_file_s_curve_at_the_iso_centres() {
     let points = vec![
         ResponsePoint { hz: 20.0, db: 0.0 },
         ResponsePoint {
@@ -276,8 +276,16 @@ fn graphic_and_response_imports_are_sampled_at_the_iso_centres() {
             assert_eq!(band.frequency_hz, frequency);
             assert_eq!(band.kind, FilterKind::Peaking);
             assert_eq!(band.q, 1.0);
-            let expected = correction.point_response_db(frequency).expect("in range");
-            assert!((band.gain_db - expected).abs() < 1e-4, "{frequency} Hz");
+        }
+        // The bands overlap, so the curve must hold for what they play together.
+        let bank = CorrectionBank::from_settings(48_000, &document).expect("bank");
+        for frequency in GRAPHIC_FREQUENCIES_HZ {
+            let wanted = correction.point_response_db(frequency).expect("in range");
+            let played = bank.channel_filter_response_db(0, frequency);
+            assert!(
+                (played - wanted).abs() < 0.05,
+                "{frequency} Hz plays {played} dB, the file says {wanted} dB"
+            );
         }
     }
 }
@@ -293,14 +301,14 @@ fn split_moves_sampled_graphic_gains_out_of_the_cascade() {
         },
     ];
     let mut profile = fixture();
-    profile.correction = Correction::Headphone(correction.clone());
+    profile.correction = Correction::Headphone(correction);
 
+    let unsplit = CorrectionSettings::from_profile(&profile).expect("unsplit");
     let (document, graphic_db) = CorrectionSettings::from_profile_split(&profile).expect("split");
     assert!(document.bands.is_empty());
     assert_eq!(document.source, CorrectionSource::Headphone);
-    for (slot, frequency) in graphic_db.iter().zip(GRAPHIC_FREQUENCIES_HZ) {
-        let expected = correction.point_response_db(frequency).expect("in range");
-        assert!((slot - expected).abs() < 1e-4, "{frequency} Hz");
+    for (slot, band) in graphic_db.iter().zip(unsplit.bands) {
+        assert_eq!(*slot, band.gain_db, "{} Hz", band.frequency_hz);
     }
 }
 

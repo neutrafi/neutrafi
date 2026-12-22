@@ -76,16 +76,12 @@ fn graphic_correction_is_sampled_at_the_graphic_centres() {
         nf_correction::CorrectionSource::Headphone
     );
     assert_eq!(correction.bands.len(), GRAPHIC_FREQUENCIES_HZ.len());
-    for (band, frequency_hz) in correction.bands.iter().zip(GRAPHIC_FREQUENCIES_HZ.iter()) {
-        let expected = if *frequency_hz >= 20.0 && *frequency_hz <= 20_000.0 {
-            -6.0
-        } else {
-            0.0
-        };
+    let bank = CorrectionCoreBank::from_settings(48_000, &correction).expect("bank");
+    for frequency_hz in GRAPHIC_FREQUENCIES_HZ {
+        let played = bank.response_db(frequency_hz);
         assert!(
-            (band.gain_db - expected).abs() < 1e-3,
-            "band {frequency_hz} Hz: expected {expected}, got {}",
-            band.gain_db
+            (played + 6.0).abs() < 0.05,
+            "{frequency_hz} Hz: the file says -6 dB, got {played}"
         );
     }
 }

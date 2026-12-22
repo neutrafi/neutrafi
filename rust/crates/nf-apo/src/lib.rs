@@ -10,9 +10,9 @@
 //! custom IIR, Modal, LSC/HSC and slope shelves stay errors.
 
 use nf_eq::{
-    Channel, EqError, FilterKind, GlobalEq, ParametricBand, GRAPHIC_BAND_COUNT,
-    GRAPHIC_FREQUENCIES_HZ, MAX_GRAPHIC_GAIN_DB, MAX_PARAMETRIC_BANDS, MAX_PARAMETRIC_GAIN_DB,
-    MAX_PREAMP_DB, MIN_PREAMP_DB,
+    graphic_gains_for_curve, Channel, EqError, FilterKind, GlobalEq, ParametricBand,
+    GRAPHIC_BAND_COUNT, GRAPHIC_FREQUENCIES_HZ, MAX_GRAPHIC_GAIN_DB, MAX_PARAMETRIC_BANDS,
+    MAX_PARAMETRIC_GAIN_DB, MAX_PREAMP_DB, MIN_PREAMP_DB,
 };
 use std::fmt::Write as _;
 
@@ -535,14 +535,17 @@ fn parse_graphic_points(rest: &str, line_number: usize) -> Result<Vec<(f32, f32)
     Ok(points)
 }
 
-/// Map a frequency/gain curve onto the 10 graphic bands: log-frequency
-/// interpolation at each band centre, flat outside the curve's range (as
-/// Equalizer APO does), clamped to the graphic gain limit. `points` must be
-/// sorted by frequency.
+/// Map a frequency/gain curve onto the 10 graphic bands, so that they play the
+/// curve at each band centre: log-frequency interpolation, flat outside the
+/// curve's range (as Equalizer APO does), clamped to the graphic gain limit.
+/// `points` must be sorted by frequency.
+///
+/// Points at exactly the 10 centres are the band gains themselves, the way
+/// [`export`] writes them.
 pub fn graphic_bands_from_points(points: &[(f32, f32)]) -> Vec<f32> {
-    let mut bands = vec![0.0f32; GRAPHIC_BAND_COUNT];
+    let mut bands = [0.0f32; GRAPHIC_BAND_COUNT];
     let (Some(first), Some(last)) = (points.first(), points.last()) else {
-        return bands;
+        return bands.to_vec();
     };
     for (index, center) in GRAPHIC_FREQUENCIES_HZ.iter().enumerate() {
         let center = *center;
@@ -553,7 +556,14 @@ pub fn graphic_bands_from_points(points: &[(f32, f32)]) -> Vec<f32> {
         let gain = interpolate_log(points, center);
         bands[index] = gain.clamp(-MAX_GRAPHIC_GAIN_DB, MAX_GRAPHIC_GAIN_DB);
     }
-    bands
+    if points
+        .iter()
+        .map(|point| point.0)
+        .eq(GRAPHIC_FREQUENCIES_HZ)
+    {
+        return bands.to_vec();
+    }
+    graphic_gains_for_curve(bands, MAX_GRAPHIC_GAIN_DB).to_vec()
 }
 
 fn interpolate_log(points: &[(f32, f32)], frequency: f32) -> f32 {

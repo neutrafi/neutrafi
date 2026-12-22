@@ -229,11 +229,19 @@ fn graphic_eq_points_are_checked_and_sorted() {
     assert!(eq.graphic.bands_db[9] < -1.0);
 }
 
+/// What the engine plays at `hz`, with every overlapping band counted.
+fn played_db(eq: &GlobalEq, hz: f32) -> f32 {
+    nf_eq::EqEngine::new(48_000, 2, eq.clone())
+        .expect("engine")
+        .response_db(hz)
+}
+
 #[test]
 fn graphic_points_are_clamped_to_the_graphic_gain_limit() {
     let eq = parse("GraphicEQ: 31 40; 16000 -40\n").expect("clamped");
-    assert_eq!(eq.graphic.bands_db[0], 12.0);
-    assert_eq!(eq.graphic.bands_db[9], -12.0);
+    assert!((played_db(&eq, 31.0) - 12.0).abs() < 0.05);
+    assert!((played_db(&eq, 16_000.0) + 12.0).abs() < 0.05);
+    assert!(eq.graphic.bands_db.iter().all(|gain| gain.abs() <= 12.0));
 }
 
 #[test]
@@ -241,13 +249,14 @@ fn graphic_band_sampling_is_flat_outside_the_curve_and_log_inside() {
     assert_eq!(graphic_bands_from_points(&[]), vec![0.0; 10]);
 
     let points = [(100.0_f32, 0.0_f32), (10_000.0, 6.0)];
-    let bands = graphic_bands_from_points(&points);
-    // 31 and 62 Hz are below the curve, 16 kHz is above: all flat.
-    assert_eq!(bands[0], 0.0);
-    assert_eq!(bands[1], 0.0);
-    assert_eq!(bands[9], 0.0);
-    // 1 kHz is the log midpoint of 100 Hz..10 kHz: halfway between 0 and 6.
-    assert!((bands[5] - 3.0).abs() < 1e-3, "{}", bands[5]);
+    let mut eq = GlobalEq::default();
+    eq.graphic.bands_db = graphic_bands_from_points(&points);
+    // 31 and 62 Hz are below the curve, 16 kHz is above: all flat. 1 kHz is
+    // the log midpoint of 100 Hz..10 kHz: halfway between 0 and 6.
+    for (hz, expected) in [(31.0, 0.0), (62.0, 0.0), (16_000.0, 0.0), (1_000.0, 3.0)] {
+        let played = played_db(&eq, hz);
+        assert!((played - expected).abs() < 0.05, "{hz} Hz: {played}");
+    }
 }
 
 #[test]

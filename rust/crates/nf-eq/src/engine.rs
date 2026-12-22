@@ -1,7 +1,9 @@
 //! The sample-rate-specific EQ chain: stages, the engine and its processing.
 
 use crate::biquad::{finalize_sample, BiquadCoeffs, BiquadState};
-use crate::{Channel, EqError, FilterKind, GlobalEq, GRAPHIC_FREQUENCIES_HZ, MAX_CHANNELS};
+use crate::{
+    Channel, EqError, FilterKind, GlobalEq, GRAPHIC_FREQUENCIES_HZ, GRAPHIC_Q, MAX_CHANNELS,
+};
 
 #[derive(Clone, Debug)]
 struct Stage {
@@ -147,7 +149,7 @@ impl EqEngine {
                         self.sample_rate,
                         GRAPHIC_FREQUENCIES_HZ[index],
                         *gain,
-                        1.0,
+                        GRAPHIC_Q,
                         Channel::Both,
                         self.channels,
                     ));

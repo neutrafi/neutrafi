@@ -10,17 +10,16 @@
 //!   `Filter N: ON PK|LSC|HSC Fc … Hz Gain … dB Q …` lines. `LSC`/`HSC` map to
 //!   the engine's `LS`/`HS` vocabulary; parsing is delegated to `nf-apo`.
 //! * AutoEQ-style `GraphicEQ.txt`: `GraphicEQ: f g; f g; …`, optionally with a
-//!   `Preamp:` line. Points are kept as a response table rather than fitted to
-//!   bands, so the imported curve is preserved exactly.
+//!   `Preamp:` line. Points are kept as a response table, so the imported curve
+//!   is stored exactly; ten graphic bands approximate it when it plays.
 //! * Two-column CSV/text: `frequency,gain` or `frequency,raw`. Headerless files
 //!   are treated as gain tables. A `raw` table is normalised to 0 dB at 1 kHz,
 //!   which must lie inside the imported range (no extrapolation).
 //!
 //! All parse failures are line-numbered where a line exists: non-finite
 //! numbers, duplicate/non-monotonic frequencies, unsupported commands, values
-//! outside the correction caps (+6 dB boost / −12 dB cut) and malformed
-//! points. The original file hash is always stored, even though the bytes are
-//! not kept.
+//! outside the headphone correction caps (±20 dB) and malformed points. The
+//! original file hash is always stored, even though the bytes are not kept.
 //!
 //! Nothing here fetches data, reads a vendor database, or accepts proprietary
 //! formats. Licence/attribution is the user's responsibility; the Profile's

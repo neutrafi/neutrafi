@@ -555,6 +555,13 @@ mod tests {
             let import = import_eq_text(&text, "curve.txt").expect("reimport");
             assert_eq!(import.format, detected);
             assert_eq!(import.point_count, 127);
+            for hz in nf_eq::GRAPHIC_FREQUENCIES_HZ {
+                let (before, after) = (response(&eq, hz), response(&import.eq, hz));
+                assert!(
+                    (before - after).abs() < 0.1,
+                    "{format:?} {hz} Hz: {before} dB exported, {after} dB imported"
+                );
+            }
             let correction = import.correction.expect("within the caps");
             for point in &correction.points {
                 let expected = response(&eq, point.hz);
