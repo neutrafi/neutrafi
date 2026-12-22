@@ -6,6 +6,9 @@ import { cn } from '@/lib/utils'
 const FOCUSABLE =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
+/** Open dialogs, the newest last. Only that one reads the keyboard. */
+const openDialogs: HTMLElement[] = []
+
 interface AccessibleDialogProps {
   title: string
   description?: string
@@ -60,15 +63,18 @@ export function AccessibleDialog({
   }, [])
 
   useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+    openDialogs.push(dialog)
     const onKeyDown = (event: KeyboardEvent) => {
+      // An open list inside the dialog takes its own Escape.
+      if (openDialogs.at(-1) !== dialog || event.defaultPrevented) return
       if (event.key === 'Escape') {
         event.preventDefault()
         closeRef.current()
         return
       }
       if (event.key !== 'Tab') return
-      const dialog = dialogRef.current
-      if (!dialog) return
       const focusable = dialog.querySelectorAll<HTMLElement>(FOCUSABLE)
       if (focusable.length === 0) {
         event.preventDefault()
@@ -86,7 +92,10 @@ export function AccessibleDialog({
       }
     }
     window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      openDialogs.splice(openDialogs.indexOf(dialog), 1)
+    }
   }, [])
 
   return (
