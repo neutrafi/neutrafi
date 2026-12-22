@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- With the main switch on, Neutrafi starts correcting by itself when it opens. On macOS this begins after setup has explained the system audio permission.
 - On Windows, Correction runs live through Neutrafi's audio effect on the default output. It follows output changes, and Home, the tray, the CLI and Remote show what the effect is doing.
 - Room measurement works on Windows. A sweep pauses live Correction, and Verify keeps it on.
 - Set up the Windows effect on an output from Home, Outputs, the tray or `neutrafi effect setup --output`. The app explains the administrator prompt first.
@@ -27,7 +28,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Online headphone search in the EQ import sheet, off by default. The switch in Settings › Privacy stays disabled until a source gives written permission to share its measurements.
 - The phone lists desktops found on the network when pairing, and finds a paired desktop that changed address by its certificate pin.
 - The guide covers first launch, Apps, Settings and the hardware check, and Privacy lists the permissions each platform asks for.
-- On macOS, first launch explains why Neutrafi asks for Accessibility to handle the volume keys, with Allow or Not now, and says so when Accessibility is already allowed. Settings › Permissions shows the Accessibility status. The app no longer asks at launch.
+- On macOS, first launch, Home and Settings explain the permission for the volume keys under the name your macOS version uses, list the steps, and ask for it with one Allow button. Neutrafi no longer asks at launch.
 - The first Close, including the red window button on macOS, explains once that Neutrafi keeps running in the tray (the menu bar on macOS) and where to quit it.
 - `neutrafi` action commands accept `--json` and print the change. With `--json`, an error is printed as a JSON object on stdout. `neutrafi tools profile validate` also accepts `--json`.
 - A volume key or shortcut that fails shows its message in the volume display while the volume display is on.
@@ -66,7 +67,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Live locating works with a wired measurement mic on the Mac too, not only with the phone.
 - The desktop and the phone show how far a phone recording has got.
 - System-wide shortcuts: record a key combination for common actions in Settings › Shortcuts, or write them under `[shortcuts]` in `config.toml`. On Linux Wayland the desktop portal asks for permission and may assign another key.
-- Open at login: Settings › General turns on a login item that starts Neutrafi hidden in the tray.
+- Open at login: Settings › General turns on a login item that starts Neutrafi hidden in the tray (the menu bar on macOS).
 - Output fallback works when an output disconnects: the system's choice, your own priority list, the built-in speakers, the previous output, or silence. With Return when it reappears, Neutrafi goes back to the lost output, and the priority list moves to a better output as soon as it connects. Edit the list in Outputs or under `[outputs]` in `config.toml`.
 - The desktop app is also its command-line tool: `neutrafi status`, `output`, `volume`, `mute`, `correction`, `profile` and `app` commands control the running app over its own local control socket, start it hidden in the tray when needed, keep one running copy, and move the offline EQ tools under `neutrafi tools`. The desktop binary replaces `nf-eq`.
 - Each app row shows the app's real icon. The letter square stays when there is none.
@@ -85,7 +86,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Verify updates the saved room profile only after a finished check, and changes nothing when it is cancelled or fails.
 - While the output is muted, Home and the menu bar window show Muted with an Unmute button.
 - On an output without its own volume, nothing changes the level while Neutrafi is not processing audio, also when it was never started. The knob is off and says why, and the volume keys and the phone refuse.
-- On macOS, Home says when the volume keys no longer reach Neutrafi because macOS needs Accessibility allowed again, which happens after an update.
+- On macOS, Home says when the volume keys no longer reach Neutrafi because the permission has to be given again, which happens after an update.
 - The plugin's Bypass is now the host's bypass parameter, so a DAW's own bypass button uses Neutrafi's bit-exact pass-through.
 - Bypassing the Monitor Correction plugin or switching it off plays the track untouched: no Correction, Target, EQ, trim or headroom. The change fades over 10 ms.
 - A Target in the plugin plays at its own level. It was up to about 2 dB too strong in the bass, so a saved session with a Target can sound slightly different.
@@ -130,6 +131,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- On macOS, live audio starts while nothing is playing.
+- `neutrafi status` answers while macOS waits for a permission or the outputs cannot be read, and says so. The output and app commands then say why they cannot work.
+- `neutrafi app volume` and `app mute` say when the change is saved but not heard.
+- Live audio no longer starts in the middle of a sweep, a level check or the locating clicks. It starts when they end.
+- Home says why audio could not start, and why the volume knob is off while the output is muted.
+- The menu bar window no longer covers its Unmute button.
+- Neutrafi's own helper devices no longer appear in the device lists on macOS.
+- The duck level slider follows the pointer, and an output without its own volume shows no invented level.
+- The command line help and a new `config.toml` say "menu bar" on macOS.
 - The noise floor of a room measurement no longer counts the silence before a recording starts.
 - On macOS, Correction follows the output in use when it or its sample rate changes, plays on mono outputs such as a headset in a call, and keeps playing when the buffer size grows.
 - On Linux, volumes from 1 to 4 % are audible, and Correction recovers after PipeWire restarts or the only output returns.
