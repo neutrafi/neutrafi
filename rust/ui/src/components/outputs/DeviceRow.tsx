@@ -1,6 +1,6 @@
 import { ChevronRight, Laptop, Mic, Monitor, Speaker, Usb, Volume2, VolumeX } from 'lucide-react'
 import type { CSSProperties } from 'react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/StatusBadge'
 import { connectionPrefix, type AudioDevice, type OutputsState } from '@/lib/outputsApi'
@@ -31,6 +31,7 @@ function DeviceIcon({ device }: { device: AudioDevice }) {
 export function DeviceRow({
   device,
   selected,
+  sound,
   platform,
   surveyActive,
   onUse,
@@ -43,6 +44,8 @@ export function DeviceRow({
 }: {
   device: AudioDevice
   selected: boolean
+  /** The correction, target and EQ of this output. */
+  sound?: ReactNode
   platform: Platform
   surveyActive: boolean
   onUse: () => void
@@ -164,6 +167,7 @@ export function DeviceRow({
             {' · '}
             {hardwareVolumeLabel(device.volume)}
           </p>
+          {sound}
           {!input && (
             <details className="group mt-1.5" data-testid={`device-details-${device.id}`}>
               <summary className="inline-flex cursor-pointer select-none items-center gap-1 rounded-full text-[12px] font-medium text-[var(--nf-color-text-secondary)] hover:text-foreground [&::-webkit-details-marker]:hidden">
@@ -266,13 +270,9 @@ export function DeviceRow({
         {input ? (
           <span className="nf-meta">Not a playback target</span>
         ) : selected ? (
-          <span
-            className="nf-badge"
-            data-tone="live"
-            title={`${device.name} is the current output`}
-          >
+          <span className="nf-badge" data-tone="live" title={`Sound plays on ${device.name}`}>
             <span className="nf-badge-dot" aria-hidden="true" />
-            In use
+            Playing
           </span>
         ) : (
           <Button
@@ -280,9 +280,11 @@ export function DeviceRow({
             variant="secondary"
             size="sm"
             disabled={!device.connected}
+            aria-label={`Listen here: ${device.name}`}
+            title={device.connected ? undefined : `${device.name} is not connected`}
             onClick={onUse}
           >
-            Use this output
+            Listen here
           </Button>
         )}
       </div>

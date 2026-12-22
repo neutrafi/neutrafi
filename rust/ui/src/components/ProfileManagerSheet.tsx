@@ -2,6 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { open, save } from '@tauri-apps/plugin-dialog'
 import { AccessibleDialog } from '@/components/apps/AccessibleDialog'
 import { Button } from '@/components/ui/button'
+import { useOutputView } from '@/hooks/useOutputView'
 import * as api from '@/lib/api'
 import { releaseRefine } from '@/lib/capturePersistence'
 import {
@@ -34,8 +35,8 @@ function requireDesktop() {
 
 /**
  * Manage profiles (F-10): rename, duplicate, export, import and delete, using
- * the same profile commands as the rest of the app. The active profile and the
- * last profile cannot be deleted; switching profiles stays in the chip menu.
+ * the same profile commands as the rest of the app. Outputs that use a deleted
+ * profile have no correction afterwards; switching profiles stays in the chip menu.
  *
  * In the popover, import and export hand off to the main window: the popover
  * hides when it loses focus, which closes the file panel before it can be used.
@@ -55,6 +56,7 @@ export function ProfileManagerSheet({
   const [notice, setNotice] = useState<string | null>(null)
   const handled = useRef<ProfileRequest | null>(null)
   const inPopover = isPopoverRoute()
+  const { outputs } = useOutputView()
 
   const reload = useCallback(async () => {
     try {
@@ -178,6 +180,11 @@ export function ProfileManagerSheet({
     })
 
   const profiles = list?.profiles ?? []
+  const usedOn = (id: string) =>
+    outputs
+      .filter((output) => output.sound.correction === id)
+      .map((output) => output.name)
+      .join(', ')
 
   return (
     <AccessibleDialog
@@ -224,7 +231,7 @@ export function ProfileManagerSheet({
       >
         {profiles.map((profile) => {
           const isActive = profile.id === list?.activeId
-          const blocked = deleteBlockedReason(profile.id, list?.activeId ?? null, profiles.length)
+          const blocked = deleteBlockedReason(profile.id)
           const isEditing = editing?.id === profile.id
           return (
             <li key={profile.id} data-testid={`manage-row-${profile.id}`} className="px-4 py-3">
@@ -348,7 +355,9 @@ export function ProfileManagerSheet({
                   aria-label="Confirm delete"
                 >
                   <span className="mr-auto text-[12px]">
-                    Delete {profile.name}? This cannot be undone.
+                    Delete {profile.name}?{' '}
+                    {usedOn(profile.id) && `${usedOn(profile.id)} will play without a correction. `}
+                    This cannot be undone.
                   </span>
                   <Button
                     size="sm"

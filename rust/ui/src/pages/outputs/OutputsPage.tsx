@@ -2,7 +2,9 @@ import { Cable, CircleAlert, FlaskConical, Info, RefreshCw, Volume2, X } from 'l
 import { useCallback, useEffect, useState } from 'react'
 import { MockPlatformSwitch } from '@/components/apps/MockPlatformSwitch'
 import { EffectSetupNotice } from '@/components/EffectSetupNotice'
+import { OutputSoundLine } from '@/components/outputs/OutputSoundLine'
 import { Button } from '@/components/ui/button'
+import { useEqLibrary } from '@/hooks/useEqLibrary'
 import { DevicesView } from '@/pages/outputs/DevicesView'
 import { GroupsView } from '@/pages/outputs/GroupsView'
 import { RoutesView } from '@/pages/outputs/RoutesView'
@@ -16,6 +18,7 @@ import {
 import { resolvePlatform } from '@/lib/platform'
 import { subscribeConfigChanges } from '@/lib/configApi'
 import { subscribeVolumeChanges, type VolumeChange } from '@/lib/volumeApi'
+import type { ProfileSummary } from '@/types'
 
 type OutputsView = 'devices' | 'routes' | 'groups'
 
@@ -42,13 +45,17 @@ function withOwnVolume(device: AudioDevice, change: VolumeChange): AudioDevice {
   }
 }
 
-export function OutputsPage() {
+export function OutputsPage({ profiles = [] }: { profiles?: ReadonlyArray<ProfileSummary> }) {
   const [state, setState] = useState<OutputsState | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [view, setView] = useState<OutputsView>('devices')
   const [notice, setNotice] = useState<string | null>(null)
+  const library = useEqLibrary()
   const platform = state?.platform ?? resolvePlatform()
+  const sound = (id: string) => (
+    <OutputSoundLine id={id} profiles={profiles} library={library} onNotice={setNotice} />
+  )
 
   /** Resolves to false when the outputs could not be read; `error` says why. */
   const load = useCallback(async () => {
@@ -138,7 +145,7 @@ export function OutputsPage() {
         <div>
           <h1 className="text-[28px] font-semibold leading-9 tracking-[-0.03em]">Outputs</h1>
           <p className="mt-1 max-w-[72ch] text-[13px] leading-5 text-[var(--nf-color-text-secondary)]">
-            Pick the device, map channels to routes, and keep a Compare pair for monitoring.
+            Choose where you listen. Each output keeps its own correction, target and EQ.
           </p>
         </div>
         <div
@@ -209,13 +216,25 @@ export function OutputsPage() {
       ) : state ? (
         <>
           {view === 'devices' && (
-            <DevicesView state={state} onState={setState} onNotice={setNotice} onReload={load} />
+            <DevicesView
+              state={state}
+              sound={sound}
+              onState={setState}
+              onNotice={setNotice}
+              onReload={load}
+            />
           )}
           {view === 'routes' && (
             <RoutesView state={state} onState={setState} onNotice={setNotice} />
           )}
           {view === 'groups' && (
-            <GroupsView state={state} onState={setState} onNotice={setNotice} onReload={load} />
+            <GroupsView
+              state={state}
+              sound={sound}
+              onState={setState}
+              onNotice={setNotice}
+              onReload={load}
+            />
           )}
         </>
       ) : null}

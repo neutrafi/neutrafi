@@ -1,4 +1,5 @@
 import type { Profile } from '../types'
+import { FLAT_PROFILE_ID } from './profiles'
 
 const MAX_ID = 64
 
@@ -58,14 +59,10 @@ export function renameProfile(profile: Profile, name: string): Profile {
 }
 
 /** Why a profile cannot be deleted, or null when it can. */
-export function deleteBlockedReason(
-  id: string,
-  activeId: string | null,
-  count: number,
-): string | null {
-  if (count <= 1) return 'The last profile cannot be deleted.'
-  if (id === activeId) return 'Switch to another profile before deleting this one.'
-  return null
+export function deleteBlockedReason(id: string): string | null {
+  return id === FLAT_PROFILE_ID
+    ? 'Flat is what an output without a correction uses, so it cannot be deleted.'
+    : null
 }
 
 /** An import or export the popover hands to the main window's profile manager. */

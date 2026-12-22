@@ -92,6 +92,7 @@ describe('GroupsView clock mismatch banner', () => {
     render(
       <GroupsView
         state={state()}
+        sound={() => null}
         onState={vi.fn()}
         onNotice={vi.fn()}
         onReload={vi.fn(async () => {})}

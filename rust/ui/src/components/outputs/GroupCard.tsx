@@ -1,4 +1,5 @@
 import { Pause, Play, Trash2, TriangleAlert, Volume2, VolumeX } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { NumberInput } from '@/components/ui/number-input'
@@ -7,6 +8,7 @@ import type { OutputGroup, OutputRoute } from '@/lib/outputsApi'
 
 export function GroupCard({
   group,
+  sound,
   routes,
   disabled,
   playbackDisabled = false,
@@ -17,6 +19,8 @@ export function GroupCard({
   onDelete,
 }: {
   group: OutputGroup
+  /** The correction, target and EQ of this group. */
+  sound?: ReactNode
   routes: OutputRoute[]
   disabled: boolean
   playbackDisabled?: boolean
@@ -48,6 +52,7 @@ export function GroupCard({
             {group.destinations.length} destinations · {(group.sampleRate / 1000).toFixed(1)} kHz ·{' '}
             {blocked ? 'clock mismatch' : 'level matched'}
           </p>
+          {sound}
         </div>
         <div className="flex items-center gap-1">
           <Button

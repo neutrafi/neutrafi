@@ -19,7 +19,7 @@ export function DeviceLostDialog({
   return (
     <AccessibleDialog
       title={`${device.name} disconnected`}
-      description={`Playback moved to ${fallback?.name ?? 'the system default'}. Your profile is still saved.`}
+      description={`Playback moved to ${fallback?.name ?? 'the system default'}. The sound of ${device.name} is kept.`}
       eyebrow="Output lost"
       onClose={onKeepPlaying}
       testId="device-lost-dialog"
@@ -46,7 +46,7 @@ export function DeviceLostDialog({
           channel numbers; rebind a route when the device returns.
         </p>
       </div>
-      <p className="nf-meta mt-3">Its profile and the Compare pair stay saved.</p>
+      <p className="nf-meta mt-3">The Compare pair is kept.</p>
     </AccessibleDialog>
   )
 }

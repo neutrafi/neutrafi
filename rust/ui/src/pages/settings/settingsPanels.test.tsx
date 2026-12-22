@@ -285,10 +285,9 @@ describe('profile management helpers', () => {
     expect(studio.id).toBe('studio-room')
   })
 
-  it('blocks deleting the active or last profile', () => {
-    expect(deleteBlockedReason('a', 'a', 2)).toMatch(/Switch/)
-    expect(deleteBlockedReason('a', 'b', 1)).toMatch(/last/)
-    expect(deleteBlockedReason('a', 'b', 2)).toBeNull()
+  it('blocks deleting only Flat, which outputs without a correction use', () => {
+    expect(deleteBlockedReason('flat')).toMatch(/cannot be deleted/)
+    expect(deleteBlockedReason('studio-room')).toBeNull()
   })
 })
 

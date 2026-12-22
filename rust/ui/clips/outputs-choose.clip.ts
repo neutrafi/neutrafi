@@ -9,7 +9,7 @@ test('outputs-choose', async ({ page }) => {
 
   const list = page.getByRole('list', { name: 'Audio devices' })
   const row = list.getByRole('listitem').filter({ hasText: 'MacBook Pro Speakers' })
-  const use = row.getByRole('button', { name: 'Use this output' })
+  const use = row.getByRole('button', { name: /^Listen here/ })
 
   await record(page, 'outputs-choose', async () => {
     await page.waitForTimeout(400)
@@ -20,7 +20,7 @@ test('outputs-choose', async ({ page }) => {
     await zoomTo(page, use, { scale: 1.9 })
     await clickLike(page, use)
     await expect(
-      page.getByRole('status').filter({ hasText: 'Default output is now MacBook Pro Speakers.' }),
+      page.getByRole('status').filter({ hasText: 'Sound now plays on MacBook Pro Speakers' }),
     ).toBeVisible()
     await zoomOut(page, 550)
     await page.waitForTimeout(300)

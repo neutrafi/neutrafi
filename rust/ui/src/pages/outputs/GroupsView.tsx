@@ -1,5 +1,5 @@
 import { CircleAlert, FlaskConical, Plus, RefreshCw, TriangleAlert } from 'lucide-react'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { AccessibleDialog } from '@/components/apps/AccessibleDialog'
 import { PlatformNote } from '@/components/apps/PlatformNote'
 import { GroupCard } from '@/components/outputs/GroupCard'
@@ -145,11 +145,13 @@ function CreateGroupDialog({
 
 export function GroupsView({
   state,
+  sound,
   onState,
   onNotice,
   onReload,
 }: {
   state: OutputsState
+  sound: (id: string) => ReactNode
   onState: (state: OutputsState) => void
   onNotice: (message: string) => void
   onReload: () => Promise<unknown>
@@ -254,6 +256,7 @@ export function GroupsView({
             <GroupCard
               key={group.id}
               group={group}
+              sound={sound(group.id)}
               routes={state.routes}
               disabled={!supported}
               playbackDisabled={!playbackSupported}

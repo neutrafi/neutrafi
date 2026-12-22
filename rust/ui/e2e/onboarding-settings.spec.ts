@@ -113,8 +113,8 @@ test('Manage profiles renames, duplicates and deletes', async ({ page }) => {
   const sheet = page.getByTestId('manage-profiles')
   await expect(sheet).toBeVisible()
 
-  // The active profile cannot be deleted.
-  await expect(page.getByRole('button', { name: 'Delete Studio room' })).toBeDisabled()
+  // Outputs without a correction use Flat, so it stays.
+  await expect(page.getByRole('button', { name: 'Delete Flat' })).toBeDisabled()
 
   await page.getByRole('button', { name: 'Duplicate Studio room' }).click()
   await expect(page.getByTestId('manage-row-studio-room-copy')).toBeVisible()

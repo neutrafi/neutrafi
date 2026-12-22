@@ -1,5 +1,5 @@
 import { RefreshCw, Unplug } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { PlatformNote } from '@/components/apps/PlatformNote'
 import { DeviceRow } from '@/components/outputs/DeviceRow'
 import { DeviceLostDialog } from '@/components/outputs/OutputDialogs'
@@ -9,6 +9,7 @@ import { SignalPathCard } from '@/pages/outputs/SignalPathCard'
 import { EmptyState } from '@/components/EmptyState'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
+import { useOutputView } from '@/hooks/useOutputView'
 import {
   changeSampleRate,
   selectOutput,
@@ -43,11 +44,13 @@ const RETURN_HELP =
 
 export function DevicesView({
   state,
+  sound,
   onState,
   onNotice,
   onReload,
 }: {
   state: OutputsState
+  sound: (id: string) => ReactNode
   onState: (state: OutputsState) => void
   onNotice: (message: string) => void
   /** Resolves to false when the read failed. */
@@ -57,7 +60,16 @@ export function DevicesView({
   const [lostOpen, setLostOpen] = useState(false)
   const [scanning, setScanning] = useState(false)
   const lostShown = useRef(false)
-  const outputs = state.devices.filter((device) => device.kind === 'output')
+  const view = useOutputView()
+  // Outputs that share a name are numbered, here as in the output menu.
+  const devices = state.devices.map((device) => ({
+    ...device,
+    name: view.outputs.find(({ id }) => id === device.id)?.name ?? device.name,
+  }))
+  const outputs = devices.filter((device) => device.kind === 'output')
+  const usedBefore = view.outputs.filter(
+    ({ id, kind }) => kind === 'device' && !state.devices.some((device) => device.id === id),
+  )
   const disconnected = outputs.find((device) => !device.connected) ?? null
   const active = outputs.find((device) => device.id === state.activeOutputId) ?? null
   const fallback = outputs.find((device) => device.connected) ?? null
@@ -142,8 +154,8 @@ export function DevicesView({
           <div className="min-w-0 flex-1">
             <p className="nf-note-title">{disconnected.name} is disconnected</p>
             <p>
-              Playing through {active?.name ?? 'the system default'}. The profile and Compare pair
-              are kept; routes wait for a rebind.
+              Playing through {active?.name ?? 'the system default'}, with its own sound. The sound
+              of {disconnected.name} and the Compare pair are kept; routes wait for a rebind.
             </p>
           </div>
           <Button type="button" variant="secondary" size="sm" onClick={() => setLostOpen(true)}>
@@ -170,15 +182,21 @@ export function DevicesView({
           aria-label="Audio devices"
           className="nf-card mt-3 divide-y divide-[var(--nf-ink-line)] overflow-hidden !p-0"
         >
-          {state.devices.map((device) => (
+          {devices.map((device) => (
             <DeviceRow
               key={device.id}
               device={device}
-              selected={device.id === state.activeOutputId}
+              selected={device.id === (view.playing?.id ?? state.activeOutputId)}
+              sound={sound(device.id)}
               platform={state.platform}
               surveyActive={state.surveyActive}
               onUse={() =>
-                void run(() => selectOutput(device.id), `Default output is now ${device.name}.`)
+                void run(
+                  () => selectOutput(device.id),
+                  `Sound now plays on ${device.name}, with its own correction, target and EQ.`,
+                ).then((done) => {
+                  if (done) view.view(null)
+                })
               }
               onSampleRate={() => setSampleRateDevice(device)}
               onVolumeInput={(percent) => {
@@ -193,6 +211,26 @@ export function DevicesView({
             />
           ))}
         </ul>
+      )}
+
+      {usedBefore.length > 0 && (
+        <details className="nf-card mt-3 !p-0">
+          <summary className="cursor-pointer select-none px-5 py-3 text-[13px] font-medium">
+            Outputs used before ({usedBefore.length})
+          </summary>
+          <ul
+            aria-label="Outputs used before"
+            className="divide-y divide-[var(--nf-ink-line)] border-t border-[var(--nf-ink-line)]"
+          >
+            {usedBefore.map((output) => (
+              <li key={output.id} className="px-5 py-3">
+                <p className="truncate text-[13.5px] font-semibold">{output.name}</p>
+                <p className="nf-meta">Not connected. Its sound is kept.</p>
+                {sound(output.id)}
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
 
       <section className="nf-card mt-4 p-5" aria-labelledby="fallback-title">
@@ -237,8 +275,8 @@ export function DevicesView({
           />
         )}
         <p className="nf-meta mt-3 leading-4">
-          {FALLBACK_HELP[state.fallback]} {state.returnWhenReappears && RETURN_HELP} The Profile of
-          the new output follows. Nothing switches while a measurement runs.
+          {FALLBACK_HELP[state.fallback]} {state.returnWhenReappears && RETURN_HELP} The new output
+          plays with its own correction, target and EQ. Nothing switches while a measurement runs.
         </p>
         <p className="nf-meta mt-1 leading-4">
           Rate changes are disabled while a measurement is running. {sampleRateNote(state.platform)}
