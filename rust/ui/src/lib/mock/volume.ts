@@ -1,6 +1,5 @@
-import { ApiError } from '../api'
 import type { MediaKeysStatus } from '../volumeApi'
-import { activeVolume, setActiveVolume, stepActiveVolume, toggleActiveMute } from './outputs'
+import { activeVolume, setActiveVolume, toggleActiveMute } from './outputs'
 
 let mockEnabled = true
 
@@ -18,17 +17,7 @@ function mediaKeysStatus(): MediaKeysStatus {
 export const volumeCommands: Record<string, (args: Record<string, unknown>) => unknown> = {
   volume_get: () => activeVolume(),
   volume_set: (args) => setActiveVolume(Number(args.level)),
-  // Steps and mute change the active output's state kept by the outputs mock.
-  volume_step: (args) => {
-    const delta = Number(args.delta)
-    if (!Number.isFinite(delta) || delta === 0 || Math.abs(delta) > 1) {
-      throw new ApiError({
-        code: 'volume.invalid',
-        message: 'Volume step must be a non-zero value between -1 and 1.',
-      })
-    }
-    return stepActiveVolume(delta)
-  },
+  // Mute changes the active output's state kept by the outputs mock.
   volume_toggle_mute: () => toggleActiveMute(),
   media_keys_status: () => mediaKeysStatus(),
   media_keys_request_trust: () => mediaKeysStatus(),

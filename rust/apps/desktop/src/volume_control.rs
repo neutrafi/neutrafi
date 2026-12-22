@@ -480,18 +480,6 @@ pub async fn volume_get(app: AppHandle) -> Result<VolumeChange, CommandError> {
     blocking(move || Ok(current_in(&app.state::<AppState>()))).await
 }
 
-/// Step the active output, the same as a volume key. `delta` is `-1.0..=1.0`.
-#[tauri::command]
-pub async fn volume_step(app: AppHandle, delta: f32) -> Result<VolumeChange, CommandError> {
-    if !delta.is_finite() || delta.abs() > 1.0 || delta == 0.0 {
-        return Err(CommandError::new(
-            "volume.invalid",
-            "Volume step must be a non-zero value between -1 and 1.",
-        ));
-    }
-    blocking(move || apply_step(&app, delta)).await
-}
-
 #[tauri::command]
 pub async fn volume_set(app: AppHandle, level: f32) -> Result<VolumeChange, CommandError> {
     blocking(move || apply_set_level(&app, level)).await

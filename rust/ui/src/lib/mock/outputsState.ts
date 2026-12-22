@@ -117,25 +117,6 @@ export function setActiveVolume(level: number): VolumeChange {
   return activeVolume()
 }
 
-/** Port of volume_control.rs step_level: the next point on the `delta` grid. */
-function steppedLevel(level: number, delta: number): number {
-  const grid = Math.abs(delta)
-  const position = Math.min(Math.max(level, 0), 1) / grid
-  const next = delta > 0 ? Math.floor(position + 1e-3) + 1 : Math.ceil(position - 1e-3) - 1
-  return Math.min(Math.max(next * grid, 0), 1)
-}
-
-/** A volume key step: moves the active output and unmutes it. `delta` is validated by the caller. */
-export function stepActiveVolume(delta: number): VolumeChange {
-  const state = ensureStore()
-  const device = state.devices.find((entry) => entry.id === state.activeOutputId)
-  if (device?.muteWritable) device.muted = false
-  else mockSoftwareMuted = false
-  if (device?.volumeWritable) device.volumeLevel = steppedLevel(device.volumeLevel ?? 0, delta)
-  else mockSoftwareLevel = steppedLevel(mockSoftwareLevel, delta)
-  return activeVolume()
-}
-
 /** Mute toggle on the active output; software mute when it has no mute control. */
 export function toggleActiveMute(): VolumeChange {
   const state = ensureStore()

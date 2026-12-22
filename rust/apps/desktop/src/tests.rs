@@ -2,10 +2,12 @@ use super::*;
 use crate::eq_commands::ui_state;
 #[cfg(target_os = "macos")]
 use nf_audio_macos::StereoProcessor;
+#[cfg(target_os = "macos")]
+use nf_eq::ParametricBand;
 
 #[test]
 pub(super) fn command_errors_serialize_as_code_and_message_only() {
-    let error = make_band("nope".to_string(), None, None, None).unwrap_err();
+    let error = CommandError::new("eq.band.invalid", "unknown filter type nope");
     let value = serde_json::to_value(&error).expect("serialize");
     assert_eq!(
         value,
@@ -19,14 +21,6 @@ pub(super) fn default_ui_state_has_flat_response_and_ten_bands() {
     assert_eq!(state.graphic_band_count, 10);
     assert_eq!(state.sample_rate, 48_000);
     assert!(state.response.iter().all(|point| point.db.abs() < 0.001));
-}
-
-#[test]
-pub(super) fn make_band_accepts_apo_type_names_and_clamps_nothing_invalid() {
-    let band = make_band("lowShelf".to_string(), Some(80.0), Some(3.0), Some(0.707)).expect("band");
-    assert_eq!(band.kind, nf_eq::FilterKind::LowShelf);
-    assert!((band.frequency_hz - 80.0).abs() < 0.01);
-    assert!(make_band("nope".to_string(), None, None, None).is_err());
 }
 
 #[cfg(target_os = "macos")]

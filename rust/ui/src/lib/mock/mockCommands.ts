@@ -17,7 +17,7 @@ import {
   emitMockRemoteStatus,
 } from './mockEvents'
 import { activeVolume } from './outputsState'
-import { approximateResponse, defaultBand, defaultSettings } from '../eq'
+import { defaultSettings } from '../eq'
 import { targetResponseDb } from '../target'
 import type { PhoneCaptureRequest } from '../api'
 import { IDLE_CHECK } from '../check'
@@ -29,15 +29,12 @@ import type {
   EqLibraryDraft,
   EqLibraryEntry,
   CorrectionSettings,
-  FilterKind,
   GlobalEq,
   OutputSound,
-  ParametricBand,
   Profile,
   TargetParams,
   TargetShape,
 } from '../../types'
-import { FILTER_TYPES } from '../../types'
 import { clone, fakeSha256, parseHeadphoneCorrection, parseMockApo } from './mockParse'
 import {
   phoneCapture,
@@ -68,18 +65,6 @@ import {
 } from './mockCorrection'
 import { mockDiagnostics } from './mockDiagnostics'
 
-/** Short filter names the desktop's make_band also takes (lower case). */
-const FILTER_SHORT_NAMES = new Map<string, FilterKind>([
-  ['pk', 'peaking'],
-  ['ls', 'lowShelf'],
-  ['hs', 'highShelf'],
-  ['lp', 'lowPass'],
-  ['hp', 'highPass'],
-  ['no', 'notch'],
-  ['bp', 'bandPass'],
-  ['ap', 'allPass'],
-])
-
 /** The output a command names, or null for the one that plays. */
 const outputOf = (args?: Record<string, unknown>) => (args?.output as string | null) ?? null
 
@@ -92,22 +77,6 @@ function setMockEq(
   if (patch.eq && output === mockState.playing) mockState.eqAudition = null
   editSound(output, patch)
   return state(output)
-}
-
-/** make_band: a default band of the named type; numbers not given keep the default. */
-function mockMakeBand(args: Record<string, unknown>): ParametricBand {
-  const name = String(args.typeName).toLowerCase()
-  const kind =
-    FILTER_TYPES.find((type) => type.value.toLowerCase() === name)?.value ??
-    FILTER_SHORT_NAMES.get(name)
-  // The desktop rejects an unknown name with this text as a plain string error.
-  if (!kind) throw new Error(`unknown filter type ${name}`)
-  const band = defaultBand()
-  band.kind = kind
-  if (typeof args.frequencyHz === 'number') band.frequencyHz = args.frequencyHz
-  if (typeof args.gainDb === 'number') band.gainDb = args.gainDb
-  if (typeof args.q === 'number') band.q = args.q
-  return band
 }
 
 // Looked up at call time, so the domain modules may import this one back.
@@ -260,12 +229,6 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
       return setMockEq(args, { eq: defaultSettings() }) as T
     case 'export_apo':
       return exportApo(state(outputOf(args)).settings) as T
-    case 'preview_response': {
-      const frequencies = (args?.frequencies as number[] | undefined) ?? []
-      return frequencies.map((hz) => approximateResponse(mockState.settings, hz)) as T
-    }
-    case 'make_band':
-      return mockMakeBand(args ?? {}) as T
     case 'audio_explained':
       // The preview has no audio that could start by itself.
       return undefined as T
@@ -406,11 +369,6 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
       }
       return points.map((hz) => targetResponseDb(hz, values)) as T
     }
-    case 'headphone_import':
-      return mockError(
-        'headphone.import.unsupported',
-        'File-path import is only available in the desktop app; use text import.',
-      )
     case 'remote_status':
       return remoteStatus() as T
     case 'diagnostics_devices':

@@ -54,7 +54,7 @@ mod wired_tracking;
 
 use correction_commands::CorrectionControl;
 use nf_apo::{export, parse};
-use nf_eq::{response_frequencies, EqEngine, GlobalEq, ParametricBand, GRAPHIC_BAND_COUNT};
+use nf_eq::{response_frequencies, EqEngine, GlobalEq, GRAPHIC_BAND_COUNT};
 use nf_headphone::ImportError;
 use nf_profile::{HeadphoneCorrection, Profile};
 use nf_target::{TargetParams, TargetShape};
@@ -80,8 +80,8 @@ pub(crate) use command_error::CommandError;
 pub(crate) use command_error::CORRECTION_FAULT_NOTICE;
 mod eq_commands;
 pub(crate) use eq_commands::{
-    apply_apo, eq_audition, eq_load, eq_set_entry, export_apo, get_state, make_band, offload,
-    preview_response, reset, set_settings,
+    apply_apo, eq_audition, eq_load, eq_set_entry, export_apo, get_state, offload, reset,
+    set_settings,
 };
 
 mod audio_commands;
@@ -94,9 +94,8 @@ pub(crate) use audio_commands::{
 
 mod profile_commands;
 pub(crate) use profile_commands::{
-    activate_profile, headphone_import, headphone_import_text, profile_activate, profile_create,
-    profile_delete, profile_export, profile_get, profile_import, profile_list, profile_save,
-    target_sample,
+    activate_profile, headphone_import_text, profile_activate, profile_create, profile_delete,
+    profile_export, profile_get, profile_import, profile_list, profile_save, target_sample,
 };
 
 mod capture_commands;
@@ -331,8 +330,6 @@ fn run_gui(hidden: bool) {
             apply_apo,
             export_apo,
             reset,
-            preview_response,
-            make_band,
             start_audio,
             stop_audio,
             restart_audio,
@@ -347,7 +344,6 @@ fn run_gui(hidden: bool) {
             profile_import,
             profile_create,
             target_sample,
-            headphone_import,
             headphone_import_text,
             correction_commands::get_correction,
             correction_commands::correction_set_enabled,
@@ -454,7 +450,6 @@ fn run_gui(hidden: bool) {
             device_commands::outputs_set_device_mute,
             volume_control::volume_get,
             volume_control::volume_set,
-            volume_control::volume_step,
             volume_control::volume_toggle_mute,
             media_keys::media_keys_status,
             media_keys::media_keys_set_enabled,

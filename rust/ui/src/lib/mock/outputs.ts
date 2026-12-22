@@ -270,10 +270,4 @@ export const outputsCommands: Record<string, (args: Record<string, unknown>) => 
   devices_watch_start: () => undefined,
 }
 
-export {
-  activeVolume,
-  resetOutputsMock,
-  setActiveVolume,
-  stepActiveVolume,
-  toggleActiveMute,
-} from './outputsState'
+export { activeVolume, resetOutputsMock, setActiveVolume, toggleActiveMute } from './outputsState'

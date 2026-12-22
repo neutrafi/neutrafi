@@ -1,7 +1,7 @@
 use super::{
     export, parse, response_frequencies, AppHandle, AppState, CommandError, CorrectionControl,
-    Emitter, EqEngine, GlobalEq, Manager, ParametricBand, ResponsePoint, UiState,
-    GRAPHIC_BAND_COUNT, RESPONSE_POINTS, SAMPLE_RATE,
+    Emitter, EqEngine, GlobalEq, Manager, ResponsePoint, UiState, GRAPHIC_BAND_COUNT,
+    RESPONSE_POINTS, SAMPLE_RATE,
 };
 use crate::correction_commands::{OutputSound, CORRECTION_EVENT};
 
@@ -184,57 +184,6 @@ pub(super) fn export_apo(output: Option<String>, app: AppHandle) -> Result<Strin
 #[tauri::command]
 pub(super) fn reset(output: Option<String>, app: AppHandle) -> Result<UiState, CommandError> {
     set_settings(GlobalEq::default(), output, app)
-}
-
-#[tauri::command]
-pub(super) fn preview_response(
-    frequencies: Vec<f32>,
-    app: AppHandle,
-) -> Result<Vec<f32>, CommandError> {
-    let engine = engine(&eq_of(&app, None)?)?;
-    Ok(frequencies
-        .into_iter()
-        .map(|hz| engine.response_db(hz))
-        .collect())
-}
-
-#[tauri::command]
-pub(super) fn make_band(
-    type_name: String,
-    frequency_hz: Option<f32>,
-    gain_db: Option<f32>,
-    q: Option<f32>,
-) -> Result<ParametricBand, CommandError> {
-    let kind = match type_name.to_ascii_lowercase().as_str() {
-        "peaking" | "pk" => nf_eq::FilterKind::Peaking,
-        "lowshelf" | "ls" => nf_eq::FilterKind::LowShelf,
-        "highshelf" | "hs" => nf_eq::FilterKind::HighShelf,
-        "lowpass" | "lp" => nf_eq::FilterKind::LowPass,
-        "highpass" | "hp" => nf_eq::FilterKind::HighPass,
-        "notch" | "no" => nf_eq::FilterKind::Notch,
-        "bandpass" | "bp" => nf_eq::FilterKind::BandPass,
-        "allpass" | "ap" => nf_eq::FilterKind::AllPass,
-        other => {
-            return Err(CommandError::new(
-                "eq.band.invalid",
-                format!("unknown filter type {other}"),
-            ))
-        }
-    };
-    let mut band = ParametricBand {
-        kind,
-        ..ParametricBand::default()
-    };
-    if let Some(frequency) = frequency_hz {
-        band.frequency_hz = frequency;
-    }
-    if let Some(gain) = gain_db {
-        band.gain_db = gain;
-    }
-    if let Some(q) = q {
-        band.q = q;
-    }
-    Ok(band)
 }
 
 #[cfg(test)]

@@ -1,5 +1,5 @@
 use super::*;
-use nf_eq::FilterKind;
+use nf_eq::{FilterKind, ParametricBand};
 
 fn error_pair(error: &CommandError) -> (String, String) {
     let value = serde_json::to_value(error).expect("serialize");
@@ -13,65 +13,6 @@ fn with_eq(eq: GlobalEq) -> OutputSound {
     OutputSound {
         eq,
         ..OutputSound::default()
-    }
-}
-
-#[test]
-fn make_band_maps_every_apo_name_and_short_alias_case_insensitively() {
-    let cases = [
-        ("peaking", FilterKind::Peaking),
-        ("PK", FilterKind::Peaking),
-        ("lowshelf", FilterKind::LowShelf),
-        ("LS", FilterKind::LowShelf),
-        ("HighShelf", FilterKind::HighShelf),
-        ("hs", FilterKind::HighShelf),
-        ("LowPass", FilterKind::LowPass),
-        ("lp", FilterKind::LowPass),
-        ("highpass", FilterKind::HighPass),
-        ("Hp", FilterKind::HighPass),
-        ("notch", FilterKind::Notch),
-        ("NO", FilterKind::Notch),
-        ("bandpass", FilterKind::BandPass),
-        ("bp", FilterKind::BandPass),
-        ("AllPass", FilterKind::AllPass),
-        ("ap", FilterKind::AllPass),
-    ];
-    for (name, expected) in cases {
-        let band = make_band(name.to_string(), None, None, None)
-            .unwrap_or_else(|error| panic!("{name} refused: {error:?}"));
-        assert_eq!(band.kind, expected, "type name {name}");
-    }
-}
-
-#[test]
-fn make_band_without_values_keeps_parametric_defaults() {
-    let band = make_band("pk".to_string(), None, None, None).expect("band");
-    assert_eq!(band, ParametricBand::default());
-}
-
-#[test]
-fn make_band_applies_only_the_values_given() {
-    let cases = [
-        (Some(80.0), None, None, (80.0, 0.0, 1.0)),
-        (None, Some(-4.5), None, (1_000.0, -4.5, 1.0)),
-        (None, None, Some(0.5), (1_000.0, 0.0, 0.5)),
-        (Some(12_000.0), Some(6.0), Some(18.0), (12_000.0, 6.0, 18.0)),
-    ];
-    for (frequency, gain, q, (want_hz, want_gain, want_q)) in cases {
-        let band = make_band("peaking".to_string(), frequency, gain, q).expect("band");
-        assert_eq!(band.frequency_hz, want_hz);
-        assert_eq!(band.gain_db, want_gain);
-        assert_eq!(band.q, want_q);
-    }
-}
-
-#[test]
-fn make_band_refuses_unknown_and_empty_type_names() {
-    for name in ["", "shelf", "peak", "lowpass2"] {
-        let error = make_band(name.to_string(), None, None, None).expect_err(name);
-        let (code, message) = error_pair(&error);
-        assert_eq!(code, "eq.band.invalid", "type name {name:?}");
-        assert_eq!(message, format!("unknown filter type {name}"));
     }
 }
 

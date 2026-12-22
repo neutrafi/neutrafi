@@ -48,10 +48,9 @@ npm run test:e2e
 ## Commands
 
 `get_state`, `set_settings`, `apply_apo`, `export_apo`, `reset`,
-`preview_response`, `make_band`, `start_audio`, `stop_audio`, `restart_audio`,
+`start_audio`, `stop_audio`, `restart_audio`,
 `audio_status`, `profile_list`, `profile_get`, `profile_save`, `profile_delete`,
-`profile_activate`, `target_sample`, `headphone_import`,
-`headphone_import_text`.
+`profile_activate`, `target_sample`, `headphone_import_text`.
 
 Profiles are validated `nf-profile` documents written to the app data
 directory as `profiles/<id>.json`, with the active id in

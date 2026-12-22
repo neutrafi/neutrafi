@@ -191,14 +191,6 @@ pub(super) fn target_sample(
     Ok(nf_target::sample_with_shape(&params, &shape, &points))
 }
 
-#[tauri::command]
-pub(super) async fn headphone_import(
-    path: String,
-    name: String,
-) -> Result<HeadphoneCorrection, CommandError> {
-    offload(move || nf_headphone::import_file(&path, &name)).await
-}
-
 /// Import correction text from a browser file picker. The UI falls back to this
 /// command because the desktop shell does not bundle the Tauri dialog plugin.
 #[tauri::command]
