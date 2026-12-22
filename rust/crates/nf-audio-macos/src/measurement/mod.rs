@@ -4,6 +4,7 @@
 //! `nf_audio_macos::measurement::...` paths keep working.
 
 mod macos;
+mod parts;
 mod playback {
     pub(crate) mod mac;
 }

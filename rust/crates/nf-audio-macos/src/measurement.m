@@ -17,7 +17,15 @@
 #include <unistd.h>
 #include <mach/mach_time.h>
 
+#include "aggregate.h"
 #include "measurement_private.h"
+
+#define NF_MEASURE_MAX_PARTS 64
+
+// In Rust (measurement/parts.rs): the channel of the whole aggregate that is
+// `channel` of the device made of `parts`, or -1.
+extern int32_t nf_measure_place_channel(const uint32_t *channels, uint32_t count, const uint32_t *parts,
+                                        uint32_t part_count, uint32_t channel);
 
 typedef struct {
     const char *output_uid;
@@ -176,6 +184,87 @@ static OSStatus measure_io_proc(AudioObjectID device,
     return noErr;
 }
 
+// The devices of the private aggregate and where the output and the microphone
+// are among them.
+typedef struct {
+    uint32_t count;
+    uint32_t inputs[NF_MEASURE_MAX_PARTS];
+    uint32_t outputs[NF_MEASURE_MAX_PARTS];
+    uint32_t playing[NF_MEASURE_MAX_PARTS];
+    uint32_t playing_count;
+    uint32_t recording[NF_MEASURE_MAX_PARTS];
+    uint32_t recording_count;
+} NFMeasureParts;
+
+// Add the devices of `aggregate` to `list`, each only once: macOS refuses a
+// device that is there twice. `places` gets their positions in `list`.
+static uint32_t add_parts(NSMutableArray *list, NSDictionary *aggregate, uint32_t *places) {
+    uint32_t count = 0;
+    for (NSDictionary *part in aggregate[@kAudioAggregateDeviceSubDeviceListKey]) {
+        if (list.count == NF_MEASURE_MAX_PARTS) break;
+        NSUInteger place = [[list valueForKey:@kAudioSubDeviceUIDKey]
+            indexOfObject:part[@kAudioSubDeviceUIDKey]];
+        if (place == NSNotFound) {
+            place = list.count;
+            [list addObject:part];
+        }
+        places[count++] = (uint32_t)place;
+    }
+    return count;
+}
+
+// Count the channels of every part, which can depend on the sample rate. True
+// once the aggregate has them all: only then are they where `place` looks.
+static bool count_channels(AudioObjectID aggregate, NSArray *list, NFMeasureParts *parts) {
+    parts->count = (uint32_t)list.count;
+    for (int attempt = 0; attempt < 40; attempt++) {
+        uint32_t inputs = 0;
+        uint32_t outputs = 0;
+        for (uint32_t index = 0; index < parts->count; index++) {
+            uint32_t in = 0;
+            uint32_t out = 0;
+            AudioObjectID part = kAudioObjectUnknown;
+            // A part that is not connected has no channels.
+            if (nf_measure_device_for_uid(list[index][@kAudioSubDeviceUIDKey], &part) == noErr &&
+                part != kAudioObjectUnknown) {
+                nf_measure_get_channel_count(part, kAudioObjectPropertyScopeInput, &in);
+                nf_measure_get_channel_count(part, kAudioObjectPropertyScopeOutput, &out);
+            }
+            inputs += parts->inputs[index] = in;
+            outputs += parts->outputs[index] = out;
+        }
+        uint32_t in = 0;
+        uint32_t out = 0;
+        if (nf_measure_get_channel_count(aggregate, kAudioObjectPropertyScopeInput, &in) == noErr &&
+            nf_measure_get_channel_count(aggregate, kAudioObjectPropertyScopeOutput, &out) == noErr &&
+            in == inputs && out == outputs) {
+            return true;
+        }
+        usleep(50 * 1000);
+    }
+    return false;
+}
+
+static int32_t place_input(const NFMeasureParts *parts, uint32_t channel) {
+    return nf_measure_place_channel(parts->inputs, parts->count, parts->recording,
+                                    parts->recording_count, channel);
+}
+
+// Mark where `channel` of the output plays. A `stacked` output (Multi-Output
+// Device) plays the same on every part. A stacked aggregate has no inputs, so
+// the measurement plays on each part itself.
+static bool place_output(const NFMeasureParts *parts, bool stacked, uint32_t channel, bool route[1024]) {
+    bool placed = false;
+    for (uint32_t copy = 0; copy < (stacked ? parts->playing_count : 1); copy++) {
+        int32_t place = nf_measure_place_channel(parts->outputs, parts->count, &parts->playing[copy],
+                                                 stacked ? 1 : parts->playing_count, channel);
+        if (place < 0 || place >= 1024) continue;
+        route[place] = true;
+        placed = true;
+    }
+    return placed;
+}
+
 int nf_measure_start(const NFMeasureRequest *request, NFMeasureSinkFn sink, void *sink_ctx,
                      char *err, size_t err_len) {
     if (!request || !request->output_uid || !request->input_uid || !request->playback ||
@@ -226,67 +315,38 @@ int nf_measure_start(const NFMeasureRequest *request, NFMeasureSinkFn sink, void
             nf_measure_set_error(err, err_len, "output device has no output channels");
             return -8;
         }
-        bool same_device = output == input;
-        uint32_t aggregate_input_channels = input_channels;
-        if (request->input_channel >= aggregate_input_channels) {
-            nf_measure_set_error(err, err_len, "input channel is out of range");
-            return -9;
-        }
-        if (request->loopback_channel >= 0 &&
-            (uint32_t)request->loopback_channel >= aggregate_input_channels) {
-            nf_measure_set_error(err, err_len, "loopback channel is out of range");
-            return -10;
-        }
         if (!request->route_channels || request->route_count == 0) {
             nf_measure_set_error(err, err_len, "output route is empty");
             return -11;
-        }
-        bool route[1024] = {false};
-        for (uint32_t i = 0; i < request->route_count; i++) {
-            uint32_t channel = request->route_channels[i];
-            if (channel >= output_channels || channel >= 1024) {
-                nf_measure_set_error(err, err_len, "output route channel is out of range for device");
-                return -11;
-            }
-            route[channel] = true;
         }
         if (request->record_channels != 1 && request->record_channels != 2) {
             nf_measure_set_error(err, err_len, "record channel count must be one or two");
             return -12;
         }
 
-        NSString *aggregate_uid =
-            [NSString stringWithFormat:@"com.neutrafi.measure.%@", [[NSUUID UUID] UUIDString]];
-        NSMutableDictionary *subdevice = [@{
-            @kAudioSubDeviceUIDKey : input_uid,
-            @kAudioSubDeviceInputChannelsKey : @(input_channels),
-            @kAudioSubDeviceOutputChannelsKey : @0,
-        } mutableCopy];
-        if (!same_device) {
-            subdevice[@kAudioSubDeviceDriftCompensationKey] = @YES;
-            subdevice[@kAudioSubDeviceDriftCompensationQualityKey] =
+        // The output's devices first, so its main device keeps the clock.
+        NSDictionary *output_parts = nf_aggregate_around(output, output_uid);
+        NSMutableArray *list = [NSMutableArray array];
+        NFMeasureParts parts = {0};
+        parts.playing_count = add_parts(list, output_parts, parts.playing);
+        parts.recording_count = add_parts(list, nf_aggregate_around(input, input_uid), parts.recording);
+        for (NSUInteger index = parts.playing_count; index < list.count; index++) {
+            NSMutableDictionary *part = [list[index] mutableCopy];
+            part[@kAudioSubDeviceDriftCompensationKey] = @YES;
+            part[@kAudioSubDeviceDriftCompensationQualityKey] =
                 @(kAudioAggregateDriftCompensationHighQuality);
+            list[index] = part;
         }
 
-        NSDictionary *output_subdevice = @{
-            @kAudioSubDeviceUIDKey : output_uid,
-            @kAudioSubDeviceInputChannelsKey : @0,
-            @kAudioSubDeviceOutputChannelsKey : @(output_channels),
-        };
-        NSArray *subdevices = same_device
-                                  ? @[ @{
-                                        @kAudioSubDeviceUIDKey : output_uid,
-                                        @kAudioSubDeviceInputChannelsKey : @(input_channels),
-                                        @kAudioSubDeviceOutputChannelsKey : @(output_channels),
-                                    } ]
-                                  : @[ output_subdevice, subdevice ];
+        NSString *aggregate_uid =
+            [NSString stringWithFormat:@"com.neutrafi.measure.%@", [[NSUUID UUID] UUIDString]];
         NSDictionary *description = @{
             @kAudioAggregateDeviceNameKey : @"Neutrafi Measurement",
             @kAudioAggregateDeviceUIDKey : aggregate_uid,
             @kAudioAggregateDeviceIsPrivateKey : @YES,
             @kAudioAggregateDeviceIsStackedKey : @NO,
-            @kAudioAggregateDeviceMainSubDeviceKey : output_uid,
-            @kAudioAggregateDeviceSubDeviceListKey : subdevices,
+            @kAudioAggregateDeviceMainSubDeviceKey : output_parts[@kAudioAggregateDeviceMainSubDeviceKey],
+            @kAudioAggregateDeviceSubDeviceListKey : list,
         };
 
         AudioObjectID aggregate = kAudioObjectUnknown;
@@ -304,6 +364,35 @@ int nf_measure_start(const NFMeasureRequest *request, NFMeasureSinkFn sink, void
             cleanup();
             nf_measure_set_error(err, err_len, "measurement aggregate did not reach the requested rate");
             return -14;
+        }
+        if (!count_channels(aggregate, list, &parts)) {
+            cleanup();
+            nf_measure_set_error(err, err_len, "measurement aggregate lacks channels of its devices");
+            return -19;
+        }
+        const bool stacked = [output_parts[@kAudioAggregateDeviceIsStackedKey] boolValue];
+        bool route[1024] = {false};
+        for (uint32_t i = 0; i < request->route_count; i++) {
+            if (!place_output(&parts, stacked, request->route_channels[i], route)) {
+                cleanup();
+                nf_measure_set_error(err, err_len, "output route channel is out of range for device");
+                return -11;
+            }
+        }
+        const int32_t input_channel = place_input(&parts, request->input_channel);
+        if (input_channel < 0) {
+            cleanup();
+            nf_measure_set_error(err, err_len, "input channel is out of range");
+            return -9;
+        }
+        int32_t loopback_channel = -1;
+        if (request->loopback_channel >= 0) {
+            loopback_channel = place_input(&parts, (uint32_t)request->loopback_channel);
+            if (loopback_channel < 0) {
+                cleanup();
+                nf_measure_set_error(err, err_len, "loopback channel is out of range");
+                return -10;
+            }
         }
 
         UInt32 buffer_frames = nf_measure_buffer_frame_size(aggregate);
@@ -325,8 +414,8 @@ int nf_measure_start(const NFMeasureRequest *request, NFMeasureSinkFn sink, void
         g_total_frames = request->total_frames;
         g_play_pos = 0;
         g_record_channels = request->record_channels;
-        g_input_channel = request->input_channel;
-        g_loopback_channel = request->loopback_channel;
+        g_input_channel = (uint32_t)input_channel;
+        g_loopback_channel = loopback_channel;
         memcpy(g_output_route, route, sizeof(route));
         g_sink = sink;
         g_sink_ctx = sink_ctx;
