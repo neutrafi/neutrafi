@@ -502,7 +502,9 @@ mod fake_pactl;
 #[path = "linux/tests/fake_pactl_calls.rs"]
 mod fake_pactl_calls;
 
+// These tests start `sh` and `sleep`, which a Windows PC does not have.
 #[cfg(test)]
+#[cfg(unix)]
 #[path = "linux/tests/fake_pactl_monitor.rs"]
 mod fake_pactl_monitor;
 

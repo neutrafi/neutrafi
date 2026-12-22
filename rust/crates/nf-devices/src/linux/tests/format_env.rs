@@ -3,7 +3,7 @@
 
 use super::super::format_config::Layout;
 use super::super::format_env::{
-    config_home, ensure_restartable, layout, parse_version, CommandRunner, SystemRunner,
+    config_home, ensure_restartable, layout, parse_version, CommandRunner,
 };
 use crate::types::DeviceError;
 use std::ffi::OsStr;
@@ -84,9 +84,11 @@ fn a_loaded_service_can_be_restarted() {
     assert!(ensure_restartable(&answer("loaded\n")).is_ok());
 }
 
+// Runs `sh`, which a Windows PC does not have.
+#[cfg(unix)]
 #[test]
 fn the_system_runner_returns_stdout_and_maps_failures() {
-    let runner = SystemRunner;
+    let runner = super::super::format_env::SystemRunner;
     assert_eq!(runner.run("sh", &["-c", "printf hello"]).unwrap(), "hello");
     let failed = runner
         .run("sh", &["-c", "printf denied >&2; exit 2"])
