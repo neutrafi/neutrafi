@@ -1,7 +1,6 @@
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as api from '@/lib/api'
-import { defaultSettings } from '@/lib/eq'
 import type { Profile, ProfileSummary } from '@/types'
 import { ProfileChip } from './ProfileChip'
 
@@ -37,7 +36,7 @@ function roomProfile(retrievedAt: string): Profile {
       path: 'room/room-living-room/profile.json',
       sha256: 'a'.repeat(64),
     },
-    eq: { target: { preset: 'preference' }, userEq: defaultSettings() },
+    eq: { target: { preset: 'preference' } },
     safety: { headroomDb: 3, autoGain: true, limiterCeilingDbfs: -0.3 },
     latencyMode: 'zeroLatency',
     provenance: [

@@ -55,9 +55,8 @@
 //! * The preference target is fitted to the same ten graphic bands by sampling
 //!   `nf-target`'s response. This is an approximate 10-band fit, not a
 //!   parametric reconstruction of the target stages.
-//! * The user EQ joins the target in the EQ stage. Its parametric bands share
-//!   the 16-band budget with the target fit; bands that do not fit are dropped
-//!   with a note in the status rather than failing the whole profile.
+//! * The user's EQ is not part of a profile. The desktop keeps it with the
+//!   output, so the plugin never plays it.
 //! * `safety.headroomDb` becomes attenuation in the EQ bank preamp.
 //! * Legacy stored-correction documents predate the split and still contain the
 //!   whole chain, so they are published as a single EQ bank and the correction
@@ -73,8 +72,8 @@ use std::time::Duration;
 
 use nf_correction::{CorrectionBank as CorrectionCoreBank, CorrectionSettings, Producer};
 use nf_eq::{
-    GlobalEq, GRAPHIC_BAND_COUNT, GRAPHIC_FREQUENCIES_HZ, MAX_GRAPHIC_GAIN_DB,
-    MAX_PARAMETRIC_BANDS, MAX_PREAMP_DB, MIN_PREAMP_DB,
+    GlobalEq, GRAPHIC_BAND_COUNT, GRAPHIC_FREQUENCIES_HZ, MAX_GRAPHIC_GAIN_DB, MAX_PREAMP_DB,
+    MIN_PREAMP_DB,
 };
 use nf_profile::{Profile, TargetRef};
 use serde::{Deserialize, Serialize};

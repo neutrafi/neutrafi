@@ -326,7 +326,6 @@ pub(super) fn build_profile_document(
                 params: Some(design.target_params),
                 shape: Some(ROOM_TARGET_SHAPE),
             },
-            user_eq: nf_eq::GlobalEq::default(),
         },
         safety: Safety {
             headroom_db: (-design.preamp_db).max(0.0) as f32,

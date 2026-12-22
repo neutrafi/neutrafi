@@ -48,13 +48,7 @@
 //!     "preampDb": -3.0
 //!   },
 //!   "eq": {
-//!     "target": { "preset": "preference" },
-//!     "userEq": {
-//!       "enabled": true,
-//!       "preampDb": 0.0,
-//!       "graphic": { "enabled": true, "bandsDb": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
-//!       "parametric": { "enabled": true, "bands": [] }
-//!     }
+//!     "target": { "preset": "preference" }
 //!   },
 //!   "safety": {
 //!     "headroomDb": 3.0,
@@ -91,18 +85,18 @@
 //! }
 //! ```
 //!
-//! Correction bands never live in `eq.userEq`. Legacy profiles that mirrored
-//! room bands into `eq.userEq` are migrated only when those bands are
-//! explicitly tagged (`source`/`origin`/`tag` = `room`, `headphone` or
-//! `correction`); untagged user EQ is left untouched.
+//! A profile holds no user EQ. Legacy profiles that mirrored room bands into
+//! `eq.userEq` are migrated only when those bands are explicitly tagged
+//! (`source`/`origin`/`tag` = `room`, `headphone` or `correction`); the rest of
+//! `eq.userEq` is ignored.
 //!
 //! ## Validation rules
 //!
 //! * `schemaVersion` must be `1`; `kind` must be `neutrafi.profile`.
 //! * Sample rate is 8 kHz…384 kHz. `channelMap` has 1…32 unique labels.
 //! * Room correction gains are capped at **+6 dB boost** and **−12 dB cut**.
-//!   Imported headphone correction gains are capped at **±20 dB**. The user EQ
-//!   keeps the existing ±24 dB limits; correction is never allowed to reuse them.
+//!   Imported headphone correction gains are capped at **±20 dB**. The user's EQ
+//!   has its own ±24 dB limits; correction is never allowed to reuse them.
 //! * Headphone corrections carry a 64-character SHA-256 of the original file.
 //!   Parametric corrections use 1…16 [`ParametricBand`]s; graphic/response
 //!   corrections use 2…1024 strictly increasing points and never extrapolate

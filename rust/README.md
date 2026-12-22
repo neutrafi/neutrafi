@@ -135,12 +135,12 @@ Includes) are intentionally rejected, not silently ignored.
 ## Profile document
 
 A Profile is the recall unit: `output` binding, `correction` (none, headphone,
-or a room reference), `eq` (target + user EQ), `safety`, `latencyMode` and
+or a room reference), `eq` (the target), `safety`, `latencyMode` and
 `provenance`. It is versioned JSON (`schemaVersion: 1`) with a migration hook;
 newer versions are rejected, never silently reinterpreted. Room data is a
 relative path plus SHA-256; profiles never store absolute paths or audio blobs.
-Correction gains are capped at **+6 dB boost / −12 dB cut**; the user EQ keeps
-the engine's ±24 dB limits. Unknown top-level fields are preserved on save.
+Correction gains are capped at **+6 dB boost / −12 dB cut**; the EQ, which
+belongs to the output, keeps the engine's ±24 dB limits. Unknown top-level fields are preserved on save.
 
 The full schema and validation rules are documented in
 `crates/nf-profile/src/lib.rs`; `fixtures/profiles/example-profile.json` is a

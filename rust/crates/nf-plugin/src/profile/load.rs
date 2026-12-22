@@ -99,7 +99,7 @@ pub fn compose_profile_eq(profile: &Profile) -> Result<(GlobalEq, Vec<String>), 
 ///
 /// The profile's correction is *not* included: it is compiled into the
 /// dedicated `nf-correction` bank instead. This function therefore only
-/// contains the target fit, the user EQ and the safety headroom.
+/// contains the target fit and the safety headroom.
 ///
 /// Deterministic and allocation-light: it runs once per profile load on the
 /// background worker, never in `process()`.
@@ -108,45 +108,14 @@ pub fn compose_eq(
     target: Option<&TargetRef>,
 ) -> Result<(GlobalEq, Vec<String>), ProfileLoadError> {
     let mut eq = GlobalEq::default();
-    let mut notes = Vec::new();
-    let mut preamp_db = 0.0_f64;
-
     if let Some(target) = target {
         apply_target_to_eq(&mut eq, target);
-    }
-
-    if profile.eq.user_eq.enabled {
-        preamp_db += f64::from(profile.eq.user_eq.preamp_db);
-        if profile.eq.user_eq.graphic.enabled {
-            for (target, source) in eq
-                .graphic
-                .bands_db
-                .iter_mut()
-                .zip(profile.eq.user_eq.graphic.bands_db.iter())
-            {
-                *target += source;
-            }
-        }
-        if profile.eq.user_eq.parametric.enabled {
-            for band in &profile.eq.user_eq.parametric.bands {
-                if eq.parametric.bands.len() >= MAX_PARAMETRIC_BANDS {
-                    notes.push(format!(
-                        "user EQ band at {:.1} Hz was dropped: the {MAX_PARAMETRIC_BANDS}-band limit is already used",
-                        band.frequency_hz
-                    ));
-                    continue;
-                }
-                eq.parametric.bands.push(band.clone());
-            }
-        }
     }
 
     // The profile's static safety headroom is attenuation only. `autoGain` is
     // the desktop's instruction for recomputing that value when the profile
     // changes; whichever value it stored is what the plugin applies.
-    preamp_db -= f64::from(profile.safety.headroom_db);
-
-    finalize_eq(eq, preamp_db, notes)
+    finalize_eq(eq, -f64::from(profile.safety.headroom_db), Vec::new())
 }
 
 /// Add a target response to an existing `nf-eq` document, fitted with the ten

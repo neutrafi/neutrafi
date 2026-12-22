@@ -37,7 +37,7 @@ pub fn migrate_value(value: &mut Value, from_version: u32) -> Result<(), Profile
 /// `source`/`origin`/`tag` of `room`, `headphone` or `correction` (or a
 /// `"correction": true` marker) move. Old mirrors written before tagging was
 /// introduced are indistinguishable from user edits, so they stay in
-/// `eq.userEq` exactly as before.
+/// `eq.userEq`, which a profile no longer reads.
 fn migrate_tagged_correction_bands(value: &mut Value) {
     let Some(object) = value.as_object_mut() else {
         return;

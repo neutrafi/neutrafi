@@ -178,8 +178,6 @@ fn compose_splits_correction_and_eq_stages() {
         preamp_db: -2.0,
     });
     selected.safety.headroom_db = 3.0;
-    selected.eq.user_eq.preamp_db = -1.0;
-    selected.eq.user_eq.graphic.bands_db[0] = 2.0;
 
     // The headphone correction, including its own preamp, belongs to the
     // dedicated correction stage.
@@ -188,14 +186,13 @@ fn compose_splits_correction_and_eq_stages() {
     assert_eq!(correction.bands[0].gain_db, -3.0);
     assert!((correction.preamp_db - -2.0).abs() < 1e-4);
 
-    // The EQ stage carries the target, user EQ and safety headroom only.
+    // The EQ stage carries the target and safety headroom only.
     let (eq, notes) = compose_profile_eq(&selected).expect("composition succeeds");
     assert!(notes.is_empty());
     assert!(eq.parametric.bands.is_empty());
-    // -1 (user EQ) - 3 (safety headroom)
-    assert!((eq.preamp_db - -4.0).abs() < 1e-4);
-    // The target's bass shelf plus the user's +2 dB on the lowest band.
-    assert!(eq.graphic.bands_db[0] > 2.0);
+    assert!((eq.preamp_db - -3.0).abs() < 1e-4);
+    // The target's bass shelf.
+    assert!(eq.graphic.bands_db[0] > 0.0);
     eq.validate().expect("composed EQ is valid");
 }
 

@@ -43,7 +43,6 @@ pub(crate) fn room_profile(name: &str) -> Profile {
         }),
         eq: ProfileEq {
             target: TargetRef::default(),
-            user_eq: nf_eq::GlobalEq::default(),
         },
         safety: Safety::default(),
         latency_mode: LatencyMode::ZeroLatency,
@@ -66,7 +65,7 @@ pub(super) fn compare_offset_length_error_serializes_as_code_and_message() {
 }
 
 #[test]
-pub(super) fn applying_a_room_profile_publishes_its_bands_and_keeps_user_eq_flat() {
+pub(super) fn applying_a_room_profile_publishes_its_bands() {
     let profile = room_profile("Room");
     let mut control = CorrectionControl::default();
     control.apply_profile(&profile).expect("apply profile");
@@ -77,7 +76,6 @@ pub(super) fn applying_a_room_profile_publishes_its_bands_and_keeps_user_eq_flat
     assert!(snapshot.settings.enabled);
     assert!(snapshot.headroom_db <= 0.0);
     assert!(snapshot.preamp_db <= 0.0);
-    assert!(profile.eq.user_eq.parametric.bands.is_empty());
 }
 
 #[test]

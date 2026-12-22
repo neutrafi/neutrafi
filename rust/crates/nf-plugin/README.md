@@ -86,7 +86,7 @@ adopts a published `BankSet` and stores the meter atomics.
 input
   -> dedicated Correction stage (nf-correction; room or headphone bands)
        correction preamp + per-channel biquad cascade
-  -> EQ stage: preamp -> target + user-EQ bank
+  -> EQ stage: preamp -> target bank
        wet mixed with preamped post-correction dry
        automatic headroom applied to each branch before the blend
   -> mono fold-down
@@ -253,14 +253,11 @@ correction stage and the plugin's EQ stage:
 | Headphone correction, parametric | Bands copied directly to `nf-correction` parametric bands, including per-channel bands |
 | Headphone correction, graphic/response | Sampled at the ten `nf-eq` graphic centres (31 Hz…16 kHz); outside the imported range the response stays 0 dB, matching `nf-profile`'s no-extrapolation rule |
 | `eq.target` | `nf-target` response fitted with the ten graphic bands into the EQ bank: exact at the band centres, approximate between them |
-| `eq.userEq` | Graphic bands summed; parametric bands appended within the EQ bank's 16-band budget |
 | `safety.headroomDb` | Subtracted from the EQ bank preamp (attenuation only) |
 | `headphone.preampDb` / `room.preampDb` | Carried by the correction stage; its automatic headroom uses whichever attenuation is larger |
-| `userEq.preampDb` | Added to the EQ bank preamp, then clamped to `nf-eq`'s −24…+24 dB range |
 
-If the target fit and user EQ together exceed 16 EQ bands, the remaining
-user-EQ bands are dropped and the status carries a note rather than failing the
-whole profile.
+The user's EQ is not part of a profile: the desktop keeps it with the output, so
+the plugin never plays it.
 
 **Failure behaviour.** A missing `active.json`, an unreadable or invalid
 profile, an id/path mismatch, or an oversized document leaves the last good

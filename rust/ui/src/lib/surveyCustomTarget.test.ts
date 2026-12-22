@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createDraft, createInitialState, surveyReducer, type SurveyAction } from '@/lib/survey'
 import { DEFAULT_ROOM_TARGET, buildRoomTarget } from '@/lib/roomTargets'
 import * as api from './api'
-import { defaultSettings } from './eq'
 import { keepSurveyCustomTarget } from './roomApi'
 import type { CustomCurve, Profile, RoomTarget } from '@/types'
 
@@ -56,7 +55,7 @@ function roomProfile(): Profile {
       sha256: 'a'.repeat(64),
       savedTargets: [],
     },
-    eq: { target: { preset: 'preference' }, userEq: defaultSettings() },
+    eq: { target: { preset: 'preference' } },
     safety: { headroomDb: 3, autoGain: true, limiterCeilingDbfs: -0.3 },
     latencyMode: 'zeroLatency',
     provenance: [],

@@ -25,7 +25,7 @@ function roomProfile(id: string, measuredAt: Date): Profile {
       path: `room/${id}/profile.json`,
       sha256: 'a'.repeat(64),
     },
-    eq: { target: { preset: 'preference' }, userEq: defaultSettings() },
+    eq: { target: { preset: 'preference' } },
     safety: { headroomDb: 3, autoGain: true, limiterCeilingDbfs: -0.3 },
     latencyMode: 'zeroLatency',
     provenance: [

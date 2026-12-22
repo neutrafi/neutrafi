@@ -6,7 +6,7 @@
 //!
 //! The dedicated room/headphone Correction stage lives in `nf-correction` and
 //! runs first; this module owns the plugin's **target/EQ** bank that follows
-//! it (target curve, user EQ and safety headroom). Filter coefficients come
+//! it (target curve and safety headroom). Filter coefficients come
 //! from [`nf_eq::BiquadCoeffs`] and the stage order follows [`nf_eq::EqEngine`]
 //! exactly: graphic peaking bands first, then enabled parametric bands, with
 //! the EQ preamp applied before the stages. The plugin keeps its own filter

@@ -272,7 +272,6 @@ pub(super) fn save_room_profile_blocking(
             sample_rate: profile.output.sample_rate,
             ..previous.output
         };
-        profile.eq.user_eq = previous.eq.user_eq;
         profile.extra = previous.extra;
         if let (Correction::Room(room), Correction::Room(old)) =
             (&mut profile.correction, previous.correction)

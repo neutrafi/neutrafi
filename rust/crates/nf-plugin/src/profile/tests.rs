@@ -71,7 +71,6 @@ fn profile(id: &str, name: &str) -> Profile {
                 TargetPreset::Preference,
                 TargetPreset::Preference.params(),
             ),
-            user_eq: GlobalEq::default(),
         },
         safety: Safety {
             headroom_db: 3.0,
@@ -132,7 +131,7 @@ fn representative_graphic_profile(id: &str) -> Profile {
         .collect(),
         preamp_db: -1.5,
     });
-    // Correction only: the target and user EQ are a separate stage. The
+    // Correction only: the target is a separate stage. The
     // desktop side has no EQ stage, so the safety headroom that the EQ
     // stage would attenuate by is zero too.
     selected.eq.target = TargetRef::from_preset(TargetPreset::Flat);
@@ -143,7 +142,7 @@ fn representative_graphic_profile(id: &str) -> Profile {
 
 /// The pre-split composition, kept verbatim as a test oracle. It merged
 /// the headphone correction into the same `nf-eq` document as the target
-/// and user EQ and used one shared preamp.
+/// and used one shared preamp.
 fn legacy_compose_profile_eq(profile: &Profile, target: Option<&TargetRef>) -> GlobalEq {
     let mut eq = GlobalEq::default();
     let mut preamp_db = 0.0_f64;
@@ -164,24 +163,6 @@ fn legacy_compose_profile_eq(profile: &Profile, target: Option<&TargetRef>) -> G
     }
     if let Some(target) = target {
         apply_target_to_eq(&mut eq, target);
-    }
-    if profile.eq.user_eq.enabled {
-        preamp_db += f64::from(profile.eq.user_eq.preamp_db);
-        if profile.eq.user_eq.graphic.enabled {
-            for (slot, source) in eq
-                .graphic
-                .bands_db
-                .iter_mut()
-                .zip(profile.eq.user_eq.graphic.bands_db.iter())
-            {
-                *slot += source;
-            }
-        }
-        if profile.eq.user_eq.parametric.enabled {
-            eq.parametric
-                .bands
-                .extend(profile.eq.user_eq.parametric.bands.iter().cloned());
-        }
     }
     preamp_db -= f64::from(profile.safety.headroom_db);
     finalize_eq(eq, preamp_db, Vec::new())

@@ -166,8 +166,6 @@ fn headphone_profile_output_matches_the_presplit_plugin_within_a_tenth_of_a_db()
         points: Vec::new(),
         preamp_db: -4.0,
     });
-    selected.eq.user_eq.preamp_db = -1.0;
-    selected.eq.user_eq.graphic.bands_db[3] = 1.5;
     selected.safety.headroom_db = 2.0;
 
     let target = TargetSettings::default();

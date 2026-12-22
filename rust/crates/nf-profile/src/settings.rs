@@ -1,22 +1,19 @@
 use super::{validate_sha256, ProfileError, TargetRef};
-use nf_eq::GlobalEq;
 use serde::{Deserialize, Serialize};
 
-/// EQ stage: the preference target plus the user's own EQ.
+/// Preference target of the profile. The user's own EQ is not part of a
+/// profile: it belongs to the output it is made for. Older files still carry an
+/// `eq.userEq` here, which loading ignores.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProfileEq {
     /// Preference target reference.
     pub target: TargetRef,
-    /// User EQ, using the existing `nf-eq` document and its ±24 dB limits.
-    pub user_eq: GlobalEq,
 }
 
 impl ProfileEq {
     pub(crate) fn validate(&self) -> Result<(), ProfileError> {
-        self.target.validate()?;
-        self.user_eq.validate()?;
-        Ok(())
+        self.target.validate()
     }
 }
 

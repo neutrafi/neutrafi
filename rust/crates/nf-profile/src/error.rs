@@ -108,8 +108,6 @@ pub enum ProfileError {
     EmptyProvenanceTimestamp(usize),
     #[error("target: {0}")]
     Target(#[from] TargetError),
-    #[error("user EQ: {0}")]
-    UserEq(#[from] EqError),
     #[error("JSON error: {0}")]
     Json(#[from] serde_json::Error),
     #[error("I/O error: {0}")]

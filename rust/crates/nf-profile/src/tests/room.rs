@@ -105,20 +105,17 @@ fn tagged_room_bands_migrate_out_of_user_eq() {
     assert_eq!(room.bands.len(), 1);
     assert_eq!(room.bands[0].frequency_hz, 80.0);
     assert!((room.preamp_db + 4.0).abs() < 1e-6);
-    assert!(profile.eq.user_eq.parametric.bands.is_empty());
-    assert!(profile.eq.user_eq.preamp_db.abs() < 1e-6);
     profile.validate().expect("migrated profile validates");
 }
 
 #[test]
-fn untagged_user_eq_is_left_alone() {
+fn an_untagged_user_eq_in_an_old_profile_is_ignored() {
     let profile = legacy_room_profile(false);
     let Correction::Room(room) = &profile.correction else {
         panic!("expected room correction");
     };
     assert!(room.bands.is_empty());
-    assert_eq!(profile.eq.user_eq.parametric.bands.len(), 1);
-    assert!((profile.eq.user_eq.preamp_db + 4.0).abs() < 1e-6);
+    assert!(!profile.to_json().expect("saves").contains("userEq"));
 }
 
 #[test]

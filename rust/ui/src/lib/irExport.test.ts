@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import { camillaDspYaml, impulseWavBytes } from '@/lib/irExport'
-import { defaultSettings } from '@/lib/eq'
 import type { Profile } from '@/types'
 
 const profile: Profile = {
@@ -26,7 +25,7 @@ const profile: Profile = {
       },
     ],
   },
-  eq: { target: { preset: 'flat' }, userEq: defaultSettings() },
+  eq: { target: { preset: 'flat' } },
   safety: { headroomDb: 1.5, autoGain: true, limiterCeilingDbfs: -0.3 },
   latencyMode: 'zeroLatency',
   provenance: [],

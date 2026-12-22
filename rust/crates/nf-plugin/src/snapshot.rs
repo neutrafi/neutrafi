@@ -49,7 +49,7 @@ pub struct EditorSnapshot {
     pub target_label: String,
     /// Log-spaced graph frequencies, mirrored from [`graph_frequencies`].
     pub frequencies: Vec<f32>,
-    /// Correction-only magnitude response (profile correction, user EQ and
+    /// Correction-only magnitude response (profile correction and
     /// safety preamp; no target).
     pub correction_db: Vec<f32>,
     /// Selected target magnitude response.

@@ -233,7 +233,7 @@ pub struct LoadedProfile {
     pub channel_delay_ms: [f32; 2],
     /// Automatic headroom switch, from the profile's `safety.autoGain`.
     pub auto_headroom: bool,
-    /// EQ stage: selected target, user EQ and safety headroom. This is the
+    /// EQ stage: selected target and safety headroom. This is the
     /// document compiled into the plugin's EQ bank after correction.
     pub eq: GlobalEq,
     /// The same EQ document without the target stage. The editor graph uses

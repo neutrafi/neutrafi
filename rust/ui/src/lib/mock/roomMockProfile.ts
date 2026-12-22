@@ -2,7 +2,6 @@ import type { CustomCurve, Profile } from '../../types'
 import * as api from '../api'
 import { ApiError } from '../api'
 import { interpolateDb, isValidCustomCurve } from '../customCurve'
-import { defaultSettings } from '../eq'
 import { parseMicCalibration, micFileSha256 } from '../micFile'
 import { mockRoomCurve } from './curves'
 import type {
@@ -62,7 +61,6 @@ function browserProfile(name: string, input: RoomSaveInput, id = `room-${slug(na
         params: input.design.targetParams,
         shape: { earGainDb: 0 },
       },
-      userEq: defaultSettings(),
     },
     safety: {
       headroomDb: Math.max(0, -input.design.preampDb),
@@ -109,7 +107,6 @@ export async function mockSaveProfile(input: RoomSaveInput): Promise<RoomSaveRes
     profile = {
       ...profile,
       output: replaced.output,
-      eq: { ...profile.eq, userEq: replaced.eq.userEq },
       correction: { ...profile.correction, savedTargets: replaced.correction.savedTargets },
     } as Profile
     const versions = mockState.mockProfileVersions.get(id) ?? {}

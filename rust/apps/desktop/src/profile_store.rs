@@ -14,7 +14,6 @@
 //! [`nf_profile::Profile::save`] before they reach the UI.
 
 use crate::config::write_atomic;
-use nf_eq::GlobalEq;
 use nf_profile::{
     Correction, LatencyMode, OutputBinding, Profile, ProfileEq, ProfileError, Safety, TargetRef,
     PROFILE_KIND, SCHEMA_VERSION,
@@ -363,7 +362,6 @@ fn seed_profile(id: &str, name: &str, preset: TargetPreset) -> Profile {
         correction: Correction::None,
         eq: ProfileEq {
             target: TargetRef::with_params(preset, preset.params()),
-            user_eq: GlobalEq::default(),
         },
         safety: Safety::default(),
         latency_mode: LatencyMode::ZeroLatency,

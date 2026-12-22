@@ -12,7 +12,7 @@ use super::*;
 pub struct BankSet {
     /// Dedicated room/headphone correction, compiled by `nf-correction`.
     pub correction: CorrectionCoreBank,
-    /// Target curve, user EQ and safety headroom, processed after correction.
+    /// Target curve and safety headroom, processed after correction.
     pub eq: EqBank,
     /// Whether automatic headroom is applied. Off is the pre-headroom
     /// behaviour: only the correction stage's own preamp remains.

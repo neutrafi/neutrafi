@@ -205,7 +205,6 @@ mod tests {
             }),
             eq: ProfileEq {
                 target: TargetRef::from_preset(TargetPreset::Flat),
-                user_eq: nf_eq::GlobalEq::default(),
             },
             safety: Safety::default(),
             latency_mode: LatencyMode::ZeroLatency,

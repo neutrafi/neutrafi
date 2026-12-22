@@ -21,9 +21,8 @@
 //! `nf-room` `RoomProfile` document under `<app data>/room/<id>/profile.json`
 //! (path + SHA-256) and also carries its executable `bands`/`preampDb` so the
 //! dedicated Correction stage can run without parsing the room document on the
-//! audio thread. `room_save_profile` no longer mirrors the designed bands into
-//! `Profile.eq.user_eq`; room correction and the user's EQ stay in
-//! different stages (see `nf-correction`).
+//! audio thread. Room correction and the user's EQ stay in different stages
+//! (see `nf-correction`), and the EQ belongs to the output, not to the profile.
 //!
 //! All analysis IDs are process-local. Live survey IRs never cross IPC: the
 //! measurement commands store them in `capture_store`, the analysis carries

@@ -56,11 +56,6 @@ fn saves_room_and_nf_profile_documents_into_a_temp_root() {
         room_ref.bands[0].gain_db,
         result.room_profile.filter.bands[0].gain_db
     );
-    assert!(
-        result.profile.eq.user_eq.parametric.bands.is_empty(),
-        "room correction must not be mirrored into the user EQ"
-    );
-    assert!(result.profile.eq.user_eq.preamp_db.abs() < 1e-6);
     assert_eq!(
         result
             .profile
@@ -322,7 +317,7 @@ fn a_new_measurement_never_replaces_another_profile_of_the_same_name() {
     };
     let first = save("客厅", "medium-room");
     let mut edited = first.profile.clone();
-    edited.eq.user_eq.preamp_db = -3.0;
+    edited.extra.insert("note".into(), "mine".into());
     store.save(&edited).expect("edit");
     let room_file = temp.path.join(&first.room_profile_path);
     let room_bytes = fs::read(&room_file).expect("room");
@@ -344,7 +339,7 @@ fn saving_a_measurement_again_keeps_the_version_it_replaces() {
         save_room_profile_blocking(temp.path.clone(), store.clone(), save_request("Den", None))
             .expect("first save");
     let mut edited = first.profile.clone();
-    edited.eq.user_eq.preamp_db = -3.0;
+    edited.extra.insert("note".into(), "mine".into());
     store.save(&edited).expect("edit");
 
     let again =
@@ -352,7 +347,7 @@ fn saving_a_measurement_again_keeps_the_version_it_replaces() {
             .expect("second save");
 
     assert_eq!(again.profile.id, first.profile.id);
-    assert_eq!(again.profile.eq.user_eq, edited.eq.user_eq);
+    assert_eq!(again.profile.extra, edited.extra);
     let previous = restore_profile_blocking(&temp.path, &store, &first.profile.id, "previous")
         .expect("the version before can be kept");
     assert_eq!(previous, edited);

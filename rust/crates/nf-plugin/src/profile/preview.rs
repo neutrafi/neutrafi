@@ -65,7 +65,7 @@ impl CurvePreview {
         headroom_active_db: f32,
     ) -> Self {
         let frequencies = graph_frequencies();
-        // Correction view: profile correction plus user EQ/safety, without the
+        // Correction view: profile correction plus safety headroom, without the
         // target. Result view: the complete correction + EQ chain, plus the
         // automatic headroom the active branch plays.
         let correction_db: Vec<f32> = frequencies

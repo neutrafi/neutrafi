@@ -106,7 +106,6 @@ export interface TargetRef {
 
 interface ProfileEq {
   target: TargetRef
-  userEq: GlobalEq
 }
 
 export type HeadphoneCorrectionKind = 'parametric' | 'graphic' | 'response'

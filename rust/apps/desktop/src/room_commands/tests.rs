@@ -287,7 +287,6 @@ fn known_profile(bands: Vec<ParametricBand>, preamp_db: f32) -> Profile {
         }),
         eq: ProfileEq {
             target: TargetRef::from_preset(TargetPreset::Flat),
-            user_eq: nf_eq::GlobalEq::default(),
         },
         safety: Safety::default(),
         latency_mode: LatencyMode::ZeroLatency,

@@ -1,4 +1,3 @@
-import { defaultSettings } from './eq'
 import {
   DEFAULT_TARGET_VALUES,
   presetById,
@@ -59,7 +58,6 @@ function baseProfile(
     correction: { mode: 'none' },
     eq: {
       target: targetRef(presetId, values),
-      userEq: defaultSettings(),
     },
     safety: {
       headroomDb: presetId === 'flat' ? 0 : 3,
@@ -81,7 +79,7 @@ export function seedProfiles(): Profile[] {
   )
   // A small demonstration correction keeps the browser mock on the same
   // signal path as the desktop app: correction bands live on the dedicated
-  // Correction stage, never in eq.userEq.
+  // Correction stage.
   studio.correction = {
     mode: 'room',
     profileId: 'room-studio-room',
@@ -180,7 +178,6 @@ export function makeHeadphoneProfile(
     correction: { mode: 'headphone', ...correction },
     eq: {
       target: targetRef('preference', values),
-      userEq: defaultSettings(),
     },
     safety: {
       headroomDb: Math.min(24, Math.max(3, suggestedCorrectionHeadroom(correction))),

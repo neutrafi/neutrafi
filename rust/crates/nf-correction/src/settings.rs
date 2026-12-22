@@ -170,7 +170,7 @@ impl CorrectionSettings {
     ///
     /// * `Correction::Room` reads the executable bands carried by the room
     ///   reference (the authoritative room document remains the source of the
-    ///   design, but the profile no longer mirrors it into `eq.userEq`).
+    ///   design).
     /// * `Correction::Headphone` uses the parametric bands directly. Graphic
     ///   and response imports are sampled at the ten ISO graphic centres, the
     ///   same approximation the plugin uses, so they never fall back to the
@@ -240,7 +240,7 @@ impl CorrectionSettings {
 
     /// Convert to the `nf-profile` representation for a room correction. This
     /// is used when a room design is saved, so the profile carries the same
-    /// bands the live stage applies instead of copying them into `userEq`.
+    /// bands the live stage applies.
     pub fn to_room_bands(&self) -> Vec<ParametricBand> {
         self.bands.clone()
     }

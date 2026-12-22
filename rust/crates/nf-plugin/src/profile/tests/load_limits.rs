@@ -1,16 +1,13 @@
-//! Profile composition limits and file-read failures: out-of-range preamp and
-//! graphic gains are clamped with a note, extra user parametric bands are
-//! dropped with a note, and unreadable or oversized files are reported.
+//! EQ composition limits and file-read failures: out-of-range preamp and
+//! graphic gains are clamped with a note, and unreadable or oversized files are
+//! reported.
 
 use super::*;
 
 #[test]
 fn an_out_of_range_preamp_is_clamped_and_noted() {
-    let mut selected = profile("hot", "Hot");
-    selected.eq.user_eq.preamp_db = 60.0;
-    selected.safety.headroom_db = 0.0;
-
-    let (eq, notes) = compose_profile_eq(&selected).expect("composition succeeds");
+    let (eq, notes) =
+        finalize_eq(GlobalEq::default(), 60.0, Vec::new()).expect("composition succeeds");
 
     assert!(
         eq.preamp_db < 60.0,
@@ -28,11 +25,10 @@ fn an_out_of_range_preamp_is_clamped_and_noted() {
 
 #[test]
 fn an_out_of_range_graphic_band_is_clamped_and_noted() {
-    let mut selected = profile("loud", "Loud");
-    selected.eq.user_eq.graphic.enabled = true;
-    selected.eq.user_eq.graphic.bands_db[0] = 100.0;
+    let mut loud = GlobalEq::default();
+    loud.graphic.bands_db[0] = 100.0;
 
-    let (eq, notes) = compose_profile_eq(&selected).expect("composition succeeds");
+    let (eq, notes) = finalize_eq(loud, 0.0, Vec::new()).expect("composition succeeds");
 
     assert!(eq.graphic.bands_db[0] < 100.0, "{}", eq.graphic.bands_db[0]);
     assert!(eq.graphic.bands_db[0] > 0.0);
@@ -42,34 +38,6 @@ fn an_out_of_range_graphic_band_is_clamped_and_noted() {
             .any(|note| note.starts_with("graphic band") && note.contains("clamped")),
         "{notes:?}"
     );
-}
-
-#[test]
-fn user_parametric_bands_past_the_limit_are_dropped_with_a_note() {
-    let mut selected = profile("many", "Many bands");
-    selected.eq.user_eq.parametric.enabled = true;
-    let band_count = 40;
-    selected.eq.user_eq.parametric.bands = (0..band_count)
-        .map(|index| {
-            let mut band = parametric_band();
-            band.frequency_hz = 100.0 + index as f32;
-            band
-        })
-        .collect();
-
-    let (eq, notes) = compose_profile_eq(&selected).expect("composition succeeds");
-
-    let dropped = notes
-        .iter()
-        .filter(|note| note.contains("was dropped"))
-        .count();
-    assert!(dropped > 0, "some bands must be dropped");
-    assert_eq!(
-        eq.parametric.bands.len() + dropped,
-        band_count,
-        "every band is either kept or noted"
-    );
-    assert!(eq.parametric.bands.len() < band_count);
 }
 
 #[test]

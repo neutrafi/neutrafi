@@ -29,7 +29,7 @@ fn untouched_settings() -> [MonitorSettings; 2] {
     ]
 }
 
-/// A profile as the worker publishes one: correction, target and user EQ, and
+/// A profile as the worker publishes one: correction and target, and
 /// optionally a speaker delay, which is what adds latency.
 fn profile_banks(delay_ms: [f32; 2]) -> BankSet {
     let banks = merged_banks(RATE, CORRECTION_DB, &graphic_eq(EQ_DB));
