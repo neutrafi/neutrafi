@@ -4,6 +4,7 @@
 //! collection, `LockForProcess`, then `APOProcess`. The device collection and the
 //! media types are fakes. Every file lives in a temporary data folder.
 
+use super::unknown::owner_of;
 use super::{
     DllGetClassObject, BUFFER_VALID, CLSID_ENDPOINT, CLSID_MODE, CLSID_STREAM, IID_IAPO, S_OK,
 };
@@ -18,7 +19,9 @@ use std::ffi::c_void;
 use std::fs::{self, File, OpenOptions};
 use std::mem::{size_of, ManuallyDrop};
 use std::os::windows::fs::OpenOptionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 use windows::core::{implement, IUnknown, Interface, Ref, BOOL, GUID, PWSTR};
@@ -331,19 +334,71 @@ fn registered_ids_match_the_dll() {
     );
 }
 
-#[test]
-fn effect_runs_in_process() {
+/// The data folder and the live objects are shared by the process: one test at a time.
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+/// A temporary data folder for one test, with the files of `ENDPOINT`.
+struct Data {
+    device: String,
+    settings: PathBuf,
+    lock: PathBuf,
+    state: PathBuf,
+    _temp: TempDir,
+    _turn: MutexGuard<'static, ()>,
+}
+
+fn data() -> Data {
+    let turn = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
     let temp = TempDir::new("com");
     std::env::set_var("NF_EFFECT_TEST_DATA_DIR", temp.path());
-    let device = format!("{{0.0.0.00000000}}.{ENDPOINT}");
     let settings = live_settings_path(&data_dir(), ENDPOINT);
-    let lock_path = live_lock_path(&data_dir(), ENDPOINT);
-    let state_path = effect_state_path(&data_dir(), ENDPOINT);
+    let state = effect_state_path(&data_dir(), ENDPOINT);
     fs::create_dir_all(settings.parent().expect("live folder")).expect("live folder");
-    fs::create_dir_all(state_path.parent().expect("state folder")).expect("state folder");
+    fs::create_dir_all(state.parent().expect("state folder")).expect("state folder");
+    Data {
+        device: format!("{{0.0.0.00000000}}.{ENDPOINT}"),
+        lock: live_lock_path(&data_dir(), ENDPOINT),
+        settings,
+        state,
+        _temp: temp,
+        _turn: turn,
+    }
+}
+
+#[test]
+fn a_fault_passes_sound_through_from_the_next_block() {
+    let data = data();
+    write_settings(&data.settings, true, -6.0);
+    let _lock = hold_lock(&data.lock);
+    let mut session = Session::open(&CLSID_ENDPOINT, &data.device);
+    let (input, output) = session.run_for(Duration::from_millis(500));
+    assert!(!bit_identical(&input, &output), "the effect is correcting");
+
+    // What a panic in APOProcess leaves behind. The worker needs up to a tick to react, and
+    // a chain that panics again would give one silent block after the other until then.
+    // SAFETY: the session keeps the object alive.
+    unsafe { &*owner_of(session.rt.as_raw()) }
+        .faulted
+        .store(true, Ordering::Release);
+    let (input, output) = session.block();
+    assert!(bit_identical(&input, &output), "sound passes through");
+    wait_state(&data.state, |state| {
+        state.fault.is_some() && !state.processing
+    });
+}
+
+#[test]
+fn effect_runs_in_process() {
+    let Data {
+        device,
+        settings,
+        lock: lock_path,
+        state: state_path,
+        ..
+    } = &data();
 
     // No settings file: sound passes through bit for bit.
-    let mut session = Session::open(&CLSID_ENDPOINT, &device);
+    let mut session = Session::open(&CLSID_ENDPOINT, device);
     for _ in 0..3 {
         let (input, output) = session.block();
         assert!(
@@ -354,16 +409,16 @@ fn effect_runs_in_process() {
     drop(session);
 
     // Settings with -6 dB EQ preamp while the app holds its lock: about -6.02 dB after the fade.
-    write_settings(&settings, true, -6.0);
-    let lock = hold_lock(&lock_path);
-    let mut session = Session::open(&CLSID_ENDPOINT, &device);
+    write_settings(settings, true, -6.0);
+    let lock = hold_lock(lock_path);
+    let mut session = Session::open(&CLSID_ENDPOINT, device);
     let (input, output) = session.run_for(Duration::from_millis(1500));
     let gain = level_db(&output) - level_db(&input);
     assert!(
         (gain + 6.02).abs() < 0.1,
         "preamp -6 dB: measured {gain:.3} dB"
     );
-    wait_state(&state_path, |state| {
+    wait_state(state_path, |state| {
         state.locked
             && state.processing
             && state.settings == SettingsStatus::Accepted
@@ -373,10 +428,10 @@ fn effect_runs_in_process() {
     });
 
     // A measurement writes the same settings with process off: the effect reports stopped processing.
-    write_settings(&settings, false, -6.0);
-    wait_state(&state_path, |state| !state.processing);
-    write_settings(&settings, true, -6.0);
-    wait_state(&state_path, |state| state.processing);
+    write_settings(settings, false, -6.0);
+    wait_state(state_path, |state| !state.processing);
+    write_settings(settings, true, -6.0);
+    wait_state(state_path, |state| state.processing);
 
     // App closed (lock released): back to bit-identical within 1 s.
     drop(lock);
@@ -392,14 +447,14 @@ fn effect_runs_in_process() {
         );
         sleep(Duration::from_millis(10));
     }
-    wait_state(&state_path, |state| !state.processing);
+    wait_state(state_path, |state| !state.processing);
     drop(session);
-    wait_state(&state_path, |state| !state.locked && !state.processing);
+    wait_state(state_path, |state| !state.locked && !state.processing);
 
     // Stream and mode hosts never process, even while the app runs.
-    let lock = hold_lock(&lock_path);
+    let lock = hold_lock(lock_path);
     for clsid in [CLSID_STREAM, CLSID_MODE] {
-        let mut session = Session::open(&clsid, &device);
+        let mut session = Session::open(&clsid, device);
         for _ in 0..3 {
             let (input, output) = session.block();
             assert!(

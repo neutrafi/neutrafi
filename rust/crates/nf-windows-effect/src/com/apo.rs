@@ -351,8 +351,11 @@ unsafe fn process_block(
         output.u32BufferFlags = APO_BUFFER_FLAGS(BUFFER_SILENT);
         return;
     }
+    // A chain that panicked is not run again: it could panic on every block, and each one is
+    // silence. The worker clears the fault when the app writes new settings.
+    let faulted = owner.faulted.load(Ordering::Acquire);
     let render = owner.render.load(Ordering::Acquire);
-    if render.is_null() {
+    if render.is_null() || faulted {
         if silent_in {
             output.u32BufferFlags = APO_BUFFER_FLAGS(BUFFER_SILENT);
             return;
