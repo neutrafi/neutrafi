@@ -69,6 +69,8 @@ final class PinnedAudioRecorder {
         onFinish()
         return
       }
+      // Cancelled while iOS asked for the microphone.
+      if self.isFinished { return }
       do {
         try MicSession.begin()
         self.lock.lock()
@@ -86,6 +88,10 @@ final class PinnedAudioRecorder {
         }
         engine.prepare()
         try engine.start()
+        if self.isFinished {
+          self.stopEngine()
+          return
+        }
         let delay = max(10, durationMs)
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(delay)) { [weak self] in
           self?.finish(onFinish: onFinish)
@@ -99,13 +105,19 @@ final class PinnedAudioRecorder {
   }
 
   func cancel() {
-    stopEngine()
     lock.lock()
     let pending = promise
     promise = nil
     finished = true
     lock.unlock()
+    stopEngine()
     pending?.resolve("")
+  }
+
+  private var isFinished: Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return finished
   }
 
   private func append(_ buffer: AVAudioPCMBuffer) {
