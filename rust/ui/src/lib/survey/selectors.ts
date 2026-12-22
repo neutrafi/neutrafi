@@ -37,6 +37,13 @@ export function timingInUse(setup: SurveySetup): TimingReference {
   return setup.timing
 }
 
+/** The measuring microphone's name; empty without one. */
+export function micName({ draft, inputs }: Pick<SurveyState, 'draft' | 'inputs'>): string {
+  if (draft.importedMic?.model) return draft.importedMic.model
+  if (draft.setup.micSource === 'phone') return 'Your phone'
+  return inputs.find((device) => device.uid === draft.setup.inputUid)?.name || draft.setup.input
+}
+
 /** Human label for a capture channel. */
 export function channelLabel(channel: SurveyChannel): string {
   switch (channel) {

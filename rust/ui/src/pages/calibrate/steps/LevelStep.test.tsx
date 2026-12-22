@@ -1,11 +1,12 @@
 import { LEVEL_READINGS, MOCK_INPUT_DEVICES } from '@/lib/mock'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useSyncExternalStore } from 'react'
 import { createSurveyEngine } from '@/lib/roomApi'
 import { LevelStep } from './LevelStep'
 import { MIC_LIBRARY_KEY, type MicLibrary } from '@/lib/micLibrary'
+import type { RemoteActionNotice } from '@/lib/remoteViewApi'
 
 import {
   createDraft,
@@ -16,6 +17,15 @@ import {
   type SurveyEngine,
   type SurveyState,
 } from '@/lib/survey'
+
+const phone = vi.hoisted((): { send: (notice: RemoteActionNotice) => void } => ({
+  send: () => {},
+}))
+vi.mock('@/hooks/useRemoteView', () => ({
+  useRemoteActions: (handler: (notice: RemoteActionNotice) => void) => {
+    phone.send = handler
+  },
+}))
 
 function reading(patch: Partial<LevelReading> & { state: LevelState }): LevelReading {
   return {
@@ -206,6 +216,16 @@ describe('LevelStep prompts', () => {
         'Set the mic gain on your interface so the meter stays green while the test plays.',
       ),
     ).not.toBeInTheDocument()
+  })
+
+  it('shows the test and its result when the phone starts it', async () => {
+    const { engine, finishCheck } = harness({ micSource: 'phone' })
+    expect(screen.getByTestId('level-steps')).toHaveTextContent('Your phone · fixed gain')
+    act(() => phone.send({ surveyId: 's', action: 'retry' }))
+    expect(screen.getByTestId('level-prompt')).toHaveAttribute('data-prompt', 'test')
+    finishCheck()
+    await screen.findByTestId('level-result')
+    expect(engine.checkLevel).toHaveBeenCalledTimes(1)
   })
 
   it('offers to go on without a check when the phone cannot stream', async () => {

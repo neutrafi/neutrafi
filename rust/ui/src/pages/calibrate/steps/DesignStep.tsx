@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input'
 import { NumberInput } from '@/components/ui/number-input'
 import { Slider } from '@/components/ui/slider'
 import { ResponseCurve } from '@/components/ResponseCurve'
-import { channelDelayFor, curveSummary, strengthCorrection } from '@/lib/survey'
+import { channelDelayFor, curveSummary, micName, strengthCorrection } from '@/lib/survey'
 import { phoneWithoutFile } from '@/lib/survey/surveyMic'
 import {
   MIC_RANGE_HZ,
@@ -95,15 +95,8 @@ export function DesignStep({ state, engine }: StepProps) {
     })
     setCorrection({ rangeHz: null })
   }
-  const micName =
-    state.draft.importedMic?.model ||
-    state.inputs.find((device) => device.uid === state.draft.setup.inputUid)?.name ||
-    state.draft.setup.input ||
-    '—'
-  const micValue =
-    micName === '—'
-      ? '—'
-      : `${micName} · ${state.draft.importedMic ? 'calibrated' : 'uncalibrated'}`
+  const mic = micName(state)
+  const micValue = mic ? `${mic} · ${state.draft.importedMic ? 'calibrated' : 'uncalibrated'}` : '—'
   return (
     <div className="space-y-4">
       <div className="grid gap-4 md:grid-cols-3" role="group" aria-label="Correction strength">

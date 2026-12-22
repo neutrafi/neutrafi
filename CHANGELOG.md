@@ -429,3 +429,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The pairing sheet puts a used code away and offers Pair another phone, and an already connected phone no longer counts as the new one.
 - A survey calls the places you measure spots everywhere, also in messages, for screen readers and on the phone.
 - The phone shows the Setup step when it joins there, and the right step after going back from Listen.
+- In the Levels step the phone asks for the same change as the computer, its test shows on both screens, and the computer names the phone as the microphone.

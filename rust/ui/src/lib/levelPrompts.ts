@@ -3,8 +3,8 @@
  *
  * The step shows one prompt at a time (volume, mic gain on interface mics
  * only, test sound), then one after-test card chosen from the level reading.
- * The copy for every prompt and card lives in LevelStep.tsx; this module only
- * decides which prompt and which card apply.
+ * The prompts' copy lives in LevelStep.tsx; the cards' copy is here, because the
+ * phone shows it too.
  */
 
 import { classifyInput } from './deviceHints'
@@ -89,6 +89,45 @@ export function afterTest(
   if (reading.state === 'noisy') return 'noisy'
   if (splDb !== null && splDb > 85) return 'loud'
   return 'good'
+}
+
+/**
+ * What each after-test card asks for. A fixed-gain mic that clips gets a
+ * quieter test sound (and quieter sweeps) by itself; only at the quietest test
+ * level does the card ask the person to move the mic or turn the speakers down.
+ */
+export const AFTER_TEST_BODY: Record<AfterTestCase, string> = {
+  clipInterface: 'The mic was overloaded. Turn the gain down a little.',
+  clipLowered: 'The mic was overloaded, so the test now plays quieter.',
+  clipFixed:
+    'The mic was overloaded. Move it a little further from the speaker or turn the speakers down.',
+  quietInterface: 'The test was too quiet to measure the bass.',
+  quietFixed: 'The test was too quiet to measure the bass.',
+  noisy:
+    'Something is noisy (fan, AC, traffic?). Quiet it, or keep going. A sweep the noise spoils is refused.',
+  processed:
+    'Turn off noise suppression, echo cancellation and automatic gain for it, or go back and choose another microphone. Then test again.',
+  loud: 'That is louder than 85 dB, which is not safe for long. Turn the speakers down.',
+  good: 'Your level is good for measuring.',
+}
+
+const AFTER_TEST_TITLE: Record<Exclude<AfterTestCase, 'loud' | 'good'>, string> = {
+  clipInterface: 'Lower the mic gain',
+  clipLowered: 'Test level lowered',
+  clipFixed: 'Move the mic back',
+  quietInterface: 'Raise the mic gain',
+  quietFixed: 'Turn the speakers up a little',
+  noisy: 'The room is noisy',
+  processed: 'The microphone changes the sound',
+}
+
+/** The card's title; loud and good name the sound level when the mic's sensitivity is known. */
+export function afterTestTitle(id: AfterTestCase, splDb: number | null): string {
+  if (id !== 'loud' && id !== 'good') return AFTER_TEST_TITLE[id]
+  if (splDb === null) return AFTER_TEST_BODY.good
+  return id === 'loud'
+    ? `${Math.round(splDb)} dB at your seat`
+    : `${Math.round(splDb)} dB at your seat (comfortable: 70–80 dB)`
 }
 
 export function readingClipped(reading: LevelReading): boolean {

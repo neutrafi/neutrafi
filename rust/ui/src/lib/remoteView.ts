@@ -4,6 +4,15 @@ import { rangeText } from '@/lib/filterSummary'
 import { formatTargetDb } from '@/lib/target'
 import { notFoundTitle } from '@/lib/speakerCheck'
 import {
+  AFTER_TEST_BODY,
+  afterTest,
+  afterTestTitle,
+  micGainKind,
+  micSensitivityDb,
+  seatSplDb,
+} from '@/lib/levelPrompts'
+import { loadMicLibrary } from '@/lib/micLibrary'
+import {
   MAX_SPOTS,
   MIN_SPOTS,
   STEP_INDEX,
@@ -234,28 +243,36 @@ export function surveyRemoteView(
     }
     case STEP_INDEX.levels: {
       const level = state.level
-      if (level === null) {
+      if (level === null || state.busy === 'level' || state.error) {
         return {
           view: 'levels',
           actions: ['retry'],
           data: {
             title: 'Set your levels',
-            prompt: 'Not checked yet',
-            body: 'Run the level check on the desktop to see the microphone level.',
+            ...(state.busy === 'level'
+              ? { prompt: 'Playing a test sound…', body: 'Stay still and quiet.' }
+              : state.error
+                ? { prompt: 'The test could not run', body: state.error }
+                : {
+                    prompt: 'Not checked yet',
+                    body: 'Set your speakers to your usual volume and sit at your main seat. Then test the level.',
+                  }),
             ...(state.levelLive !== null
               ? { meter: { levelDb: state.levelLive, tone: 'warn' } }
               : {}),
           },
         }
       }
+      const splDb = seatSplDb(level, micSensitivityDb(draft, loadMicLibrary()))
+      const card = afterTest(level, micGainKind(draft, state.inputs), splDb, state.levelLowered)
       const tone = level.state === 'good' ? 'good' : level.state === 'clipping' ? 'bad' : 'warn'
       return {
         view: 'levels',
         actions: ['retry'],
         data: {
           title: 'Set your levels',
-          prompt: level.title,
-          body: level.state === 'good' ? undefined : level.fix,
+          prompt: afterTestTitle(card, splDb),
+          body: card === 'good' ? undefined : AFTER_TEST_BODY[card],
           meter: { levelDb: state.levelLive ?? level.levelDb, tone },
         },
       }
@@ -532,7 +549,6 @@ export function runRemoteAction(
       return true
     case 'retry':
       if (state.stepIndex === STEP_INDEX.speakers) tracking?.restart()
-      else if (state.stepIndex === STEP_INDEX.levels) void engine.checkLevel()
       else if (state.stepIndex === STEP_INDEX.measure) {
         const retry = state.retry
         const next = suggestedPoint(state)

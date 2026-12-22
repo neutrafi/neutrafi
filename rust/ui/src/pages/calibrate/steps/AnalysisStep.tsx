@@ -4,7 +4,7 @@ import { Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { ResponseCurve } from '@/components/ResponseCurve'
-import { activePoints, capturedPoints, curveSummary, spotSpread } from '@/lib/survey'
+import { activePoints, capturedPoints, curveSummary, micName, spotSpread } from '@/lib/survey'
 
 const SPOT_COLOUR = 'color-mix(in srgb, var(--nf-color-text-primary) 40%, transparent)'
 const SPREAD_COLOUR = 'color-mix(in srgb, var(--nf-color-text-primary) 15%, transparent)'
@@ -52,15 +52,8 @@ export function AnalysisStep({ state, engine }: StepProps) {
     .filter((spot) => activeIds.has(spot.pointId))
     .map((spot) => spot.magnitude)
   const spread = spotSpread(spotCurves)
-  const micName =
-    state.draft.importedMic?.model ||
-    state.inputs.find((device) => device.uid === state.draft.setup.inputUid)?.name ||
-    state.draft.setup.input ||
-    '—'
-  const micValue =
-    micName === '—'
-      ? '—'
-      : `${micName} · ${state.draft.importedMic ? 'calibrated' : 'uncalibrated'}`
+  const mic = micName(state)
+  const micValue = mic ? `${mic} · ${state.draft.importedMic ? 'calibrated' : 'uncalibrated'}` : '—'
   if (!analysis && state.busy === null && state.error) {
     return (
       <Panel title="The spots are not analysed" right={`${captured.length} captured`}>

@@ -15,9 +15,12 @@ import {
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { LevelMeter } from '@/components/calibrate/LevelMeter'
+import { useRemoteActions } from '@/hooks/useRemoteView'
 import { Details, Hint, Panel, ProgressBar, type StepProps } from './shared'
 import {
+  AFTER_TEST_BODY,
   afterTest,
+  afterTestTitle,
   levelPrompts,
   micGainKind,
   micSensitivityDb,
@@ -27,9 +30,10 @@ import {
   type LevelPromptId,
 } from '@/lib/levelPrompts'
 import { loadMicLibrary } from '@/lib/micLibrary'
+import { remoteFollows } from '@/lib/remoteView'
 // eslint-disable-next-line no-restricted-imports -- browser preview level scenario selector
 import { setMockLevelScenario } from '@/lib/mock'
-import { type LevelReading, type LevelState } from '@/lib/survey'
+import { micName, type LevelReading, type LevelState } from '@/lib/survey'
 import { isTauri } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
@@ -80,72 +84,16 @@ const PROMPTS: Record<
   },
 }
 
-/**
- * The after-test card copy. A null title means the card names a measured
- * level instead. A fixed-gain mic that clips gets a quieter test sound (and
- * quieter sweeps) by itself; only at the quietest test level does the card ask
- * the person to move the mic or turn the speakers down.
- */
-const AFTER: Record<
-  AfterTestCase,
-  { title: string | null; body: string; Icon: LucideIcon; tone: Tone }
-> = {
-  clipInterface: {
-    title: 'Lower the mic gain',
-    body: 'The mic was overloaded. Turn the gain down a little.',
-    Icon: TriangleAlert,
-    tone: 'warning',
-  },
-  clipLowered: {
-    title: 'Test level lowered',
-    body: 'The mic was overloaded, so the test now plays quieter.',
-    Icon: Info,
-    tone: 'info',
-  },
-  clipFixed: {
-    // The test is already at its quietest, so the person moves the mic or
-    // turns the speakers down.
-    title: 'Move the mic back',
-    body: 'The mic was overloaded. Move it a little further from the speaker or turn the speakers down.',
-    Icon: TriangleAlert,
-    tone: 'warning',
-  },
-  quietInterface: {
-    title: 'Raise the mic gain',
-    body: 'The test was too quiet to measure the bass.',
-    Icon: TriangleAlert,
-    tone: 'warning',
-  },
-  quietFixed: {
-    title: 'Turn the speakers up a little',
-    body: 'The test was too quiet to measure the bass.',
-    Icon: TriangleAlert,
-    tone: 'warning',
-  },
-  noisy: {
-    title: 'The room is noisy',
-    body: 'Something is noisy (fan, AC, traffic?). Quiet it, or keep going. A sweep the noise spoils is refused.',
-    Icon: TriangleAlert,
-    tone: 'warning',
-  },
-  processed: {
-    title: 'The microphone changes the sound',
-    body: 'Turn off noise suppression, echo cancellation and automatic gain for it, or go back and choose another microphone. Then test again.',
-    Icon: TriangleAlert,
-    tone: 'warning',
-  },
-  loud: {
-    title: null,
-    body: 'That is louder than 85 dB, which is not safe for long. Turn the speakers down.',
-    Icon: CircleAlert,
-    tone: 'danger',
-  },
-  good: {
-    title: null,
-    body: 'Your level is good for measuring.',
-    Icon: Check,
-    tone: 'live',
-  },
+const AFTER_LOOK: Record<AfterTestCase, { Icon: LucideIcon; tone: Tone }> = {
+  clipInterface: { Icon: TriangleAlert, tone: 'warning' },
+  clipLowered: { Icon: Info, tone: 'info' },
+  clipFixed: { Icon: TriangleAlert, tone: 'warning' },
+  quietInterface: { Icon: TriangleAlert, tone: 'warning' },
+  quietFixed: { Icon: TriangleAlert, tone: 'warning' },
+  noisy: { Icon: TriangleAlert, tone: 'warning' },
+  processed: { Icon: TriangleAlert, tone: 'warning' },
+  loud: { Icon: CircleAlert, tone: 'danger' },
+  good: { Icon: Check, tone: 'live' },
 }
 
 /** The raw meter bands the level check reports on. */
@@ -211,9 +159,14 @@ export function LevelStep({ state, engine }: StepProps) {
     setPrompt('result')
   }
   const startTest = () => {
+    if (busy) return
     setPrompt('test')
     void runTest()
   }
+  // The phone's Test level runs the same test, so both screens show it.
+  useRemoteActions((notice) => {
+    if (notice.action === 'retry') startTest()
+  }, remoteFollows(state))
   const advance = () => {
     const nextPrompt = prompts[prompts.indexOf(prompt as LevelPromptId) + 1]
     if (!nextPrompt) return
@@ -222,8 +175,8 @@ export function LevelStep({ state, engine }: StepProps) {
   }
 
   const showingResult = prompt === 'result' && result !== null
-  const micName = state.draft.setup.input || 'No input'
-  const micNote = kind === 'interface' ? micName : `${micName} · fixed gain`
+  const mic = micName(state) || 'No input'
+  const micNote = kind === 'interface' ? mic : `${mic} · fixed gain`
   const rowCurrent = prompt === 'volume' ? 0 : prompt === 'gain' ? 1 : prompt === 'test' ? 2 : 3
   const rows = [
     { label: 'Listening volume', sub: 'Computer volume and amplifier', skipped: false },
@@ -250,13 +203,13 @@ export function LevelStep({ state, engine }: StepProps) {
           {showingResult ? (
             <PromptCard
               eyebrow="Test result"
-              title={resultTitle(result)}
-              Icon={AFTER[result.id].Icon}
-              tone={AFTER[result.id].tone}
+              title={afterTestTitle(result.id, result.splDb)}
+              Icon={AFTER_LOOK[result.id].Icon}
+              tone={AFTER_LOOK[result.id].tone}
             >
               {result.id !== 'good' || result.splDb !== null ? (
                 <p className="mt-3 text-[13px] leading-5 text-[var(--nf-color-text-secondary)]">
-                  {AFTER[result.id].body}
+                  {AFTER_TEST_BODY[result.id]}
                 </p>
               ) : null}
               <div className="mt-5 flex flex-wrap items-center gap-2">
@@ -444,16 +397,6 @@ export function LevelStep({ state, engine }: StepProps) {
       )}
     </div>
   )
-}
-
-/** The SPL line when the mic is calibrated; the plain line otherwise. */
-function resultTitle(result: { id: AfterTestCase; splDb: number | null }): string {
-  const copy = AFTER[result.id]
-  if (copy.title) return copy.title
-  if (result.id === 'loud') return `${Math.round(result.splDb as number)} dB at your seat`
-  return result.splDb !== null
-    ? `${Math.round(result.splDb)} dB at your seat (comfortable: 70–80 dB)`
-    : 'Your level is good for measuring.'
 }
 
 function PromptCard({

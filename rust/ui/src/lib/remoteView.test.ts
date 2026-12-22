@@ -6,6 +6,7 @@ import {
   type SurveyEngine,
   type SurveyState,
 } from '@/lib/survey'
+import { LEVEL_READINGS } from '@/lib/mock'
 import type { RoomCurveInfo } from '@/lib/roomApi'
 import type { SavedRoomTarget } from '@/lib/roomTargets'
 import type { RemoteActionNotice } from '@/lib/remoteViewApi'
@@ -95,6 +96,22 @@ describe('surveyRemoteView', () => {
     expect(view?.view).toBe('levels')
     expect(view?.data.prompt).toBe('Not checked yet')
     expect(view?.data.meter).toBeUndefined()
+  })
+
+  it('asks for the same thing as the computer after a level test', () => {
+    const levels = (patch: Partial<SurveyState>) =>
+      surveyRemoteView(stateAt(STEP_INDEX.levels, patch), null, null)?.data
+    expect(levels({ level: LEVEL_READINGS['too-quiet'] })).toMatchObject({
+      prompt: 'Turn the speakers up a little',
+      body: 'The test was too quiet to measure the bass.',
+    })
+    expect(levels({ level: LEVEL_READINGS.good, busy: 'level' })?.prompt).toBe(
+      'Playing a test sound…',
+    )
+    expect(levels({ error: 'The phone stopped sending sound.' })).toMatchObject({
+      prompt: 'The test could not run',
+      body: 'The phone stopped sending sound.',
+    })
   })
 
   it('offers tap capture without live locating and Stop here after the minimum', () => {
