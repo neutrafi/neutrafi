@@ -12,16 +12,18 @@ import { useMicImport, type MicImport } from './steps/MicStep'
 
 /**
  * The name and the saved calibration file of the phone that measures; null for
- * a wired mic. The file is used without asking, except on spots the phone
+ * a wired mic. Its own file is used without asking, except on spots the phone
  * measured without it.
  */
 function usePhoneFile(state: SurveyState, engine: SurveyEngine, micImport: MicImport) {
   const { draft } = state
   const { importText, library } = micImport
   const isPhone = draft.setup.micSource === 'phone'
-  const phone = usePhone(draft.setup.phoneId)
-  const saved = isPhone && phone ? phoneCalibrationFor(library, phone.label) : null
+  const { phone, paired } = usePhone(draft.setup.phoneId)
+  const calibration = isPhone && phone ? phoneCalibrationFor(library, phone, paired) : null
+  const saved = calibration?.file ?? null
   const wanted =
+    calibration?.own === true &&
     draft.micId === 'native' &&
     draft.setup.flatMicFor !== micKey(draft.setup) &&
     (micFileNeeded(draft) || capturedPoints(state).length === 0)

@@ -41,11 +41,11 @@ function replaced() {
   return engine
 }
 
-/** Saves a calibration made in the app for the phone called `model`. */
-function savePhoneFile(model: string) {
-  const entry = { model, serial: null, orientation: null, sensitivityDb: null }
+/** Saves a calibration made in the app with the phone `phoneId`, called `model`. */
+function savePhoneFile(phoneId: string, model: string) {
+  const entry = { model, phoneId, serial: null, orientation: null, sensitivityDb: null }
   const file = { range: '100–1000 Hz', points: 2, fileName: `${model} calibration.txt` }
-  addMic({ ...entry, ...file, calibrationText: `${PHONE_FILE_HEADER}\n* ${model}\n100 1\n` })
+  addMic({ ...entry, ...file, calibrationText: `${PHONE_FILE_HEADER}\n* ${phoneId}\n100 1\n` })
 }
 
 const pairedPhone = (id: string, label: string) => ({
@@ -115,9 +115,9 @@ describe('the calibration file of a phone', () => {
     mockState.remoteDevices = [pairedPhone('a', 'Phone A'), pairedPhone('b', 'Phone B')]
   })
 
-  it('is the one saved under the name of the phone that takes over', async () => {
-    savePhoneFile('Phone A')
-    savePhoneFile('Phone B')
+  it('is the one made with the phone that takes over', async () => {
+    savePhoneFile('a', 'Phone A')
+    savePhoneFile('b', 'Phone B')
     const engine = surveyWith({ micSource: 'phone', phoneId: 'a' })
     render(<Notices engine={engine} />)
     const file = () => engine.getState().draft.importedMic?.fileName
@@ -127,8 +127,8 @@ describe('the calibration file of a phone', () => {
     expect(screen.queryByTestId('replacement-mic-file')).toBeNull()
   })
 
-  it('is asked for when none is saved under its name', async () => {
-    savePhoneFile('Phone A')
+  it('is asked for when the phone that takes over has none', async () => {
+    savePhoneFile('a', 'Phone A')
     const engine = surveyWith({ micSource: 'phone', phoneId: 'a' })
     render(<Notices engine={engine} />)
     act(() => engine.setSetup({ phoneId: 'b' }))
@@ -146,7 +146,7 @@ describe('the calibration file of a phone', () => {
 
   it('is used in Setup, for the only paired phone', async () => {
     mockState.remoteDevices = [pairedPhone('a', 'Phone A')]
-    savePhoneFile('Phone A')
+    savePhoneFile('a', 'Phone A')
     const engine = surveyWith({ micSource: 'phone' }, { step: 'setup' })
     render(<Notices engine={engine} />)
     await waitFor(() => expect(engine.getState().draft.micId).toBe('imported'))
@@ -155,8 +155,34 @@ describe('the calibration file of a phone', () => {
     expect(engine.getState().draft.micId).toBe('native')
   })
 
+  it('never goes unasked to another phone with the same name', async () => {
+    mockState.remoteDevices = [pairedPhone('a', 'iPhone'), pairedPhone('b', 'iPhone')]
+    savePhoneFile('a', 'iPhone')
+    const engine = surveyWith({ micSource: 'phone', phoneId: 'a' })
+    render(<Notices engine={engine} />)
+    const micId = () => engine.getState().draft.micId
+    await waitFor(() => expect(micId()).toBe('imported'))
+    act(() => engine.setSetup({ phoneId: 'b' }))
+    await settle()
+    expect(micId()).toBe('native')
+    expect(screen.getByTestId('replacement-mic-file')).toHaveTextContent(
+      'iPhone needs its own calibration file.',
+    )
+    // It may be the same phone, paired twice.
+    fireEvent.click(screen.getByRole('button', { name: 'Use iPhone calibration.txt' }))
+    await waitFor(() => expect(micId()).toBe('imported'))
+  })
+
+  it('is used after the phone was paired again', async () => {
+    mockState.remoteDevices = [pairedPhone('new', 'iPhone')]
+    savePhoneFile('a', 'iPhone')
+    const engine = surveyWith({ micSource: 'phone', phoneId: 'new' })
+    render(<Notices engine={engine} />)
+    await waitFor(() => expect(engine.getState().draft.micId).toBe('imported'))
+  })
+
   it('is left out by choice, and for spots measured without it', async () => {
-    savePhoneFile('Phone A')
+    savePhoneFile('a', 'Phone A')
     const phone = { micSource: 'phone' as const, phoneId: 'a' }
     const chosen = surveyWith({ ...phone, flatMicFor: 'phone:a' })
     const { points } = createDraft()

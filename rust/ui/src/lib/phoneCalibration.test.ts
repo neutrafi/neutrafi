@@ -33,18 +33,37 @@ describe('isPhoneCalibration', () => {
 })
 
 describe('phoneCalibrationFor', () => {
-  it('returns the last matching mic by model', () => {
-    const first = mic({ id: 'first', calibrationText: `${PHONE_FILE_HEADER}\n100 1\n` })
-    const last = mic({ id: 'last', calibrationText: `${PHONE_FILE_HEADER}\n200 2\n` })
-    expect(phoneCalibrationFor(library([first, last]), 'Test Phone')?.id).toBe('last')
+  const iphone = (id: string) => ({ id, label: 'iPhone' })
+  const file = (id: string, phoneId: string) =>
+    mic({ id, phoneId, model: 'iPhone', calibrationText: `${PHONE_FILE_HEADER}\n* ${id}\n` })
+  const found = (mics: SavedMic[], phone: string, paired: string[]) => {
+    const match = phoneCalibrationFor(library(mics), iphone(phone), paired.map(iphone))
+    return match && [match.file.id, match.own]
+  }
+
+  it('is the newest file made with the phone, whatever else has its name', () => {
+    const files = [file('old', 'a'), file('new', 'a'), file('other', 'b')]
+    expect(found(files, 'a', ['a', 'b'])).toEqual(['new', true])
+    expect(found(files, 'b', ['a', 'b'])).toEqual(['other', true])
   })
 
-  it('ignores a mic with the same model whose text lacks the header', () => {
-    const plain = mic({ id: 'plain', calibrationText: '20 0\n100 1' })
-    expect(phoneCalibrationFor(library([plain]), 'Test Phone')).toBeNull()
+  it('is only offered to a phone that shares its name with a paired one', () => {
+    expect(found([file('one', 'a')], 'b', ['a', 'b'])).toEqual(['one', false])
+    // Two phones have this name; the one with the file was forgotten.
+    expect(found([file('one', 'gone')], 'b', ['a', 'b'])).toEqual(['one', false])
   })
 
-  it('returns null for an unknown name', () => {
-    expect(phoneCalibrationFor(library([mic({})]), 'Other Phone')).toBeNull()
+  it('follows a phone that was paired again', () => {
+    expect(found([file('old', 'gone'), file('new', 'gone')], 'b', ['b'])).toEqual(['new', true])
+    // Files of two forgotten phones: either could be this one.
+    expect(found([file('one', 'gone'), file('two', 'gone too')], 'b', ['b'])).toEqual([
+      'two',
+      false,
+    ])
+  })
+
+  it('ignores a file without the phone header and one with another name', () => {
+    const plain = { ...file('plain', 'a'), calibrationText: '20 0\n100 1' }
+    expect(found([plain, mic({})], 'a', ['a'])).toBeNull()
   })
 })

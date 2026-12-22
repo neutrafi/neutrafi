@@ -13,6 +13,7 @@ import { Panel, Hint, Details, Segmented, type StepProps } from './shared'
 import { Button } from '@/components/ui/button'
 import { knownMicFromName, rememberMicForDevice, type KnownMic } from '@/lib/deviceHints'
 import { isTauri } from '@/lib/api'
+import { phoneCalibrationFor } from '@/lib/phoneCalibration'
 import { MIC_FILES, timingInUse, type MicSource, type TimingReference } from '@/lib/survey'
 import { useMicImport } from './MicStep'
 import { ChangeSetupSheet } from './ChangeSetupSheet'
@@ -195,8 +196,10 @@ export function SetupStep({
   const phoneMic = draft.setup.micSource === 'phone'
   const [changeOpen, setChangeOpen] = useState(false)
   // The phone names itself when it pairs; the label is what the row shows.
-  const phoneName = usePhone(draft.setup.phoneId)?.label ?? null
+  const { phone, paired } = usePhone(draft.setup.phoneId)
+  const phoneName = phone?.label ?? null
   const micImport = useMicImport(state, engine)
+  const phoneCalibration = phone && phoneCalibrationFor(micImport.library, phone, paired)
   const host = useHostPermissions()
   const onMac = host?.platform === 'macos'
   const [settingsError, setSettingsError] = useState<string | null>(null)
@@ -446,8 +449,10 @@ export function SetupStep({
 
         {phoneMic && isTauri && (
           <PhoneCalibrationPanel
+            // Recordings of one phone never go into the file of another.
+            key={phone?.id}
             state={state}
-            phoneName={phoneName}
+            phone={phone}
             library={micImport.library}
             importText={micImport.importText}
             onUnsavedChange={onPhoneTakesChange}
@@ -594,6 +599,7 @@ export function SetupStep({
           engine={engine}
           micImport={micImport}
           phoneName={phoneName}
+          phoneFile={phoneCalibration?.own ? phoneCalibration.file : null}
           onClose={() => setChangeOpen(false)}
         />
       )}

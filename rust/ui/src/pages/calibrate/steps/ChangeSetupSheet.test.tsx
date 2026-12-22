@@ -57,7 +57,11 @@ function calibratedWith(mic: SavedMic): SurveyState {
   }
 }
 
-function renderSheet(state: SurveyState = sheetState(), mics: SavedMic[] = []) {
+function renderSheet(
+  state: SurveyState = sheetState(),
+  mics: SavedMic[] = [],
+  phoneFile: SavedMic | null = null,
+) {
   const engine = createMockSurveyEngine({ persist: false, initialDraft: state.draft })
   const importText = vi.fn(async () => true)
   const micImport: MicImport = {
@@ -75,6 +79,7 @@ function renderSheet(state: SurveyState = sheetState(), mics: SavedMic[] = []) {
       engine={engine}
       micImport={micImport}
       phoneName="Studio iPhone"
+      phoneFile={phoneFile}
       onClose={onClose}
     />,
   )
@@ -209,6 +214,16 @@ describe('Change setup', () => {
     expect(engine.getState().draft.setup.flatMicFor).toBeUndefined()
   })
 
+  it('shows the own file of a phone, and leaves using it to the survey', async () => {
+    const file = savedFile({ id: 'phone', model: 'iPhone', fileName: 'iPhone calibration.txt' })
+    const { importText, onClose } = renderSheet(sheetState(), [file], file)
+    fireEvent.click(screen.getByRole('radio', { name: /Studio iPhone.*calibration file found/ }))
+    expect(screen.getByRole('radio', { name: /iPhone calibration\.txt/ })).toBeChecked()
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(importText).not.toHaveBeenCalled()
+  })
+
   it('remembers that a phone measures without a file by choice', async () => {
     const { engine, onClose } = renderSheet(sheetState({ micSource: 'phone', phoneId: 'a' }))
     fireEvent.click(screen.getByRole('radio', { name: /Flat mic assumed/ }))
@@ -259,6 +274,7 @@ describe('Change setup', () => {
         engine={engine}
         micImport={micImport}
         phoneName={null}
+        phoneFile={null}
         onClose={vi.fn()}
       />,
     )
@@ -275,7 +291,10 @@ describe('Change setup', () => {
   it('uses a file imported for the mic that was just picked', async () => {
     const saved = savedFile({ id: 'volt-file', model: 'ECM8000', fileName: 'ecm.txt' })
     const engine = createMockSurveyEngine({ persist: false })
-    const props = { state: sheetState(), engine, phoneName: null, onClose: vi.fn() }
+    const props = {
+      ...{ state: sheetState(), engine, onClose: vi.fn() },
+      ...{ phoneName: null, phoneFile: null },
+    }
     const importText = vi.fn(async () => true)
     const micImport = (mics: SavedMic[]): MicImport => ({
       importing: false,

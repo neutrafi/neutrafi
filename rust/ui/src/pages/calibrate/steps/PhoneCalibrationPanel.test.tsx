@@ -43,15 +43,15 @@ function phoneState(patch: Partial<SurveyState> = {}): SurveyState {
 function renderPanel(
   {
     state = phoneState(),
-    phoneName = 'Test Phone',
-  }: { state?: SurveyState; phoneName?: string | null } = {},
+    phone = { id: 'phone-1', label: 'Test Phone' },
+  }: { state?: SurveyState; phone?: { id: string; label: string } | null } = {},
   importText = vi.fn(async () => true),
 ) {
   render(
     <AppearanceProvider>
       <PhoneCalibrationPanel
         state={state}
-        phoneName={phoneName}
+        phone={phone}
         library={loadMicLibrary()}
         importText={importText}
       />
@@ -108,7 +108,7 @@ describe('PhoneCalibrationPanel', () => {
       expect(importText).toHaveBeenCalledWith(FILE_TEXT, 'Test Phone calibration.txt'),
     )
     expect(loadMicLibrary().mics).toHaveLength(1)
-    expect(loadMicLibrary().mics[0].model).toBe('Test Phone')
+    expect(loadMicLibrary().mics[0]).toMatchObject({ model: 'Test Phone', phoneId: 'phone-1' })
   })
 
   it('does not make the phone calibration the wired default on a fresh library', async () => {

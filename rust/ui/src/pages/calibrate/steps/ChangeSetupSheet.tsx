@@ -17,13 +17,14 @@ import {
   type TimingReference,
 } from '@/lib/survey'
 import { currentMicFile, micKey } from '@/lib/survey/surveyMic'
-import { phoneCalibrationFor } from '@/lib/phoneCalibration'
 
 interface ChangeSetupSheetProps {
   state: SurveyState
   engine: SurveyEngine
   micImport: MicImport
   phoneName: string | null
+  /** The phone's own calibration file, which the survey uses without asking. */
+  phoneFile: SavedMic | null
   onClose: () => void
 }
 
@@ -57,6 +58,7 @@ export function ChangeSetupSheet({
   engine,
   micImport,
   phoneName,
+  phoneFile,
   onClose,
 }: ChangeSetupSheetProps) {
   const { draft } = state
@@ -73,9 +75,7 @@ export function ChangeSetupSheet({
   const imported = draft.micId === 'imported' ? (draft.importedMic ?? null) : null
   const usesPhone = draft.setup.micSource === 'phone'
   const picksPhone = micSource === 'phone' && !usesPhone
-  // A phone picked here starts with the file saved under its name.
-  const phoneFile =
-    !usesPhone && phoneName ? phoneCalibrationFor(micImport.library, phoneName) : null
+  // A phone picked here starts with its own file.
   const activeSaved = picksPhone ? phoneFile : imported && savedMicFor(micImport.library, imported)
   const shownChoice: 'native' | SavedMic =
     micChoice === null
@@ -198,7 +198,7 @@ export function ChangeSetupSheet({
           <span className="min-w-0 flex-1">
             <span className="text-[12px] font-semibold">{phoneName ?? 'Your phone'}</span>
             <span className="mt-0.5 block font-mono text-[11px] text-[var(--nf-color-text-secondary)]">
-              {`Neutrafi Remote · ${phoneFile || (usesPhone && imported) ? 'calibration file found' : 'uncalibrated phone'}`}
+              {`Neutrafi Remote · ${(usesPhone ? imported : phoneFile) ? 'calibration file found' : 'uncalibrated phone'}`}
             </span>
           </span>
         </button>

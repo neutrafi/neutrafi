@@ -11,6 +11,7 @@ import {
 import { PHONE_CALIBRATION_TAKES, recordCalibrationTake } from '@/lib/phoneCalibration'
 import { roomPhoneTransfer, type PhoneTransferResult } from '@/lib/roomApi'
 import type { SurveyState } from '@/lib/survey'
+import type { RemoteDevice } from '@/types'
 import { Hint, Panel } from './shared'
 
 interface Take {
@@ -20,18 +21,18 @@ interface Take {
 
 /**
  * Calibrate the phone against the wired measurement mic: take pairs at one
- * spot, then a calibration file saved under the phone's name and used for
+ * spot, then a calibration file saved for this phone and used for
  * this survey. `SurveyNotices` uses a file saved before without asking.
  */
 export function PhoneCalibrationPanel({
   state,
-  phoneName,
+  phone,
   library,
   importText,
   onUnsavedChange,
 }: {
   state: SurveyState
-  phoneName: string | null
+  phone: Pick<RemoteDevice, 'id' | 'label'> | null
   library: MicLibrary
   importText: (text: string, fileName: string) => Promise<boolean>
   onUnsavedChange?: (unsaved: boolean) => void
@@ -94,7 +95,7 @@ export function PhoneCalibrationPanel({
   }
 
   const make = async () => {
-    if (!phoneName) return
+    if (!phone) return
     setBusy(true)
     setError(null)
     try {
@@ -105,7 +106,7 @@ export function PhoneCalibrationPanel({
           referenceHandles: complete.map((take) => take.reference),
           phoneHandles: complete.map((take) => take.phone as string),
           referenceMicText: referenceText,
-          phoneName,
+          phoneName: phone.label,
         }),
       )
     } catch (caught) {
@@ -116,14 +117,15 @@ export function PhoneCalibrationPanel({
   }
 
   const save = async () => {
-    if (!result || !phoneName) return
-    const fileName = `${phoneName} calibration.txt`
+    if (!result || !phone) return
+    const fileName = `${phone.label} calibration.txt`
     const first = result.points[0]
     const last = result.points[result.points.length - 1]
     // Saving makes a file the library default; a phone file must not become the wired default.
     const before = loadMicLibrary().defaultId
     addMic({
-      model: phoneName,
+      model: phone.label,
+      phoneId: phone.id,
       serial: null,
       orientation: null,
       sensitivityDb: null,
@@ -211,7 +213,7 @@ export function PhoneCalibrationPanel({
             <Button
               size="sm"
               onClick={() => void make()}
-              disabled={busy || !phoneName}
+              disabled={busy || !phone}
               data-testid="phone-cal-make"
             >
               Make the calibration
@@ -229,7 +231,7 @@ export function PhoneCalibrationPanel({
           No calibration file for {referenceInput.name}, so the result assumes it is flat.
         </Hint>
       )}
-      {!phoneName && done >= PHONE_CALIBRATION_TAKES && !nextIsPhone && !result && (
+      {!phone && done >= PHONE_CALIBRATION_TAKES && !nextIsPhone && !result && (
         <Hint>Pair the phone so its calibration can be saved under its name.</Hint>
       )}
       {error && (

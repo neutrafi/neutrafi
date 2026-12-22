@@ -17,14 +17,14 @@ describe('usePhone', () => {
   it('names the phone that measures, and none when several could', async () => {
     mockState.remoteDevices = [paired('a')]
     const only = renderHook(() => usePhone(undefined))
-    await waitFor(() => expect(only.result.current?.id).toBe('a'))
+    await waitFor(() => expect(only.result.current.phone?.id).toBe('a'))
 
     mockState.remoteDevices = [paired('a'), paired('b')]
     const known = renderHook(({ id }: { id?: string }) => usePhone(id), {
       initialProps: { id: 'b' as string | undefined },
     })
-    await waitFor(() => expect(known.result.current?.id).toBe('b'))
+    await waitFor(() => expect(known.result.current.phone?.id).toBe('b'))
     known.rerender({ id: undefined })
-    expect(known.result.current).toBeNull()
+    expect(known.result.current.phone).toBeNull()
   })
 })
