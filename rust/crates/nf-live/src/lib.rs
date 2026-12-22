@@ -1,5 +1,5 @@
 //! Platform-neutral live audio chain:
-//! Correction -> headroom -> EQ -> Check -> safety clip -> software volume.
+//! Correction -> headroom -> EQ -> Check -> limiter -> software volume.
 //!
 //! The macOS `StereoProcessor` is a thin wrapper around [`LiveChain`], which
 //! keeps the real-time logic testable without Core Audio.
@@ -23,7 +23,8 @@
 //!
 //! Check: the temporary Check-tab override ([`CheckStage`]) runs after the
 //! EQ and before the limiter, so the limiter still bounds any boost it
-//! makes. While no override is active it is skipped entirely.
+//! makes. While no override is active it is skipped entirely. Neither stage
+//! clips: a peak past full scale reaches the limiter whole.
 //!
 //! Clip metering: a block whose pre-limiter signal reaches full scale while the
 //! chain input stays at or below full scale bumps a shared counter (one
@@ -293,8 +294,10 @@ impl LiveChain {
         if self.eq_mix < 1.0 {
             if let Some(old) = self.eq_previous.as_deref_mut() {
                 self.eq_fade_buffer[..count].copy_from_slice(&self.scratch[..count]);
-                let _ = self.eq.process_interleaved(&mut self.scratch[..count]);
-                let _ = old.process_interleaved(&mut self.eq_fade_buffer[..count]);
+                let _ = self
+                    .eq
+                    .process_interleaved_unclipped(&mut self.scratch[..count]);
+                let _ = old.process_interleaved_unclipped(&mut self.eq_fade_buffer[..count]);
                 let mut alpha = self.eq_mix;
                 for (frame, old) in self.scratch[..count]
                     .chunks_mut(2)
@@ -307,10 +310,14 @@ impl LiveChain {
                 self.eq_mix = alpha;
             } else {
                 self.eq_mix = 1.0;
-                let _ = self.eq.process_interleaved(&mut self.scratch[..count]);
+                let _ = self
+                    .eq
+                    .process_interleaved_unclipped(&mut self.scratch[..count]);
             }
         } else {
-            let _ = self.eq.process_interleaved(&mut self.scratch[..count]);
+            let _ = self
+                .eq
+                .process_interleaved_unclipped(&mut self.scratch[..count]);
         }
     }
 

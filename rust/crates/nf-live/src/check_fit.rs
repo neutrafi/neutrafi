@@ -44,8 +44,8 @@ pub fn fit_emulation(mut curve: GlobalEq, rate: u32) -> Result<EmulationFit, EqE
     let match_db = (-mean)
         .min(MAX_BOOST_DB - peak_db)
         .clamp(-MAX_CUT_DB, MAX_BOOST_DB);
-    // Headroom inside the engine so its own clip never engages before the
-    // match gain; the gain after the filters gives it back.
+    // Headroom inside the engine, so a caller that plays it with the engine's
+    // own clip never engages it; the gain after the filters gives it back.
     let preamp_db =
         (curve.preamp_db + headroom_gain_db(peak_db)).clamp(MIN_PREAMP_DB, MAX_PREAMP_DB);
     let gain_db = match_db + (curve.preamp_db - preamp_db);

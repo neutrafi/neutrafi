@@ -79,7 +79,7 @@ impl SoftwareVolume {
 }
 
 /// Temporary Check-tab stage: mix matrix (stereo width, mono, solo), an
-/// optional device-emulation engine and a gain, then the safety clip.
+/// optional device-emulation engine and a gain. The limiter after it bounds a boost.
 ///
 /// Every change ramps over [`CheckStage::RAMP_MS`]: the matrix and gain glide
 /// to their new values, and a new emulation fades the old filters out, swaps
@@ -194,13 +194,13 @@ impl CheckStage {
             let mut out = [m[0] * left + m[1] * right, m[2] * left + m[3] * right];
             if let Some(engine) = self.engine.as_deref_mut() {
                 let mut emulated = out;
-                let _ = engine.process_interleaved(&mut emulated);
+                let _ = engine.process_interleaved_unclipped(&mut emulated);
                 for (dry, wet) in out.iter_mut().zip(emulated) {
                     *dry += self.wet * (wet - *dry);
                 }
             }
-            frame[0] = safety_clip(out[0] * self.gain);
-            frame[1] = safety_clip(out[1] * self.gain);
+            frame[0] = out[0] * self.gain;
+            frame[1] = out[1] * self.gain;
         }
     }
 }
@@ -214,7 +214,7 @@ pub(super) fn approach(current: f32, target: f32, step: f32) -> f32 {
     }
 }
 
-/// The safety stage after Check: never pass a non-finite sample or anything
+/// Last guard of the limiter: never pass a non-finite sample or anything
 /// beyond full scale.
 pub(super) fn safety_clip(sample: f32) -> f32 {
     if sample.is_finite() {

@@ -179,6 +179,17 @@ impl EqEngine {
     /// prevents invalid output if the user boosts without headroom; the UI
     /// should use `suggested_preamp_db` to avoid relying on it.
     pub fn process_interleaved(&mut self, samples: &mut [f32]) -> Result<(), EqError> {
+        self.process(samples, true)
+    }
+
+    /// As [`process_interleaved`](Self::process_interleaved) without the safety
+    /// clip, for a chain that ends in its own limiter: clipping here would
+    /// distort a peak the limiter can turn down cleanly.
+    pub fn process_interleaved_unclipped(&mut self, samples: &mut [f32]) -> Result<(), EqError> {
+        self.process(samples, false)
+    }
+
+    fn process(&mut self, samples: &mut [f32], clip: bool) -> Result<(), EqError> {
         if !samples.len().is_multiple_of(self.channels) {
             return Err(EqError::InvalidBufferLength {
                 len: samples.len(),
@@ -207,11 +218,8 @@ impl EqEngine {
                 if !value.is_finite() {
                     value = 0.0;
                 }
-                if value > 1.0 {
-                    value = 1.0;
-                    self.clipped_samples = self.clipped_samples.saturating_add(1);
-                } else if value < -1.0 {
-                    value = -1.0;
+                if clip && value.abs() > 1.0 {
+                    value = value.signum();
                     self.clipped_samples = self.clipped_samples.saturating_add(1);
                 }
                 let out = finalize_sample(value);

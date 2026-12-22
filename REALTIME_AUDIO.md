@@ -10,6 +10,6 @@ Two known exceptions in `nf-audio-macos`. Each guarded callback sets a thread-lo
 
 Control state reaches the callback as immutable, fixed-size payloads. The control thread builds a complete filter bank and publishes it through a lock-free single-producer, single-consumer triple buffer (`nf-correction`). The callback performs only a fixed-size copy and adopts new coefficients without resetting filter state, crossfading where a change would click. It never retries or waits for an unstable snapshot; it keeps the previous one. Filter design, response graphs and file I/O run on the control or worker thread.
 
-Coefficients are rebuilt per sample rate, outside the callback. A format or device change rebuilds the session at silence. Automatic headroom is derived from the summed cascade response, so a designed boost cannot push full-scale input above 0 dBFS, and a hard safety clip prevents invalid output.
+Coefficients are rebuilt per sample rate, outside the callback. A format or device change rebuilds the session at silence. Automatic headroom is derived from the summed cascade response, so a designed boost cannot push full-scale input above 0 dBFS, and the limiter at the end of the desktop chain bounds what is left. No stage ahead of the limiter clips.
 
 All new DSP needs offline impulse, frequency-response, invalid-number and transition tests. Convert timing counters outside the callback. Passing unit tests does not prove that a given hardware driver meets its deadline.

@@ -102,7 +102,7 @@ EQ is your own tone shaping on top of Correction. The desktop app and the plugin
 </Steps>
 
 <Callout type="warn" title="Headroom">
-A hard ±1.0 safety clip prevents invalid output. The UI offers suggested headroom of `-max boost`. Use it before you rely on the clip.
+A boost can push a loud peak past full scale. In the desktop app the limiter then turns the peak down. Press <Ui>Auto</Ui> to set the suggested headroom of `-max boost` before you rely on it.
 </Callout>
 
 ## Details
@@ -117,7 +117,8 @@ EQ uses RBJ biquads and the Equalizer APO IIR vocabulary. The desktop app and th
 - Preamp is applied before the EQ bands.
 - Graphic bands are limited to ±12 dB. Parametric bands and the preamp are limited to ±24 dB.
 - Coefficients are rebuilt per sample rate.
-- A hard ±1.0 safety clip prevents invalid output. The UI offers suggested headroom of `-max boost`. Use it before you rely on the clip.
+- The EQ itself never clips in the desktop app. The limiter at the end of the signal path holds every peak below its ceiling.
+- Every change fades in over 10 ms, so no edit clicks.
 
 ### Equalizer APO import and export subset
 
