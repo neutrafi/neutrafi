@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { LevelMeter } from '@/components/calibrate/LevelMeter'
+import { useLiveTracking } from '@/hooks/useLiveTracking'
 import { useRemoteActions } from '@/hooks/useRemoteView'
 import { Details, Hint, Panel, ProgressBar, type StepProps } from './shared'
 import {
@@ -139,8 +140,12 @@ export function LevelStep({ state, engine }: StepProps) {
         ? `${reading.levelDb.toFixed(0)} dBFS`
         : 'Not checked yet'
 
+  const phoneMic = state.draft.setup.micSource === 'phone'
+  const tracking = useLiveTracking()
+  /** The phone's stream had stopped; the test runs once it is back. */
+  const [resuming, setResuming] = useState(false)
+
   const runTest = async () => {
-    setFailed(false)
     const before = engine.getState().level
     await engine.checkLevel()
     const next = engine.getState()
@@ -158,23 +163,34 @@ export function LevelStep({ state, engine }: StepProps) {
     setResult({ id: afterTest(done, kind, splDb, next.levelLowered), reading: done, splDb })
     setPrompt('result')
   }
-  const startTest = () => {
-    if (busy) return
+  const startTest = async () => {
+    if (busy || resuming) return
     setPrompt('test')
-    void runTest()
+    setFailed(false)
+    if (phoneMic && tracking && !tracking.running) {
+      setResuming(true)
+      const running = await tracking.restart()
+      setResuming(false)
+      if (!running) {
+        setFailed(true)
+        return
+      }
+    }
+    await runTest()
   }
   // The phone's Test level runs the same test, so both screens show it.
   useRemoteActions((notice) => {
-    if (notice.action === 'retry') startTest()
+    if (notice.action === 'retry') void startTest()
   }, remoteFollows(state))
   const advance = () => {
     const nextPrompt = prompts[prompts.indexOf(prompt as LevelPromptId) + 1]
     if (!nextPrompt) return
-    if (nextPrompt === 'test') startTest()
+    if (nextPrompt === 'test') void startTest()
     else setPrompt(nextPrompt)
   }
 
   const showingResult = prompt === 'result' && result !== null
+  const waitTitle = failed ? 'The test could not run' : resuming ? 'Waiting for the phone…' : null
   const mic = micName(state) || 'No input'
   const micNote = kind === 'interface' ? mic : `${mic} · fixed gain`
   const rowCurrent = prompt === 'volume' ? 0 : prompt === 'gain' ? 1 : prompt === 'test' ? 2 : 3
@@ -215,7 +231,7 @@ export function LevelStep({ state, engine }: StepProps) {
               <div className="mt-5 flex flex-wrap items-center gap-2">
                 <Button
                   size="sm"
-                  onClick={startTest}
+                  onClick={() => void startTest()}
                   disabled={busy}
                   data-testid="level-test-again"
                 >
@@ -243,12 +259,18 @@ export function LevelStep({ state, engine }: StepProps) {
           ) : (
             <PromptCard
               eyebrow={PROMPTS[prompt as LevelPromptId].eyebrow}
-              title={PROMPTS[prompt as LevelPromptId].title}
-              Icon={PROMPTS[prompt as LevelPromptId].Icon}
-              tone={PROMPTS[prompt as LevelPromptId].tone}
+              title={waitTitle ?? PROMPTS[prompt as LevelPromptId].title}
+              Icon={failed ? TriangleAlert : PROMPTS[prompt as LevelPromptId].Icon}
+              tone={failed ? 'warning' : PROMPTS[prompt as LevelPromptId].tone}
             >
               <p className="mt-3 text-[13px] leading-5 text-[var(--nf-color-text-secondary)]">
-                {PROMPTS[prompt as LevelPromptId].body}
+                {failed
+                  ? phoneMic
+                    ? 'Keep Neutrafi Remote open on the phone, then test again.'
+                    : 'Check the microphone, then test again.'
+                  : resuming
+                    ? 'The test sound plays when the phone sends its sound again.'
+                    : PROMPTS[prompt as LevelPromptId].body}
               </p>
               {prompt === 'gain' && (
                 <div className="mt-5">
@@ -277,45 +299,34 @@ export function LevelStep({ state, engine }: StepProps) {
                   </div>
                 </div>
               )}
-              {prompt === 'test' && (
+              {prompt === 'test' && !failed && !resuming && (
                 <div className="mt-5">
                   <MeterLabel label="Progress" value={`${Math.round(state.progress)}%`} />
                   <ProgressBar value={state.progress} label="Level check" />
-                  <div className="mt-4">
-                    <MeterLabel label="Mic level" value={meterLabel} />
-                    <LevelMeter reading={reading} busy={busy} />
-                  </div>
+                  {live && (
+                    <div className="mt-4">
+                      <MeterLabel label="Mic level" value={meterLabel} />
+                    </div>
+                  )}
                   <Hint>The test plays at a fixed level.</Hint>
                   {busy && <StopTest onStop={() => void engine.cancelCapture()} />}
-                  {failed && (
-                    <div className="mt-3">
-                      <Hint warn>
-                        The test could not run. Check the microphone, then try again.
-                      </Hint>
-                      <Button
-                        size="sm"
-                        className="mt-2"
-                        onClick={startTest}
-                        data-testid="level-test-again"
-                      >
-                        <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                        Test again
-                      </Button>
-                      {state.draft.setup.micSource === 'phone' && (
-                        <>
-                          <Hint>The phone checks the level only while live locating runs.</Hint>
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            className="mt-2"
-                            onClick={() => engine.setLevelState('good')}
-                            data-testid="level-skip-phone"
-                          >
-                            Continue without a level check
-                          </Button>
-                        </>
-                      )}
-                    </div>
+                </div>
+              )}
+              {prompt === 'test' && failed && (
+                <div className="mt-5 flex flex-wrap items-center gap-2">
+                  <Button size="sm" onClick={() => void startTest()} data-testid="level-test-again">
+                    <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                    Test again
+                  </Button>
+                  {phoneMic && (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => engine.setLevelState('good')}
+                      data-testid="level-skip-phone"
+                    >
+                      Continue without a level check
+                    </Button>
                   )}
                 </div>
               )}

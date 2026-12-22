@@ -105,9 +105,11 @@ describe('surveyRemoteView', () => {
       prompt: 'Turn the speakers up a little',
       body: 'The test was too quiet to measure the bass.',
     })
-    expect(levels({ level: LEVEL_READINGS.good, busy: 'level' })?.prompt).toBe(
-      'Playing a test sound…',
-    )
+    const playing = stateAt(STEP_INDEX.levels, { level: LEVEL_READINGS.good, busy: 'level' })
+    expect(surveyRemoteView(playing, null, null)).toMatchObject({
+      actions: [],
+      data: { prompt: 'Playing a test sound…' },
+    })
     expect(levels({ error: 'The phone stopped sending sound.' })).toMatchObject({
       prompt: 'The test could not run',
       body: 'The phone stopped sending sound.',

@@ -243,20 +243,23 @@ export function surveyRemoteView(
     }
     case STEP_INDEX.levels: {
       const level = state.level
-      if (level === null || state.busy === 'level' || state.error) {
+      const starting = tracking?.starting === true
+      if (level === null || state.busy === 'level' || state.error || starting) {
         return {
           view: 'levels',
-          actions: ['retry'],
+          actions: state.busy === 'level' || starting ? [] : ['retry'],
           data: {
             title: 'Set your levels',
             ...(state.busy === 'level'
               ? { prompt: 'Playing a test sound…', body: 'Stay still and quiet.' }
-              : state.error
-                ? { prompt: 'The test could not run', body: state.error }
-                : {
-                    prompt: 'Not checked yet',
-                    body: 'Set your speakers to your usual volume and sit at your main seat. Then test the level.',
-                  }),
+              : starting
+                ? { prompt: 'Starting the microphone…' }
+                : state.error
+                  ? { prompt: 'The test could not run', body: state.error }
+                  : {
+                      prompt: 'Not checked yet',
+                      body: 'Set your speakers to your usual volume and sit at your main seat. Then test the level.',
+                    }),
             ...(state.levelLive !== null
               ? { meter: { levelDb: state.levelLive, tone: 'warn' } }
               : {}),

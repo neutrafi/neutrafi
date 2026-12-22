@@ -38,8 +38,8 @@ export interface LiveTracking {
   error: string | null
   /** Record a hold at one speaker's grille. */
   hold: (speaker: 0 | 1) => void
-  /** Stop and start again from the grille. */
-  restart: () => void
+  /** Stop and start again from the grille. Resolves to whether locating runs again. */
+  restart: () => Promise<boolean>
 }
 
 type TrackingState = Omit<LiveTracking, 'hold' | 'restart' | 'starting'>
@@ -102,6 +102,7 @@ export function useLiveTrackingSession(
 ): LiveTracking {
   const [state, setState] = useState(IDLE)
   const [generation, setGeneration] = useState(0)
+  const restarted = useRef<(running: boolean) => void>(() => {})
   // A string key, so a new object with the same mic does not restart locating.
   const wiredKey = wired
     ? `${wired.outputUid}|${wired.inputUid}|${wired.inputChannel}|${wired.sampleRate}`
@@ -112,7 +113,10 @@ export function useLiveTrackingSession(
   })
 
   useEffect(() => {
-    if (!active) return
+    if (!active) {
+      restarted.current(false)
+      return
+    }
     let cancelled = false
     let unlisten: (() => void) | null = null
     void (async () => {
@@ -123,9 +127,13 @@ export function useLiveTrackingSession(
         if (cancelled) return
         await trackingStart(undefined, undefined, swapped, outputPair, wiredRef.current)
         // A start after a reconnect reports the kept grille before it returns.
-        if (!cancelled) setState((current) => ({ ...current, running: true }))
+        if (cancelled) return
+        setState((current) => ({ ...current, running: true }))
+        restarted.current(true)
       } catch (error) {
-        if (!cancelled) setState({ ...IDLE, error: message(error) })
+        if (cancelled) return
+        setState({ ...IDLE, error: message(error) })
+        restarted.current(false)
       }
     })()
     return () => {
@@ -141,7 +149,15 @@ export function useLiveTrackingSession(
       setState((current) => ({ ...current, error: message(error) })),
     )
   }, [])
-  const restart = useCallback(() => setGeneration((value) => value + 1), [])
+  const restart = useCallback(
+    () =>
+      new Promise<boolean>((resolve) => {
+        restarted.current(false)
+        restarted.current = resolve
+        setGeneration((value) => value + 1)
+      }),
+    [],
+  )
 
   const starting = active && !state.running && state.error === null && state.ended === null
   return { ...state, starting, hold, restart }

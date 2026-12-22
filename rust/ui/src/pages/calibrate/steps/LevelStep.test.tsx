@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useSyncExternalStore } from 'react'
 import { createSurveyEngine } from '@/lib/roomApi'
+import { LiveTrackingProvider, type LiveTracking } from '@/hooks/useLiveTracking'
 import { LevelStep } from './LevelStep'
 import { MIC_LIBRARY_KEY, type MicLibrary } from '@/lib/micLibrary'
 import type { RemoteActionNotice } from '@/lib/remoteViewApi'
@@ -228,6 +229,39 @@ describe('LevelStep prompts', () => {
     expect(engine.checkLevel).toHaveBeenCalledTimes(1)
   })
 
+  it('starts the phone microphone again before the test when it had stopped', async () => {
+    const user = userEvent.setup()
+    let answer: (running: boolean) => void = () => {}
+    const restart = vi.fn(() => new Promise<boolean>((resolve) => (answer = resolve)))
+    const tracking = { running: false, restart } as unknown as LiveTracking
+    const base = createDraft()
+    const draft = { ...base, setup: { ...base.setup, micSource: 'phone' as const } }
+    const state = createInitialState(draft)
+    let level: LevelReading | null = null
+    const engine = {
+      getState: () => ({ ...state, level }),
+      checkLevel: vi.fn(async () => {
+        level = LEVEL_READINGS.good
+      }),
+    } as unknown as SurveyEngine
+    render(
+      <LiveTrackingProvider value={tracking}>
+        <LevelStep state={state} engine={engine} />
+      </LiveTrackingProvider>,
+    )
+    await user.click(screen.getByTestId('level-next'))
+    expect(screen.getByText('Waiting for the phone…')).toBeInTheDocument()
+
+    // The phone does not answer, then does at the second try.
+    answer(false)
+    expect(await screen.findByText('The test could not run')).toBeInTheDocument()
+    await user.click(screen.getByTestId('level-test-again'))
+    expect(engine.checkLevel).not.toHaveBeenCalled()
+    answer(true)
+    await screen.findByTestId('level-result')
+    expect(engine.checkLevel).toHaveBeenCalledTimes(1)
+  })
+
   it('offers to go on without a check when the phone cannot stream', async () => {
     const user = userEvent.setup()
     const base = createDraft()
@@ -254,9 +288,8 @@ describe('LevelStep prompts', () => {
     expect(screen.getByTestId('level-prompt')).toHaveAttribute('data-prompt', 'test')
     expect(await screen.findByTestId('level-skip-phone')).toBeInTheDocument()
     expect(screen.getByText('Continue without a level check')).toBeInTheDocument()
-    expect(
-      screen.getByText('The phone checks the level only while live locating runs.'),
-    ).toBeInTheDocument()
+    expect(screen.getByText('The test could not run')).toBeInTheDocument()
+    expect(screen.queryByText('Playing a test sound…')).toBeNull()
 
     await user.click(screen.getByTestId('level-skip-phone'))
     expect(engine.setLevelState).toHaveBeenCalledWith('good')
