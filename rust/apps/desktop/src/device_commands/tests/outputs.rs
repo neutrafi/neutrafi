@@ -10,22 +10,6 @@ fn settings_without_software_volume_load_at_unity() {
 }
 
 #[test]
-fn the_old_profile_of_each_output_is_read_once_for_its_correction() {
-    let old = read_old_corrections(
-        r#"{"routes":[],"deviceProfiles":{"dev-a":"room","dev-b":null,"dev-c":"flat"}}"#,
-    );
-    let expected = [("dev-a", "room"), ("dev-c", "flat")];
-    assert_eq!(
-        old,
-        expected
-            .map(|(output, id)| (output.to_string(), id.to_string()))
-            .into()
-    );
-    assert!(read_old_corrections("{}").is_empty());
-    assert!(read_old_corrections("not json").is_empty());
-}
-
-#[test]
 fn settings_round_trip_and_corrupt_files_stay_put() {
     let temp = TempDir::new();
     let path = temp.path.join("devices").join("state.json");

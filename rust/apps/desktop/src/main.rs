@@ -233,9 +233,6 @@ fn run_gui(hidden: bool) {
                     correction_commands::SoundStore::new(data_dir.join("sound.json")),
                     store.clone(),
                     correction_commands::default_output().as_deref(),
-                    || correction_commands::OldSound {
-                        corrections: device_commands::old_corrections(app.handle()),
-                    },
                 );
             }
             device_commands::restore_software_volume(app.handle(), &app.state::<AppState>());

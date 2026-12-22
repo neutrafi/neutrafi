@@ -50,7 +50,7 @@ mod sounds;
 pub use sounds::OutputSound;
 
 mod saved;
-pub use saved::{OldSound, SoundStore};
+pub use saved::SoundStore;
 
 mod commands;
 pub use commands::*;

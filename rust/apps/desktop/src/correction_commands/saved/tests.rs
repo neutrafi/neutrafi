@@ -25,13 +25,13 @@ impl Folder {
     /// The control as the app builds it at launch, with "desk" as the output
     /// that plays.
     fn launch(&self) -> CorrectionControl {
-        self.launch_on(Some("desk"), OldSound::default())
+        self.launch_on(Some("desk"))
     }
 
-    fn launch_on(&self, output: Option<&str>, old: OldSound) -> CorrectionControl {
+    fn launch_on(&self, output: Option<&str>) -> CorrectionControl {
         let mut control = CorrectionControl::default();
         let store = SoundStore::new(self.file());
-        control.restore(store, self.profiles(), output, || old);
+        control.restore(store, self.profiles(), output);
         control
     }
 
@@ -61,9 +61,9 @@ fn cut(gain_db: f32) -> GlobalEq {
 
 /// The EQ the file holds for the output that plays in these tests.
 fn saved_in(path: &Path) -> GlobalEq {
-    let (saved, per_output) = SoundStore::new(path.to_path_buf()).load();
-    assert!(per_output);
-    saved.outputs["desk"].eq.clone()
+    SoundStore::new(path.to_path_buf()).load().outputs["desk"]
+        .eq
+        .clone()
 }
 
 #[test]
@@ -95,8 +95,7 @@ fn a_restart_brings_back_the_eq_its_entry_and_the_switch() {
 fn a_change_reaches_the_disk_without_a_quit() {
     let folder = Folder::new("crash");
     let mut control = folder.launch();
-    let first = std::fs::read(folder.file()).expect("written at launch");
-    let written = || std::fs::read(folder.file()).is_ok_and(|now| now != first);
+    let written = || folder.file().exists();
     let edited = Instant::now();
     for step in 1..=50_u8 {
         control.set_eq(cut(-f32::from(step) / 10.0));
@@ -169,59 +168,14 @@ fn a_damaged_entry_loses_only_what_is_damaged() {
 }
 
 #[test]
-fn an_older_file_gives_its_eq_and_profile_to_the_output_that_plays() {
-    let folder = Folder::new("older");
-    folder.profiles().ensure_seeded().expect("seed");
-    folder.room("den");
-    folder.room("booth");
-    folder
-        .profiles()
-        .publish_active(Some("den"))
-        .expect("active profile of the old version");
-    let old_file = serde_json::json!({ "on": false, "eq": cut(-6.0), "eqEntry": "eq_1" });
-    std::fs::write(folder.file(), old_file.to_string()).expect("write");
-    let bound = [
-        ("desk", "booth"),
-        ("tv", "booth"),
-        ("buds", "flat"),
-        ("usb", "gone"),
-    ];
-    let old = OldSound {
-        corrections: bound
-            .map(|(output, id)| (output.to_string(), id.to_string()))
-            .into(),
-    };
-
-    let control = folder.launch_on(Some("desk"), old);
-    assert!(!control.is_enabled());
-    let desk = control.sound_of("desk");
-    assert_eq!(
-        desk.correction.as_deref(),
-        Some("den"),
-        "what was heard wins"
-    );
-    assert_eq!((desk.eq, desk.eq_entry), (cut(-6.0), Some("eq_1".into())));
-    assert_eq!(control.sound_of("tv").correction.as_deref(), Some("booth"));
-    assert_eq!(control.sound_of("tv").eq, GlobalEq::default());
-    for none in ["buds", "usb"] {
-        assert_eq!(control.sound_of(none).correction, None, "{none}");
-    }
-
-    // It is one format from here on: the old places are not read again.
-    let again = folder.launch_on(Some("tv"), OldSound::default());
-    assert_eq!(again.sound_of("desk").eq, cut(-6.0));
-    assert_eq!(again.sound_of("tv").correction.as_deref(), Some("booth"));
-}
-
-#[test]
 fn a_sound_set_without_any_output_goes_to_the_first_that_plays() {
     let folder = Folder::new("no-output");
-    let mut control = folder.launch_on(None, OldSound::default());
+    let mut control = folder.launch_on(None);
     assert_eq!(control.output(), None);
     control.set_eq(cut(-4.0));
     control.flush_saved();
 
-    let mut control = folder.launch_on(None, OldSound::default());
+    let mut control = folder.launch_on(None);
     assert_eq!(control.eq(), &cut(-4.0), "kept over a restart");
     assert!(control.play_on("desk"));
     assert_eq!(control.eq(), &cut(-4.0));
@@ -252,7 +206,7 @@ fn a_failed_write_is_tried_again_at_quit() {
     std::fs::write(&blocked, "a file where the folder belongs").expect("write");
     let mut control = CorrectionControl::default();
     let store = SoundStore::new(blocked.join("sound.json"));
-    control.restore(store, folder.profiles(), Some("desk"), OldSound::default);
+    control.restore(store, folder.profiles(), Some("desk"));
     control.set_eq(cut(-4.0));
     control.flush_saved();
     std::fs::remove_file(&blocked).expect("unblock");

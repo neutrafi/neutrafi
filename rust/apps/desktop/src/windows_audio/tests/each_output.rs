@@ -3,7 +3,7 @@
 use super::*;
 use crate::app_state::AppState;
 use crate::correction_commands::tests::room_profile;
-use crate::correction_commands::{CorrectionControl, OldSound, SoundStore};
+use crate::correction_commands::{CorrectionControl, SoundStore};
 use crate::profile_store::ProfileStore;
 use crate::windows_audio::{follow_output, sound_of};
 use nf_live::{Route, RouteMode};
@@ -198,7 +198,6 @@ fn the_switch_and_a_profile_reach_every_output() {
         SoundStore::new(two.dir.join("sound.json")),
         profiles.clone(),
         Some(OUT_A),
-        OldSound::default,
     );
     two.control().set_correction(OUT_B, &desk).expect("desk");
     two.settled(OUT_B, "correction");

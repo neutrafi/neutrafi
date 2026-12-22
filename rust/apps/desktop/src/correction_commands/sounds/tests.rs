@@ -1,6 +1,6 @@
 use super::*;
 use crate::correction_commands::tests::{night_room_profile, room_profile};
-use crate::correction_commands::{OldSound, SoundStore};
+use crate::correction_commands::SoundStore;
 use crate::profile_store::ProfileStore;
 use nf_eq::EqEngine;
 use nf_profile::{HeadphoneCorrection, HeadphoneCorrectionKind};
@@ -30,7 +30,6 @@ impl Rig {
             SoundStore::new(folder.join("sound.json")),
             profiles.clone(),
             Some(SPEAKERS),
-            OldSound::default,
         );
         Self {
             folder,

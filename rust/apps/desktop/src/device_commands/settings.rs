@@ -172,30 +172,6 @@ fn database_dir(app: &AppHandle) -> Result<PathBuf, CommandError> {
         .map_err(|error| CommandError::internal(format!("app data directory: {error}")))
 }
 
-/// The profile each output was given before every output had its own sound, by
-/// device uid. Read once, when `sound.json` is made from it.
-pub(crate) fn old_corrections(app: &AppHandle) -> BTreeMap<String, String> {
-    device_settings_path(app)
-        .ok()
-        .and_then(|path| fs::read_to_string(path).ok())
-        .map(|text| read_old_corrections(&text))
-        .unwrap_or_default()
-}
-
-pub(super) fn read_old_corrections(text: &str) -> BTreeMap<String, String> {
-    #[derive(Default, Deserialize)]
-    #[serde(rename_all = "camelCase", default)]
-    struct Old {
-        device_profiles: BTreeMap<String, Option<String>>,
-    }
-    serde_json::from_str::<Old>(text)
-        .unwrap_or_default()
-        .device_profiles
-        .into_iter()
-        .filter_map(|(output, profile)| Some((output, profile?)))
-        .collect()
-}
-
 pub(super) fn device_settings_path(app: &AppHandle) -> Result<PathBuf, CommandError> {
     Ok(database_dir(app)?.join("state.json"))
 }

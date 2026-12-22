@@ -239,9 +239,6 @@ use service::BackendVolumeSink;
 use service::SettingsError;
 use settings::apps_settings_path;
 use settings::device_settings_path;
-pub(crate) use settings::old_corrections;
-#[cfg(test)]
-use settings::read_old_corrections;
 use settings::AppsSettings;
 use settings::DeviceSettings;
 use settings::StoredAppLevel;

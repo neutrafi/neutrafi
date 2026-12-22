@@ -6,7 +6,7 @@ use super::{CorrectionControl, OutputSound};
 use crate::config::write_atomic;
 use crate::profile_store::ProfileStore;
 use nf_eq::GlobalEq;
-use nf_profile::{Correction, TargetRef};
+use nf_profile::TargetRef;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::Value;
@@ -36,13 +36,6 @@ impl Default for SavedSound {
             outputs: BTreeMap::new(),
         }
     }
-}
-
-/// What the app kept before every output had its own sound.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct OldSound {
-    /// The profile each output was given on the Outputs page, by device uid.
-    pub corrections: BTreeMap<String, String>,
 }
 
 /// One field of a saved sound. A field that cannot be used starts new again
@@ -104,40 +97,38 @@ impl SoundStore {
         }))
     }
 
-    /// The saved sound, and whether the file already holds one per output. A
-    /// file that is missing or cannot be read gives nothing with the switch on,
-    /// as on a fresh install.
-    fn load(&self) -> (SavedSound, bool) {
+    /// The saved sound. A file that is missing or cannot be read gives nothing
+    /// with the switch on, as on a fresh install.
+    fn load(&self) -> SavedSound {
         let path = self.0.path.display();
         let text = match std::fs::read_to_string(&self.0.path) {
             Ok(text) => text,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 tracing::info!("No saved sound yet, so every output starts flat.");
-                return (SavedSound::default(), false);
+                return SavedSound::default();
             }
             Err(error) => {
                 tracing::warn!("Could not read {path}, so every output starts flat: {error}");
-                return (SavedSound::default(), false);
+                return SavedSound::default();
             }
         };
         let saved: Value = match serde_json::from_str(&text) {
             Ok(saved) => saved,
             Err(error) => {
                 tracing::warn!("{path} is damaged, so every output starts flat: {error}");
-                return (SavedSound::default(), false);
+                return SavedSound::default();
             }
         };
-        let on = saved.get("on").and_then(Value::as_bool).unwrap_or(true);
-        let Some(outputs) = saved.get("outputs").and_then(Value::as_object) else {
-            // Written before every output had its own sound: one EQ for all.
-            let outputs = BTreeMap::from([(String::new(), read_sound("the app", &saved))]);
-            return (SavedSound { on, outputs }, false);
-        };
-        let outputs = outputs
-            .iter()
-            .map(|(output, saved)| (output.clone(), read_sound(output, saved)))
-            .collect();
-        (SavedSound { on, outputs }, true)
+        SavedSound {
+            on: saved.get("on").and_then(Value::as_bool).unwrap_or(true),
+            outputs: saved
+                .get("outputs")
+                .and_then(Value::as_object)
+                .into_iter()
+                .flatten()
+                .map(|(output, saved)| (output.clone(), read_sound(output, saved)))
+                .collect(),
+        }
     }
 
     /// Queue `sound` for the next write. Never waits for the disk.
@@ -182,47 +173,16 @@ impl SoundStore {
 
 impl CorrectionControl {
     /// Bring back the sound of the last run, and keep it saved from now on.
-    /// `output` is the one that plays, if any does. When the file is from
-    /// before every output had its own sound, the EQ and the correction in use
-    /// go to that output and `old` gives the others theirs.
-    pub fn restore(
-        &mut self,
-        store: SoundStore,
-        profiles: ProfileStore,
-        output: Option<&str>,
-        old: impl FnOnce() -> OldSound,
-    ) {
-        let (saved, per_output) = store.load();
+    /// `output` is the one that plays, if any does.
+    pub fn restore(&mut self, store: SoundStore, profiles: ProfileStore, output: Option<&str>) {
+        let saved = store.load();
         self.settings.enabled = saved.on;
         self.others = saved.outputs;
         self.sound = self.others.remove("").unwrap_or_default();
-        if !per_output {
-            // Flat is a profile file without a correction.
-            let corrects = |id: &String| {
-                profiles
-                    .get(id)
-                    .is_ok_and(|profile| !matches!(profile.correction, Correction::None))
-            };
-            self.sound.correction = profiles.active_id().ok().flatten().filter(corrects);
-            for (output, id) in old().corrections {
-                if corrects(&id) {
-                    self.others.entry(output).or_default().correction = Some(id);
-                }
-            }
-            // What was heard last wins over what was only set for later.
-            if let Some(output) = output {
-                self.others.remove(output);
-            }
-        }
         self.profiles = Some(profiles);
         self.store = Some(store);
         if !output.is_some_and(|output| self.play_on(output)) {
             self.load_correction();
-        }
-        if !per_output {
-            // At once: the old places are gone after this start.
-            self.remember();
-            self.flush_saved();
         }
     }
 

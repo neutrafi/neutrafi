@@ -24,7 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - On Windows, the tray and the app show Clipping.
 - On Windows, room measurement records the microphone without its noise suppression and gain control, and says when it cannot.
 - On Windows, outputs show whether they are built in or connected by USB or Bluetooth.
-- Each output has its own Correction, Target and EQ. Choose another output in the window, in the tray, on the phone or with a shortcut, or let a fallback do it: it plays with its own sound. A new output starts flat. Your EQ and active Profile go to the output that plays at the first start.
+- Each output has its own Correction, Target and EQ. Choose another output in the window, in the tray, on the phone or with a shortcut, or let a fallback do it: it plays with its own sound. A new output starts flat.
 - The menu in the top bar lists your outputs. Choose one to see and edit its sound while another one plays; a notice names both and leads back. Listen here moves the sound.
 - The Outputs page shows the Correction, Target and EQ of each output, with Edit sound and Copy from… to take the Target and EQ of another output.
 - The routes on the Outputs page are heard, on macOS, Linux and Windows. A route plays on the channels you choose and applies its mode, trim and balance, also with Neutrafi switched off, during a bypass and in a comparison. Compare fades between two routes of one output. An output comes back with its last used route. When a device loses the channels of its route, a notice names what plays now. The signal path card shows what the route in use does, and a route that changes something keeps Neutrafi in the audio path when Bit-perfect when Neutrafi is off is on.
