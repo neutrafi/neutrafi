@@ -15,6 +15,8 @@ export interface OnboardingState {
   wizardDone: boolean
   checklistDismissed: boolean
   outputConfirmed: boolean
+  /** The Permissions step was read, so macOS may ask about system audio. */
+  permissionsSeen: boolean
   pluginSkipped: boolean
   phoneSkipped: boolean
 }
@@ -25,6 +27,7 @@ const INITIAL: OnboardingState = {
   wizardDone: false,
   checklistDismissed: false,
   outputConfirmed: false,
+  permissionsSeen: false,
   pluginSkipped: false,
   phoneSkipped: false,
 }

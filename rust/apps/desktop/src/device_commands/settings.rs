@@ -63,6 +63,10 @@ pub(super) struct DeviceSettings {
     /// The first Close has explained that Neutrafi keeps running in the tray.
     #[serde(default)]
     pub(super) tray_close_notice_shown: bool,
+    /// First launch explained why macOS asks about system audio, or audio ran
+    /// before. Neutrafi starts audio by itself only after that.
+    #[serde(default)]
+    pub(super) system_audio_explained: bool,
 }
 
 fn unity_level() -> f32 {
@@ -80,6 +84,7 @@ impl Default for DeviceSettings {
             software_volume: unity_level(),
             launch_at_login_applied: None,
             tray_close_notice_shown: false,
+            system_audio_explained: false,
         }
     }
 }

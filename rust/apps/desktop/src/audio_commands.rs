@@ -18,6 +18,13 @@ fn retry_after() -> MutexGuard<'static, Option<Option<String>>> {
     RETRY_AFTER.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Why the last start failed, for a window that opens later.
+static START_ERROR: Mutex<Option<String>> = Mutex::new(None);
+
+fn start_error() -> MutexGuard<'static, Option<String>> {
+    START_ERROR.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// Whether the live session must start again to serve the output in use.
 /// `stale` is empty when no session exists.
 fn must_restart(
@@ -58,27 +65,76 @@ pub(crate) fn follow_output(app: &AppHandle) {
     let Ok(stale) = state.live.lock().map(|live| live.as_ref().map(is_stale)) else {
         return;
     };
-    let output = || {
-        crate::device_commands::service()
-            .backend()
-            .default_output_uid()
-            .ok()
-            .flatten()
-    };
     // A measurement stopped the session itself and starts it again.
-    if stale.is_none() && crate::measure_commands::measuring() {
+    if stale.is_none() && (crate::measure_commands::measuring() || !switch_is_on(&state)) {
         return;
     }
     let waiting = retry_after().clone();
-    if !must_restart(stale, waiting, output) {
+    if !must_restart(stale, waiting, output_in_use) {
         return;
     }
     tracing::info!("The output in use changed. Starting system audio on it.");
-    let restarted = tauri::async_runtime::block_on(restart_audio(app.clone(), app.state()));
-    if let Err(error) = restarted {
+    start_unasked(app);
+}
+
+fn output_in_use() -> Option<String> {
+    crate::device_commands::service()
+        .backend()
+        .default_output_uid()
+        .ok()
+        .flatten()
+}
+
+/// Start audio on the output in use without a click. Blocking. A failure stays
+/// in the status and waits for another output.
+fn start_unasked(app: &AppHandle) {
+    let started = tauri::async_runtime::block_on(restart_audio(app.clone(), app.state()));
+    if let Err(error) = started {
         tracing::warn!("Could not start system audio: {}", error.message);
-        *retry_after() = Some(output());
+        *retry_after() = Some(output_in_use());
     }
+}
+
+/// The main switch.
+fn switch_is_on(state: &AppState) -> bool {
+    state
+        .correction
+        .lock()
+        .is_ok_and(|control| control.is_enabled())
+}
+
+fn starts_by_itself(explained: bool, switch_on: bool, running: bool) -> bool {
+    explained && switch_on && !running
+}
+
+/// Start live audio when the app starts and the main switch is on. Call it once
+/// in setup, after the switch has its saved position. Does nothing where live
+/// correction is not available, and nothing before first launch explained why
+/// macOS asks about system audio (`audio_explained`).
+pub(crate) fn start_at_launch(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let start = starts_by_itself(
+            crate::device_commands::system_audio_explained(&app),
+            switch_is_on(&state),
+            live_tap_running(&state),
+        );
+        if start && crate::host_commands::live_correction_supported() {
+            start_unasked(&app);
+        }
+    });
+}
+
+/// First launch explained why the system may ask about system audio, so audio
+/// starts now if the main switch is on, and by itself from the next launch on.
+#[tauri::command]
+pub(crate) fn audio_explained(app: AppHandle) -> Result<(), CommandError> {
+    if !crate::device_commands::system_audio_explained(&app) {
+        crate::device_commands::save_system_audio_explained(&app)?;
+        start_at_launch(&app);
+    }
+    Ok(())
 }
 
 /// True while the live system-audio path runs. Software volume reaches the
@@ -153,11 +209,11 @@ fn live_message(info: &crate::windows_audio::LiveInfo) -> String {
 }
 
 pub(super) fn live_audio_status(state: &AppState) -> Result<AudioStatus, CommandError> {
-    let correction_latency_samples = state
+    let (correction_latency_samples, switch_on) = state
         .correction
         .lock()
-        .map(|control| control.latency_samples())
-        .unwrap_or(0);
+        .map(|control| (control.latency_samples(), control.is_enabled()))
+        .unwrap_or((0, false));
     let live = state
         .live
         .lock()
@@ -196,9 +252,11 @@ pub(super) fn live_audio_status(state: &AppState) -> Result<AudioStatus, Command
                 effect_state,
                 setup_output_id,
                 setup_output_name,
+                start_error: None,
             })
         }
         None => {
+            let failed = start_error().clone().filter(|_| switch_on);
             #[cfg(target_os = "windows")]
             {
                 let idle = crate::windows_audio::idle_state();
@@ -218,6 +276,7 @@ pub(super) fn live_audio_status(state: &AppState) -> Result<AudioStatus, Command
                     effect_state: Some(idle.code().to_string()),
                     setup_output_id: id,
                     setup_output_name: name,
+                    start_error: failed,
                 })
             }
             #[cfg(not(target_os = "windows"))]
@@ -233,20 +292,20 @@ pub(super) fn live_audio_status(state: &AppState) -> Result<AudioStatus, Command
                 effect_state: None,
                 setup_output_id: None,
                 setup_output_name: None,
+                start_error: failed,
             })
         }
     }
 }
 
-#[tauri::command]
-pub(crate) async fn start_audio(
-    app: AppHandle,
-    state: State<'_, AppState>,
+async fn start_live(
+    app: &AppHandle,
+    state: &State<'_, AppState>,
 ) -> Result<AudioStatus, CommandError> {
     let _one_at_a_time = STARTING.lock().await;
-    if crate::bit_perfect::blocks_start(&app) {
+    if crate::bit_perfect::blocks_start(app) {
         return Err(CommandError::new(
-            "audio.stepped_aside",
+            STEPPED_ASIDE,
             "Neutrafi is out of the audio path while Correction is off. Turn Correction on to start system audio.",
         ));
     }
@@ -312,8 +371,36 @@ pub(crate) async fn start_audio(
         .lock()
         .map_err(|_| CommandError::internal("live audio lock poisoned"))? = Some(session);
     *retry_after() = None;
-    tray::audio_changed(&app);
+    tray::audio_changed(app);
     live_audio_status(state.inner())
+}
+
+/// The error code while Neutrafi keeps out of the audio path on purpose.
+const STEPPED_ASIDE: &str = "audio.stepped_aside";
+
+/// Keep why a start failed. Staying out of the audio path is no failure.
+fn remember_failure(error: Option<&CommandError>) {
+    *start_error() = error
+        .filter(|error| error.code != STEPPED_ASIDE)
+        .map(|error| error.message.clone());
+}
+
+#[tauri::command]
+pub(crate) async fn start_audio(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<AudioStatus, CommandError> {
+    let started = start_live(&app, &state).await;
+    remember_failure(started.as_ref().err());
+    if started.is_err() {
+        tray::audio_changed(&app);
+    } else if !crate::device_commands::system_audio_explained(&app) {
+        // Audio runs, so there is nothing left that macOS could ask.
+        if let Err(error) = crate::device_commands::save_system_audio_explained(&app) {
+            tracing::warn!("could not save that audio ran: {}", error.message);
+        }
+    }
+    started
 }
 
 #[tauri::command]
@@ -322,6 +409,7 @@ pub(crate) fn stop_audio(
     state: State<'_, AppState>,
 ) -> Result<AudioStatus, CommandError> {
     *retry_after() = None;
+    remember_failure(None);
     if let Some(session) = state
         .live
         .lock()
@@ -375,12 +463,7 @@ pub(super) async fn restart_audio(
     if let Ok(mut control) = state.correction.lock() {
         control.clear_session();
     }
-    let started = start_audio(app.clone(), state).await;
-    if started.is_err() {
-        // The old session is gone: the windows and the tray must say so.
-        tray::audio_changed(&app);
-    }
-    started
+    start_audio(app, state).await
 }
 
 pub(crate) fn audio_status_for(state: &AppState) -> Result<AudioStatus, CommandError> {
@@ -395,6 +478,37 @@ pub(super) fn audio_status(state: State<'_, AppState>) -> Result<AudioStatus, Co
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn audio_starts_by_itself_only_when_explained_and_switched_on() {
+        assert!(starts_by_itself(true, true, false));
+        assert!(!starts_by_itself(false, true, false), "macOS would ask");
+        assert!(!starts_by_itself(true, false, false));
+        assert!(!starts_by_itself(true, true, true));
+    }
+
+    #[test]
+    fn the_status_says_why_the_last_start_failed_while_the_switch_is_on() {
+        let state = AppState::default();
+        let set_switch = |on: bool| {
+            let mut control = state.correction.lock().unwrap();
+            let mut settings = control.snapshot().settings;
+            settings.enabled = on;
+            control.set_settings(settings).unwrap();
+        };
+        let error = || live_audio_status(&state).unwrap().start_error;
+        set_switch(true);
+        remember_failure(Some(&CommandError::new("audio.start", "No output.")));
+        assert_eq!(error().as_deref(), Some("No output."));
+        set_switch(false);
+        assert_eq!(error(), None, "nothing is wrong with a switch that is off");
+        set_switch(true);
+        remember_failure(Some(&CommandError::new(STEPPED_ASIDE, "Out of the path.")));
+        assert_eq!(error(), None);
+        remember_failure(Some(&CommandError::new("audio.start", "No output.")));
+        remember_failure(None);
+        assert_eq!(error(), None);
+    }
 
     #[test]
     fn a_session_that_left_the_output_in_use_starts_again() {

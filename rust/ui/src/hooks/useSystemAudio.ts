@@ -49,7 +49,11 @@ async function run(action: () => Promise<AudioStatus>): Promise<void> {
 function refreshStatus(): Promise<void> {
   return api
     .audioStatus()
-    .then((audio) => publish({ audio }))
+    .then((audio) => {
+      // The backend keeps the reason, so a start that no window asked for shows it too.
+      const { startError = snapshot.error } = audio
+      publish({ audio, error: startError })
+    })
     .catch(() => {
       // Older backends have no audio_status; stay in preview.
     })

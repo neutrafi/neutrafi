@@ -21,6 +21,7 @@ const APP_COMMANDS: &[&str] = &[
     "stop_audio",
     "restart_audio",
     "audio_status",
+    "audio_explained",
     "profile_list",
     "profile_get",
     "profile_save",

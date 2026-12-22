@@ -99,6 +99,15 @@ describe('Sound tab', () => {
     window.history.replaceState({}, '', '/')
   })
 
+  it('says only once that a Windows output is not set up, after a start failed on it', async () => {
+    window.history.replaceState({}, '', '/?platform=win&mockEffect=not_set_up')
+    render(<PopoverPage />)
+    await screen.findByTestId('effect-setup-notice')
+    expect(screen.getAllByText(/Correction is not set up on Speakers\./)).toHaveLength(1)
+    expect(screen.queryByText(/Audio failed/)).not.toBeInTheDocument()
+    window.history.replaceState({}, '', '/')
+  })
+
   it('says why Bypass is unavailable while Correction is off', async () => {
     render(<PopoverPage />)
     const toggle = await screen.findByRole('switch', { name: 'Correction' })

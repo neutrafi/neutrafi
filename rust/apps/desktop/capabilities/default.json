@@ -31,6 +31,7 @@
     "allow-stop-audio",
     "allow-restart-audio",
     "allow-audio-status",
+    "allow-audio-explained",
     "allow-profile-list",
     "allow-profile-get",
     "allow-profile-save",

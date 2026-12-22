@@ -70,6 +70,7 @@ export function OnboardingWizard() {
         .then((state) => state.activeOutputId && updateOnboarding({ outputConfirmed: true }))
         .catch(() => {})
     }
+    if (current === 'Permissions') updateOnboarding({ permissionsSeen: true })
     setStep(step + 1)
   }
   const footer = (
@@ -347,7 +348,7 @@ function PermissionsStep() {
                   ? NO_SYSTEM_AUDIO_PROMPT_LINUX
                   : perms?.platform === 'windows'
                     ? 'Windows loads the Neutrafi effect in its audio service. There is no system audio permission prompt.'
-                    : 'Your system asks the first time Neutrafi starts correcting. It cannot be checked before that.'}
+                    : 'Your system asks when Neutrafi first starts correcting, right after this setup. It cannot be checked before that.'}
             </p>
           </div>
           {perms?.canOpenSettings && perms?.platform !== 'windows' && (

@@ -274,6 +274,7 @@ pub use volume::outputs_set_device_volume;
 pub(crate) use volume::restore_software_volume;
 pub(crate) use volume::save_launch_at_login_applied;
 pub(crate) use volume::save_software_volume;
+pub(crate) use volume::{save_system_audio_explained, system_audio_explained};
 pub(crate) use volume::{save_tray_close_notice_shown, tray_close_notice_shown};
 
 pub(crate) const DEVICE_EVENT: &str = "device://changed";

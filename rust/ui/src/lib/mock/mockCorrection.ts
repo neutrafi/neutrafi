@@ -213,6 +213,8 @@ export function audioStatus(): AudioStatus {
           sampleRate: 0,
           bufferFrames: 0,
           message: `Correction is not set up on ${outputName}.`,
+          // As the desktop after its own start at launch failed.
+          startError: `Correction is not set up on ${outputName}.`,
           correctionFaulted: false,
           effectState,
           setupOutputId,

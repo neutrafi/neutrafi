@@ -272,6 +272,7 @@ fn run_gui(hidden: bool) {
             media_keys::install(app);
             shortcuts::install(app);
             check_commands::watch_output(app.handle());
+            audio_commands::start_at_launch(app.handle());
             if !hidden {
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.unminimize();
@@ -305,6 +306,7 @@ fn run_gui(hidden: bool) {
             stop_audio,
             restart_audio,
             audio_status,
+            audio_commands::audio_explained,
             profile_list,
             profile_get,
             profile_save,

@@ -23,7 +23,7 @@ The wizard opens by itself until you finish it or press <Ui>Skip setup</Ui>. Eit
 
 <Step>
 
-**Allow access.** The step shows the microphone status and says what system audio access is for. On macOS, press <Ui>Allow microphone</Ui> to answer macOS's prompt now, or leave it for later. The microphone is used only when you measure your room. macOS asks for system audio the first time Neutrafi starts correcting. On Linux, Neutrafi does not ask for microphone access; room measurement can use it at any time. It also does not ask for system audio access: apps play to Neutrafi, which passes the sound on to your output. Press <Ui>Next</Ui>.
+**Allow access.** The step shows the microphone status and says what system audio access is for. On macOS, press <Ui>Allow microphone</Ui> to answer macOS's prompt now, or leave it for later. The microphone is used only when you measure your room. macOS asks for system audio when Neutrafi first starts correcting, right after this setup. On Linux, Neutrafi does not ask for microphone access; room measurement can use it at any time. It also does not ask for system audio access: apps play to Neutrafi, which passes the sound on to your output. Press <Ui>Next</Ui>.
 
 </Step>
 
@@ -58,6 +58,14 @@ Then press <Ui>Next</Ui>.
 </Step>
 
 </Steps>
+
+## Audio starts by itself
+
+While the Correction switch is on, Neutrafi starts correcting by itself each time you open it, also when it starts hidden at login. The first time, it starts when you close the wizard. macOS then asks if Neutrafi may record system audio; allow it to hear the correction. On Windows, press <Ui>Set up</Ui> on Home once for the output; Correction then starts there.
+
+If you press <Ui>Skip setup</Ui> before the step <Ui>Allow access</Ui> on macOS, nothing starts and macOS asks nothing. Press <Ui>Start</Ui> on Home when you are ready. After audio ran once, it starts by itself from the next launch on.
+
+If audio cannot start, Home says <Ui>Audio failed</Ui> with <Ui>Retry</Ui>, and the popover also gives the reason.
 
 ## Skip or run the wizard again
 

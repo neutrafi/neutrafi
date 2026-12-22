@@ -44,6 +44,23 @@ pub(crate) fn save_tray_close_notice_shown(app: &AppHandle) -> Result<(), Comman
     Ok(())
 }
 
+/// Whether system audio may start by itself. Unreadable state gives `false`.
+pub(crate) fn system_audio_explained(app: &AppHandle) -> bool {
+    device_settings_path(app)
+        .ok()
+        .and_then(|path| DeviceSettings::load(&path).ok())
+        .is_some_and(|settings| settings.system_audio_explained)
+}
+
+pub(crate) fn save_system_audio_explained(app: &AppHandle) -> Result<(), CommandError> {
+    let path = device_settings_path(app)?;
+    let _guard = settings_guard();
+    let mut settings = DeviceSettings::load(&path)?;
+    settings.system_audio_explained = true;
+    settings.save(&path)?;
+    Ok(())
+}
+
 /// The login item value Neutrafi last applied. Unreadable state gives `None`.
 pub(crate) fn launch_at_login_applied(app: &AppHandle) -> Option<bool> {
     device_settings_path(app)

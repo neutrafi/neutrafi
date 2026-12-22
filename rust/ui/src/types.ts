@@ -64,6 +64,8 @@ export interface AudioStatus {
   /** Windows: output the Set up button acts on when correction is not set up. */
   setupOutputId?: string
   setupOutputName?: string
+  /** Why the last start failed, while the main switch is on and nothing runs. */
+  startError?: string | null
 }
 
 export type ProfileKind = 'room' | 'headphone' | 'flat'

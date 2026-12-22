@@ -253,6 +253,9 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
     }
     case 'make_band':
       return mockMakeBand(args ?? {}) as T
+    case 'audio_explained':
+      // The preview has no audio that could start by itself.
+      return undefined as T
     case 'audio_status':
       return audioStatus() as T
     case 'effect_setup':
