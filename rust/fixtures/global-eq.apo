@@ -11,4 +11,4 @@ Filter: ON HS Fc 12000 Hz Gain -1.5 dB Q 0.707
 Filter: ON PK Fc 3150 Hz Gain 2.5 dB Q 2.0
 Channel: L
 Filter: ON PK Fc 6300 Hz Gain -1.0 dB Q 3.0
-Channel: Both
+Channel: all

@@ -122,6 +122,21 @@ fn off_filter_round_trips_disabled() {
 }
 
 #[test]
+fn export_names_every_channel_the_way_equalizer_apo_does() {
+    let eq = parse(
+        "Channel: L\n\
+         Filter: ON PK Fc 1000 Hz Gain 3 dB Q 1\n\
+         Channel: all\n\
+         Filter: ON PK Fc 2000 Hz Gain -2 dB Q 1\n",
+    )
+    .expect("parse");
+    let text = export(&eq);
+    assert!(text.contains("Channel: all\n"), "{text}");
+    assert!(!text.contains("Both"), "{text}");
+    assert_eq!(parse(&text).expect("reparse"), eq);
+}
+
+#[test]
 fn bandwidth_converts_to_q() {
     let eq = parse("Filter: ON PK Fc 1000 Hz Gain 0 dB BW Oct 1.0").expect("parse");
     let q = eq.parametric.bands[0].q;

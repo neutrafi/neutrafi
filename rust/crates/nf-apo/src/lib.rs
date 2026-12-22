@@ -216,7 +216,7 @@ pub fn export(eq: &GlobalEq) -> String {
         for band in &eq.parametric.bands {
             if band.channel != current_channel {
                 let label = match band.channel {
-                    Channel::Both => "Both",
+                    Channel::Both => "all",
                     Channel::Left => "L",
                     Channel::Right => "R",
                 };

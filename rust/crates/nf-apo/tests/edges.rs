@@ -282,7 +282,7 @@ fn export_writes_channel_labels_and_disabled_filters() {
     let text = export(&eq);
     assert!(text.contains("Channel: L\n"), "{text}");
     assert!(text.contains("Channel: R\n"), "{text}");
-    assert!(text.contains("Channel: Both\n"), "{text}");
+    assert!(text.contains("Channel: all\n"), "{text}");
     assert!(text.contains("Filter: OFF HP Fc 30 Hz Q 0.707\n"), "{text}");
     // Filter types without gain do not print a Gain token.
     assert!(!text.contains("HP Fc 30 Hz Gain"), "{text}");
