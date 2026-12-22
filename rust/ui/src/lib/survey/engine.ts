@@ -40,7 +40,7 @@ import {
   createRestoreCaptures,
   providerError,
 } from './engineTasks'
-import { releaseAddedSpots } from './refineDiscard'
+import { releaseAddedSpots, releaseSpot } from './refineDiscard'
 import type { SurveyAction } from './reducer'
 import type { SimulatedBusy, SurveyEngineOptions } from './engineTypes'
 import { SIMULATED_RUNS } from './engineTypes'
@@ -430,6 +430,7 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
       if (state.busy) return
       // Nothing recorded at a rejected spot reaches the analysis.
       for (const channel of requiredChannels(state)) captures.delete(captureKey(id, channel))
+      releaseSpot(state.draft.id, id)
       commit({ type: 'rejectCapture', id, reason })
       void updateConvergence()
       if (state.retry?.attempts === 1) await captureTask(id)
@@ -479,7 +480,7 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
           })
         } else {
           // Discard frees only the spots this refine added; the record's own stay.
-          releaseAddedSpots(state.draft.id, captures, options.initialDraft)
+          releaseAddedSpots(state.draft.id, [...captures.values()], options.initialDraft)
         }
         captures.clear()
         commit({ type: 'exit', keepDraft })
@@ -548,6 +549,7 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
         return
       }
       for (const channel of requiredChannels(state)) captures.delete(captureKey(id, channel))
+      releaseSpot(state.draft.id, id, state.refine && options.initialDraft)
       commit({ type: 'skipPoint', id })
       void updateConvergence()
     },

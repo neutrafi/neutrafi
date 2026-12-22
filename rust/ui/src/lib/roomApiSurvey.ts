@@ -28,6 +28,7 @@ import type {
   VerificationResult,
 } from './survey'
 import { curveDeviation } from './survey'
+import { releaseRecordings } from './survey/refineDiscard'
 import type { RoomMicSummary, RoomSaveInput } from './roomApiTypes'
 import { roomAnalyzeCaptures } from './roomApiRoom'
 
@@ -208,14 +209,18 @@ export async function capturePosition(
         },
       ))
   const stored = done.capture
+  const failure = captureFailure(done)
+  if (failure) {
+    // The desktop stored the sweep before it was judged.
+    if (stored) releaseRecordings(draft.id, [stored.handle])
+    throw new ApiError(failure)
+  }
   if (!stored) {
     throw new ApiError({
       code: 'measure.no_signal',
       message: 'The measurement finished without a usable impulse response.',
     })
   }
-  const failure = captureFailure(done)
-  if (failure) throw new ApiError(failure)
   const storedChannel: SurveyChannel =
     stored.channel === 'left' || stored.channel === 'right' || stored.channel === 'both'
       ? stored.channel
