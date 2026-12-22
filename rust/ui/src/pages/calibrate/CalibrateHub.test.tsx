@@ -66,6 +66,17 @@ describe('Calibrate start', () => {
     window.history.replaceState({}, '', '/')
   })
 
+  it('says how to measure with a phone that is connected', async () => {
+    const status = await api.remoteStatus()
+    vi.spyOn(api, 'remoteStatus').mockResolvedValue({ ...status, connectedPhones: 1 })
+    renderHub()
+    const card = screen.getByTestId('hub-phone')
+    await waitFor(() => expect(card).toHaveTextContent('Phone connected'))
+    expect(card).toHaveTextContent('choose the phone as the microphone')
+    expect(screen.getByRole('button', { name: 'Pair another phone' })).toBeInTheDocument()
+    vi.mocked(api.remoteStatus).mockRestore()
+  })
+
   it('offers phone pairing from the phone card', async () => {
     const user = userEvent.setup()
     renderHub()

@@ -12,15 +12,12 @@ import {
   Mic,
   Pause,
   Plus,
-  QrCode,
   Speaker,
   Volume2,
-  Wifi,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { AccessibleDialog } from '@/components/apps/AccessibleDialog'
 import { ProfileManagerSheet } from '@/components/ProfileManagerSheet'
-import { PairingSheet } from '@/components/remote/PairingSheet'
 import { ResponseCurve } from '@/components/ResponseCurve'
 import { useOutputView } from '@/hooks/useOutputView'
 import { hasUnresumableDraft, loadRefineRecord, loadSavedDraft } from '@/lib/survey'
@@ -32,6 +29,7 @@ import type { HubStateTone } from '@/pages/calibrate/calibrateMock'
 import { useHeadphoneProfiles } from '@/pages/calibrate/useHeadphoneProfiles'
 import { useHostPermissions } from '@/hooks/useHostPermissions'
 import { RoomUnavailableNote, StatePill, TextButton } from '@/pages/calibrate/HubParts'
+import { HubPhoneCard } from '@/pages/calibrate/HubPhoneCard'
 
 function dbValue(value: number | null, digits = 1): string {
   return value === null ? '—' : `${value.toFixed(digits)} dB`
@@ -67,7 +65,6 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
   const [discardError, setDiscardError] = useState<string | null>(null)
   const [discardBusy, setDiscardBusy] = useState(false)
   const [draftDismissed, setDraftDismissed] = useState(false)
-  const [pairOpen, setPairOpen] = useState(false)
   const [managing, setManaging] = useState(false)
   const [micDefault, setMicDefault] = useState(() => defaultMic(loadMicLibrary()))
   // The row reports the saved default, so re-read it when the hub revisits.
@@ -316,40 +313,7 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
         </section>
 
         {!measured ? (
-          <section
-            data-testid="hub-phone"
-            aria-labelledby="hub-phone-title"
-            className="nf-card flex flex-col !p-0"
-          >
-            <div className="flex flex-wrap items-center gap-2 px-5 pt-5">
-              <h2 id="hub-phone-title" className="text-[15px] font-semibold">
-                Use your phone as the mic
-              </h2>
-              <StatePill tone="empty" label="Optional" />
-            </div>
-            <p className="mt-3 px-5 text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
-              A USB or interface mic works on its own. With your phone you can also follow each step
-              from your seat.
-            </p>
-            <div className="mt-auto px-5 pb-5 pt-4">
-              {/* Pairing turns Remote on, so the code shows only after the person asks. */}
-              {pairOpen ? (
-                <PairingSheet variant="pair" inline onClose={() => setPairOpen(false)} />
-              ) : (
-                <Button variant="secondary" onClick={() => setPairOpen(true)}>
-                  <QrCode className="h-4 w-4" aria-hidden="true" />
-                  Pair phone
-                </Button>
-              )}
-              <p className="nf-notice mt-4 flex items-start gap-2.5 px-3.5 py-2.5 text-[12px] leading-[18px]">
-                <Wifi
-                  className="mt-0.5 h-4 w-4 shrink-0 text-[var(--nf-color-text-secondary)]"
-                  aria-hidden="true"
-                />
-                Direct connection. Nothing is uploaded.
-              </p>
-            </div>
-          </section>
+          <HubPhoneCard />
         ) : (
           <div className="flex flex-col gap-4">
             <section data-testid="hub-steps" aria-label="Calibration" className="nf-card !p-0">

@@ -97,6 +97,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The phone has an Appearance card in Settings with the seven accent colours as round swatches. The choice is stored on the phone, applies at once, survives a restart without a colour jump and is independent of the desktop's accent; Graphite stays the default.
 - On Windows 11, hovering the maximise button for a moment opens the snap layouts picker over it. Choose a layout to snap the window into that zone, or click the button to maximise and restore as before.
 - Find your speakers has a Skip button while it listens.
+- The Calibrate page says when a phone is connected and how to measure with it.
 
 ### Changed
 
