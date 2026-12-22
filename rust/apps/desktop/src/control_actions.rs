@@ -202,7 +202,7 @@ pub struct VolumeStatus {
 pub struct SwitchReport {
     pub enabled: bool,
     pub bypassed: bool,
-    /// What the main switch does to the sound now, such as "On · EQ only".
+    /// What the main switch does to the sound now, such as "On · Target only".
     pub status: String,
 }
 

@@ -106,7 +106,7 @@ fn the_status_names_what_the_plugin_plays() {
     snapshot.result_db.fill(-3.0);
     assert_eq!(text(&snapshot, true), "On \u{00B7} Den");
     snapshot.corrects = false;
-    assert_eq!(text(&snapshot, true), "On \u{00B7} EQ only");
+    assert_eq!(text(&snapshot, true), "On \u{00B7} Target only");
     assert_eq!(text(&snapshot, false), "Off \u{00B7} Original sound");
 }
 

@@ -766,13 +766,10 @@
         "processing": {
           "type": "boolean"
         },
-        "correctionName": {
+        "plays": {
           "type": "string",
           "minLength": 1,
           "maxLength": 80
-        },
-        "eqHeard": {
-          "type": "boolean"
         },
         "activeProfileId": {
           "anyOf": [
@@ -854,7 +851,7 @@
         "mute",
         "neutrafiEnabled",
         "bypassed",
-        "eqHeard",
+        "plays",
         "profiles",
         "headroomDb"
       ]

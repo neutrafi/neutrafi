@@ -206,8 +206,8 @@ export interface CorrectionSnapshot {
   channelDelayMs: [number, number]
   /** The output all of this belongs to, by device or group id. */
   output: string | null
-  /** The correction that plays: its profile, or the layer for a design that is not saved. */
-  correctionName: string | null
+  /** What is in the sound now, as the status names it after its dot. Rust picks the words. */
+  plays: string
   /** Why the correction of that output is left out of the sound, if it is. */
   correctionError: string | null
 }

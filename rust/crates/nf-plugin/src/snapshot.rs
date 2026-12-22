@@ -59,7 +59,7 @@ pub struct EditorSnapshot {
     pub result_db: Vec<f32>,
     /// Largest positive correction boost, for the Auto headroom action.
     pub max_boost_db: f32,
-    /// A room, headphone or stored correction plays, not only a target or EQ.
+    /// A room, headphone or stored correction plays, not only a target.
     pub corrects: bool,
 }
 

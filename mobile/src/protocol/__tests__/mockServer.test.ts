@@ -86,7 +86,7 @@ describe('MockServer', () => {
       server.send(makeMessage(`c-${deviceId}`, 'switch_output', { deviceId }))
       const state = last(ofType(events, 'state')).payload
       const active = state.profiles.find((profile) => profile.id === state.activeProfileId)
-      expect(state.correctionName).toBe(active?.kind === 'none' ? undefined : active?.name)
+      expect(state.plays).toBe(active?.kind === 'none' ? 'Nothing to change' : active?.name)
       return active?.name
     }
     expect(play('mock:headphones')).toBe('HD 600 (imported)')

@@ -27,6 +27,22 @@ function eqActive(eq: GlobalEq): boolean {
   return eq.enabled && (graphic || parametric || eq.preampDb !== 0)
 }
 
+/** Mirrors CorrectionControl::plays: the words for what is in the sound now. */
+function plays(
+  corrects: boolean,
+  source: CorrectionSettings['source'],
+  profileId: string | null,
+  { eqHeard, eqActive, targetActive }: Record<'eqHeard' | 'eqActive' | 'targetActive', boolean>,
+): string {
+  if (corrects && source !== 'none') {
+    const saved = mockState.profiles.find((profile) => profile.id === profileId)
+    return saved?.name ?? (source === 'room' ? 'Room correction' : 'Headphone correction')
+  }
+  if (eqHeard && eqActive) return targetActive ? 'EQ and Target' : 'EQ only'
+  if (eqHeard && targetActive) return 'Target only'
+  return corrects ? 'Nothing to change' : 'Original sound'
+}
+
 /** The snapshot the desktop would report for the mock's correction state. */
 export function correctionSnapshot(
   state = mockState.correction,
@@ -55,16 +71,15 @@ export function correctionSnapshot(
   // correction plays. Zero when Neutrafi is off. The preview leaves out the EQ.
   const preampDb = Math.min(settings.preampDb, 0)
   const headroomDb = on ? preampDb - (bypassed ? 0 : Math.max(0, peakGainDb)) : 0
-  // Mirrors CorrectionControl::played_name: a preview belongs to no profile yet.
-  const layer = settings.source === 'room' ? 'Room correction' : 'Headphone correction'
-  const saved = preview ? null : mockState.profiles.find((profile) => profile.id === profileId)
-  const correctionName = settings.source === 'none' ? null : (saved?.name ?? layer)
-  return {
-    settings,
-    bypassed,
+  const heard = {
     eqHeard: on && (!bypassed || keepEq),
     eqActive: eqActive(eq),
     targetActive: settings.source !== 'room' && Object.values(targetValues(target)).some(Boolean),
+  }
+  return {
+    settings,
+    bypassed,
+    ...heard,
     compareOffsetDb,
     headroomDb,
     preampDb,
@@ -75,7 +90,7 @@ export function correctionSnapshot(
     // The browser mock does not model the Align arrival times delay.
     channelDelayMs: [0, 0],
     output,
-    correctionName,
+    plays: plays(on && !bypassed, settings.source, preview ? null : profileId, heard),
     correctionError: null,
   }
 }

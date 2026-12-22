@@ -13,12 +13,12 @@ export function effectNote(state: State): string | null {
 
 /** What the main switch does to the sound now. "On" needs audio that runs. */
 export function switchText(state: State): string {
-  if (!state.neutrafiEnabled) return 'Off · Original sound'
+  const plays = state.plays && ` · ${state.plays}`
+  if (!state.neutrafiEnabled) return `Off${plays}`
   // Older desktops do not say whether audio runs.
   if (state.processing === false || FAULTS.includes(state.effectState ?? ''))
     return effectNote(state) ?? 'Not running · press Start on the desktop'
-  if (state.bypassed) return state.eqHeard ? 'Bypassed · EQ only' : 'Bypassed · Original sound'
-  return `On · ${state.correctionName ?? (state.eqHeard ? 'EQ only' : 'Nothing to change')}`
+  return `${state.bypassed ? 'Bypassed' : 'On'}${plays}`
 }
 
 /** A sample rate as devices name it: 44.1 kHz, 48 kHz. */

@@ -85,7 +85,7 @@ export class FakeTransport implements ClientTransport {
             mute: false,
             neutrafiEnabled: true,
             bypassed: true,
-            eqHeard: false,
+            plays: 'Original sound',
             profiles: [],
             headroomDb: 4.5,
           }),

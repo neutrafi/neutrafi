@@ -41,8 +41,7 @@ const CONNECTED: State = {
   mute: false,
   neutrafiEnabled: true,
   bypassed: false,
-  correctionName: 'Room',
-  eqHeard: false,
+  plays: 'Room',
   activeProfileId: 'room',
   profiles: [],
   output: { deviceId: 'dac', name: 'USB DAC', sampleRateHz: 48_000, channels: 2 },
@@ -258,11 +257,9 @@ describe('HomeScreen', () => {
     expect(shown({ processing: false })).toContain('Not running')
     expect(shown({ processing: false })).not.toContain('On · ')
     expect(shown({ processing: true })).toContain('On · Room')
-    expect(shown({ correctionName: undefined, eqHeard: true })).toContain('On · EQ only')
-    expect(shown({ correctionName: undefined })).toContain('On · Nothing to change')
-    expect(shown({ bypassed: true })).toContain('Bypassed · Original sound')
-    expect(shown({ bypassed: true, eqHeard: true })).toContain('Bypassed · EQ only')
-    expect(shown({ neutrafiEnabled: false })).toContain('Off · Original sound')
+    expect(shown({ bypassed: true, plays: 'EQ only' })).toContain('Bypassed · EQ only')
+    const off = { neutrafiEnabled: false, plays: 'Original sound' }
+    expect(shown(off)).toContain('Off · Original sound')
   })
 
   it('gives the reason the desktop names when the sound cannot be corrected', () => {

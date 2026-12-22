@@ -153,7 +153,8 @@ pub(super) fn footer_status(
         } else if snapshot.corrects {
             name
         } else {
-            "EQ only"
+            // A profile holds no EQ, so only the target is left.
+            "Target only"
         };
         return (format!("On · {plays}"), FooterTone::Active);
     };

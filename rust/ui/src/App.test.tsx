@@ -190,7 +190,9 @@ describe('App', () => {
     expect(screen.getByTestId('switch-status')).toHaveTextContent('Bypassed · Original sound')
     fireEvent.pointerUp(bypass)
     expect(switchControl).toBeChecked()
-    expect(screen.getByTestId('switch-status')).toHaveTextContent('On · Studio room')
+    await waitFor(() =>
+      expect(screen.getByTestId('switch-status')).toHaveTextContent('On · Studio room'),
+    )
   })
 
   it('runs on Linux: the switch is live and states no unavailable reason', async () => {

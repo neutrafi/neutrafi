@@ -24,31 +24,26 @@ export function switchStatus({
   enabled,
   bypassed,
   running,
-  correctionName,
-  eqPlays,
+  plays,
   faulted = false,
   steppedAside = false,
 }: {
   enabled: boolean
   bypassed: boolean
   running: boolean
-  /** The correction that plays, or null without one. */
-  correctionName: string | null
-  /** The EQ or the target changes the sound now. */
-  eqPlays: boolean
+  /** What is in the sound, from `CorrectionSnapshot.plays`; empty while it is not known. */
+  plays: string
   faulted?: boolean
   /** Off, and Neutrafi is out of the audio path. */
   steppedAside?: boolean
 }): { label: string; tone: StatusTone } {
   // shortcut: Bit-perfect needs the source rate, which no platform reports yet. Once it does, return Bit-perfect here when the device runs at that rate with volume at 100 %.
+  const naming = (state: string) => (plays ? `${state} · ${plays}` : state)
   if (!enabled) {
-    return { label: steppedAside ? 'Direct to device' : 'Off · Original sound', tone: 'danger' }
+    return { label: steppedAside ? 'Direct to device' : naming('Off'), tone: 'danger' }
   }
   if (!running) return { label: 'Not running', tone: 'warning' }
   if (faulted) return { label: 'Stopped', tone: 'danger' }
-  if (bypassed) {
-    return { label: `Bypassed · ${eqPlays ? 'EQ only' : 'Original sound'}`, tone: 'bypassed' }
-  }
-  const plays = correctionName ?? (eqPlays ? 'EQ only' : 'Nothing to change')
-  return { label: `On · ${plays}`, tone: 'live' }
+  if (bypassed) return { label: naming('Bypassed'), tone: 'bypassed' }
+  return { label: naming('On'), tone: 'live' }
 }

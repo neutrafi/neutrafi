@@ -131,7 +131,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The phone feature is called Remote everywhere.
 - Remote refuses to start when the computer has no local network address and says so, instead of listening where no phone can reach it. It stays on and starts by itself once a network appears.
 - `neutrafi` exits with code 3 when Neutrafi is not running. `neutrafi quit` waits for the survey dialog and exits with code 1 if you keep the app open.
-- The status says what you hear, in the same words everywhere: On with the name of the Profile, On · EQ only, On · Nothing to change, Off · Original sound or Bypassed · Original sound.
+- The status says what you hear, in the same words everywhere: On with the name of the Profile, On · EQ only, On · Target only, On · EQ and Target, On · Nothing to change, Off · Original sound or Bypassed · Original sound.
 - EQ edits reach the running audio at once, so the Apply live button is gone. Reset asks before it sets the EQ to flat, and forgetting a paired phone asks first.
 - Where live Correction or room measurement is not available, such as on Linux without PipeWire, they say why, and on Linux and Windows so do Transparency and the window button position. Calibrate then points to headphone import, impulse-response import and EQ.
 - Leaving a room survey uses one set of words: Exit measurement, Keep draft and exit, Discard and exit. Design and analysis show a busy indicator instead of made-up progress.

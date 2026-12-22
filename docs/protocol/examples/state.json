@@ -10,8 +10,7 @@
     "neutrafiEnabled": true,
     "bypassed": false,
     "processing": true,
-    "correctionName": "Studio room",
-    "eqHeard": true,
+    "plays": "Studio room",
     "activeProfileId": "prf_studio",
     "profiles": [
       {

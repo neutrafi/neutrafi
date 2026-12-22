@@ -255,7 +255,7 @@ impl CorrectionControl {
             bypassed: self.is_bypassed(),
             eq_heard: self.eq_heard(),
             eq_active: self.eq_active,
-            target_active: self.played_target().iter().any(|band| band.gain_db != 0.0),
+            target_active: self.target_active(),
             compare_offset_db: self.compare_offset_db,
             headroom_db: self.heard_headroom_db(),
             preamp_db: self.bank.preamp_db(),
@@ -265,7 +265,7 @@ impl CorrectionControl {
             sample_rate: self.sample_rate,
             channel_delay_ms: played.delay_ms,
             output: self.output().map(str::to_string),
-            correction_name: self.played_name(),
+            plays: self.plays(),
             correction_error: self.correction_error.clone(),
         }
     }
@@ -281,6 +281,28 @@ impl CorrectionControl {
         let saved = self.correction_name.as_deref();
         let name = saved.filter(|_| self.preview.is_none()).unwrap_or(layer);
         Some(name.to_string())
+    }
+
+    /// The words for what is in the sound now, see [`CorrectionSnapshot::plays`].
+    fn plays(&self) -> String {
+        let on = self.is_enabled() && !self.is_bypassed();
+        if let Some(name) = self.played_name().filter(|_| on) {
+            return name;
+        }
+        let heard = self.eq_heard();
+        match (heard && self.eq_active, heard && self.target_active()) {
+            (true, true) => "EQ and Target",
+            (true, false) => "EQ only",
+            (false, true) => "Target only",
+            (false, false) if on => "Nothing to change",
+            (false, false) => "Original sound",
+        }
+        .to_string()
+    }
+
+    /// Whether the target that plays has a filter to apply.
+    fn target_active(&self) -> bool {
+        self.played_target().iter().any(|band| band.gain_db != 0.0)
     }
 
     /// The filters of the preference target that plays with this correction.

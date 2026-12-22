@@ -9,11 +9,13 @@ import { mockSetCorrectionFault, resetMockBackend } from '@/lib/mock'
 
 function Harness({ initial = true, error = null }: { initial?: boolean; error?: string | null }) {
   const [enabled, setEnabled] = useState(initial)
+  const [bypassed, setBypassed] = useState(false)
   return (
     <CorrectionProvider
       enabled={enabled}
       onEnabledChange={setEnabled}
-      correctionName="Studio room"
+      onBypassChange={setBypassed}
+      plays={enabled && !bypassed ? 'Studio room' : 'Original sound'}
       error={error}
     >
       <MainSwitchControls />
@@ -33,8 +35,7 @@ describe('switchStatus', () => {
     enabled: true,
     bypassed: false,
     running: true,
-    correctionName: 'Studio room',
-    eqPlays: true,
+    plays: 'Studio room',
   }
   const label = (change: Partial<Parameters<typeof switchStatus>[0]>) =>
     switchStatus({ ...on, ...change }).label
@@ -42,12 +43,11 @@ describe('switchStatus', () => {
   // The same cases as `the_status_names_what_is_in_the_sound` in Rust.
   it('names what is in the sound', () => {
     expect(label({})).toBe('On · Studio room')
-    expect(label({ correctionName: null })).toBe('On · EQ only')
-    expect(label({ correctionName: null, eqPlays: false })).toBe('On · Nothing to change')
-    expect(label({ bypassed: true, eqPlays: false })).toBe('Bypassed · Original sound')
     // A comparison takes out the correction and leaves the EQ on.
-    expect(label({ bypassed: true })).toBe('Bypassed · EQ only')
-    expect(label({ enabled: false })).toBe('Off · Original sound')
+    expect(label({ bypassed: true, plays: 'EQ only' })).toBe('Bypassed · EQ only')
+    expect(label({ enabled: false, plays: 'Original sound' })).toBe('Off · Original sound')
+    // Until the desktop confirms a change, only the state is known.
+    expect(label({ plays: '' })).toBe('On')
   })
 
   it('says On only while audio runs through Neutrafi', () => {

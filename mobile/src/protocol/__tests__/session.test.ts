@@ -182,7 +182,7 @@ describe('NetworkSession', () => {
         volume: 68,
         mute: false,
         neutrafiEnabled: true,
-        eqHeard: false,
+        plays: 'Studio room',
         bypassed: false,
         profiles: [],
         headroomDb: 4.5,

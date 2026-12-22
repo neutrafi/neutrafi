@@ -67,7 +67,7 @@ export class MockServer {
     neutrafiEnabled: true,
     bypassed: false,
     processing: true,
-    eqHeard: false,
+    plays: 'Studio room',
     activeProfileId: 'prf_studio',
     profiles: [
       { id: 'prf_studio', name: 'Studio room', kind: 'speaker', correctionEnabled: true },
@@ -445,9 +445,11 @@ export class MockServer {
 
   private snapshot(): State {
     const active = this.state.profiles.find((profile) => profile.id === this.state.activeProfileId)
+    const corrects = this.state.neutrafiEnabled && !this.state.bypassed
+    const name = active && active.kind !== 'none' ? active.name : 'Nothing to change'
     return {
       ...this.state,
-      correctionName: active && active.kind !== 'none' ? active.name : undefined,
+      plays: corrects ? name : 'Original sound',
       profiles: this.state.profiles.map((profile) => ({ ...profile })),
       output: this.state.output ? { ...this.state.output } : undefined,
       outputs: this.state.outputs?.map((output) => ({ ...output })),

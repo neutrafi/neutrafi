@@ -408,7 +408,15 @@ fn the_status_names_what_is_in_the_sound() {
     let control = &mut rig.control;
     let status = |control: &CorrectionControl| control.snapshot().status(true, false, false);
     assert_eq!(status(control), "On · Nothing to change");
+    control.set_target_of(SPEAKERS, TargetRef::from_preset(TargetPreset::Preference));
+    assert_eq!(status(control), "On · Target only");
+    control.set_compare(true);
+    assert_eq!(status(control), "Bypassed · Target only");
     control.set_eq_of(SPEAKERS, eq(-6.0));
+    assert_eq!(status(control), "Bypassed · EQ and Target");
+    control.set_compare(false);
+    assert_eq!(status(control), "On · EQ and Target");
+    control.set_target_of(SPEAKERS, TargetRef::from_preset(TargetPreset::Flat));
     assert_eq!(status(control), "On · EQ only");
     control.set_correction(SPEAKERS, &room("den")).expect("den");
     let name = room("den").name;
@@ -425,8 +433,8 @@ fn the_status_names_what_is_in_the_sound() {
     control
         .set_correction(HEADPHONES, &headphones())
         .expect("on");
-    let other = control.snapshot_of(HEADPHONES).correction_name;
-    assert_eq!(other, Some(headphones().name));
+    let other = control.snapshot_of(HEADPHONES).plays;
+    assert_eq!(other, headphones().name);
     let design = control.snapshot().settings;
     let preview = control.set_preview(Some(design)).expect("preview");
     assert_eq!(preview.status(true, false, false), "On · Room correction");

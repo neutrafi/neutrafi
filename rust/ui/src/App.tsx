@@ -24,7 +24,7 @@ import { syncExclusions } from '@/lib/appsApi'
 import { checkSummary } from '@/lib/check'
 import { subscribeOutputNotices } from '@/lib/outputsApi'
 import { switchStatus } from '@/lib/switchStatus'
-import { eqPlays, litStages } from '@/lib/signalStages'
+import { litStages } from '@/lib/signalStages'
 import {
   FALLBACK_PROFILE_SUMMARIES,
   FLAT_PROFILE_ID,
@@ -231,8 +231,7 @@ function MainWindow() {
         enabled={correctionSnapshot?.settings.enabled ?? false}
         bypassed={correctionSnapshot?.bypassed ?? false}
         eqHeard={correctionSnapshot?.eqHeard}
-        correctionName={correctionSnapshot?.correctionName}
-        eqPlays={correctionSnapshot ? eqPlays(correctionSnapshot) : false}
+        plays={correctionSnapshot?.plays}
         headroomDb={correctionSnapshot?.headroomDb ?? null}
         error={correction.error}
         onEnabledChange={setNeutrafiEnabled}

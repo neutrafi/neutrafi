@@ -71,8 +71,7 @@ impl TestBackend {
                 mute: false,
                 neutrafi_enabled: true,
                 bypassed: false,
-                correction_name: Some("Studio room".into()),
-                eq_heard: false,
+                plays: "Studio room".into(),
                 processing: Some(true),
                 active_profile_id: Some("prf_studio".to_string()),
                 profiles: vec![

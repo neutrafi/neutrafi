@@ -410,7 +410,7 @@ pub(super) fn backend_switches_profiles_and_applies_their_correction() {
     let after = backend.state();
     assert_eq!(after.active_profile_id.as_deref(), Some("flat"));
     assert!(after.neutrafi_enabled, "Flat leaves the switch alone");
-    assert_eq!(after.correction_name, None);
+    assert_eq!(after.plays, "Nothing to change");
     assert_eq!(control.lock().unwrap().snapshot().stage_count, 0);
 
     backend.set_neutrafi(false).unwrap();
@@ -426,9 +426,7 @@ pub(super) fn backend_switches_profiles_and_applies_their_correction() {
         Some("headphone-test")
     );
     assert!(headphone_state.neutrafi_enabled);
-    let played = headphone_state.correction_name.as_deref();
-    assert_eq!(played, Some("Headphone test"), "the phone names it");
-    assert!(!headphone_state.eq_heard);
+    assert_eq!(headphone_state.plays, "Headphone test");
     let snapshot = control.lock().unwrap().snapshot();
     assert_eq!(snapshot.settings.source, CorrectionSource::Headphone);
     assert_eq!(snapshot.settings.bands.len(), 1);

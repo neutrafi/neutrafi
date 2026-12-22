@@ -50,7 +50,7 @@ const format: OutputFormat = {
 function snapshot(enabled: boolean): CorrectionSnapshot {
   return {
     output: 'out-main',
-    correctionName: 'Studio room',
+    plays: enabled ? 'Studio room' : 'Original sound',
     correctionError: null,
     settings: { enabled, source: 'room', bands: [], preampDb: 0 },
     bypassed: false,

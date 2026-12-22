@@ -220,22 +220,21 @@ impl RemoteBackend for DesktopRemoteBackend {
         let heard = self.heard();
         // The live Correction stage is the source of truth, so the phone sees
         // the same switch and A/B state as the desktop UI.
-        let (neutrafi_enabled, bypassed, eq_heard, correction_name, headroom_db, software_volume) =
-            self.correction
-                .lock()
-                .ok()
-                .map(|control| {
-                    let snapshot = control.snapshot();
-                    (
-                        snapshot.settings.enabled,
-                        snapshot.bypassed,
-                        snapshot.eq_plays(),
-                        snapshot.correction_name.map(|name| fit(name, 80)),
-                        f64::from(snapshot.headroom_db),
-                        control.software_volume(),
-                    )
-                })
-                .unwrap_or((false, false, false, None, 0.0, 1.0));
+        let (neutrafi_enabled, bypassed, plays, headroom_db, software_volume) = self
+            .correction
+            .lock()
+            .ok()
+            .map(|control| {
+                let snapshot = control.snapshot();
+                (
+                    snapshot.settings.enabled,
+                    snapshot.bypassed,
+                    fit(snapshot.plays, 80),
+                    f64::from(snapshot.headroom_db),
+                    control.software_volume(),
+                )
+            })
+            .unwrap_or((false, false, "Original sound".to_string(), 0.0, 1.0));
         let (level, mute, output, outputs) = match heard {
             Some(heard) => (
                 heard.volume.level,
@@ -277,8 +276,7 @@ impl RemoteBackend for DesktopRemoteBackend {
             neutrafi_enabled,
             bypassed,
             processing: Some(self.processing()),
-            correction_name,
-            eq_heard,
+            plays,
             active_profile_id: list.active_id,
             profiles: profiles
                 .into_iter()

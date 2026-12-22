@@ -292,8 +292,7 @@ export function validatePayload(type: MessageType, p: JsonObject): void {
       boolean(p.neutrafiEnabled, `${path}.neutrafiEnabled`)
       boolean(p.bypassed, `${path}.bypassed`)
       optional(p, 'processing', path, boolean)
-      optional(p, 'correctionName', path, upTo(80))
-      boolean(p.eqHeard, `${path}.eqHeard`)
+      text(p.plays, `${path}.plays`, 80)
       optional(p, 'activeProfileId', path, id)
       list(p.profiles, `${path}.profiles`, 0, 128).forEach((profile, index) =>
         validateProfile(profile, `${path}.profiles[${index}]`),

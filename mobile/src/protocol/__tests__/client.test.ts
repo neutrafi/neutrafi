@@ -50,7 +50,7 @@ class FakeTransport implements ClientTransport {
           volume: message.payload.volume,
           mute: false,
           neutrafiEnabled: true,
-          eqHeard: false,
+          plays: 'Studio room',
           bypassed: false,
           profiles: [],
           headroomDb: 4.5,

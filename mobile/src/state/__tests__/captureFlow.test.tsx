@@ -225,7 +225,7 @@ describe('desktop messages out of order', () => {
       mute: false,
       neutrafiEnabled: true,
       bypassed: false,
-      eqHeard: false,
+      plays: 'Studio room',
       profiles: [],
       headroomDb: 4.5,
     })

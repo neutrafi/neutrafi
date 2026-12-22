@@ -8,7 +8,7 @@ import { useMasterVolume } from '@/hooks/useMasterVolume'
 import { useSystemAudio } from '@/hooks/useSystemAudio'
 import { isTauri } from '@/lib/api'
 import { switchStatus } from '@/lib/switchStatus'
-import { eqPlays, litStages, SIGNAL_STAGES } from '@/lib/signalStages'
+import { litStages, SIGNAL_STAGES } from '@/lib/signalStages'
 import { cn } from '@/lib/utils'
 import { AppWindowIcon, CloseIcon, SettingsIcon } from '@/popover/icons'
 import { hidePopover, onTrayEvent, openMain, TRAY_EVENTS } from '@/popover/trayApi'
@@ -77,8 +77,7 @@ function PopoverRoot() {
       enabled={correction.snapshot?.settings.enabled ?? false}
       bypassed={correction.snapshot?.bypassed ?? false}
       eqHeard={correction.snapshot?.eqHeard}
-      correctionName={correction.snapshot?.correctionName}
-      eqPlays={correction.snapshot ? eqPlays(correction.snapshot) : false}
+      plays={correction.snapshot?.plays}
       error={correction.error}
       onEnabledChange={correction.setEnabled}
       onBypassChange={correction.setBypass}

@@ -16,7 +16,7 @@ function appsActive(state: AppsState | null): boolean {
 }
 
 /** Whether the EQ or the target changes the sound now. */
-export function eqPlays({ eqHeard, eqActive, targetActive }: CorrectionSnapshot): boolean {
+function eqPlays({ eqHeard, eqActive, targetActive }: CorrectionSnapshot): boolean {
   return eqHeard && (eqActive || targetActive)
 }
 

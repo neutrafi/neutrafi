@@ -22,12 +22,9 @@ pub struct State {
     /// switch changes nothing yet. Absent on older desktops.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub processing: Option<bool>,
-    /// Name of the correction that plays on the output now (v1.8). Absent when
-    /// none does.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub correction_name: Option<String>,
-    /// Whether the EQ or the target changes the sound now (v1.8).
-    pub eq_heard: bool,
+    /// What is in the sound now, as the status names it after its dot (v1.8):
+    /// the profile of the correction, or words such as "EQ only".
+    pub plays: String,
     /// Active profile id, when one is active.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub active_profile_id: Option<String>,
@@ -67,9 +64,7 @@ impl State {
         if let Some(id) = &self.active_profile_id {
             validate_message_id(id)?;
         }
-        if let Some(name) = &self.correction_name {
-            validate_text("correctionName", name, 80)?;
-        }
+        validate_text("plays", &self.plays, 80)?;
         if self.profiles.len() > MAX_STATE_PROFILES {
             return Err(invalid(
                 "profiles",

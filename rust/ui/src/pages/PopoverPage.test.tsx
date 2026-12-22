@@ -7,7 +7,8 @@ import { mockState } from '@/lib/mock/mockState'
 
 import { PopoverPage, popoverStatus } from './PopoverPage'
 
-const ROOM = { correctionName: 'Studio room', eqPlays: false }
+const ROOM = { plays: 'Studio room' }
+const ORIGINAL = { plays: 'Original sound' }
 
 describe('PopoverPage', () => {
   beforeEach(() => {
@@ -27,21 +28,21 @@ describe('PopoverPage', () => {
       tone: 'warning',
     })
     expect(popoverStatus(on)).toEqual({ label: 'On · Studio room', tone: 'live' })
-    expect(popoverStatus({ ...on, bypassed: true })).toEqual({
+    expect(popoverStatus({ ...on, bypassed: true, ...ORIGINAL })).toEqual({
       label: 'Bypassed · Original sound',
       tone: 'bypassed',
     })
     expect(popoverStatus(on, { starting: true }).label).toBe('Starting…')
     // Bypass only matters while audio runs through the chain.
     expect(popoverStatus({ ...idle, bypassed: true }).label).toBe('Not running')
-    expect(popoverStatus({ ...idle, enabled: false })).toEqual({
+    expect(popoverStatus({ ...idle, enabled: false, ...ORIGINAL })).toEqual({
       label: 'Off · Original sound',
       tone: 'danger',
     })
   })
 
   it('is not live while Neutrafi is off or stopped, though audio runs', () => {
-    const running = { enabled: false, bypassed: false, running: true, ...ROOM }
+    const running = { enabled: false, bypassed: false, running: true, ...ORIGINAL }
     expect(popoverStatus(running)).toEqual({ label: 'Off · Original sound', tone: 'danger' })
     expect(popoverStatus({ ...running, enabled: true, faulted: true })).toEqual({
       label: 'Stopped',
@@ -116,6 +117,12 @@ describe('PopoverPage', () => {
       expect(screen.getByTestId('switch-status')).toHaveTextContent('On · Nothing to change'),
     )
     expect(path).toHaveTextContent(/Correction off/)
+
+    // Without a correction the words name the target, the EQ or both, as in Rust.
+    mockState.target = { preset: 'preference' }
+    expect((await api.getCorrection()).plays).toBe('Target only')
+    mockState.settings.graphic.bandsDb[3] = 2
+    expect((await api.getCorrection()).plays).toBe('EQ and Target')
   })
 
   it('keeps the header status and the footer buttons on every tab', async () => {

@@ -135,10 +135,8 @@ export interface State {
   bypassed: boolean
   /** Whether audio runs through the desktop now (v1.7); absent on older desktops. */
   processing?: boolean
-  /** Name of the correction that plays on the output now; absent when none does. */
-  correctionName?: string
-  /** Whether the EQ or the target changes the sound now. */
-  eqHeard: boolean
+  /** What is in the sound now, as the desktop's status names it after its dot. Empty only offline. */
+  plays: string
   activeProfileId?: string
   profiles: ProfileSummary[]
   output?: OutputInfo

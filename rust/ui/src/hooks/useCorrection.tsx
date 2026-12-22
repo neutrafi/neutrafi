@@ -18,10 +18,8 @@ export interface CorrectionContextValue {
   latched: boolean
   /** Whether the user's EQ is in the sound: Neutrafi on, and no bypass that takes it out. */
   eqHeard: boolean
-  /** The correction that plays, for the status text; null without one. */
-  correctionName: string | null
-  /** Whether the EQ or the target changes the sound now. */
-  eqPlays: boolean
+  /** What is in the sound now, for the status text; empty while the desktop has not said it. */
+  plays: string
   /** Live whole-chain headroom (<= 0 dB), or null before the first snapshot. */
   headroomDb: number | null
   /** Last command or load error, shown beside the switch. */
@@ -98,8 +96,7 @@ export function CorrectionProvider({
   enabled,
   bypassed: bypassedProp = false,
   eqHeard = enabled,
-  correctionName = null,
-  eqPlays = false,
+  plays = '',
   headroomDb = null,
   error = null,
   onEnabledChange,
@@ -109,8 +106,7 @@ export function CorrectionProvider({
   enabled: boolean
   bypassed?: boolean
   eqHeard?: boolean
-  correctionName?: string | null
-  eqPlays?: boolean
+  plays?: string
   headroomDb?: number | null
   error?: string | null
   /** May answer false, or a promise of it, when the change did not work. */
@@ -266,8 +262,7 @@ export function CorrectionProvider({
       bypassed,
       latched,
       eqHeard,
-      correctionName,
-      eqPlays,
+      plays,
       headroomDb,
       error,
       setEnabled,
@@ -282,8 +277,7 @@ export function CorrectionProvider({
       bypassed,
       latched,
       eqHeard,
-      correctionName,
-      eqPlays,
+      plays,
       headroomDb,
       error,
       setEnabled,
@@ -379,6 +373,12 @@ export function useCorrectionStage() {
     }
   }, [load])
 
+  /** Show a change before the desktop confirms it. What an audible EQ adds, only Rust can name. */
+  const assume = useCallback(
+    (next: CorrectionSnapshot) => adopt({ ...next, plays: next.eqHeard ? '' : 'Original sound' }),
+    [adopt],
+  )
+
   /** Go back to the state the backend really has, then say why: a fresh state clears the error. */
   const fail = useCallback(
     async (cause: unknown) => {
@@ -394,13 +394,12 @@ export function useCorrectionStage() {
       const current = snapshotRef.current
       if (!current) return false
       const request = ++generation.current
-      const optimistic: CorrectionSnapshot = {
+      assume({
         ...current,
         settings: { ...current.settings, enabled },
         bypassed: enabled && current.bypassed,
         eqHeard: enabled && (current.eqHeard || !current.bypassed),
-      }
-      adopt(optimistic)
+      })
       try {
         const next = await api.neutrafiSetEnabled(enabled)
         if (request === generation.current) adopt(next)
@@ -410,7 +409,7 @@ export function useCorrectionStage() {
         return false
       }
     },
-    [adopt, fail],
+    [adopt, assume, fail],
   )
 
   const setBypass = useCallback(
@@ -419,7 +418,7 @@ export function useCorrectionStage() {
       if (!current) return
       const request = ++generation.current
       const eqHeard = current.settings.enabled && (!bypassed || keepEq)
-      adopt({ ...current, bypassed, eqHeard })
+      assume({ ...current, bypassed, eqHeard })
       try {
         const next = await api.correctionSetBypass(bypassed, keepEq)
         if (request === generation.current) adopt(next)
@@ -427,7 +426,7 @@ export function useCorrectionStage() {
         void fail(cause)
       }
     },
-    [adopt, fail],
+    [adopt, assume, fail],
   )
 
   return { snapshot, error, setEnabled, setBypass, refresh: load }

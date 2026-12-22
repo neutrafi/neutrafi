@@ -8,7 +8,6 @@ import {
   type OutputsState,
 } from '@/lib/outputsApi'
 import type { Platform } from '@/lib/platform'
-import { eqPlays } from '@/lib/signalStages'
 import { switchStatus } from '@/lib/switchStatus'
 import { cn } from '@/lib/utils'
 import { FormatControls } from './FormatControls'
@@ -62,8 +61,7 @@ export function SignalPathCard({
         enabled: correction.settings.enabled,
         bypassed: correction.bypassed,
         running,
-        correctionName: correction.correctionName,
-        eqPlays: eqPlays(correction),
+        plays: correction.plays,
         faulted,
         steppedAside,
       }).label

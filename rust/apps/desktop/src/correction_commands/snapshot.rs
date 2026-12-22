@@ -50,42 +50,27 @@ pub struct CorrectionSnapshot {
     /// The output all of this belongs to: the one that plays, by device uid or
     /// group id. `None` before the first one.
     pub output: Option<String>,
-    /// The correction that plays: the name of its profile, or of the layer for a
-    /// design that is not saved yet. `None` without a correction.
-    pub correction_name: Option<String>,
+    /// What is in the sound now, as the status names it after its dot: the
+    /// profile of the correction, "EQ only", "Target only", "EQ and Target",
+    /// "Nothing to change" or "Original sound". Every app shows this text.
+    pub plays: String,
     /// Why the correction of that output is left out of the sound, if it is.
     pub correction_error: Option<String>,
 }
 
 impl CorrectionSnapshot {
-    /// Whether the target or the EQ changes the sound now.
-    pub fn eq_plays(&self) -> bool {
-        self.eq_heard && (self.eq_active || self.target_active)
-    }
-
     /// Status text of the main switch for the tray and the command line, in the
     /// words of `switchStatus` in `rust/ui/src/lib/switchStatus.ts`.
     pub fn status(&self, running: bool, faulted: bool, stepped_aside: bool) -> String {
-        if !self.settings.enabled {
-            return if stepped_aside {
-                "Direct to device"
-            } else {
-                "Off · Original sound"
-            }
-            .to_string();
-        }
-        if !running {
-            return "Not running".to_string();
-        }
-        if faulted {
-            return "Stopped".to_string();
-        }
-        let eq = self.eq_plays().then_some("EQ only");
-        if self.bypassed {
-            return format!("Bypassed · {}", eq.unwrap_or("Original sound"));
-        }
-        let plays = self.correction_name.as_deref().or(eq);
-        format!("On · {}", plays.unwrap_or("Nothing to change"))
+        let state = match (self.settings.enabled, running, faulted, self.bypassed) {
+            (false, ..) if stepped_aside => return "Direct to device".to_string(),
+            (false, ..) => "Off",
+            (true, false, ..) => return "Not running".to_string(),
+            (true, true, true, _) => return "Stopped".to_string(),
+            (true, true, false, true) => "Bypassed",
+            (true, true, false, false) => "On",
+        };
+        format!("{state} · {}", self.plays)
     }
 }
 

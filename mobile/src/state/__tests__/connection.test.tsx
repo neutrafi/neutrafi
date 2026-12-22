@@ -181,6 +181,7 @@ describe('connection loss, offline state and reconnect', () => {
     expect(app.connection).toBe('offline')
     expect(app.snapshot?.volume).toBe(68)
     expect(app.snapshot?.bypassed).toBe(false)
+    expect(app.snapshot?.plays).toBe('')
     expect(app.notice).toBe('Desktop disconnected')
     expect(app.surveyView).toBe('idle')
 

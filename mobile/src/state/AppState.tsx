@@ -214,8 +214,8 @@ export function AppStateProvider({
     void logEvent('warn', 'connection.dropped')
     resetSurvey()
     setResume(null)
-    // A hold-to-bypass on the phone is never left shown as active offline.
-    setSnapshot((current) => (current ? { ...current, bypassed: false } : current))
+    // A bypass is never left shown offline. Only the desktop knows what plays without it.
+    setSnapshot((now) => (now?.bypassed ? { ...now, bypassed: false, plays: '' } : now))
     // Keep the desktop's own removal reason if it arrived just before the socket closed.
     setNotice((current) => current ?? 'Desktop disconnected')
     if (session.mode === 'network' && pairedRef.current) reconnector.start()
