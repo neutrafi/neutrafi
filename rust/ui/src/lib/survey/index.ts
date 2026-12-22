@@ -1,18 +1,8 @@
 /**
- * Speaker & room measurement: the 11-step state machine plus a mock `SurveyEngine`.
- *
- * The real measurement engine (`nf-room`) lands later. This module owns the
- * product state machine now so the UI, tests and the eventual Tauri bridge can
- * share one contract:
- *
- *   const engine = createMockSurveyEngine()
- *   engine.subscribe(render)
- *   engine.startSurvey()
- *   await engine.checkLevel()
- *
- * The engine is deliberately framework-free. `useSyncExternalStore` adapts it
- * to React; Vitest drives it directly. No audio is produced here and every
- * number below is a deterministic mock of the designed experience.
+ * Speaker and room measurement: the state machine of the 10 steps, its storage
+ * and its engine. It is free of React; `useSyncExternalStore` adapts it.
+ * The desktop app measures through `measureApi` and `roomApi`; the browser
+ * preview and the tests use the engine in `@/lib/mock`.
  */
 export * from './types'
 export * from './flow'
