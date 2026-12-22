@@ -182,6 +182,26 @@ fn status_reports_setup_backup_and_the_makers_effects() {
 }
 
 #[test]
+fn status_after_setup_works_without_administrator_rights() {
+    let mut host = machine();
+    setup(&mut host, &paths(), None).expect("setup");
+    host.elevated = false;
+
+    let report = status(&host, &paths()).expect("status for an ordinary user");
+
+    let speakers = report
+        .outputs
+        .iter()
+        .find(|output| output.id == REALTEK_ID)
+        .expect("speakers");
+    assert!(speakers.set_up && speakers.backup);
+    assert_eq!(
+        speakers.maker.names(),
+        vec!["stream", "mode", "endpoint", "offload"]
+    );
+}
+
+#[test]
 fn status_text_for_no_outputs_says_so() {
     let host = nf_audio_windows::fake::FakeHost::new();
     let report = status(&host, &paths()).expect("status");

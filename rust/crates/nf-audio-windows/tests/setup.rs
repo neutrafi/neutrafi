@@ -164,8 +164,19 @@ fn data_folder_is_locked_down_and_live_opens_to_users() {
     assert!(calls[0].2.contains(&"*S-1-5-19:(OI)(CI)M".to_string()));
     assert_eq!(calls[1].0, paths().live_dir());
     assert_eq!(calls[1].2, vec!["*S-1-5-32-545:(OI)(CI)M".to_string()]);
-    assert_eq!(calls[2].0, paths().state_dir());
-    assert_eq!(calls[2].2, vec!["*S-1-5-32-545:(OI)(CI)R".to_string()]);
+    for (call, folder) in calls[2..].iter().zip([
+        paths().state_dir(),
+        paths().backup_dir(),
+        paths().logs_dir(),
+    ]) {
+        assert_eq!(call.0, folder);
+        assert_eq!(call.2, vec!["*S-1-5-32-545:(OI)(CI)R".to_string()]);
+    }
+    assert_eq!(calls.len(), 5);
+
+    // The message about a failed setup sends an ordinary user to the log.
+    host.elevated = false;
+    host.read_text(&paths().log_file()).expect("log for a user");
 }
 
 #[test]

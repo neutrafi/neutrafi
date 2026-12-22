@@ -11,6 +11,9 @@ use std::path::{Path, PathBuf};
 /// SDDL a key gets when the fake creates it.
 pub const DEFAULT_SDDL: &str = "O:BAG:SYD:PAI(A;CI;KA;;;BA)(A;CI;KR;;;BU)";
 
+/// BUILTIN\Users, as `set_acl` grants name it.
+const USERS_SID: &str = "*S-1-5-32-545:";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FakeKey {
     /// Values by lower-case name, as the registry compares names without regard to case.
@@ -20,6 +23,8 @@ pub struct FakeKey {
 
 #[derive(Debug, Default)]
 pub struct FakeHost {
+    /// False models a caller without administrator rights: it reads only what
+    /// the `set_acl` grants leave open to Users.
     pub elevated: bool,
     pub outputs: Vec<Output>,
     keys: BTreeMap<String, FakeKey>,
@@ -139,6 +144,36 @@ impl FakeHost {
         Ok(())
     }
 
+    /// Refuses a file that the folder access set with `set_acl` keeps from a caller
+    /// without administrator rights. An elevated caller reads everything.
+    fn check_read_access(&self, path: &Path, op: &'static str) -> Result<()> {
+        if self.elevated || self.users_may_read(path) {
+            return Ok(());
+        }
+        Err(EffectError::File {
+            op,
+            path: path.to_path_buf(),
+            message: "Access is denied. (os error 5)".to_string(),
+        })
+    }
+
+    /// The nearest folder that grants Users access or drops inherited access decides.
+    fn users_may_read(&self, path: &Path) -> bool {
+        for folder in path.ancestors().skip(1) {
+            let mut inherits = true;
+            for (_, dropped, grants) in self.acl_calls.iter().filter(|call| call.0 == folder) {
+                if grants.iter().any(|grant| grant.starts_with(USERS_SID)) {
+                    return true;
+                }
+                inherits &= !dropped;
+            }
+            if !inherits {
+                return false;
+            }
+        }
+        true
+    }
+
     fn key_mut(&mut self, key: &str, op: &'static str) -> Result<&mut FakeKey> {
         self.keys
             .get_mut(&key.to_ascii_lowercase())
@@ -239,10 +274,12 @@ impl Registry for FakeHost {
 
 impl Files for FakeHost {
     fn exists(&self, path: &Path) -> Result<bool> {
+        self.check_read_access(path, "check")?;
         Ok(self.files.contains_key(path) || self.dirs.contains(path))
     }
 
     fn read_text(&self, path: &Path) -> Result<String> {
+        self.check_read_access(path, "read")?;
         self.files
             .get(path)
             .cloned()
