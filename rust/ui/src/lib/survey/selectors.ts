@@ -214,7 +214,7 @@ export function continueHint(state: SurveyState, measurementAvailable = true): s
     case 'apply':
       if (state.accepted) return null
       if (!state.savedProfile) return 'Save the profile first.'
-      return state.verification ? null : 'Run verification first.'
+      return state.verification ? null : 'The filter is saved and on. The check is still missing.'
     default:
       return null
   }

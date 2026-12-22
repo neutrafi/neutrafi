@@ -149,7 +149,14 @@ export function RoomSurvey({
     },
     [engine, takesUnsaved],
   )
-  const requestExit = useCallback(() => leaveStep(() => setCancelOpen(true)), [leaveStep])
+  const requestExit = useCallback(() => {
+    const { stepIndex, savedProfile, busy } = engine.getState()
+    if (!verifyMode && stepIndex === STEP_INDEX.apply && savedProfile && busy === null) {
+      // The filter is saved and on: there is nothing to keep or to discard.
+      engine.acceptVerification()
+      engine.finish()
+    } else leaveStep(() => setCancelOpen(true))
+  }, [engine, leaveStep, verifyMode])
   const [phoneOpen, setPhoneOpen] = useState(false)
   const [phoneNotice, setPhoneNotice] = useState<PhoneResumeNotice | null>(null)
   const phoneAutoRef = useRef(false)
@@ -637,8 +644,8 @@ export function RoomSurvey({
             title="Exit this measurement?"
             description={
               demo
-                ? 'Nothing is playing in the demo room. You can keep the draft and continue later, or discard the points collected so far.'
-                : 'The sweep stops, the device is released and playback returns. You can keep the draft and continue later, or discard the points collected so far.'
+                ? 'You can keep the draft and continue later, or discard the spots measured so far.'
+                : 'The test sound stops and your music plays again. You can keep the draft and continue later, or discard the spots measured so far.'
             }
             onClose={() => setCancelOpen(false)}
             widthClass="max-w-[460px]"

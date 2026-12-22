@@ -9,6 +9,7 @@ import {
   MIN_SPOTS,
   STEP_INDEX,
   createDraft,
+  type SavedRoomProfile,
   type SurveyCapture,
   type SurveyChannel,
   type SurveyEngine,
@@ -91,6 +92,20 @@ describe('RoomSurvey keyboard and focus', () => {
     renderSurvey()
     fireEvent.keyDown(window, { key: 'Escape' })
     expect(screen.getByRole('dialog', { name: 'Exit this measurement?' })).toBeInTheDocument()
+  })
+
+  it('leaves a saved filter without asking what to keep', async () => {
+    const user = userEvent.setup()
+    const { engine } = renderSurvey()
+    const finish = vi.spyOn(engine, 'finish').mockImplementation(() => {})
+    vi.spyOn(engine, 'getState').mockReturnValue({
+      ...engine.getState(),
+      stepIndex: STEP_INDEX.apply,
+      savedProfile: { name: 'Studio room' } as SavedRoomProfile,
+    })
+    await user.click(screen.getByRole('button', { name: 'Exit measurement' }))
+    expect(finish).toHaveBeenCalledOnce()
+    expect(screen.queryByRole('dialog', { name: 'Exit this measurement?' })).toBeNull()
   })
 
   it('asks before Exit measurement while Setup has unsaved phone takes', async () => {

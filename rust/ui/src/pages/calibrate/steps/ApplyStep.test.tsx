@@ -84,6 +84,19 @@ const worseVerification = {
 }
 
 describe('ApplyStep', () => {
+  it('can finish without the check when the check failed', async () => {
+    const user = userEvent.setup()
+    const engine = renderStep({ savedProfile })
+    const accept = vi.spyOn(engine, 'acceptVerification')
+    await user.click(screen.getByRole('button', { name: 'Finish without the check' }))
+    expect(accept).toHaveBeenCalledOnce()
+  })
+
+  it('does not offer to skip a check that runs', () => {
+    renderStep({ savedProfile, busy: 'verify' })
+    expect(screen.queryByRole('button', { name: 'Finish without the check' })).toBeNull()
+  })
+
   beforeEach(() => {
     window.localStorage.clear()
     resetMockBackend()

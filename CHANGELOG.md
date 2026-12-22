@@ -231,6 +231,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Noise is judged for each speaker, and refused recordings are deleted.
 - The seat check compares the same seat, leaves the EQ and Night out, and is refused with a reason when the Correction cannot be heard.
 - On macOS and Linux, the seat check after Apply and Verify hears the Correction. The test sound went past it before, so the check could only say "No clear improvement".
+- When the seat check fails, Apply can finish without it, and leaving no longer asks whether to discard a measurement whose filter is already on.
 - Changing the target, the strength or a spot after Apply saves and checks the new filter. Before, Apply checked the old one again.
 - The Correction strength step designs the filter by itself when it opens and when a setting changes. The Design button was out of sight, below the chart.
 - A new measurement never replaces another room of the same name, and Apply says when the previous filter could not be brought back.

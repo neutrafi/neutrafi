@@ -177,7 +177,17 @@ export function ApplyStep({ state, engine, onRefine }: StepProps & { onRefine?: 
       {soundBack ? soundBackText(state.soundMove) : soundMovedText(state.draft)}
     </p>
   )
-  if (isApplying(phase)) return <Applying state={state} phase={phase} moved={moved} />
+  if (isApplying(phase)) {
+    const unchecked = phase === 'checking' && state.busy === null
+    return (
+      <Applying
+        state={state}
+        phase={phase}
+        moved={moved}
+        onSkip={unchecked ? () => engine.acceptVerification() : null}
+      />
+    )
+  }
 
   const result = state.verification!
   const outcome = seatOutcome(phase, result)
@@ -300,15 +310,18 @@ function Applying({
   state,
   phase,
   moved,
+  onSkip,
 }: {
   state: SurveyState
   phase: keyof typeof STAGE_OF
   moved: ReactNode
+  /** Set when the check at the seat stopped without a result. */
+  onSkip: (() => void) | null
 }) {
   const current = STAGE_OF[phase]
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,0.9fr)]">
-      <Panel title="Applying" right="About a minute">
+      <Panel title="Applying" right={onSkip ? undefined : 'About a minute'}>
         <ol className="space-y-2.5" aria-label="Apply progress">
           {STAGES.map((stage, index) => {
             const done = current > index
@@ -348,6 +361,11 @@ function Applying({
           then one through the new filter.
         </p>
         <NotHeardNotice effect="the check would measure the room without the new filter" />
+        {onSkip && (
+          <Button variant="secondary" size="sm" className="mt-3" onClick={onSkip}>
+            Finish without the check
+          </Button>
+        )}
       </Panel>
       <Panel title="Profile">
         <dl>
