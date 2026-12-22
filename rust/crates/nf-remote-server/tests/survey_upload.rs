@@ -486,3 +486,33 @@ async fn an_upload_longer_than_the_request_is_refused_before_it_ends() {
     server.shutdown();
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[tokio::test]
+async fn uploading_a_capture_leaves_room_for_commands() {
+    let (server, _backend, dir) = start_server("upload-budget").await;
+    let (mut socket, _) = joined_phone(&server, vec![Capability::SurveyMic]).await;
+    for sequence in 0..30 {
+        let body = upload(sequence, &samples(100, 0.1), false);
+        send_upload(&mut socket, &format!("u-{sequence}"), body).await;
+    }
+    for index in 0..30 {
+        let mute = nf_remote_proto::SetMute { mute: true };
+        send(
+            &mut socket,
+            &format!("m-{index}"),
+            MessageBody::SetMute(mute),
+        )
+        .await;
+    }
+    expect_ack_for(&mut socket, "m-0").await;
+    let mut acks = 1;
+    while acks < 30 {
+        match receive(&mut socket).await.body {
+            MessageBody::Ack(_) => acks += 1,
+            MessageBody::Error(error) => panic!("unexpected error: {error:?}"),
+            _ => {}
+        }
+    }
+    server.shutdown();
+    let _ = std::fs::remove_dir_all(dir);
+}

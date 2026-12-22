@@ -19,8 +19,10 @@ impl RemoteServer {
         body: MessageBody,
     ) -> HandleOutcome {
         let request_type = body.type_name().to_string();
-        let now = Instant::now();
-        if !connection.control.allow(now) {
+        // Capture chunks have their own budget: a long capture must not use
+        // up the one for volume and bypass.
+        let is_chunk = matches!(body, MessageBody::CaptureUpload(_));
+        if !is_chunk && !connection.control.allow(Instant::now()) {
             let retry_after_ms = connection.control.retry_after_ms();
             let _ = self
                 .send_rate_limited(websocket, Some(&id), retry_after_ms)
