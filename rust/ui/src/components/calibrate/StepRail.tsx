@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent } from 'react'
+import { useEffect, useRef, type KeyboardEvent } from 'react'
 import { Check } from 'lucide-react'
 import { SURVEY_STEPS } from '@/lib/survey'
 import { cn } from '@/lib/utils'
@@ -17,6 +17,15 @@ interface StepRailProps {
  */
 export function StepRail({ currentIndex, maxVisitedIndex, onSelect, busy = false }: StepRailProps) {
   const refs = useRef<Array<HTMLButtonElement | null>>([])
+  // Sideways only: scrollIntoView would move the page as well.
+  useEffect(() => {
+    const step = refs.current[currentIndex]
+    const rail = step?.closest('ol')
+    if (!step || !rail) return
+    const at = step.getBoundingClientRect()
+    const view = rail.getBoundingClientRect()
+    rail.scrollLeft += Math.min(0, at.left - view.left) + Math.max(0, at.right - view.right)
+  }, [currentIndex])
   const lastReachable = Math.min(maxVisitedIndex, SURVEY_STEPS.length - 1)
 
   const focusAndSelect = (index: number) => {
@@ -58,7 +67,7 @@ export function StepRail({ currentIndex, maxVisitedIndex, onSelect, busy = false
           const complete = index < currentIndex
           const reachable = index <= lastReachable && !busy
           return (
-            <li key={step.id} className="flex min-w-0 items-center">
+            <li key={step.id} className="flex shrink-0 items-center">
               {index > 0 && (
                 <span
                   className={cn(
