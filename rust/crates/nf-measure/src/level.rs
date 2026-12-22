@@ -15,7 +15,7 @@ use super::SessionOptions;
 use super::CLIP_LEVEL;
 use super::DEFAULT_LEVEL_DBFS;
 use super::DEFAULT_SAMPLE_RATE;
-use crate::diagnostics::{amplitude_dbfs, digital_silence, gain_moved};
+use crate::diagnostics::{amplitude_dbfs, digital_silence, gain_moved, heard};
 use std::sync::Arc;
 
 // ---------------------------------------------------------------------------
@@ -175,9 +175,10 @@ pub(super) fn run_level_check(
             expected: pre_roll + burst_frames,
         });
     }
-    let noise_floor_dbfs = rms_opt(&recorded[..pre_roll]);
+    let noise = heard(&recorded[..pre_roll]);
+    let noise_floor_dbfs = rms_opt(noise);
     let burst = &recorded[pre_roll..pre_roll + burst_frames];
-    let bands = nf_room::band_levels(&recorded[..pre_roll], burst, config.sample_rate);
+    let bands = nf_room::band_levels(noise, burst, config.sample_rate);
     let burst_rms = rms_opt(burst).unwrap_or(-120.0);
     // An input that stays silent during the burst is muted, not processed.
     let processed = burst_rms > -120.0

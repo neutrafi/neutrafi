@@ -133,6 +133,13 @@ pub fn rms_dbfs(samples: &[f32]) -> Option<f32> {
     Some(amplitude_dbfs(mean_square.sqrt() as f32))
 }
 
+/// The pre-roll from the first sample the input delivered. The digital silence before it is
+/// the time the stream took to start, not the room. All of it when nothing else was recorded.
+pub(crate) fn heard(pre_roll: &[f32]) -> &[f32] {
+    let first = pre_roll.iter().position(|sample| *sample != 0.0);
+    &pre_roll[first.unwrap_or(0)..]
+}
+
 /// Assess a mono recording with `pre_roll_frames` of silence at the start.
 pub fn assess(recording: &[f32], pre_roll_frames: usize) -> CaptureDiagnostics {
     let peak = recording
@@ -142,7 +149,7 @@ pub fn assess(recording: &[f32], pre_roll_frames: usize) -> CaptureDiagnostics {
     let peak_dbfs = amplitude_dbfs(peak);
 
     let pre_roll = &recording[..pre_roll_frames.min(recording.len())];
-    let noise_floor_dbfs = rms_dbfs(pre_roll);
+    let noise_floor_dbfs = rms_dbfs(heard(pre_roll));
     let signal = if pre_roll_frames < recording.len() {
         &recording[pre_roll_frames..]
     } else {

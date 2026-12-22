@@ -24,6 +24,10 @@ pub struct FakeBackend {
     behavior: FakeBehavior,
     /// What `input_is_processed` answers.
     pub processed_input: bool,
+    /// Frames the input records as digital silence before it delivers `room_noise`.
+    pub silent_frames: usize,
+    /// Level of the noise the input adds to every later frame; its sign alternates.
+    pub room_noise: f32,
     plan: Option<CapturePlan>,
     sink: Option<Arc<CaptureSink>>,
 }
@@ -33,6 +37,8 @@ impl FakeBackend {
         Self {
             behavior,
             processed_input: false,
+            silent_frames: 0,
+            room_noise: 0.0,
             plan: None,
             sink: None,
         }
@@ -88,7 +94,12 @@ impl MeasurementBackend for FakeBackend {
                     } else {
                         0.0
                     };
-                    interleaved.push(sample);
+                    let noise = match frame {
+                        silent if silent < self.silent_frames => 0.0,
+                        even if even % 2 == 0 => self.room_noise,
+                        _ => -self.room_noise,
+                    };
+                    interleaved.push(sample + noise);
                     if plan.record_channels == 2 {
                         interleaved.push(sample);
                     }

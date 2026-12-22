@@ -207,9 +207,8 @@ fn suspended_live_tap_is_not_restored_when_suspend_fails() {
     assert_eq!(hook.restore_count(), 0);
 }
 
-#[test]
-fn level_check_reports_level_and_noise_floor() {
-    let config = LevelCheckConfig {
+fn level_config() -> LevelCheckConfig {
+    LevelCheckConfig {
         output_uid: "output-uid".to_string(),
         output_channel: 0,
         input_uid: "input-uid".to_string(),
@@ -217,7 +216,39 @@ fn level_check_reports_level_and_noise_floor() {
         sample_rate: 48_000,
         level_dbfs: -20.0,
         burst_s: 0.5,
+    }
+}
+
+#[test]
+fn silence_before_the_input_delivers_does_not_lower_the_noise_floor() {
+    // The room is at -40 dBFS, and the input starts after 90 % of the pre-roll.
+    let late_input = |pre_roll: usize| {
+        let mut backend = FakeBackend::new(FakeBehavior::Success {
+            delay: 480,
+            gain: 1.0,
+        });
+        backend.silent_frames = pre_roll * 9 / 10;
+        backend.room_noise = 0.01;
+        backend
     };
+    let check = SessionOptions::new().with_backend(Box::new(late_input(24_000)));
+    let level = level_check(&level_config(), check).unwrap();
+    let floor = level.noise_floor_dbfs.unwrap();
+    assert!((floor + 40.0).abs() < 0.1, "level check: {floor}");
+    assert!((level.snr_db.unwrap() - 20.0).abs() < 1.5, "{level:?}");
+    assert_eq!(level.bands.full.noise_floor_dbfs, Some(floor));
+
+    let options = options(late_input(4_800), Arc::new(FakeHook::new()));
+    let session = MeasurementSession::start_with(test_config(), options).unwrap();
+    let result = session.wait().unwrap();
+    let floor = result.diagnostics.noise_floor_dbfs.unwrap();
+    assert!((floor + 40.0).abs() < 0.1, "measurement: {floor}");
+    assert!(result.warnings.contains(&MeasureWarning::NoisyRoom));
+}
+
+#[test]
+fn level_check_reports_level_and_noise_floor() {
+    let config = level_config();
     let hook = Arc::new(FakeHook::new());
     let result = level_check(
         &config,
