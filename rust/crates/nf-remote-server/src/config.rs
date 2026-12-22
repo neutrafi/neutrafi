@@ -21,6 +21,9 @@ pub const DEFAULT_PING_INTERVAL: Duration = Duration::from_secs(10);
 /// Inbound silence that closes a connection (§11.3).
 pub const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// Time a client has for TLS and the WebSocket request, and again to sign in.
+pub const DEFAULT_SETUP_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// How the listener chooses its bind address.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BindMode {
@@ -65,6 +68,9 @@ pub struct RemoteServerConfig {
     pub ping_interval: Duration,
     /// Close a connection when no frame at all arrived for this long.
     pub idle_timeout: Duration,
+    /// Close a connection whose TLS and WebSocket request, or whose sign-in,
+    /// takes longer than this.
+    pub setup_timeout: Duration,
     /// Host placed in the QR URI. When absent the advertised local address is
     /// used, which is what a phone on the same LAN needs.
     pub advertised_host: Option<String>,
@@ -87,6 +93,7 @@ impl RemoteServerConfig {
             session_lifetime: DEFAULT_SESSION_LIFETIME,
             ping_interval: DEFAULT_PING_INTERVAL,
             idle_timeout: DEFAULT_IDLE_TIMEOUT,
+            setup_timeout: DEFAULT_SETUP_TIMEOUT,
             advertised_host: None,
         }
     }

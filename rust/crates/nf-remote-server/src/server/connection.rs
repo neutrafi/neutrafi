@@ -42,11 +42,6 @@ impl RemoteServer {
     #[allow(clippy::result_large_err)] // tungstenite's handshake callback shape
     async fn handle_connection(self: Arc<Self>, stream: TcpStream, peer: SocketAddr) {
         let acceptor = self.inner.acceptor.clone();
-        let Ok(Ok(tls)) =
-            tokio::time::timeout(Duration::from_secs(10), acceptor.accept(stream)).await
-        else {
-            return;
-        };
 
         let expected_path = self.inner.config.path.clone();
         let mut websocket_config = WebSocketConfig::default();
@@ -62,7 +57,14 @@ impl RemoteServer {
             }
             Ok(response)
         };
-        let Ok(websocket) = accept_hdr_async_with_config(tls, callback, websocket_config).await
+        let setup = async {
+            let tls = acceptor.accept(stream).await.ok()?;
+            accept_hdr_async_with_config(tls, callback, websocket_config)
+                .await
+                .ok()
+        };
+        let Ok(Some(websocket)) =
+            tokio::time::timeout(self.inner.config.setup_timeout, setup).await
         else {
             return;
         };
@@ -91,6 +93,7 @@ impl RemoteServer {
         let mut position_check = tokio::time::interval(Duration::from_millis(100));
         position_check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut connection = ConnectionState::new();
+        let opened = Instant::now();
         let mut last_heard = Instant::now();
 
         loop {
@@ -178,6 +181,11 @@ impl RemoteServer {
                     if last_heard.elapsed() >= idle_timeout {
                         // Nothing at all came from the phone: a cable pull or a
                         // sleeping radio leaves no close frame.
+                        break;
+                    }
+                    if !connection.authenticated()
+                        && opened.elapsed() >= self.inner.config.setup_timeout
+                    {
                         break;
                     }
                     if self.device_revoked(&connection) {
