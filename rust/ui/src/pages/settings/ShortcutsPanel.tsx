@@ -30,17 +30,20 @@ import {
   subscribeShortcutsChanges,
   type ShortcutsState,
 } from '@/lib/shortcutsApi'
+import { osFromUserAgent } from '@/lib/theme'
 import { SettingsCard, SettingsPanel, messageOf } from './SettingsParts'
 
-const GROUPS: ReadonlyArray<{
+const appShortcuts = (
+  command: string,
+): ReadonlyArray<{
   title: string
   rows: ReadonlyArray<{ keys: string[]; does: string }>
-}> = [
+}> => [
   {
     title: 'Navigation',
     rows: [
       {
-        keys: ['⌘/Ctrl', '1–7'],
+        keys: [command, '1–7'],
         does: 'Go to Home, Calibrate, EQ, Check, Apps, Outputs, Settings',
       },
       { keys: ['←', '→'], does: 'Move between tabs when the tab bar has focus' },
@@ -555,7 +558,7 @@ export function ShortcutsPanel() {
           </p>
         )}
       </SettingsCard>
-      {GROUPS.map((group) => (
+      {appShortcuts(osFromUserAgent(navigator.userAgent) === 'mac' ? '⌘' : 'Ctrl').map((group) => (
         <SettingsCard key={group.title} title={group.title}>
           <ul className="flex flex-col">
             {group.rows.map((row) => (

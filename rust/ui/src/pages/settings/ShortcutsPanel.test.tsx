@@ -12,6 +12,23 @@ describe('ShortcutsPanel', () => {
     resetHostMock()
   })
 
+  it('names the key of this computer for the tabs', () => {
+    const original = navigator.userAgent
+    const tabKeys = (agent: string) => {
+      Object.defineProperty(navigator, 'userAgent', { value: agent, configurable: true })
+      const view = render(<ShortcutsPanel />)
+      const row = screen.getByText(/Go to Home, Calibrate/).parentElement
+      const text = row?.textContent
+      view.unmount()
+      return text
+    }
+    expect(tabKeys('Mozilla/5.0 (Macintosh; Intel Mac OS X 14_2)')).toMatch(/⌘/)
+    expect(tabKeys('Mozilla/5.0 (Macintosh; Intel Mac OS X 14_2)')).not.toMatch(/Ctrl/)
+    expect(tabKeys('Mozilla/5.0 (X11; Linux x86_64)')).toMatch(/Ctrl/)
+    expect(tabKeys('Mozilla/5.0 (X11; Linux x86_64)')).not.toMatch(/⌘/)
+    Object.defineProperty(navigator, 'userAgent', { value: original, configurable: true })
+  })
+
   it('adds a shortcut by recording keys and removes it', async () => {
     const user = userEvent.setup()
     render(<ShortcutsPanel />)

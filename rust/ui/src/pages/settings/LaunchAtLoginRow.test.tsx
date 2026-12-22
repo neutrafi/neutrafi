@@ -14,6 +14,7 @@ describe('LaunchAtLoginRow', () => {
 
   it('on macOS says the Background item notice may appear and where to manage it', async () => {
     render(<LaunchAtLoginRow />)
+    expect(await screen.findByText('Starts hidden in the menu bar.')).toBeInTheDocument()
     expect(await screen.findByText(/System Settings › General › Login Items/)).toHaveTextContent(
       'Background item added',
     )
@@ -32,7 +33,6 @@ describe('LaunchAtLoginRow', () => {
     const user = userEvent.setup()
     render(<LaunchAtLoginRow />)
     const toggle = screen.getByRole('switch', { name: 'Open at login' })
-    expect(screen.getByText('Starts hidden in the tray.')).toBeInTheDocument()
     await waitFor(() => expect(toggle).toBeEnabled())
     expect(toggle).not.toBeChecked()
 
