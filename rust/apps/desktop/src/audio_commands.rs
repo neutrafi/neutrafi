@@ -106,11 +106,10 @@ pub(crate) fn switch_is_on(state: &AppState) -> bool {
         .is_ok_and(|control| control.is_enabled())
 }
 
-/// Whether the sound needs Neutrafi: the main switch is on, or the output is
+/// Whether the sound needs Neutrafi: the main switch is on, or an output is
 /// used with a route that only Neutrafi can play. Blocking.
 fn needs_audio(app: &AppHandle) -> bool {
-    switch_is_on(&app.state::<AppState>())
-        || !crate::correction_commands::route_in_use(app).is_plain()
+    switch_is_on(&app.state::<AppState>()) || crate::correction_commands::route_needs_audio(app)
 }
 
 fn starts_by_itself(explained: bool, needed: bool, running: bool) -> bool {
@@ -121,10 +120,17 @@ fn starts_by_itself(explained: bool, needed: bool, running: bool) -> bool {
 /// live correction is not available, and nothing before first launch explained
 /// why macOS asks about system audio (`audio_explained`). Blocking.
 fn start_if_needed(app: &AppHandle) {
+    // Not `live_tap_running`: a Windows session also plays on other outputs while
+    // the default one has no effect, and a start would interrupt them.
+    let running = app
+        .state::<AppState>()
+        .live
+        .lock()
+        .is_ok_and(|live| live.as_ref().is_some_and(|session| !has_ended(session)));
     let start = starts_by_itself(
         crate::device_commands::system_audio_explained(app),
         needs_audio(app),
-        live_tap_running(&app.state::<AppState>()),
+        running,
     );
     if start && crate::host_commands::live_correction_supported() {
         start_unasked(app);
@@ -146,7 +152,7 @@ pub(crate) fn start_at_launch(app: &AppHandle) {
 pub(crate) fn start_for_route(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        if !crate::correction_commands::route_in_use(&app).is_plain() {
+        if crate::correction_commands::route_needs_audio(&app) {
             start_if_needed(&app);
         }
     });

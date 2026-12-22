@@ -6,6 +6,7 @@ use crate::correction_commands::tests::room_profile;
 use crate::correction_commands::{CorrectionControl, OldSound, SoundStore};
 use crate::profile_store::ProfileStore;
 use crate::windows_audio::{follow_output, sound_of};
+use nf_live::{Route, RouteMode};
 use std::sync::MutexGuard;
 
 pub(super) fn eq(preamp_db: f32) -> nf_eq::GlobalEq {
@@ -81,6 +82,13 @@ impl Two {
         settings.modified().expect("time")
     }
 
+    /// The routes in use, as the Outputs page hands them over. `in_use` is the
+    /// output that was chosen; the other one may still play.
+    fn use_routes(&self, routes: &[(&str, Route)], in_use: &str) {
+        let routes = routes.iter().map(|(id, route)| ((*id).to_string(), *route));
+        self.control().set_routes(routes.collect(), Some(in_use));
+    }
+
     /// Makes another output the default one, as Windows does.
     fn plays_on(&self, id: &str, name: &str) {
         self.platform.set_output(Some(output(id, name)));
@@ -90,6 +98,13 @@ impl Two {
     fn end(self) {
         self.session.stop();
         let _ = fs::remove_dir_all(self.dir);
+    }
+}
+
+fn quieter(trim_db: f32) -> Route {
+    Route {
+        trim_db,
+        ..Route::default()
     }
 }
 
@@ -217,6 +232,88 @@ fn the_switch_and_a_profile_reach_every_output() {
     two.control().forget_profile(&desk.id);
     two.settled(OUT_B, "a deleted profile");
     assert_eq!(bands(), 0);
+    two.end();
+}
+
+#[test]
+fn a_route_reaches_only_the_output_it_is_made_for() {
+    let _guard = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+    let two = Two::new("route");
+    let speakers = two.written_at(OUT_A);
+    // Saved, changed and deleted, while the speakers are the default output.
+    for route in [
+        quieter(-6.0),
+        Route {
+            channels: [2, 3],
+            mode: RouteMode::Swap,
+            trim_db: -3.3,
+            balance: 10,
+        },
+        Route::default(),
+    ] {
+        two.use_routes(&[(OUT_B, route)], OUT_A);
+        two.settled(OUT_B, "a route");
+        // Read with the parser of the effect: one file carries both.
+        let dac = settings_of(&two.dir, OUT_B).expect("dac");
+        assert_eq!((dac.route, dac.eq), (route, eq(-9.0)));
+    }
+    a_moment();
+    assert_eq!(two.written_at(OUT_A), speakers, "the speakers play on");
+    two.end();
+}
+
+#[test]
+fn a_route_needs_neither_correction_nor_a_sound_of_its_own() {
+    let _guard = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+    let two = Two::new("route-alone");
+    two.platform.set_setup(OUT_C, SetupState::SetUp);
+    assert!(!follow_output(&two.session, &two.state.correction).expect("follow"));
+    let processes = |id| settings_of(&two.dir, id).expect("settings").process;
+    assert!(!processes(OUT_C));
+    two.use_routes(&[(OUT_B, quieter(-6.0)), (OUT_C, quieter(-6.0))], OUT_A);
+    two.settled(OUT_C, "a route of an output nobody used");
+    assert!(processes(OUT_C));
+
+    two.control().set_enabled(false).expect("off");
+    for id in [OUT_B, OUT_C] {
+        two.settled(id, "off");
+        assert!(processes(id), "a route is not part of Correction");
+    }
+    two.use_routes(&[], OUT_A);
+    for id in [OUT_B, OUT_C] {
+        two.settled(id, "no route");
+        assert!(!processes(id), "nothing to play");
+    }
+    two.end();
+}
+
+#[test]
+fn an_ab_of_two_routes_writes_the_outputs_it_is_about() {
+    let _guard = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+    let two = Two::new("route-ab");
+    let (loud, soft, dac) = (quieter(-1.0), quieter(-8.0), quieter(-4.0));
+    let route_of = |id| settings_of(&two.dir, id).expect("settings").route;
+    two.use_routes(&[(OUT_A, loud), (OUT_B, dac)], OUT_A);
+    two.settled(OUT_A, "the first route");
+    two.settled(OUT_B, "the route of the other output");
+
+    // Two routes of the speakers.
+    let written = two.written_at(OUT_B);
+    two.use_routes(&[(OUT_A, soft), (OUT_B, dac)], OUT_A);
+    two.settled(OUT_A, "the second route");
+    assert_eq!(route_of(OUT_A), soft);
+    a_moment();
+    assert_eq!(two.written_at(OUT_B), written);
+
+    // A route of the DAC. The speakers keep theirs until the sound has left them.
+    two.use_routes(&[(OUT_A, loud), (OUT_B, dac)], OUT_B);
+    a_moment();
+    assert_eq!((route_of(OUT_A), route_of(OUT_B)), (soft, dac));
+    two.plays_on(OUT_B, "USB DAC");
+    two.settled(OUT_A, "the sound left");
+    a_moment();
+    assert_eq!((route_of(OUT_A), route_of(OUT_B)), (loud, dac));
+    assert_eq!(two.written_at(OUT_B), written, "it had its route already");
     two.end();
 }
 

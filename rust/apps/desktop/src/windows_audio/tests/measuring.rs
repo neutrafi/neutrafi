@@ -3,6 +3,7 @@
 use super::each_output::{eq, session_of, settings_of};
 use super::*;
 use crate::windows_audio::{follow_output, set_measurement_suspended};
+use nf_live::{Route, RouteMode};
 
 struct ResetSuspend;
 
@@ -36,6 +37,59 @@ fn a_change_while_measurement_is_suspended_stays_off_until_restored() {
             settings_of(&dir, id).is_some_and(|settings| settings.process)
         }));
     }
+    session.stop();
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_sweep_plays_without_routes_and_a_check_only_on_their_channels() {
+    let _guard = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+    let _reset = ResetSuspend;
+    let dir = temp("sweep-route");
+    let platform = Arc::new(FakePlatform::new(&dir));
+    platform.set_setup(OUT_B, SetupState::SetUp);
+    let (session, state) = session_of(&platform);
+    let rear = Route {
+        channels: [2, 3],
+        mode: RouteMode::Swap,
+        trim_db: -6.0,
+        balance: 10,
+    };
+    let routes = [OUT_A, OUT_B].map(|id| (id.to_string(), rear));
+    let changed = state
+        .correction
+        .lock()
+        .unwrap()
+        .set_routes(routes.into(), Some(OUT_A));
+    assert!(changed);
+    let settled = |id: &str, process: bool, route: Route| {
+        assert!(
+            wait_for(1500, || settings_of(&dir, id).is_some_and(|settings| {
+                (settings.process, settings.route) == (process, route)
+            })),
+            "{id}: {:?}",
+            settings_of(&dir, id)
+        );
+    };
+    settled(OUT_A, true, rear);
+    settled(OUT_B, true, rear);
+
+    set_measurement_suspended(true);
+    session.wait_passing(Duration::from_secs(1));
+    for id in [OUT_A, OUT_B] {
+        assert!(!settings_of(&dir, id).expect("settings").process);
+    }
+    set_measurement_suspended(false);
+
+    state.correction.lock().unwrap().set_checking(true);
+    let only_channels = Route {
+        channels: rear.channels,
+        ..Route::default()
+    };
+    settled(OUT_A, true, only_channels);
+    settled(OUT_B, true, rear);
+    state.correction.lock().unwrap().set_checking(false);
+    settled(OUT_A, true, rear);
     session.stop();
     let _ = fs::remove_dir_all(dir);
 }

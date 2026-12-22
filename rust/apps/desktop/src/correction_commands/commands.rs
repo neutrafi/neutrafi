@@ -172,6 +172,15 @@ pub(crate) fn route_in_use(app: &AppHandle) -> nf_live::Route {
         .unwrap_or_default()
 }
 
+/// Whether a route needs live audio to be heard: the one in use or, on Windows,
+/// where every output has a chain of its own, any other. Blocking.
+pub(crate) fn route_needs_audio(app: &AppHandle) -> bool {
+    if cfg!(target_os = "windows") {
+        return with_control(app, |control| control.has_route()).unwrap_or(false);
+    }
+    !route_in_use(app).is_plain()
+}
+
 /// Take over the route in use of every output, see
 /// [`CorrectionControl::set_routes`].
 pub(crate) fn use_routes(

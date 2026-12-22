@@ -15,7 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Apply measures your seat through the filter in use before it saves the new one, so "worse than your previous filter" compares two measurements of the same seat.
 - The phone can measure a spot again after a restart, also when every spot of the survey was measured.
 - With the main switch on, Neutrafi starts correcting by itself when it opens. On macOS this begins after setup has explained the system audio permission.
-- On Windows, Correction runs live through Neutrafi's audio effect. Every output that has the effect plays its own Correction, Target and EQ, also when an app plays on one that is not the default output. Home, the tray, the CLI and Remote show what the effect of the default output is doing.
+- On Windows, Correction runs live through Neutrafi's audio effect. Every output that has the effect plays its own Correction, Target, EQ and route, also when an app plays on one that is not the default output. Home, the tray, the CLI and Remote show what the effect of the default output is doing.
 - Room measurement works on Windows. A sweep pauses live Correction, and Verify keeps it on.
 - Set up the Windows effect on an output from Home, Outputs, the tray or `neutrafi effect setup --output`. The app explains the administrator prompt first.
 - On Windows, Neutrafi says when sound plays but Windows has not loaded the effect, and names the output's audio enhancements as a possible reason if they are off. `neutrafi effect remove` and the uninstaller keep that setting if it existed before setup, and turn the enhancements on again if not.

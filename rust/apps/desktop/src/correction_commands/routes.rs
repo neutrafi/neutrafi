@@ -11,6 +11,11 @@ impl CorrectionControl {
         self.routes.get(output).copied().unwrap_or_default()
     }
 
+    /// Whether any output has a route that changes the sound.
+    pub fn has_route(&self) -> bool {
+        self.routes.values().any(|route| !route.is_plain())
+    }
+
     /// Take over the route in use of every output, by device uid. `in_use` is
     /// the output the system uses now. While another one still plays, that one
     /// keeps its route until the sound has left it. Returns whether any route
@@ -20,6 +25,10 @@ impl CorrectionControl {
         self.routes = routes;
         if in_use == Some(self.output.as_str()) {
             self.play_route();
+        }
+        if changed {
+            // An app can play on any output, and each has its own route.
+            self.sound_changed(None);
         }
         changed
     }

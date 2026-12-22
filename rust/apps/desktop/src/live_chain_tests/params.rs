@@ -151,6 +151,42 @@ pub(super) fn correction_off_plays_the_input_bits_with_a_profile_and_an_eq_loade
 }
 
 #[test]
+pub(super) fn a_route_plays_alone_on_an_output_with_nothing_else_to_play() {
+    let route = nf_live::Route {
+        mode: nf_live::RouteMode::Swap,
+        trim_db: -6.0,
+        ..nf_live::Route::default()
+    };
+    let gain = nf_live::db_to_gain(route.trim_db);
+    // How far the output is from the input with the route and nothing else.
+    let rest = |has_eq: bool, enabled: bool| {
+        let mut control = CorrectionControl::default();
+        if has_eq {
+            control.set_eq_of("dac", peak_eq(6.0));
+        }
+        control.set_enabled(enabled).expect("switch");
+        control.set_routes([("dac".to_string(), route)].into(), None);
+        let params = control.live_params_of("dac");
+        assert!(params.process);
+        let (mut chain, _) = prepared(&params, RATE);
+        let input = noise(RATE as usize / 4, 5);
+        let output = run(&mut chain, &input);
+        let heard = output[chain.latency_samples() * 2..].chunks(2);
+        heard
+            .zip(input.chunks(2))
+            .fold(0.0_f32, |rest, (out, put)| {
+                let left = f32::from_bits(out[0]) - put[1] * gain;
+                let right = f32::from_bits(out[1]) - put[0] * gain;
+                rest.max(left.abs()).max(right.abs())
+            })
+    };
+    assert!(rest(false, true) < 1e-6, "never used");
+    assert!(rest(false, false) < 1e-6, "never used, Correction off");
+    assert!(rest(true, false) < 1e-6, "Correction off");
+    assert!(rest(true, true) > 0.01, "the EQ plays with Correction on");
+}
+
+#[test]
 pub(super) fn publishing_reaches_the_running_chain_after_the_crossfade() {
     let first = CorrectionControl::default();
     let params_a = first.live_params();

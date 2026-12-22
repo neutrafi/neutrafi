@@ -430,10 +430,11 @@ impl CorrectionControl {
             tracing::warn!("The correction of {output} cannot be used: {error}");
             Design::default()
         });
+        let route = self.route_of(output);
         nf_live::LiveParams {
             version: nf_live::LIVE_PARAMS_VERSION,
             // Nothing to play: the sound passes untouched, also by the limiter.
-            process: self.is_enabled() && !sound.is_new(),
+            process: !route.is_plain() || (self.is_enabled() && !sound.is_new()),
             night: nf_live::night_bands_for(&design.settings, design.night_amount, 1.0),
             target: target_layer(design.settings.source, &sound.target),
             correction: CorrectionSettings {
@@ -448,7 +449,7 @@ impl CorrectionControl {
             compare_offset_db: 0.0,
             check: None,
             limiter_ceiling_dbfs: design.limiter_ceiling_dbfs,
-            route: self.route_of(output),
+            route,
         }
     }
 }

@@ -33,10 +33,12 @@ fn a_new_route_of_the_output_that_plays_is_heard_at_once() {
     let mut control = playing(SPEAKERS);
     assert!(control.set_routes(routes(&[(SPEAKERS, rear())]), Some(SPEAKERS)));
     assert_eq!(control.live_params().route, rear());
+    assert!(control.has_route());
     assert!(!control.set_routes(routes(&[(SPEAKERS, rear())]), Some(SPEAKERS)));
 
-    control.set_routes(BTreeMap::new(), Some(SPEAKERS));
+    control.set_routes(routes(&[(SPEAKERS, Route::default())]), Some(SPEAKERS));
     assert_eq!(control.live_params().route, Route::default());
+    assert!(!control.has_route(), "a plain route changes nothing");
 }
 
 #[test]
