@@ -269,7 +269,9 @@ fn from_sink(app: &AppHandle, volume: SinkVolume) {
         return;
     }
     let Some(sender) = writer() else {
-        if let Some(settled) = bridge().write_finished(Err(())) {
+        // A plain `let`, so the bridge lock is free again: settling takes it.
+        let settled = bridge().write_finished(Err(()));
+        if let Some(settled) = settled {
             settle_on_sink(app, settled);
         }
         return;
