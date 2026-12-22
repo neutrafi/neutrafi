@@ -143,11 +143,11 @@ fn a_narrow_null_does_not_stop_the_boost_around_it() {
 }
 
 #[test]
-fn a_limited_range_is_not_boosted_above_its_end() {
+fn a_range_is_not_boosted_above_its_end() {
     let freqs = log_frequencies(20.0, 20_000.0, 480);
     let target = vec![0.0; freqs.len()];
-    let fine = log_frequencies(20.0, 20_000.0, 4_000);
-    for end_hz in [200.0, 350.0, 1_000.0, 5_000.0] {
+    let fine = log_frequencies(5.0, 23_900.0, 5_000);
+    for end_hz in [200.0, 350.0, 1_000.0, 5_000.0, 20_000.0] {
         // The room is 6 dB short from two octaves below the end upwards.
         let measured: Vec<f64> = freqs
             .iter()
@@ -164,9 +164,8 @@ fn a_limited_range_is_not_boosted_above_its_end() {
                 .map(|(_, db)| *db)
                 .fold(f64::MIN, f64::max)
         };
-        // The bands are only checked at 24 frequencies per octave.
         assert!(
-            most(true) <= SKIRT_BOOST_DB + 0.05,
+            most(true) <= SKIRT_BOOST_DB + TOLERANCE_DB,
             "{end_hz} Hz: {:.2} dB above the range",
             most(true)
         );
@@ -179,11 +178,11 @@ fn a_limited_range_is_not_boosted_above_its_end() {
 }
 
 #[test]
-fn a_limited_range_is_not_boosted_below_its_start() {
+fn a_range_is_not_boosted_below_its_start() {
     let freqs = log_frequencies(20.0, 20_000.0, 480);
     let target = vec![0.0; freqs.len()];
-    let fine = log_frequencies(20.0, 20_000.0, 4_000);
-    for start_hz in [40.0, 80.0, 150.0, 300.0] {
+    let fine = log_frequencies(5.0, 23_900.0, 5_000);
+    for start_hz in [20.0, 40.0, 80.0, 150.0, 300.0] {
         // The room is 6 dB short up to two octaves above the start.
         let measured: Vec<f64> = freqs
             .iter()
@@ -200,9 +199,8 @@ fn a_limited_range_is_not_boosted_below_its_start() {
                 .map(|(_, db)| *db)
                 .fold(f64::MIN, f64::max)
         };
-        // The bands are only checked at 24 frequencies per octave.
         assert!(
-            most(true) <= SKIRT_BOOST_DB + 0.05,
+            most(true) <= SKIRT_BOOST_DB + TOLERANCE_DB,
             "{start_hz} Hz: {:.2} dB below the range",
             most(true)
         );
@@ -235,11 +233,11 @@ fn caps_limit_large_cuts_and_boosts() {
 #[test]
 fn the_limits_hold_between_the_design_points() {
     let room = living_room();
-    let excess = room.excess(&room.design().bands, 20.1);
+    let excess = room.excess(&room.design().bands);
     assert!(excess <= TOLERANCE_DB, "living room: {excess:.2} dB over");
     for seed in 0..30 {
         let room = seeded_room(seed);
-        let excess = room.excess(&room.design().bands, 20.1);
+        let excess = room.excess(&room.design().bands);
         assert!(excess <= TOLERANCE_DB, "room {seed}: {excess:.2} dB over");
     }
 }

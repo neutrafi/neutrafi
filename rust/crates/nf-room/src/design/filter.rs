@@ -183,10 +183,11 @@ pub fn design_filter(request: &DesignRequest<'_>) -> Result<FilterDesign, Design
 }
 
 /// Frequencies where the limits are checked besides the design points: 96 per
-/// octave from 20 Hz to 20 kHz, and both ends of the design range. Band centres
-/// are 1/12 octave apart from `centre_hz` on, so each of them is one of these.
+/// octave from 5 Hz to half the sample rate, and both ends of the design range.
+/// Band centres are 1/12 octave apart from `centre_hz` on, so each of them is
+/// one of these.
 fn check_frequencies(centre_hz: f64, min_hz: f64, max_hz: f64, nyquist: f64) -> Vec<f64> {
-    let (low, high) = (20.0, 20_000.0_f64.min(nyquist));
+    let (low, high) = (5.0, nyquist);
     let step = |hz: f64| (96.0 * (hz / centre_hz).log2()) as i32;
     (step(low)..=step(high))
         .map(|step| centre_hz * 2.0_f64.powf(f64::from(step) / 96.0))

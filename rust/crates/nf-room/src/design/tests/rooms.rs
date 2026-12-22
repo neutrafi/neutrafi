@@ -25,8 +25,8 @@ impl Room {
         .expect("design")
     }
 
-    /// How far the bands go past a limit at any frequency from `low_hz` up, in dB.
-    pub(super) fn excess(&self, bands: &[RoomBand], low_hz: f64) -> f64 {
+    /// How far the bands go past a limit at any frequency, in dB.
+    pub(super) fn excess(&self, bands: &[RoomBand]) -> f64 {
         let caps = &self.caps;
         let (usable, measured): (Vec<f64>, Vec<f64>) = self
             .frequencies
@@ -40,7 +40,7 @@ impl Room {
             caps.null_depth_db,
             caps.null_width_octaves,
         );
-        let fine = log_frequencies(low_hz, 23_900.0, 5_000);
+        let fine = log_frequencies(5.0, 23_900.0, 5_000);
         let played = predicted_correction_db(bands, 48_000, &fine).unwrap();
         fine.iter()
             .zip(played)

@@ -10,7 +10,8 @@
 //! * only peaking bands, so the result is causal and stable;
 //! * per-band gain in `[-max_cut, +max_boost]` (default −12…+6 dB);
 //! * the **summed** correction never exceeds the boost/cut caps;
-//! * outside the design range the correction adds at most [`SKIRT_BOOST_DB`];
+//! * outside the design range, from 5 Hz to half the sample rate, the correction
+//!   adds at most [`SKIRT_BOOST_DB`];
 //! * a narrow, deep null in the measurement is never filled: the skirts of the
 //!   bands beside it add at most [`SKIRT_BOOST_DB`] there. The null detector
 //!   runs on the measured curve.
