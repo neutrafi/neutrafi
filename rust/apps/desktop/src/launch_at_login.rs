@@ -55,8 +55,24 @@ fn update_error(app: &AppHandle, error: Option<String>) {
     let _ = app.emit(LAUNCH_AT_LOGIN_EVENT, status(app));
 }
 
-fn should_apply(value: bool, last_applied: Option<bool>) -> bool {
-    last_applied.unwrap_or(false) != value
+/// The file that starts Neutrafi: an AppImage runs from a mount, so its own
+/// file counts.
+pub(crate) fn program() -> std::io::Result<std::path::PathBuf> {
+    #[cfg(target_os = "linux")]
+    if let Some(image) = std::env::var_os("APPIMAGE") {
+        return Ok(image.into());
+    }
+    std::env::current_exe()
+}
+
+fn program_text() -> Option<String> {
+    program()
+        .ok()
+        .map(|path| path.to_string_lossy().into_owned())
+}
+
+fn should_apply(value: bool, last_applied: Option<bool>, moved: bool) -> bool {
+    last_applied.unwrap_or(false) != value || (value && moved)
 }
 
 fn set_login_item(app: &AppHandle, enabled: bool) -> Result<(), String> {
@@ -69,32 +85,41 @@ fn set_login_item(app: &AppHandle, enabled: bool) -> Result<(), String> {
     }
 }
 
-/// Apply the saved value when it differs from the last value Neutrafi applied.
+/// Apply the saved value when it differs from the last value Neutrafi applied,
+/// or when the login item still starts the program from its old place. An item
+/// switched off in the system settings stays off. A development build leaves
+/// the item of the installed app alone.
 pub fn apply_config(app: &AppHandle, enabled: bool) {
-    let last_applied = crate::device_commands::launch_at_login_applied(app);
-    if should_apply(enabled, last_applied) {
+    let (last_applied, program) = crate::device_commands::launch_at_login_applied(app);
+    let moved = !cfg!(debug_assertions)
+        && program != program_text()
+        && app.autolaunch().is_enabled().unwrap_or(false);
+    if should_apply(enabled, last_applied, moved) {
         apply(app, enabled);
     }
 }
 
 fn apply(app: &AppHandle, enabled: bool) {
     match set_login_item(app, enabled) {
-        Ok(()) => match crate::device_commands::save_launch_at_login_applied(app, enabled) {
-            Ok(()) => update_error(app, None),
-            Err(error) => {
-                tracing::warn!(
-                    "launch at login state could not be saved: {}",
-                    error.message
-                );
-                update_error(
-                    app,
-                    Some(format!(
-                        "Could not save the Open at login state: {}",
+        Ok(()) => {
+            match crate::device_commands::save_launch_at_login_applied(app, enabled, program_text())
+            {
+                Ok(()) => update_error(app, None),
+                Err(error) => {
+                    tracing::warn!(
+                        "launch at login state could not be saved: {}",
                         error.message
-                    )),
-                );
+                    );
+                    update_error(
+                        app,
+                        Some(format!(
+                            "Could not save the Open at login state: {}",
+                            error.message
+                        )),
+                    );
+                }
             }
-        },
+        }
         Err(error) => {
             tracing::warn!("launch at login could not be applied: {error}");
             update_error(
@@ -139,12 +164,18 @@ mod tests {
 
     #[test]
     fn applies_only_when_value_differs_from_last_applied() {
-        assert!(should_apply(true, None));
-        assert!(!should_apply(false, None));
-        assert!(!should_apply(true, Some(true)));
+        assert!(should_apply(true, None, false));
+        assert!(!should_apply(false, None, false));
+        assert!(!should_apply(true, Some(true), false));
         // The user turned the login item off in the system settings: starting
         // the app again must not turn it back on.
-        assert!(should_apply(false, Some(true)));
-        assert!(!should_apply(false, Some(false)));
+        assert!(should_apply(false, Some(true), false));
+        assert!(!should_apply(false, Some(false), false));
+    }
+
+    #[test]
+    fn applies_again_after_the_program_moved() {
+        assert!(should_apply(true, Some(true), true));
+        assert!(!should_apply(false, Some(false), true));
     }
 }

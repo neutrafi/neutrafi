@@ -59,6 +59,9 @@ pub(super) struct DeviceSettings {
     /// the system settings must not get it switched on again at each start.
     #[serde(default)]
     pub(super) launch_at_login_applied: Option<bool>,
+    /// The program that login item starts.
+    #[serde(default)]
+    pub(super) launch_at_login_program: Option<String>,
     /// The first Close has explained that Neutrafi keeps running in the tray.
     #[serde(default)]
     pub(super) tray_close_notice_shown: bool,
@@ -81,6 +84,7 @@ impl Default for DeviceSettings {
             ab_pair: Vec::new(),
             software_volume: unity_level(),
             launch_at_login_applied: None,
+            launch_at_login_program: None,
             tray_close_notice_shown: false,
             system_audio_explained: false,
         }

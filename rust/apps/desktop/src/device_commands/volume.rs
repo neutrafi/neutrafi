@@ -61,22 +61,31 @@ pub(crate) fn save_system_audio_explained(app: &AppHandle) -> Result<(), Command
     Ok(())
 }
 
-/// The login item value Neutrafi last applied. Unreadable state gives `None`.
-pub(crate) fn launch_at_login_applied(app: &AppHandle) -> Option<bool> {
+/// The login item value Neutrafi last applied and the program it starts.
+/// Unreadable state gives `None`.
+pub(crate) fn launch_at_login_applied(app: &AppHandle) -> (Option<bool>, Option<String>) {
     device_settings_path(app)
         .ok()
         .and_then(|path| DeviceSettings::load(&path).ok())
-        .and_then(|settings| settings.launch_at_login_applied)
+        .map(|settings| {
+            (
+                settings.launch_at_login_applied,
+                settings.launch_at_login_program,
+            )
+        })
+        .unwrap_or_default()
 }
 
 pub(crate) fn save_launch_at_login_applied(
     app: &AppHandle,
     applied: bool,
+    program: Option<String>,
 ) -> Result<(), CommandError> {
     let path = device_settings_path(app)?;
     let _guard = settings_guard();
     let mut settings = DeviceSettings::load(&path)?;
     settings.launch_at_login_applied = Some(applied);
+    settings.launch_at_login_program = program;
     settings.save(&path)?;
     Ok(())
 }

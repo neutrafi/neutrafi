@@ -117,9 +117,7 @@ pub(super) fn write_desktop_file(app: &AppHandle) -> std::io::Result<()> {
         .data_dir()
         .map_err(std::io::Error::other)?
         .join("applications");
-    let program = std::env::var_os("APPIMAGE")
-        .map(Into::into)
-        .map_or_else(std::env::current_exe, Ok)?;
+    let program = crate::launch_at_login::program()?;
     std::fs::create_dir_all(&folder)?;
     std::fs::write(
         folder.join(format!("{}.desktop", app.config().identifier)),
