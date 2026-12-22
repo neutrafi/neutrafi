@@ -65,6 +65,12 @@ pub fn settings_stamp(path: &Path) -> Option<String> {
     Some(settings_tag(meta.len(), meta.modified().ok()))
 }
 
+/// Whether the settings file on disk asks the effect to process sound.
+pub fn written_process(path: &Path) -> Option<bool> {
+    let params: LiveParams = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
+    Some(params.process)
+}
+
 /// Reads and validates the state file. `Ok(None)` when it does not exist.
 /// A link, oversized file or invalid content is an error naming no content.
 pub fn read_state_file(path: &Path) -> Result<Option<EffectState>, String> {

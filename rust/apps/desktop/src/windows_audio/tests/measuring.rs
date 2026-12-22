@@ -106,3 +106,38 @@ fn an_output_that_appears_during_a_measurement_stays_uncorrected() {
     session.stop();
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn a_measurement_on_a_silent_output_waits_for_the_settings_only() {
+    let _guard = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+    let _reset = ResetSuspend;
+    let dir = temp("silent-output");
+    let platform = Arc::new(FakePlatform::new(&dir));
+    let (session, control) = session_with_control(&platform);
+    let paths = paths_for(&dir, OUT_A);
+    // The effect ran before and unlocked when the last sound ended.
+    fs::write(&paths.state, EffectState::unlocked().to_bytes().unwrap()).expect("state");
+
+    set_measurement_suspended(true);
+    crate::windows_audio::publish_current(&control);
+    let started = Instant::now();
+    session.wait_processing(false, Duration::from_secs(1));
+    assert!(
+        started.elapsed() < Duration::from_millis(700),
+        "nothing plays, so nothing has to stop: {:?}",
+        started.elapsed()
+    );
+
+    // An effect that loads for the sweep reads this file, so it must be written by now.
+    set_measurement_suspended(false);
+    crate::windows_audio::publish_current(&control);
+    session.wait_processing(true, Duration::from_secs(1));
+    assert!(read_settings(&paths.settings).expect("settings").process);
+    fs::remove_file(&paths.state).expect("no report");
+    set_measurement_suspended(true);
+    crate::windows_audio::publish_current(&control);
+    session.wait_processing(false, Duration::from_secs(1));
+    assert!(!read_settings(&paths.settings).expect("settings").process);
+    session.stop();
+    let _ = fs::remove_dir_all(dir);
+}

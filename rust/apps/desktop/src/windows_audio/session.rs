@@ -4,7 +4,7 @@
 
 use super::model::{classify, Inputs, LiveState, OutputInfo, SetupState};
 use super::platform::{self, HeldLock, Platform};
-use super::store::{read_state_file, settings_bytes, settings_stamp, OutputPaths};
+use super::store::{read_state_file, settings_bytes, settings_stamp, written_process, OutputPaths};
 use super::writer::{self, Notify, WriterStatus};
 use nf_audio_windows::state::{EffectState, CORRECTED_RATES};
 use nf_live::LiveParams;
@@ -306,8 +306,8 @@ impl WindowsLiveSession {
         self.shared.state().is_faulted()
     }
 
-    /// Waits until the effect's state file confirms `processing` (or that it
-    /// is not locked), up to `timeout`. Used to suspend processing for a
+    /// Waits until the settings file asks for `processing` and an effect that
+    /// plays confirms it, up to `timeout`. Used to suspend processing for a
     /// measurement without polling the state into the app's model.
     pub fn wait_processing(&self, processing: bool, timeout: Duration) {
         let deadline = Instant::now() + timeout;
@@ -315,10 +315,14 @@ impl WindowsLiveSession {
             let paths = self.shared.lock_core().paths.clone();
             let confirmed = match paths {
                 None => true,
-                Some(paths) => match read_state_file(&paths.state) {
-                    Ok(Some(state)) => state.locked && state.processing == processing,
-                    Ok(None) | Err(_) => !processing,
-                },
+                // An effect that loads later starts from the file, so that must be written.
+                Some(paths) => {
+                    written_process(&paths.settings) == Some(processing)
+                        && !matches!(
+                            read_state_file(&paths.state),
+                            Ok(Some(state)) if state.locked && state.processing != processing
+                        )
+                }
             };
             if confirmed || Instant::now() >= deadline {
                 return;
