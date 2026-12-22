@@ -327,6 +327,10 @@ fn a_new_measurement_never_replaces_another_profile_of_the_same_name() {
 
     assert_eq!(store.list().expect("list").profiles.len(), 3);
     assert_ne!(second.profile.id, third.profile.id);
+    // The list shows names only, so two rooms of one name could not be told apart.
+    assert_eq!(second.profile.name, "書斎");
+    assert_eq!(third.profile.name, "書斎 2");
+    assert_eq!(save("書斎", "bright-office").profile.name, "書斎 2");
     assert_eq!(store.get(&edited.id).expect("first kept"), edited);
     assert_eq!(fs::read(&room_file).expect("room kept"), room_bytes);
 }

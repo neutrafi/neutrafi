@@ -82,6 +82,14 @@ function browserProfile(name: string, input: RoomSaveInput, id = `room-${slug(na
   }
 }
 
+/** Like the desktop: a name another profile already has gets the next free number. */
+async function freeName(name: string): Promise<string> {
+  const taken = (await api.profileList()).profiles.map((profile) => profile.name.toLowerCase())
+  let free = name
+  for (let number = 2; taken.includes(free.toLowerCase()); number += 1) free = `${name} ${number}`
+  return free
+}
+
 /** Like the desktop: another measurement of the same name gets the next free number. */
 async function saveSlot(input: RoomSaveInput, source: string): Promise<string> {
   const base = `room-${slug(input.name)}`
@@ -102,7 +110,7 @@ export async function mockSaveProfile(input: RoomSaveInput): Promise<RoomSaveRes
       message: `no room profile with id ${id}`,
     })
   }
-  let profile = browserProfile(replaced?.name ?? input.name, input, id)
+  let profile = browserProfile(replaced?.name ?? (await freeName(input.name)), input, id)
   if (replaced?.correction.mode === 'room') {
     profile = {
       ...profile,

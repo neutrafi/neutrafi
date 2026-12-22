@@ -5,9 +5,12 @@ import { type ActionGroup, type ActionOf, makeProfile, withCurves } from './redu
 /** Saving the profile, verifying it, the phone pairing and the end of the survey. */
 
 function saveProfile(state: SurveyState, action: ActionOf<'saveProfile'>): SurveyState {
+  const savedProfile = withCurves(action.saved ?? makeProfile(state), state.design)
   return {
     ...state,
-    savedProfile: withCurves(action.saved ?? makeProfile(state), state.design),
+    // Another profile may have had the name already, and this one then got a number.
+    draft: { ...state.draft, name: savedProfile.name },
+    savedProfile,
     error: null,
     busy: null,
     progress: 100,

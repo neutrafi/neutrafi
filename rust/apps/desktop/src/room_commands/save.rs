@@ -90,6 +90,25 @@ fn new_profile_slot(
     }
 }
 
+/// `name`, with a number behind it when another profile already has that name.
+fn free_name(store: &ProfileStore, name: String) -> Result<String, RoomCommandError> {
+    let list = store
+        .list()
+        .map_err(|error| RoomCommandError::new("room.save.profile", error.to_string()))?;
+    let taken: Vec<String> = list
+        .profiles
+        .iter()
+        .map(|profile| profile.name.to_lowercase())
+        .collect();
+    let mut free = name.clone();
+    let mut number = 1;
+    while taken.contains(&free.to_lowercase()) {
+        number += 1;
+        free = format!("{name} {number}");
+    }
+    Ok(free)
+}
+
 pub(super) fn save_room_profile_blocking(
     app_data: PathBuf,
     store: ProfileStore,
@@ -131,7 +150,10 @@ pub(super) fn save_room_profile_blocking(
         None => new_profile_slot(&app_data, &store, &name, &request.analysis),
     };
     // Saving the same measurement again keeps the name the person gave its profile.
-    let name = replaced.as_ref().map_or(name, |found| found.name.clone());
+    let name = match &replaced {
+        Some(found) => found.name.clone(),
+        None => free_name(&store, name)?,
+    };
     let created_at = utc_timestamp(unix_seconds());
     let room_dir = app_data.join("room").join(&id);
     if let Some(previous) = &replaced {

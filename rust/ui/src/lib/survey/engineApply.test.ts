@@ -41,6 +41,12 @@ describe('Apply', () => {
     expect(engine.getState().verification?.outcome).toBe('pass')
   })
 
+  it('goes on under the name the room was saved as', async () => {
+    const { engine } = applying({ save: async () => ({ ...saved, name: 'Studio room 2' }) })
+    await engine.saveAndVerify()
+    expect(engine.getState().draft.name).toBe('Studio room 2')
+  })
+
   it('starts live audio again when only the check is repeated', async () => {
     const { engine, steps } = applying()
     await engine.verify(async () => {

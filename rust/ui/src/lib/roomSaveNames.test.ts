@@ -21,8 +21,9 @@ describe('saving rooms of one name in the browser preview', () => {
     const first = await save('survey-a')
     const other = await save('survey-b')
     expect(other.id).not.toBe(first.id)
+    expect([first.name, other.name]).toEqual(['Den', 'Den 2'])
 
-    expect((await save('survey-a')).id).toBe(first.id)
+    expect(await save('survey-a')).toMatchObject({ id: first.id, name: 'Den' })
     await expect(api.restoreProfileVersion(first.id, 'previous')).resolves.toMatchObject({
       id: first.id,
     })
