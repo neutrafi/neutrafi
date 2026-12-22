@@ -2,6 +2,7 @@
 
 #[allow(clippy::wildcard_imports)]
 use super::*;
+use serde::de::DeserializeOwned;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -88,44 +89,46 @@ impl Default for DeviceSettings {
     }
 }
 
+/// Read a settings file. A missing one gives defaults. So does a damaged one,
+/// which is copied to `<name>.json.bad` first: the next save replaces it.
+fn load_json<T: Default + DeserializeOwned>(path: &Path) -> Result<T, SettingsError> {
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(T::default()),
+        Err(error) => return Err(SettingsError::Io(error)),
+    };
+    serde_json::from_slice(&bytes).or_else(|error| {
+        let kept = path.with_extension("json.bad");
+        tracing::warn!(
+            "settings {} are unreadable ({error}); using defaults and keeping them as {}",
+            path.display(),
+            kept.display()
+        );
+        if let Err(error) = fs::write(&kept, &bytes) {
+            tracing::warn!("could not keep the unreadable settings: {error}");
+        }
+        Ok(T::default())
+    })
+}
+
+fn save_json(settings: &impl Serialize, path: &Path) -> Result<(), SettingsError> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let text = serde_json::to_string_pretty(settings)?;
+    let temporary = path.with_extension("json.tmp");
+    fs::write(&temporary, format!("{text}\n"))?;
+    fs::rename(&temporary, path)?;
+    Ok(())
+}
+
 impl DeviceSettings {
     pub(super) fn load(path: &Path) -> Result<Self, SettingsError> {
-        match fs::read_to_string(path) {
-            Ok(text) => match serde_json::from_str(&text) {
-                Ok(settings) => Ok(settings),
-                Err(error) => {
-                    tracing::warn!(
-                        "device settings {} are unreadable ({error}); using defaults",
-                        path.display()
-                    );
-                    Ok(Self::default())
-                }
-            },
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(error) => Err(SettingsError::Io(error)),
-        }
+        load_json(path)
     }
 
     pub(super) fn save(&self, path: &Path) -> Result<(), SettingsError> {
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let text = serde_json::to_string_pretty(self)?;
-        let temporary = path.with_extension("json.tmp");
-        fs::write(&temporary, format!("{text}\n"))?;
-        match fs::rename(&temporary, path) {
-            Ok(()) => Ok(()),
-            Err(error) => {
-                // Windows does not replace an existing file with rename.
-                if path.exists() {
-                    fs::remove_file(path)?;
-                    fs::rename(&temporary, path)?;
-                    Ok(())
-                } else {
-                    Err(SettingsError::Io(error))
-                }
-            }
-        }
+        save_json(self, path)
     }
 }
 
@@ -148,41 +151,11 @@ pub(super) struct AppsSettings {
 
 impl AppsSettings {
     pub(super) fn load(path: &Path) -> Result<Self, SettingsError> {
-        match fs::read_to_string(path) {
-            Ok(text) => match serde_json::from_str(&text) {
-                Ok(settings) => Ok(settings),
-                Err(error) => {
-                    tracing::warn!(
-                        "app settings {} are unreadable ({error}); using defaults",
-                        path.display()
-                    );
-                    Ok(Self::default())
-                }
-            },
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(error) => Err(SettingsError::Io(error)),
-        }
+        load_json(path)
     }
 
     pub(super) fn save(&self, path: &Path) -> Result<(), SettingsError> {
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let text = serde_json::to_string_pretty(self)?;
-        let temporary = path.with_extension("json.tmp");
-        fs::write(&temporary, format!("{text}\n"))?;
-        match fs::rename(&temporary, path) {
-            Ok(()) => Ok(()),
-            Err(error) => {
-                if path.exists() {
-                    fs::remove_file(path)?;
-                    fs::rename(&temporary, path)?;
-                    Ok(())
-                } else {
-                    Err(SettingsError::Io(error))
-                }
-            }
-        }
+        save_json(self, path)
     }
 }
 

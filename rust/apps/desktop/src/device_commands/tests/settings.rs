@@ -84,3 +84,24 @@ fn app_settings_without_an_apps_key_load_empty() {
     fs::write(&path, "{}").expect("write");
     assert!(AppsSettings::load(&path).expect("load").apps.is_empty());
 }
+
+#[test]
+fn a_damaged_settings_file_loads_defaults_and_is_kept_aside() {
+    let temp = TempDir::new();
+    // A file cut short, and one with bytes that are not text.
+    for damaged in [&b"{\"routes\":[{\"id\""[..], &[0xff, 0xfe, 0x00][..]] {
+        let devices = temp.path.join("state.json");
+        fs::write(&devices, damaged).expect("damage devices");
+        let settings = DeviceSettings::load(&devices).expect("devices still open");
+        settings.save(&devices).expect("save devices");
+        let kept = fs::read(devices.with_extension("json.bad")).expect("devices kept");
+        assert_eq!(kept, damaged);
+
+        let apps = temp.path.join("apps.json");
+        fs::write(&apps, damaged).expect("damage apps");
+        let settings = AppsSettings::load(&apps).expect("apps still open");
+        settings.save(&apps).expect("save apps");
+        let kept = fs::read(apps.with_extension("json.bad")).expect("apps kept");
+        assert_eq!(kept, damaged);
+    }
+}
