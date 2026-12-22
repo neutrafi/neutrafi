@@ -121,9 +121,7 @@ fn mute_of(change: &crate::volume_control::VolumeChange) -> Mute {
 }
 
 pub(super) async fn read_outputs(app: &AppHandle) -> Option<OutputsView> {
-    let outputs = device_commands::outputs_state(app.clone(), app.state())
-        .await
-        .ok()?;
+    let outputs = device_commands::outputs_state(app.clone()).await.ok()?;
     serde_json::to_value(outputs)
         .and_then(serde_json::from_value)
         .ok()

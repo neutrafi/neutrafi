@@ -63,10 +63,9 @@ fn validate_route(draft: &RouteDraft, devices: &[AudioDevice]) -> Result<(), Com
 #[tauri::command]
 pub async fn outputs_save_route(
     app: AppHandle,
-    profiles: State<'_, ProfileStore>,
     draft: RouteDraft,
 ) -> Result<OutputsState, CommandError> {
-    let state = output_command(app.clone(), profiles, move |service, settings, _| {
+    let state = output_command(app.clone(), move |service, settings| {
         let devices = service.backend().list_devices()?;
         validate_route(&draft, &devices)?;
         let trim_db = (draft.trim_db.clamp(-24.0, 12.0) * 10.0).round() / 10.0;
@@ -150,11 +149,7 @@ pub(super) fn remove_route(settings: &mut DeviceSettings, id: &str) -> Result<()
 #[tauri::command]
 pub async fn outputs_delete_route(
     app: AppHandle,
-    profiles: State<'_, ProfileStore>,
     id: String,
 ) -> Result<OutputsState, CommandError> {
-    output_command(app, profiles, move |_, settings, _| {
-        remove_route(settings, &id)
-    })
-    .await
+    output_command(app, move |_, settings| remove_route(settings, &id)).await
 }

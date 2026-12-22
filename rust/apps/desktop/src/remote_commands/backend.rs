@@ -376,20 +376,18 @@ impl RemoteBackend for DesktopRemoteBackend {
         self.wait_for_devices()?;
         // Same path as picking an output in the Outputs page: the sound of the
         // device, the saved last choice and the fallback rules apply.
-        crate::device_commands::select_output_blocking(
-            app,
-            self.store.clone(),
-            device_id.to_string(),
-        )
-        .map(|_| ())
-        .map_err(|error| {
-            if error.code == "outputs.device_not_found" || error.code == "outputs.device_missing" {
-                return nf_remote_server::output_not_available(device_id);
-            }
-            let mut unavailable = BackendError::not_available(error.message);
-            unavailable.details = Some(serde_json::json!({ "deviceId": device_id }));
-            unavailable
-        })
+        crate::device_commands::select_output_blocking(app, device_id.to_string())
+            .map(|_| ())
+            .map_err(|error| {
+                if error.code == "outputs.device_not_found"
+                    || error.code == "outputs.device_missing"
+                {
+                    return nf_remote_server::output_not_available(device_id);
+                }
+                let mut unavailable = BackendError::not_available(error.message);
+                unavailable.details = Some(serde_json::json!({ "deviceId": device_id }));
+                unavailable
+            })
     }
 
     fn accept_phone_log(&self, text: &str) -> Result<(), BackendError> {

@@ -9,7 +9,6 @@
 //! Everything here is macOS-first. On Windows/Linux the backend reports
 //! Unsupported and the command surfaces that error instead of faking success.
 
-use crate::profile_store::ProfileStore;
 use crate::{AppState, CommandError};
 use nf_devices::{
     AudioDevice, AudioProcess, CoalesceSink, Coalescer, DeviceError, DeviceService,
@@ -22,7 +21,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager};
 
 mod app_commands;
 mod app_levels;
@@ -203,7 +202,6 @@ use outputs::finish_output_change;
 pub(crate) use outputs::load_routes;
 pub(crate) use outputs::neighbor_output;
 use outputs::output_command;
-use outputs::output_command_with_store;
 pub(crate) use outputs::outputs_state_for;
 pub use route_commands::__cmd__outputs_delete_route;
 pub use route_commands::__cmd__outputs_save_route;

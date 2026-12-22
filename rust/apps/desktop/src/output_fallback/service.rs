@@ -1,6 +1,6 @@
 use super::{
     observe, reconcile_state, release_mute, service, AppHandle, DeviceEvent, DeviceService, Driver,
-    Duration, Emitter, FallbackPolicy, Instant, Manager, Mutex, MutexGuard, OnceLock, Receiver,
+    Duration, Emitter, FallbackPolicy, Instant, Mutex, MutexGuard, OnceLock, Receiver,
     WatcherState, OUTPUT_NOTICE_EVENT,
 };
 
@@ -42,14 +42,9 @@ pub(super) struct AppDriver {
 
 impl Driver for AppDriver {
     fn switch_output(&mut self, _service: &DeviceService, target: &str) -> Result<(), String> {
-        let store = self.app.state::<crate::profile_store::ProfileStore>();
-        let profiles = store.inner().clone();
-        let result =
-            tauri::async_runtime::block_on(crate::device_commands::select_output_automatic(
-                self.app.clone(),
-                profiles,
-                target.to_string(),
-            ));
+        let result = tauri::async_runtime::block_on(
+            crate::device_commands::select_output_automatic(self.app.clone(), target.to_string()),
+        );
         result.map_err(|error| error.message)?;
         Ok(())
     }

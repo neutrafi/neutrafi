@@ -108,7 +108,7 @@ pub(super) fn on_menu(app: &AppHandle, id: &str) {
         Action::Output(id) => {
             let (app, id) = (app.clone(), id.to_string());
             output_change(app, "Couldn't switch output.", move |app| async move {
-                device_commands::outputs_select_device(app.clone(), app.state(), id)
+                device_commands::outputs_select_device(app.clone(), id)
                     .await
                     .map(|_| ())
                     .map_err(|error| error.message)
@@ -116,7 +116,7 @@ pub(super) fn on_menu(app: &AppHandle, id: &str) {
         }
         Action::SwitchAb => {
             output_change(app.clone(), "Couldn't switch A/B.", |app| async move {
-                device_commands::outputs_switch_ab(app.clone(), app.state())
+                device_commands::outputs_switch_ab(app.clone())
                     .await
                     .map(|_| ())
                     .map_err(|error| error.message)

@@ -10,7 +10,7 @@ use nf_devices::{DeviceEvent, DeviceService, Transport};
 use std::sync::mpsc::Receiver;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter};
 
 /// Tauri event carrying one plain-text output fallback notice.
 pub const OUTPUT_NOTICE_EVENT: &str = "output://notice";

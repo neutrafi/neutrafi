@@ -253,7 +253,7 @@ fn unreadable(what: &str, error: CommandError) -> CommandError {
 }
 
 async fn read_outputs(app: &AppHandle) -> Result<device_commands::OutputsState, CommandError> {
-    device_commands::outputs_state_for(app.clone(), app_store(app))
+    device_commands::outputs_state_for(app.clone())
         .await
         .map_err(|error| unreadable("outputs", error))
 }
@@ -472,22 +472,15 @@ pub async fn execute_query(app: &AppHandle, query: Query) -> Result<Value, Comma
 }
 
 async fn output_action(app: &AppHandle, kind: OutputAction) -> Result<Value, CommandError> {
-    let store = app_store(app);
     let outputs = read_outputs(app).await?;
     let state = match kind {
         OutputAction::Set(target) => {
             let id = resolve_target(&target, &outputs.connected_outputs())?;
-            device_commands::select_output(app.clone(), store.clone(), id).await?
+            device_commands::select_output(app.clone(), id).await?
         }
-        OutputAction::Next => {
-            device_commands::step_output(app.clone(), store.clone(), true).await?
-        }
-        OutputAction::Previous => {
-            device_commands::step_output(app.clone(), store.clone(), false).await?
-        }
-        OutputAction::SwitchAb => {
-            device_commands::outputs_switch_ab(app.clone(), app.state()).await?
-        }
+        OutputAction::Next => device_commands::step_output(app.clone(), true).await?,
+        OutputAction::Previous => device_commands::step_output(app.clone(), false).await?,
+        OutputAction::SwitchAb => device_commands::outputs_switch_ab(app.clone()).await?,
     };
     notify_output_changed(app);
     Ok(output_result(&state))

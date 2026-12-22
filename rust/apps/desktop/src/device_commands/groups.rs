@@ -34,10 +34,9 @@ pub(super) fn normalize_ab_pair(
 #[tauri::command]
 pub async fn outputs_set_ab_pair(
     app: AppHandle,
-    profiles: State<'_, ProfileStore>,
     ids: Vec<String>,
 ) -> Result<OutputsState, CommandError> {
-    output_command(app, profiles, move |_, settings, _| {
+    output_command(app, move |_, settings| {
         settings.ab_pair = normalize_ab_pair(ids, &settings.routes)?;
         Ok(())
     })
@@ -58,11 +57,8 @@ pub(super) fn other_of_ab_pair(settings: &DeviceSettings) -> Result<String, Comm
 }
 
 #[tauri::command]
-pub async fn outputs_switch_ab(
-    app: AppHandle,
-    profiles: State<'_, ProfileStore>,
-) -> Result<OutputsState, CommandError> {
-    let state = output_command(app.clone(), profiles, move |service, settings, _| {
+pub async fn outputs_switch_ab(app: AppHandle) -> Result<OutputsState, CommandError> {
+    let state = output_command(app.clone(), move |service, settings| {
         let target = other_of_ab_pair(settings)?;
         apply_route_id(service, settings, &target)
     })
@@ -74,12 +70,11 @@ pub async fn outputs_switch_ab(
 #[tauri::command]
 pub async fn outputs_set_group_destination_muted(
     app: AppHandle,
-    profiles: State<'_, ProfileStore>,
     group_id: String,
     route_id: String,
     muted: bool,
 ) -> Result<OutputsState, CommandError> {
-    output_command(app, profiles, move |_, settings, _| {
+    output_command(app, move |_, settings| {
         let group = settings
             .groups
             .iter_mut()
@@ -106,12 +101,11 @@ pub async fn outputs_set_group_destination_muted(
 #[tauri::command]
 pub async fn outputs_set_group_destination_trim(
     app: AppHandle,
-    profiles: State<'_, ProfileStore>,
     group_id: String,
     route_id: String,
     trim_db: f64,
 ) -> Result<OutputsState, CommandError> {
-    output_command(app, profiles, move |_, settings, _| {
+    output_command(app, move |_, settings| {
         let group = settings
             .groups
             .iter_mut()
@@ -138,12 +132,11 @@ pub async fn outputs_set_group_destination_trim(
 #[tauri::command]
 pub async fn outputs_set_group_playing(
     app: AppHandle,
-    profiles: State<'_, ProfileStore>,
     group_id: String,
     playing: bool,
 ) -> Result<OutputsState, CommandError> {
     let engine_app = app.clone();
-    output_command(app, profiles, move |service, settings, _| {
+    output_command(app, move |service, settings| {
         let group = settings
             .groups
             .iter_mut()
@@ -172,11 +165,10 @@ pub async fn outputs_set_group_playing(
 #[tauri::command]
 pub async fn outputs_create_group(
     app: AppHandle,
-    profiles: State<'_, ProfileStore>,
     name: String,
     route_ids: Vec<String>,
 ) -> Result<OutputsState, CommandError> {
-    output_command(app, profiles, move |service, settings, _| {
+    output_command(app, move |service, settings| {
         if !cfg!(target_os = "macos") {
             return Err(CommandError::new(
                 "outputs.groups_unsupported",
@@ -259,13 +251,9 @@ pub(super) fn delete_group(settings: &mut DeviceSettings, id: &str) -> Result<()
 #[tauri::command]
 pub async fn outputs_delete_group(
     app: AppHandle,
-    profiles: State<'_, ProfileStore>,
     id: String,
 ) -> Result<OutputsState, CommandError> {
-    output_command(app, profiles, move |_, settings, _| {
-        delete_group(settings, &id)
-    })
-    .await
+    output_command(app, move |_, settings| delete_group(settings, &id)).await
 }
 
 // ---------------------------------------------------------------------------

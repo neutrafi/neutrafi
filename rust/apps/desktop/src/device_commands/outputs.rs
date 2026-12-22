@@ -207,26 +207,12 @@ pub(crate) fn neighbor_output(
     outputs.get(next as usize).map(|(id, _)| id.clone())
 }
 
-pub(super) async fn output_command<F>(
-    app: AppHandle,
-    profiles: State<'_, ProfileStore>,
-    change: F,
-) -> Result<OutputsState, CommandError>
-where
-    F: FnOnce(&DeviceService, &mut DeviceSettings, &ProfileStore) -> Result<(), CommandError>
-        + Send
-        + 'static,
-{
-    output_command_with_store(app, profiles.inner().clone(), change).await
-}
-
 pub(super) fn finish_output_change<F>(
     app: &AppHandle,
-    profiles: &ProfileStore,
     change: F,
 ) -> Result<OutputsState, CommandError>
 where
-    F: FnOnce(&DeviceService, &mut DeviceSettings, &ProfileStore) -> Result<(), CommandError>,
+    F: FnOnce(&DeviceService, &mut DeviceSettings) -> Result<(), CommandError>,
 {
     let path = device_settings_path(app)?;
     let config = crate::config::manager(app);
@@ -238,7 +224,7 @@ where
         follow_output_in_use(&mut settings, &uid);
     }
     let mut deleted: Vec<String> = settings.groups.iter().map(|g| g.id.clone()).collect();
-    change(service(), &mut settings, profiles)?;
+    change(service(), &mut settings)?;
     deleted.retain(|id| settings.groups.iter().all(|group| group.id != *id));
     reconcile_group_playback(app, service(), &mut settings);
     let state = build_outputs_state(service(), &mut settings, &outputs_config)?;
@@ -272,32 +258,25 @@ where
     Ok(state)
 }
 
-pub(super) async fn output_command_with_store<F>(
+pub(super) async fn output_command<F>(
     app: AppHandle,
-    profiles: ProfileStore,
     change: F,
 ) -> Result<OutputsState, CommandError>
 where
-    F: FnOnce(&DeviceService, &mut DeviceSettings, &ProfileStore) -> Result<(), CommandError>
-        + Send
-        + 'static,
+    F: FnOnce(&DeviceService, &mut DeviceSettings) -> Result<(), CommandError> + Send + 'static,
 {
-    tauri::async_runtime::spawn_blocking(move || finish_output_change(&app, &profiles, change))
+    tauri::async_runtime::spawn_blocking(move || finish_output_change(&app, change))
         .await
         .map_err(|error| CommandError::internal(format!("device worker failed: {error}")))?
 }
 
 /// Give the live chain the saved routes once the app starts. Blocking.
 pub(crate) fn load_routes(app: &AppHandle) {
-    let profiles = app.state::<ProfileStore>();
-    if let Err(error) = finish_output_change(app, &profiles, |_, _, _| Ok(())) {
+    if let Err(error) = finish_output_change(app, |_, _| Ok(())) {
         tracing::warn!("Could not read the routes: {}", error.message);
     }
 }
 
-pub(crate) async fn outputs_state_for(
-    app: AppHandle,
-    profiles: ProfileStore,
-) -> Result<OutputsState, CommandError> {
-    output_command_with_store(app, profiles, |_, _, _| Ok(())).await
+pub(crate) async fn outputs_state_for(app: AppHandle) -> Result<OutputsState, CommandError> {
+    output_command(app, |_, _| Ok(())).await
 }

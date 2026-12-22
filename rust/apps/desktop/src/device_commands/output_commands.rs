@@ -4,11 +4,8 @@
 use super::*;
 
 #[tauri::command]
-pub async fn outputs_state(
-    app: AppHandle,
-    profiles: State<'_, ProfileStore>,
-) -> Result<OutputsState, CommandError> {
-    outputs_state_for(app, profiles.inner().clone()).await
+pub async fn outputs_state(app: AppHandle) -> Result<OutputsState, CommandError> {
+    outputs_state_for(app).await
 }
 
 fn select_output_in_change(
@@ -38,10 +35,9 @@ fn select_output_in_change(
 /// page and the phone's `switch_output`. Blocking.
 pub(crate) fn select_output_blocking(
     app: &AppHandle,
-    profiles: ProfileStore,
     id: String,
 ) -> Result<OutputsState, CommandError> {
-    let state = finish_output_change(app, &profiles, move |service, settings, _| {
+    let state = finish_output_change(app, move |service, settings| {
         select_output_in_change(service, settings, &id)
     })?;
     crate::output_fallback::user_chose(app);
@@ -50,10 +46,9 @@ pub(crate) fn select_output_blocking(
 
 pub(crate) async fn select_output(
     app: AppHandle,
-    profiles: ProfileStore,
     id: String,
 ) -> Result<OutputsState, CommandError> {
-    tauri::async_runtime::spawn_blocking(move || select_output_blocking(&app, profiles, id))
+    tauri::async_runtime::spawn_blocking(move || select_output_blocking(&app, id))
         .await
         .map_err(|error| CommandError::internal(format!("device worker failed: {error}")))?
 }
@@ -61,10 +56,9 @@ pub(crate) async fn select_output(
 /// Automatic fallback switch: same output path without counting as a user choice.
 pub(crate) async fn select_output_automatic(
     app: AppHandle,
-    profiles: ProfileStore,
     id: String,
 ) -> Result<OutputsState, CommandError> {
-    output_command_with_store(app, profiles, move |service, settings, _| {
+    output_command(app, move |service, settings| {
         select_output_in_change(service, settings, &id)
     })
     .await
@@ -72,10 +66,9 @@ pub(crate) async fn select_output_automatic(
 
 pub(crate) async fn step_output(
     app: AppHandle,
-    profiles: ProfileStore,
     forward: bool,
 ) -> Result<OutputsState, CommandError> {
-    let state = output_command_with_store(app.clone(), profiles, move |service, settings, _| {
+    let state = output_command(app.clone(), move |service, settings| {
         let devices = service.backend().list_devices()?;
         let connected: Vec<(String, String)> = devices
             .iter()
@@ -109,31 +102,28 @@ pub(crate) async fn step_output(
 #[tauri::command]
 pub async fn outputs_select_device(
     app: AppHandle,
-    profiles: State<'_, ProfileStore>,
     id: String,
 ) -> Result<OutputsState, CommandError> {
-    select_output(app, profiles.inner().clone(), id).await
+    select_output(app, id).await
 }
 
 async fn save_outputs_pref(
     app: AppHandle,
-    profiles: State<'_, ProfileStore>,
     change: impl FnOnce(&mut crate::config::OutputsConfig),
 ) -> Result<OutputsState, CommandError> {
     let manager = crate::config::manager(&app);
     let mut outputs = manager.config().outputs;
     change(&mut outputs);
     crate::config::save_section(&app, "outputs", &outputs)?;
-    output_command(app, profiles, |_, _, _| Ok(())).await
+    output_command(app, |_, _| Ok(())).await
 }
 
 #[tauri::command]
 pub async fn outputs_set_follow_system(
     app: AppHandle,
-    profiles: State<'_, ProfileStore>,
     enabled: bool,
 ) -> Result<OutputsState, CommandError> {
-    let state = save_outputs_pref(app, profiles, move |outputs| {
+    let state = save_outputs_pref(app, move |outputs| {
         outputs.follow_system_output = enabled;
     })
     .await?;
@@ -144,7 +134,6 @@ pub async fn outputs_set_follow_system(
 #[tauri::command]
 pub async fn outputs_set_fallback(
     app: AppHandle,
-    profiles: State<'_, ProfileStore>,
     policy: String,
 ) -> Result<OutputsState, CommandError> {
     let fallback = match policy.as_str() {
@@ -160,7 +149,7 @@ pub async fn outputs_set_fallback(
             ));
         }
     };
-    save_outputs_pref(app, profiles, move |outputs| {
+    save_outputs_pref(app, move |outputs| {
         outputs.fallback = fallback;
     })
     .await
@@ -169,10 +158,9 @@ pub async fn outputs_set_fallback(
 #[tauri::command]
 pub async fn outputs_set_priority(
     app: AppHandle,
-    profiles: State<'_, ProfileStore>,
     priority: Vec<crate::config::PriorityOutput>,
 ) -> Result<OutputsState, CommandError> {
-    save_outputs_pref(app, profiles, move |outputs| {
+    save_outputs_pref(app, move |outputs| {
         outputs.priority = priority;
     })
     .await
@@ -181,10 +169,9 @@ pub async fn outputs_set_priority(
 #[tauri::command]
 pub async fn outputs_set_return_when_reappears(
     app: AppHandle,
-    profiles: State<'_, ProfileStore>,
     enabled: bool,
 ) -> Result<OutputsState, CommandError> {
-    save_outputs_pref(app, profiles, move |outputs| {
+    save_outputs_pref(app, move |outputs| {
         outputs.return_when_reappears = enabled;
     })
     .await
@@ -193,11 +180,10 @@ pub async fn outputs_set_return_when_reappears(
 #[tauri::command]
 pub async fn outputs_change_sample_rate(
     app: AppHandle,
-    profiles: State<'_, ProfileStore>,
     device_id: String,
     rate: f64,
 ) -> Result<OutputsState, CommandError> {
-    output_command(app, profiles, move |service, _, _| {
+    output_command(app, move |service, _| {
         if !cfg!(any(target_os = "macos", target_os = "linux")) {
             return Err(CommandError::new(
                 "outputs.sample_rate_unsupported",
@@ -236,10 +222,9 @@ pub async fn outputs_change_sample_rate(
 #[tauri::command]
 pub async fn outputs_set_active_route(
     app: AppHandle,
-    profiles: State<'_, ProfileStore>,
     id: String,
 ) -> Result<OutputsState, CommandError> {
-    let state = output_command(app.clone(), profiles, move |service, settings, _| {
+    let state = output_command(app.clone(), move |service, settings| {
         apply_route_id(service, settings, &id)
     })
     .await?;

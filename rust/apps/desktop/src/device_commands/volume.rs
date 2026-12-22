@@ -100,12 +100,11 @@ pub(crate) fn save_launch_at_login_applied(
 #[tauri::command]
 pub async fn outputs_set_device_volume(
     app: AppHandle,
-    profiles: State<'_, ProfileStore>,
     device_id: String,
     percent: f32,
 ) -> Result<OutputsState, CommandError> {
     let event_app = app.clone();
-    output_command(app, profiles, move |service, _, _| {
+    output_command(app, move |service, _| {
         if !percent.is_finite() || !(0.0..=100.0).contains(&percent) {
             return Err(CommandError::new(
                 "outputs.volume_invalid",
@@ -138,12 +137,11 @@ pub async fn outputs_set_device_volume(
 #[tauri::command]
 pub async fn outputs_set_device_mute(
     app: AppHandle,
-    profiles: State<'_, ProfileStore>,
     device_id: String,
     muted: bool,
 ) -> Result<OutputsState, CommandError> {
     let event_app = app.clone();
-    output_command(app, profiles, move |service, _, _| {
+    output_command(app, move |service, _| {
         service.backend().set_mute(&device_id, muted)?;
         if !muted {
             crate::output_fallback::note_user_unmute(&device_id);
