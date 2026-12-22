@@ -52,4 +52,47 @@ describe('VolumeKnob', () => {
     })
     expect(onChange).not.toHaveBeenCalled()
   })
+
+  it('sends a fast drag no faster than the desktop takes it, and its last value', () => {
+    jest.useFakeTimers()
+    const onChange = jest.fn()
+    const root = mount(10, onChange, false)
+    const knob = nodes(root).find((node) => node.props.accessibilityLabel === 'Volume')
+    const touch = (name: string, y: number, time: number) =>
+      (knob!.props[name] as (event: unknown) => void)({
+        nativeEvent: {},
+        touchHistory: {
+          indexOfSingleActiveTouch: 0,
+          mostRecentTimeStamp: time,
+          numberActiveTouches: 1,
+          touchBank: [
+            {
+              touchActive: true,
+              currentPageX: 0,
+              currentPageY: y,
+              currentTimeStamp: time,
+              previousPageX: 0,
+              previousPageY: y + 160 / 120,
+              previousTimeStamp: time - 16,
+            },
+          ],
+        },
+      })
+    act(() => {
+      touch('onResponderGrant', 0, 1)
+      // Two seconds of a screen that reports 60 moves a second, up by 160 points.
+      for (let move = 1; move <= 120; move += 1) {
+        touch('onResponderMove', (-160 * move) / 120, 1 + move * 16)
+        jest.advanceTimersByTime(16)
+      }
+      touch('onResponderRelease', -160, 2_000)
+      jest.advanceTimersByTime(1_000)
+    })
+    // The desktop refuses more than 40 at once and 20 a second.
+    expect(onChange.mock.calls.length).toBeLessThanOrEqual(40)
+    expect(onChange.mock.calls.length).toBeGreaterThan(20)
+    expect(onChange).toHaveBeenLastCalledWith(90)
+    act(() => root.unmount())
+    jest.useRealTimers()
+  })
 })

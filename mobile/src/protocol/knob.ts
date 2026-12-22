@@ -57,6 +57,33 @@ export function applyKnobDrag(
   return clampVolume(startVolume - (dy / travel) * MAX_VOLUME)
 }
 
+/** Time between two volumes of one drag: the desktop takes 20 commands a second (§11.2). */
+const DRAG_SEND_MS = 60
+
+/**
+ * Pass on the volumes of one drag no faster than the desktop takes them. The
+ * first goes out at once, and the last one always does.
+ */
+export function pacedDrag(send: (volume: number) => void): (volume: number) => void {
+  let sent: number | null = null
+  let newest = 0
+  let waiting = false
+  const next = () => {
+    if (newest === sent) return
+    sent = newest
+    waiting = true
+    send(newest)
+    setTimeout(() => {
+      waiting = false
+      next()
+    }, DRAG_SEND_MS)
+  }
+  return (volume) => {
+    newest = volume
+    if (!waiting) next()
+  }
+}
+
 export function stepVolume(value: number, delta: number): number {
   return quantizeVolume(clampVolume(value) + delta, 1)
 }

@@ -12,6 +12,7 @@ import {
   KNOB_START_DEG,
   MAX_VOLUME,
   MIN_VOLUME,
+  pacedDrag,
   stepVolume,
   volumeToAngle,
 } from '../protocol/knob'
@@ -54,6 +55,7 @@ export function VolumeKnob({
   const valueRef = useRef(current)
   const startRef = useRef(current)
   const onChangeRef = useRef(onChange)
+  const sendRef = useRef(onChange)
   const disabledRef = useRef(disabled)
 
   useEffect(() => {
@@ -74,12 +76,13 @@ export function VolumeKnob({
         onMoveShouldSetPanResponder: () => !disabledRef.current,
         onPanResponderGrant: () => {
           startRef.current = valueRef.current
+          sendRef.current = pacedDrag((volume) => onChangeRef.current(volume))
         },
         onPanResponderMove: (_event, gesture) => {
           if (disabledRef.current) return
           const next = applyKnobDrag(startRef.current, gesture.dy)
           valueRef.current = next
-          onChangeRef.current(Math.round(next))
+          sendRef.current(Math.round(next))
         },
         onPanResponderTerminationRequest: () => false,
       }),
