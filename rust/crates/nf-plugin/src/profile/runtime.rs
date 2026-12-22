@@ -11,8 +11,9 @@ pub(crate) const NO_PROFILE_HINT: &str = "Open Neutrafi to use its profiles.";
 pub struct ProfileRuntime {
     pub(super) selection: ProfileSelection,
     pub(super) status: ProfileStatus,
-    /// The profile that plays now, and the host rate its bank was built for.
+    /// The profile that plays now.
     pub(super) last_good: Option<LoadedProfile>,
+    /// The host rate the correction that plays now was built for.
     pub(super) last_good_rate: u32,
     /// Whether the stored correction plays now instead of a profile.
     pub(super) stored_plays: bool,
@@ -183,131 +184,154 @@ impl ProfileRuntime {
                     banks.applied_headroom().active_db,
                 );
                 self.last_good = None;
+                self.last_good_rate = sample_rate;
                 self.stored_plays = true;
                 Some(banks)
             }
             ProfileMode::FollowActiveDesktop | ProfileMode::Fixed => {
-                let Some(profiles_dir) = profiles_dir else {
-                    return self.fail(ProfileLoadError::StoreMissing);
-                };
-                let result = match self.selection.mode {
-                    ProfileMode::FollowActiveDesktop => {
-                        load_active_profile_with_target(profiles_dir, &target)
+                match self.load_selected(profiles_dir, &target) {
+                    Ok(loaded) => self.play_profile(loaded, sample_rate),
+                    Err(error) => {
+                        let rebuilt =
+                            self.rebuild_kept(sample_rate, fallback_correction_json, target);
+                        self.fail(error);
+                        rebuilt
                     }
-                    ProfileMode::Fixed => match self.selection.profile_id.as_deref() {
-                        Some(id) => load_profile_by_id_with_target(profiles_dir, id, &target),
-                        None => Err(ProfileLoadError::MissingProfileId),
-                    },
-                    ProfileMode::StoredCorrection => unreachable!("matched above"),
-                };
-
-                match result {
-                    Ok(mut loaded) => {
-                        // The systemwide flag lives in active.json, not in the
-                        // fixed profile document. Read it so the double-
-                        // correction warning also works in fixed mode.
-                        if self.selection.mode == ProfileMode::Fixed {
-                            if let Ok(pointer) = read_active_pointer(profiles_dir) {
-                                loaded.systemwide_correction = pointer.systemwide_correction();
-                                loaded.systemwide_device_uid =
-                                    pointer.systemwide_device_uid.clone();
-                            }
-                        }
-                        self.status = self.base_status(ProfileRuntimeState::Loaded);
-                        self.status.profile_name = Some(loaded.name.clone());
-                        self.status.profile_id = Some(loaded.id.clone());
-                        self.status.designed_sample_rate = Some(loaded.designed_sample_rate);
-                        self.status.sample_rate_mismatch =
-                            loaded.designed_sample_rate != sample_rate;
-                        self.status.systemwide_correction = loaded.systemwide_correction;
-                        self.status.systemwide_device_uid = loaded.systemwide_device_uid.clone();
-                        self.status.detail = if loaded.notes.is_empty() {
-                            "Profile loaded".to_string()
-                        } else {
-                            loaded.notes.join("; ")
-                        };
-                        // Polling re-reads the same files every 300 ms. Build and
-                        // publish banks only when the correction that plays
-                        // changes, so a poll costs little and never fades.
-                        let unchanged = self.last_good_rate == sample_rate
-                            && self.last_good.as_ref().is_some_and(|previous| {
-                                previous.id == loaded.id
-                                    && previous.designed_sample_rate == loaded.designed_sample_rate
-                                    && previous.correction == loaded.correction
-                                    && previous.correction_graphic_db
-                                        == loaded.correction_graphic_db
-                                    && previous.channel_delay_ms == loaded.channel_delay_ms
-                                    && previous.auto_headroom == loaded.auto_headroom
-                                    && previous.eq == loaded.eq
-                                    && previous.eq_without_target == loaded.eq_without_target
-                                    && previous.target == loaded.target
-                            });
-                        if unchanged {
-                            self.last_good = Some(loaded);
-                            return None;
-                        }
-                        let correction_bank =
-                            match CorrectionCoreBank::from_settings_with_merged_graphic(
-                                sample_rate,
-                                &loaded.correction,
-                                loaded.correction_graphic_db,
-                            )
-                            .and_then(|bank| {
-                                bank.with_channel_delay_ms(loaded.channel_delay_ms).map_err(
-                                    |error| {
-                                        nf_correction::CorrectionError::Profile(error.to_string())
-                                    },
-                                )
-                            }) {
-                                Ok(bank) => bank,
-                                Err(error) => {
-                                    return self
-                                        .fail(ProfileLoadError::Correction(error.to_string()));
-                                }
-                            };
-                        // The EQ graphic stage merges the correction gains into
-                        // the same biquad as the target and user gains.
-                        let merged_graphic = correction_bank.merged_graphic_db();
-                        let eq_bank = match EqBank::from_settings_with_correction(
-                            sample_rate,
-                            &loaded.eq,
-                            &merged_graphic,
-                        ) {
-                            Ok(bank) => bank,
-                            Err(error) => {
-                                return self.fail(ProfileLoadError::Eq(error));
-                            }
-                        };
-                        let eq_without_target = match EqBank::from_settings_with_correction(
-                            sample_rate,
-                            &loaded.eq_without_target,
-                            &merged_graphic,
-                        ) {
-                            Ok(bank) => bank,
-                            Err(error) => {
-                                return self.fail(ProfileLoadError::Eq(error));
-                            }
-                        };
-
-                        let banks = BankSet::new(correction_bank, eq_bank)
-                            .with_auto_headroom(loaded.auto_headroom);
-                        self.latency_samples = banks.correction.latency_samples() as u32;
-                        self.preview = CurvePreview::compute(
-                            &correction_bank,
-                            &eq_bank,
-                            &eq_without_target,
-                            loaded.target.as_ref(),
-                            banks.applied_headroom().active_db,
-                        );
-                        self.last_good = Some(loaded);
-                        self.last_good_rate = sample_rate;
-                        self.stored_plays = false;
-                        Some(banks)
-                    }
-                    Err(error) => self.fail(error),
                 }
             }
         }
+    }
+
+    /// Load the desktop profile the selection names.
+    fn load_selected(
+        &self,
+        profiles_dir: Option<&Path>,
+        target: &TargetSettings,
+    ) -> Result<LoadedProfile, ProfileLoadError> {
+        let profiles_dir = profiles_dir.ok_or(ProfileLoadError::StoreMissing)?;
+        if self.selection.mode == ProfileMode::FollowActiveDesktop {
+            return load_active_profile_with_target(profiles_dir, target);
+        }
+        let id = self
+            .selection
+            .profile_id
+            .as_deref()
+            .ok_or(ProfileLoadError::MissingProfileId)?;
+        let mut loaded = load_profile_by_id_with_target(profiles_dir, id, target)?;
+        // The systemwide flag lives in active.json, not in the fixed profile
+        // document. Read it so the double-correction warning also works in
+        // fixed mode.
+        if let Ok(pointer) = read_active_pointer(profiles_dir) {
+            loaded.systemwide_correction = pointer.systemwide_correction();
+            loaded.systemwide_device_uid = pointer.systemwide_device_uid.clone();
+        }
+        Ok(loaded)
+    }
+
+    /// The correction that stays on after a failed load, built again when the
+    /// host rate is no longer the one its filters were made for.
+    fn rebuild_kept(
+        &mut self,
+        sample_rate: u32,
+        stored_correction_json: &str,
+        target: TargetSettings,
+    ) -> Option<BankSet> {
+        if self.last_good_rate == sample_rate {
+            return None;
+        }
+        if let Some(kept) = self.last_good.clone() {
+            return self.play_profile(kept, sample_rate);
+        }
+        if !self.stored_plays {
+            return None;
+        }
+        let selected = std::mem::take(&mut self.selection);
+        let banks = self.refresh_with_target(sample_rate, stored_correction_json, None, target);
+        self.selection = selected;
+        banks
+    }
+
+    /// Build the banks of `loaded`, unless they play already.
+    fn play_profile(&mut self, loaded: LoadedProfile, sample_rate: u32) -> Option<BankSet> {
+        self.status = self.base_status(ProfileRuntimeState::Loaded);
+        self.status.profile_name = Some(loaded.name.clone());
+        self.status.profile_id = Some(loaded.id.clone());
+        self.status.designed_sample_rate = Some(loaded.designed_sample_rate);
+        self.status.sample_rate_mismatch = loaded.designed_sample_rate != sample_rate;
+        self.status.systemwide_correction = loaded.systemwide_correction;
+        self.status.systemwide_device_uid = loaded.systemwide_device_uid.clone();
+        self.status.detail = if loaded.notes.is_empty() {
+            "Profile loaded".to_string()
+        } else {
+            loaded.notes.join("; ")
+        };
+        // Polling re-reads the same files every 300 ms. Build and publish banks
+        // only when the correction that plays changes, so a poll costs little
+        // and never fades.
+        let unchanged = self.last_good_rate == sample_rate
+            && self.last_good.as_ref().is_some_and(|previous| {
+                previous.id == loaded.id
+                    && previous.designed_sample_rate == loaded.designed_sample_rate
+                    && previous.correction == loaded.correction
+                    && previous.correction_graphic_db == loaded.correction_graphic_db
+                    && previous.channel_delay_ms == loaded.channel_delay_ms
+                    && previous.auto_headroom == loaded.auto_headroom
+                    && previous.eq == loaded.eq
+                    && previous.eq_without_target == loaded.eq_without_target
+                    && previous.target == loaded.target
+            });
+        if unchanged {
+            self.last_good = Some(loaded);
+            return None;
+        }
+        let correction_bank = match CorrectionCoreBank::from_settings_with_merged_graphic(
+            sample_rate,
+            &loaded.correction,
+            loaded.correction_graphic_db,
+        )
+        .and_then(|bank| {
+            bank.with_channel_delay_ms(loaded.channel_delay_ms)
+                .map_err(|error| nf_correction::CorrectionError::Profile(error.to_string()))
+        }) {
+            Ok(bank) => bank,
+            Err(error) => {
+                return self.fail(ProfileLoadError::Correction(error.to_string()));
+            }
+        };
+        // The EQ graphic stage merges the correction gains into the same biquad
+        // as the target and user gains.
+        let merged_graphic = correction_bank.merged_graphic_db();
+        let eq_bank =
+            match EqBank::from_settings_with_correction(sample_rate, &loaded.eq, &merged_graphic) {
+                Ok(bank) => bank,
+                Err(error) => {
+                    return self.fail(ProfileLoadError::Eq(error));
+                }
+            };
+        let eq_without_target = match EqBank::from_settings_with_correction(
+            sample_rate,
+            &loaded.eq_without_target,
+            &merged_graphic,
+        ) {
+            Ok(bank) => bank,
+            Err(error) => {
+                return self.fail(ProfileLoadError::Eq(error));
+            }
+        };
+
+        let banks = BankSet::new(correction_bank, eq_bank).with_auto_headroom(loaded.auto_headroom);
+        self.latency_samples = banks.correction.latency_samples() as u32;
+        self.preview = CurvePreview::compute(
+            &correction_bank,
+            &eq_bank,
+            &eq_without_target,
+            loaded.target.as_ref(),
+            banks.applied_headroom().active_db,
+        );
+        self.last_good = Some(loaded);
+        self.last_good_rate = sample_rate;
+        self.stored_plays = false;
+        Some(banks)
     }
 
     pub(super) fn fail(&mut self, error: ProfileLoadError) -> Option<BankSet> {
