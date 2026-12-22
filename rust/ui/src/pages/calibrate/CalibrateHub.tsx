@@ -624,7 +624,13 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
       {discardOpen && (
         <AccessibleDialog
           title="Discard this draft?"
-          description={`${draft.captured} spots will be lost. No profile has been saved from this survey.`}
+          description={`${
+            draft.captured === 0
+              ? 'No spot is measured yet.'
+              : draft.captured === 1
+                ? '1 spot will be lost.'
+                : `${draft.captured} spots will be lost.`
+          } No profile has been saved from this survey.`}
           onClose={() => setDiscardOpen(false)}
           widthClass="max-w-[420px]"
           footer={
