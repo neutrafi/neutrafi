@@ -387,14 +387,12 @@ export function AppsPage() {
             {perAppUnsupported && (
               <PlatformNote tone="warning" title="Per-app control is read-only here">
                 {capability?.detail ??
-                  'The current build lists apps that produce audio, but its tap cannot apply per-app gain or mute. Levels stay saved and disabled.'}
+                  'Neutrafi can list the apps that play sound here, but it cannot change their level or mute them. Your saved levels are kept.'}
               </PlatformNote>
             )}
             {duckingUnsupported && (
               <PlatformNote title="Auto-ducking is not available">
-                {capability?.systemMixer
-                  ? 'Ducking needs per-app peaks. The system mixer does not expose them, so the control is disabled instead of pretending to lower other apps.'
-                  : 'Ducking needs per-app peaks. The current tap does not expose them, so the control is disabled instead of pretending to lower other apps.'}
+                Ducking needs to know how loud each app plays. This computer does not report it.
               </PlatformNote>
             )}
             <p className="nf-meta px-1">{perAppCaptureSummary(platform)}</p>

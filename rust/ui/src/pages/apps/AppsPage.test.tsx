@@ -118,8 +118,7 @@ describe('AppsPage live reload and system mixer rows', () => {
     expect(screen.getByRole('slider', { name: 'Slack level' })).toHaveValue('40')
     expect(screen.getByRole('button', { name: 'Mute Slack' })).toBeDisabled()
     expect(screen.getByRole('slider', { name: 'Chrome level' })).not.toBeDisabled()
-    expect(screen.getByText(/system mixer does not expose them/i)).toBeInTheDocument()
-    expect(screen.queryByText(/current tap does not expose them/i)).not.toBeInTheDocument()
+    expect(screen.getByText(/needs to know how loud each app plays/)).toBeInTheDocument()
   })
 
   it('shows why the running-app list could not refresh inside the picker', async () => {

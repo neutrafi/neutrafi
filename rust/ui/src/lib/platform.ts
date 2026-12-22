@@ -101,25 +101,25 @@ export function perAppCaptureSummary(platform: Platform): string {
 export function perAppNote(platform: Platform): string | null {
   if (platform === 'mac') return null
   if (platform === 'win') {
-    return 'Windows session volume also changes this app outside Neutrafi. Per-app levels are coarse on this platform.'
+    return 'A level you set here is the one in the Windows volume mixer too.'
   }
-  return 'PipeWire node volume is system-wide: changing a level here also changes it outside Neutrafi.'
+  return 'A level you set here changes the app for the whole system, not only in Neutrafi.'
 }
 
 export function exclusionsNote(platform: Platform): string | null {
   if (platform === 'mac') return null
   if (platform === 'win') {
-    return 'Arbitrary app exclusion is not possible on Windows A/B. Tier C, which bypasses by selecting the real device, is not in v1.'
+    return 'Neutrafi cannot leave out single apps on Windows.'
   }
-  return 'Linux app exclusions need PipeWire link management. They are not in v1.'
+  return 'Neutrafi cannot leave out single apps on Linux yet.'
 }
 
 export function groupsNote(platform: Platform): string | null {
-  if (platform === 'mac') return 'Experimental: long-run stability is not qualified yet.'
+  if (platform === 'mac') return null
   if (platform === 'win') {
-    return 'Multi-device output groups are macOS-only. Windows needs independent clock and delay alignment.'
+    return 'Groups work on macOS only.'
   }
-  return 'Multi-device output groups are macOS-only. Linux needs independent clock and delay alignment.'
+  return 'Groups work on macOS only.'
 }
 
 export function sampleRateNote(platform: Platform): string {

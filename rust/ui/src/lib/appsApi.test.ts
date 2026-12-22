@@ -152,9 +152,9 @@ describe('apps mock', () => {
 
   it('rejects exclusions on Windows and Linux with the platform reason', async () => {
     resetAppsMock('win', 'default')
-    await expect(addExclusion('com.test.daw')).rejects.toThrow(/Tier C/)
+    await expect(addExclusion('com.test.daw')).rejects.toThrow(/on Windows/)
     resetAppsMock('linux', 'default')
-    await expect(addExclusion('com.test.daw')).rejects.toThrow(/PipeWire/)
+    await expect(addExclusion('com.test.daw')).rejects.toThrow(/on Linux/)
   })
 
   it('supports ducking level updates within bounds', async () => {

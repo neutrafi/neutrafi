@@ -503,7 +503,7 @@ export function SetupStep({
                           : host?.platform === 'windows'
                             ? WINDOWS_MIC_PRIVACY
                             : ROOM_MEASUREMENT_UNAVAILABLE
-                        : 'Allow microphone asks macOS for permission now. Denying it stops the measurement honestly instead of silently skipping the mic.'}
+                        : 'Allow microphone asks macOS for permission now. Without it Neutrafi cannot measure.'}
                 </p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {host?.platform !== 'windows' && (

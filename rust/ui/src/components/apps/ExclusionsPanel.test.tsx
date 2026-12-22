@@ -79,7 +79,7 @@ describe('ExclusionsPanel status', () => {
     const state = appsState({ platform: 'win', exclusions: [], capabilities: undefined })
     render(<ExclusionsPanel state={state} onState={vi.fn()} onToast={vi.fn()} />)
     expect(screen.getByText('No exclusions')).toBeInTheDocument()
-    expect(screen.getByText(/Tier C/)).toBeInTheDocument()
+    expect(screen.getByText(/cannot leave out single apps on Windows/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Exclude' })).toBeDisabled()
   })
 })

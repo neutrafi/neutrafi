@@ -217,7 +217,7 @@ describe('outputs mock', () => {
     expect(created.groups.at(-1)).toMatchObject({ name: 'Studio pair 2', sampleRate: 48_000 })
 
     resetOutputsMock('win', 'default')
-    await expect(createGroup('Nope', ['route-main', 'route-near'])).rejects.toThrow(/macOS-only/)
+    await expect(createGroup('Nope', ['route-main', 'route-near'])).rejects.toThrow(/macOS only/)
 
     resetOutputsMock('mac', 'default')
     const withBuiltin = await selectOutput('out-builtin')

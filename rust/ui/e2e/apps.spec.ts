@@ -55,7 +55,7 @@ test('exclusions are disabled with a reason on Windows and work on macOS', async
   await page.goto('/?platform=win')
   await page.getByRole('tab', { name: 'Apps' }).click()
   await page.getByRole('button', { name: 'Exclusions' }).click()
-  await expect(page.getByText(/Tier C/)).toBeVisible()
+  await expect(page.getByText(/cannot leave out single apps on Windows/)).toBeVisible()
   await expect(page.getByRole('button', { name: 'Exclude', exact: true })).toBeDisabled()
 
   await page.goto('/?platform=mac')

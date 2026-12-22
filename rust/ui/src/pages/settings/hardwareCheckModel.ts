@@ -36,7 +36,7 @@ export const ORDER: ReadonlyArray<{ id: CheckId; title: string; hint: string }> 
   {
     id: 'exclusion',
     title: 'App exclusions',
-    hint: 'Shows whether the live tap is excluding a chosen app. Needs system audio running.',
+    hint: 'Shows whether Neutrafi leaves out the app you choose. Needs system audio running.',
   },
   {
     id: 'survey',

@@ -210,9 +210,9 @@ export function GroupsView({
       )}
 
       {!playbackSupported && (
-        <PlatformNote className="mt-3" tone="warning" title="Group playback is not wired">
-          Groups can be configured and are saved, but this build has no multi-device aggregate
-          engine. Play and Pause stay disabled instead of pretending the mix reached every output.
+        <PlatformNote className="mt-3" tone="warning" title="Groups cannot play yet">
+          You can make a group and Neutrafi keeps it, but this version cannot play on several
+          devices at once.
         </PlatformNote>
       )}
 
@@ -267,7 +267,7 @@ export function GroupsView({
               routes={state.routes}
               disabled={!supported}
               playbackDisabled={!playbackSupported}
-              playbackReason="Group playback needs the experimental multi-device aggregate engine."
+              playbackReason="This version cannot play on several devices at once."
               onTogglePlaying={() =>
                 void run(
                   () => setGroupPlaying(group.id, !group.playing),
@@ -286,9 +286,9 @@ export function GroupsView({
         </div>
       )}
 
-      <PlatformNote className="mt-3" tone="warning" title="Qualification">
-        Groups play the same mix on several outputs. Long-run stability is not qualified yet;
-        devices must share a sample rate and you should stop playback before changing a clock.
+      <PlatformNote className="mt-3" tone="warning" title="Experimental">
+        Playing for hours is not tested yet. All devices of a group must use the same sample rate.
+        Stop the group before you change it.
       </PlatformNote>
 
       {creating && supported && (

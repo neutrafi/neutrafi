@@ -68,7 +68,7 @@ export function ExclusionsPanel({
     : !supported
       ? (state.capabilities?.detail ??
         platformNote ??
-        'This build cannot exclude apps from the live tap.')
+        'This version cannot exclude apps on this computer.')
       : undefined
   const statusOf = (app: Exclusion): ExclusionStatus =>
     app.status ?? (supported && applied ? 'applied' : 'unsupported')
@@ -81,7 +81,7 @@ export function ExclusionsPanel({
       const next = await addExclusion(value, name)
       onState(next)
       setIdentifier('')
-      onToast(`${name ?? value} is now excluded from the live tap.`)
+      onToast(`${name ?? value} is now excluded.`)
     } catch (caught) {
       setError(messageOf(caught))
     } finally {
@@ -96,7 +96,7 @@ export function ExclusionsPanel({
     try {
       const next = await removeExclusion(pendingRemove.id)
       onState(next)
-      onToast(`${pendingRemove.name} rejoins Correction after the tap rebuilds.`)
+      onToast(`${pendingRemove.name} plays through Neutrafi again.`)
       setPendingRemove(null)
     } catch (caught) {
       setError(messageOf(caught))
@@ -108,8 +108,7 @@ export function ExclusionsPanel({
   return (
     <div className="mt-5 grid gap-3">
       <p className="px-1 text-[13px] leading-5 text-[var(--nf-color-text-secondary)]">
-        Excluded apps keep their original output path and bypass gain and DSP. Everything else is
-        processed normally.
+        Excluded apps play straight to the output, without Correction, EQ or app levels.
       </p>
 
       {platformNote && (
@@ -120,14 +119,13 @@ export function ExclusionsPanel({
 
       {platformSupported && !applied && (
         <PlatformNote tone="warning" title="Exclusions are not applied on this macOS">
-          {state.capabilities?.detail ?? 'This build cannot exclude processes from the system tap.'}
+          {state.capabilities?.detail ?? 'This version cannot exclude apps on this computer.'}
         </PlatformNote>
       )}
 
       {supported && applied && (
         <p className="nf-meta px-1 leading-4">
-          The live tap leaves these process objects out of capture. An app that is not running is
-          excluded as soon as it starts.
+          An app that is not running is excluded as soon as it starts.
         </p>
       )}
 
@@ -226,7 +224,7 @@ export function ExclusionsPanel({
           </Button>
         </form>
         <p id={`${inputId}-help`} className="nf-meta mt-2 leading-4">
-          Applies to the live tap immediately when the app is running. Duplicate IDs are a no-op.
+          A running app is excluded at once.
         </p>
         {platformSupported && (
           <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -285,7 +283,7 @@ export function ExclusionsPanel({
           }
         >
           <p className="text-[12.5px] leading-5 text-[var(--nf-color-text-secondary)]">
-            {pendingRemove.identifier} rejoins Neutrafi after the tap rebuilds.
+            {pendingRemove.identifier} plays through Neutrafi again.
           </p>
         </AccessibleDialog>
       )}

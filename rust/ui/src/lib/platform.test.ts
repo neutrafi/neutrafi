@@ -66,17 +66,17 @@ describe('platform gating', () => {
     expect(perAppCaptureSummary('win')).toBe('Per-app levels use the Windows audio session volume.')
     expect(perAppCaptureSummary('linux')).toBe('Per-app levels use the PipeWire node volume.')
     expect(perAppNote('mac')).toBeNull()
-    expect(perAppNote('win')).toMatch(/session volume/i)
-    expect(perAppNote('linux')).toMatch(/system-wide/i)
+    expect(perAppNote('win')).toMatch(/Windows volume mixer/)
+    expect(perAppNote('linux')).toMatch(/whole system/)
   })
 
   it('explains why exclusions and groups are unavailable', () => {
     expect(exclusionsNote('mac')).toBeNull()
-    expect(exclusionsNote('win')).toMatch(/Tier C/)
-    expect(exclusionsNote('linux')).toMatch(/PipeWire/)
-    expect(groupsNote('mac')).toMatch(/Experimental/)
-    expect(groupsNote('win')).toMatch(/macOS-only/)
-    expect(groupsNote('linux')).toMatch(/macOS-only/)
+    expect(exclusionsNote('win')).toMatch(/on Windows/)
+    expect(exclusionsNote('linux')).toMatch(/on Linux/)
+    expect(groupsNote('mac')).toBeNull()
+    expect(groupsNote('win')).toMatch(/macOS only/)
+    expect(groupsNote('linux')).toMatch(/macOS only/)
   })
 
   it('sends non-macOS rate changes to the OS settings', () => {
