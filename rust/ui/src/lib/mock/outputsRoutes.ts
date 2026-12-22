@@ -25,7 +25,7 @@ export function findRoute(state: OutputsState, id: string): OutputRoute {
   return route
 }
 
-export function routeAvailable(state: OutputsState, route: OutputRoute): boolean {
+function routeAvailable(state: OutputsState, route: OutputRoute): boolean {
   if (route.unavailable) return false
   const device = state.devices.find((entry) => entry.id === route.deviceId)
   return Boolean(device?.connected)
