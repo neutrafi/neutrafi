@@ -4,7 +4,6 @@ import { lowerTestLevel, micGainKind, readingClipped, testLevelDbfs } from '@/li
 import { measureErrorCopy, measureErrorDetail, normalizeMeasureError } from '@/lib/measureApi'
 import type {
   CaptureSummary,
-  SavedRoomProfile,
   SurveyBusy,
   SurveyCapture,
   SurveyChannel,
@@ -12,6 +11,7 @@ import type {
   SurveyState,
 } from './types'
 import { STEP_INDEX } from './flow'
+import { createApplyTasks } from './engineApply'
 import {
   DRAFT_STORAGE_KEY,
   clearSavedDraft,
@@ -26,7 +26,6 @@ import {
   capturedPoints,
   channelLabel,
   createInitialState,
-  isDemoSurvey,
   pointChannelDone,
   pointChannelsComplete,
   requiredChannels,
@@ -165,29 +164,6 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
   const autoAnalyze = () => {
     void analyzeWithProvider()
   }
-  const persistSaved = (saved: SavedRoomProfile) => {
-    commit({ type: 'saveProfile', saved })
-    if (state.savedProfile) saveRoomProfile(state.savedProfile)
-  }
-  const saveWithProvider = () => {
-    if (!providers?.save) {
-      commit({ type: 'saveProfile' })
-      if (state.savedProfile) saveRoomProfile(state.savedProfile)
-      return
-    }
-    return runProvider(
-      'save',
-      () =>
-        providers.save!({
-          draft: state.draft,
-          profileId: state.refine?.profileId,
-          analysis: state.analysis,
-          design: state.design,
-          verification: state.verification,
-        }),
-      persistSaved,
-    )
-  }
   const runMeasured = <T>(
     busy: Exclude<SurveyBusy, null>,
     task: () => Promise<T>,
@@ -214,21 +190,14 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
         })
         .finally(() => resolve())
     })
-  const verifyRun = () => {
-    // A demo has no seat: skip the sweep and let Apply finish without a verdict.
-    if (isDemoSurvey(state)) {
-      commit({ type: 'skipVerification' })
-      return Promise.resolve()
-    }
-    if (!providers?.verify) {
-      return run('verify')
-    }
-    return runMeasured(
-      'verify',
-      () => providers.verify!(state.draft, state.design),
-      (result) => commit({ type: 'verificationMeasured', verification: result.verification }),
-    )
-  }
+  const applyTasks = createApplyTasks({
+    providers,
+    getState: () => state,
+    commit,
+    simulateVerify: () => run('verify'),
+    runProvider,
+    runMeasured,
+  })
   const levelTask = () => {
     if (!providers?.levelCheck) {
       return run('level')
@@ -617,24 +586,7 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
         message: active ? 'Preview only, not saved' : 'Preview stopped',
       })
     },
-    saveProfile() {
-      return saveWithProvider()
-    },
-    saveAndVerify() {
-      // Apply saves, then verifies on the same step.
-      if (!providers?.save) {
-        commit({ type: 'saveProfile' })
-        if (state.savedProfile) saveRoomProfile(state.savedProfile)
-        void verifyRun()
-        return
-      }
-      return (async () => {
-        await saveWithProvider()
-        if (!state.savedProfile) return
-        await verifyRun()
-      })()
-    },
-    verify: verifyRun,
+    ...applyTasks,
     setVerificationOutcome(outcome) {
       commit({ type: 'setVerificationOutcome', outcome })
     },

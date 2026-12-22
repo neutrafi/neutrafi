@@ -18,6 +18,7 @@ import { profileActivate, restoreProfileVersion } from '@/lib/api'
 import { FLAT_PROFILE_ID } from '@/lib/profiles'
 import { outputSounds } from '@/lib/soundsApi'
 import { remoteFollows, type RemoteViewSpec } from '@/lib/remoteView'
+import { useMainSwitch } from '@/hooks/useMainSwitch'
 import { usePublishRemoteView, useRemoteActions } from '@/hooks/useRemoteView'
 import {
   REMINDER_CHOICES,
@@ -35,6 +36,7 @@ type WorsePick = 'keep' | 'use'
 
 export function ApplyStep({ state, engine, onRefine }: StepProps & { onRefine?: () => void }) {
   const phase = applyPhase(state)
+  const { turn } = useMainSwitch()
   const measured = measuredOutput(state.draft)
   /** The profile the measured output used before this survey saved, for "Keep previous filter". */
   const previousActive = useRef<Promise<string | null> | null>(null)
@@ -66,8 +68,8 @@ export function ApplyStep({ state, engine, onRefine }: StepProps & { onRefine?: 
     if (startedRef.current || state.accepted) return
     if (state.savedProfile || state.busy !== null || !state.design) return
     startedRef.current = true
-    void engine.saveAndVerify()
-  }, [engine, state.accepted, state.busy, state.design, state.savedProfile])
+    void engine.saveAndVerify(() => turn(true))
+  }, [engine, state.accepted, state.busy, state.design, state.savedProfile, turn])
 
   // A refine saved over the same profile id, so bringing the old filter back
   // needs the profile's kept previous document, not a switch to another id.

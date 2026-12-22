@@ -632,11 +632,12 @@ export interface SurveyEngine {
   setCorrection(patch: Partial<CorrectionSettings>): void
   designCorrection(): Promise<void>
   togglePreview(active?: boolean): void
-  saveProfile(): void | Promise<void>
-  saveAndVerify(): void | Promise<void>
+  saveProfile(): Promise<void>
+  /** Apply: `startAudio` runs first, because the check is heard through live audio. */
+  saveAndVerify(startAudio?: () => Promise<void>): Promise<void>
   /** Fill the survey with the offline simulated room pipeline. */
   startDemo(): Promise<void>
-  verify(): Promise<void>
+  verify(startAudio?: () => Promise<void>): Promise<void>
   setVerificationOutcome(outcome: VerificationOutcome): void
   /** Keep the checked filter and show All set; the survey stays open until `finish`. */
   acceptVerification(): void

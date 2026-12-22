@@ -26,6 +26,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
   profileActivate: vi.fn(),
   restoreProfileVersion: vi.fn(),
+  startAudio: vi.fn(),
 }))
 
 const savedProfile: SavedRoomProfile = {
@@ -81,6 +82,9 @@ describe('ApplyStep', () => {
     vi.mocked(api.restoreProfileVersion)
       .mockReset()
       .mockResolvedValue({} as never)
+    vi.mocked(api.startAudio)
+      .mockReset()
+      .mockResolvedValue({ running: true, sampleRate: 48_000, bufferFrames: 512, message: '' })
   })
 
   it('shows the apply stages and the profile without any toggles', () => {
@@ -98,7 +102,7 @@ describe('ApplyStep', () => {
 
   it('saves and checks on arrival once a design exists', () => {
     const engine = createMockSurveyEngine({ persist: false })
-    const saveAndVerify = vi.spyOn(engine, 'saveAndVerify').mockImplementation(() => undefined)
+    const saveAndVerify = vi.spyOn(engine, 'saveAndVerify').mockResolvedValue()
     const state: SurveyState = {
       ...engine.getState(),
       stepIndex: STEP_INDEX.apply,
@@ -113,6 +117,27 @@ describe('ApplyStep', () => {
     })
     rerender(<ApplyStep state={{ ...state }} engine={engine} />)
     expect(saveAndVerify).toHaveBeenCalledTimes(1)
+  })
+
+  it('starts live audio with the main switch, and shows why when it cannot', async () => {
+    vi.mocked(api.startAudio).mockRejectedValue(
+      new api.ApiError({ code: 'audio', message: 'The speakers are in use.' }),
+    )
+    const onEnabledChange = vi.fn()
+    const engine = createMockSurveyEngine({ persist: false })
+    vi.spyOn(engine, 'saveAndVerify').mockImplementation(async (startAudio) => startAudio?.())
+    const state = { ...engine.getState(), design: {} as SurveyState['design'] }
+    render(
+      <CorrectionProvider enabled onEnabledChange={onEnabledChange}>
+        <ApplyStep state={state} engine={engine} />
+      </CorrectionProvider>,
+    )
+    await waitFor(() => expect(api.startAudio).toHaveBeenCalledTimes(1))
+    expect(onEnabledChange).toHaveBeenCalledWith(true)
+    const notice = await screen.findByTestId('not-heard-notice')
+    await waitFor(() => expect(notice).toHaveTextContent('System audio did not start'))
+    expect(notice).toHaveTextContent('The speakers are in use.')
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled()
   })
 
   it('shows no progress after a check that was refused', () => {

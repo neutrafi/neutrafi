@@ -36,6 +36,7 @@ import { SurveyPhoneTile } from '@/pages/calibrate/SurveyPhoneTile'
 import { VerifyExitDialog } from '@/pages/calibrate/verify/VerifyExitDialog'
 import { cn } from '@/lib/utils'
 import { LiveTrackingProvider, useLiveTrackingSession } from '@/hooks/useLiveTracking'
+import { useMainSwitch } from '@/hooks/useMainSwitch'
 import { followPhone, usePhoneSurveySession } from '@/hooks/usePhoneSurveySession'
 import {
   useClearRemoteViewOnExit,
@@ -108,6 +109,7 @@ export function RoomSurvey({
     draft: state.draft,
     enabled: verifyMode,
   })
+  const { turn } = useMainSwitch()
   const host = useHostPermissions()
   const measurementAvailable = host?.roomMeasurement !== false
   const tracking = useLiveTrackingSession(
@@ -384,13 +386,13 @@ export function RoomSurvey({
         engine.finishEarly()
         return
       case 'save-verify':
-        void engine.saveAndVerify()
+        void engine.saveAndVerify(() => turn(true))
         return
       case 'accept':
         engine.acceptVerification()
         return
       case 'verify':
-        void engine.verify()
+        void engine.verify(() => turn(true))
         return
       case 'done':
         engine.finish()

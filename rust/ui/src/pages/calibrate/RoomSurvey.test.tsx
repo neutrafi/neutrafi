@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
+import { CorrectionProvider } from '@/hooks/useCorrection'
 import * as measureApi from '@/lib/measureApi'
 import { saveMockCapture } from '@/lib/mock/capture'
 import {
@@ -52,9 +54,15 @@ vi.mock('@/pages/calibrate/SurveySteps', async (importOriginal) => {
   }
 })
 
+const wrapper = ({ children }: { children: ReactNode }) => (
+  <CorrectionProvider enabled onEnabledChange={() => {}}>
+    {children}
+  </CorrectionProvider>
+)
+
 function renderSurvey() {
   const onExit = vi.fn()
-  render(<RoomSurvey mode="new" onExit={onExit} onComplete={vi.fn()} />)
+  render(<RoomSurvey mode="new" onExit={onExit} onComplete={vi.fn()} />, { wrapper })
   const engine = made.engines[made.engines.length - 1]
   return { engine, onExit }
 }
@@ -163,7 +171,9 @@ function recording(surveyId: string, pointId: string, channel: SurveyChannel): S
 describe('RoomSurvey devices', () => {
   it('gives the devices their sample rates back when it closes, not before', () => {
     const release = vi.spyOn(measureApi, 'releaseMeasureDevices')
-    const { unmount } = render(<RoomSurvey mode="new" onExit={vi.fn()} onComplete={vi.fn()} />)
+    const { unmount } = render(<RoomSurvey mode="new" onExit={vi.fn()} onComplete={vi.fn()} />, {
+      wrapper,
+    })
     expect(release).not.toHaveBeenCalled()
     unmount()
     expect(release).toHaveBeenCalledTimes(1)
@@ -192,6 +202,7 @@ describe('RoomSurvey results', () => {
         onExit={vi.fn()}
         onComplete={vi.fn()}
       />,
+      { wrapper },
     )
     const engine = made.engines[made.engines.length - 1]
     await waitFor(() => expect(engine.getState().draft.points[0].restored).toBe(true))

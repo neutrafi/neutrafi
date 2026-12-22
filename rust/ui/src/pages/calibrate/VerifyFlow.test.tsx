@@ -17,6 +17,7 @@ import {
   type VerificationResult,
 } from '@/lib/survey'
 import * as roomApi from '@/lib/roomApi'
+import { CorrectionProvider } from '@/hooks/useCorrection'
 import { RoomSurvey } from './RoomSurvey'
 
 vi.mock('@/lib/roomApi', async (importOriginal) => {
@@ -107,14 +108,16 @@ function renderVerify() {
   const onMeasureAgain = vi.fn()
   render(
     <AppearanceProvider>
-      <RoomSurvey
-        mode="verify"
-        initialDraft={draft}
-        verify={{ profileId: PROFILE_ID, profile: loadRoomProfile()! }}
-        onExit={onExit}
-        onComplete={vi.fn()}
-        onMeasureAgain={onMeasureAgain}
-      />
+      <CorrectionProvider enabled onEnabledChange={() => {}}>
+        <RoomSurvey
+          mode="verify"
+          initialDraft={draft}
+          verify={{ profileId: PROFILE_ID, profile: loadRoomProfile()! }}
+          onExit={onExit}
+          onComplete={vi.fn()}
+          onMeasureAgain={onMeasureAgain}
+        />
+      </CorrectionProvider>
     </AppearanceProvider>,
   )
   return { onExit, onMeasureAgain }
