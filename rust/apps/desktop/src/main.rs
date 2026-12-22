@@ -246,18 +246,19 @@ fn run_gui(hidden: bool) {
                 Arc::clone(&state.correction)
             };
             let app_handle = app.handle().clone();
+            let audio_handle = app.handle().clone();
+            let audio_runs = Arc::new(move || live_tap_running(&audio_handle.state::<AppState>()));
             let event_correction = Arc::clone(&correction);
             // Emit the same `CorrectionSnapshot` payload as the UI and phone
             // paths so every `correction://changed` listener sees one shape.
-            let core = Arc::new(plugin_ipc::IpcCore::new(correction, store).with_event_sink(
-                Arc::new(move |_status| {
-                    let snapshot = match event_correction.lock() {
-                        Ok(control) => control.snapshot(),
-                        Err(poisoned) => poisoned.into_inner().snapshot(),
-                    };
-                    correction_commands::emit_correction(&app_handle, &snapshot);
-                }),
-            ));
+            let core = plugin_ipc::IpcCore::new(correction, store, audio_runs);
+            let core = Arc::new(core.with_event_sink(Arc::new(move |_status| {
+                let snapshot = match event_correction.lock() {
+                    Ok(control) => control.snapshot(),
+                    Err(poisoned) => poisoned.into_inner().snapshot(),
+                };
+                correction_commands::emit_correction(&app_handle, &snapshot);
+            })));
             match plugin_ipc::PluginIpcServer::start(app.path().app_data_dir()?.as_path(), core) {
                 Ok(server) => {
                     app.manage(server);

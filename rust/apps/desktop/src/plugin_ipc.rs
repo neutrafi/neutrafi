@@ -56,8 +56,9 @@ const POLL_INTERVAL: Duration = Duration::from_millis(250);
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IpcStatus {
-    /// The desktop Correction switch is on, no A/B hold is active, and the
-    /// selected profile has a correction to play.
+    /// The desktop plays a correction now: system audio runs, the Correction
+    /// switch is on, no A/B hold is active, and the selected profile has a
+    /// correction to play.
     pub systemwide_correction_active: bool,
     /// Active profile id, when the store has one.
     pub active_profile_id: Option<String>,
@@ -99,15 +100,22 @@ enum ServerMessage {
 pub struct IpcCore {
     correction: Arc<Mutex<CorrectionControl>>,
     store: ProfileStore,
+    audio_runs: Arc<dyn Fn() -> bool + Send + Sync>,
     event_sink: Option<Arc<dyn Fn(IpcStatus) + Send + Sync>>,
 }
 
 impl IpcCore {
     /// Build the core around the live correction control and profile store.
-    pub fn new(correction: Arc<Mutex<CorrectionControl>>, store: ProfileStore) -> Self {
+    /// `audio_runs` says whether the live system audio path plays now.
+    pub fn new(
+        correction: Arc<Mutex<CorrectionControl>>,
+        store: ProfileStore,
+        audio_runs: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Self {
         Self {
             correction,
             store,
+            audio_runs,
             event_sink: None,
         }
     }
@@ -118,19 +126,18 @@ impl IpcCore {
         self
     }
 
-    /// Current status, read from the live correction stage and profile store.
+    /// Current status, read from the live audio path, the correction stage and
+    /// the profile store.
     pub fn status(&self) -> IpcStatus {
-        let control = match self.correction.lock() {
-            Ok(control) => control,
-            Err(poisoned) => poisoned.into_inner(),
+        // Asked before the correction lock: it takes the lock of the audio path.
+        let audio_runs = (self.audio_runs)();
+        let corrects = match self.correction.lock() {
+            Ok(control) => control.corrects(),
+            Err(poisoned) => poisoned.into_inner().corrects(),
         };
-        self.status_for(&control)
-    }
-
-    fn status_for(&self, control: &CorrectionControl) -> IpcStatus {
         let active_profile_id = self.store.active_id().ok().flatten();
         IpcStatus {
-            systemwide_correction_active: active_profile_id.is_some() && control.corrects(),
+            systemwide_correction_active: audio_runs && corrects && active_profile_id.is_some(),
             active_profile_id,
         }
     }
@@ -141,14 +148,11 @@ impl IpcCore {
     /// the stage keeps its previous state in that case. Never bypasses the
     /// plugin and never writes plugin state.
     pub fn disable_systemwide_correction(&self) -> Result<IpcStatus, String> {
-        let status = {
-            let mut control = match self.correction.lock() {
-                Ok(control) => control,
-                Err(poisoned) => poisoned.into_inner(),
-            };
-            control.set_enabled(false)?;
-            self.status_for(&control)
+        match self.correction.lock() {
+            Ok(mut control) => control.set_enabled(false)?,
+            Err(poisoned) => poisoned.into_inner().set_enabled(false)?,
         };
+        let status = self.status();
         self.publish(status.clone());
         Ok(status)
     }

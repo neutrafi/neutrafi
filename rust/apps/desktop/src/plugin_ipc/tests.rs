@@ -14,6 +14,7 @@ struct TestRig {
     path: PathBuf,
     control: Arc<Mutex<CorrectionControl>>,
     store: ProfileStore,
+    audio_runs: Arc<AtomicBool>,
     events: Arc<Mutex<Vec<IpcStatus>>>,
 }
 
@@ -58,16 +59,23 @@ impl TestRig {
             path,
             control,
             store,
+            audio_runs: Arc::new(AtomicBool::new(true)),
             events,
         }
     }
 
     fn core(&self) -> Arc<IpcCore> {
         let events = Arc::clone(&self.events);
+        let audio_runs = Arc::clone(&self.audio_runs);
         Arc::new(
-            IpcCore::new(Arc::clone(&self.control), self.store.clone()).with_event_sink(Arc::new(
-                move |status| events.lock().expect("events").push(status),
-            )),
+            IpcCore::new(
+                Arc::clone(&self.control),
+                self.store.clone(),
+                Arc::new(move || audio_runs.load(Ordering::Relaxed)),
+            )
+            .with_event_sink(Arc::new(move |status| {
+                events.lock().expect("events").push(status);
+            })),
         )
     }
 }
@@ -162,6 +170,38 @@ fn subscribe_pushes_status_changes_from_another_thread() {
         pushed.contains("\"systemwideCorrectionActive\":false"),
         "{pushed}"
     );
+    drop(server);
+}
+
+/// Only the plug-in corrects when system audio does not run.
+#[cfg(unix)]
+#[test]
+fn stopped_audio_is_no_second_correction_and_each_change_is_pushed() {
+    let rig = TestRig::new("audio");
+    rig.audio_runs.store(false, Ordering::Relaxed);
+    let server = PluginIpcServer::start_at(rig.path.clone(), rig.core()).expect("server");
+    let stream = std::os::unix::net::UnixStream::connect(rig.path.clone()).expect("connect");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .expect("read timeout");
+    let mut writer = stream.try_clone().expect("writer");
+    let mut reader = BufReader::new(stream);
+    writeln!(writer, "{{\"type\":\"hello\",\"version\":1}}").expect("hello");
+    writeln!(writer, "{{\"type\":\"subscribe\"}}").expect("subscribe");
+    writer.flush().expect("flush");
+    assert!(read_json_line(&mut reader).contains("\"type\":\"hello\""));
+    let mut expect_active = |active: bool| {
+        let status = read_json_line(&mut reader);
+        assert!(
+            status.contains(&format!("\"systemwideCorrectionActive\":{active}")),
+            "{status}"
+        );
+    };
+    expect_active(false);
+    rig.audio_runs.store(true, Ordering::Relaxed);
+    expect_active(true);
+    rig.audio_runs.store(false, Ordering::Relaxed);
+    expect_active(false);
     drop(server);
 }
 

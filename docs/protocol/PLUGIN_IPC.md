@@ -103,7 +103,7 @@ Reply:
 
 | Field | Type | Meaning |
 |---|---|---|
-| `systemwideCorrectionActive` | boolean | The desktop Correction switch is on, no A/B hold is active, the store has an active profile, and the correction in use has at least one filter. A flat profile with only an EQ reports `false`. |
+| `systemwideCorrectionActive` | boolean | The desktop plays a correction now: system audio runs, the Correction switch is on, no A/B hold is active, the store has an active profile, and the correction in use has at least one filter. A flat profile with only an EQ reports `false`. |
 | `activeProfileId` | string \| null | The active profile id, or `null` when none is selected. |
 
 The plugin treats this as authoritative while connected. The desktop never
@@ -121,9 +121,10 @@ Ask for `status` now and whenever it changes.
 ```
 
 The server sends an immediate `status` line, then pushes another `status` when
-the recomputed status differs. The desktop polls its live stage and profile
-store every 250 ms; the plugin also sends a `status` request every few seconds
-as a keep-alive. Subscription is per connection and disappears on disconnect.
+the recomputed status differs, for example when system audio starts or stops.
+The desktop polls its audio path, live stage and profile store every 250 ms;
+the plugin also sends a `status` request every few seconds as a keep-alive.
+Subscription is per connection and disappears on disconnect.
 
 ### `disable_systemwide_correction`
 
