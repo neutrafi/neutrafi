@@ -26,9 +26,20 @@ export function createApplyTasks(deps: ApplyTaskDeps) {
   const { providers, getState, commit, simulateVerify, runProvider, runMeasured } = deps
   /** The seat through the filter that the last save replaced, for its check. */
   let previous: SeatResponse | null = null
+  /** Brings the sound back to its route when nothing is saved after all. */
+  let undoMove: (() => Promise<unknown> | undefined) | null = null
+  /** The new filter is for the measured speakers, so the sound goes there for good. */
+  const playOnMeasured = async () => {
+    const { draft } = getState()
+    const move = await providers?.playOnMeasured?.(draft)
+    if (!move) return
+    undoMove = () => providers?.playAsBefore?.(draft, move)
+    commit({ type: 'soundMoved', move })
+  }
   /** False when the person stopped it, and then nothing is saved. */
   const measurePrevious = async (startAudio?: StartAudio) => {
     previous = null
+    undoMove = null
     let done = false
     await runMeasured(
       'verify',
@@ -36,6 +47,8 @@ export function createApplyTasks(deps: ApplyTaskDeps) {
         await startAudio?.()
         if (isDemoSurvey(getState())) return null
         const { draft, refine } = getState()
+        // The check after the save says why the sound could not move.
+        await playOnMeasured().catch(() => undefined)
         try {
           return (await providers?.measurePrevious?.(draft, refine?.profileId)) ?? null
         } catch (error: unknown) {
@@ -82,6 +95,7 @@ export function createApplyTasks(deps: ApplyTaskDeps) {
       'verify',
       async () => {
         await startAudio?.()
+        await playOnMeasured()
         return providers.verify!(getState().draft, getState().design, previous)
       },
       (result) => commit({ type: 'verificationMeasured', verification: result.verification }),
@@ -91,9 +105,15 @@ export function createApplyTasks(deps: ApplyTaskDeps) {
     saveProfile,
     verify,
     async saveAndVerify(startAudio?: StartAudio) {
-      if (!(await measurePrevious(startAudio))) return
-      await saveProfile()
-      if (getState().savedProfile) await verify()
+      const measured = await measurePrevious(startAudio)
+      if (measured) await saveProfile()
+      if (measured && getState().savedProfile) await verify()
+      else if (undoMove) {
+        const undo = undoMove
+        undoMove = null
+        commit({ type: 'soundMoved', move: null })
+        await undo()?.catch(() => undefined)
+      }
     },
   }
 }

@@ -1,6 +1,6 @@
 import { ApiError, getCorrection, isTauri } from './api'
 import { deleteSurvey, restoreSurvey } from './capturePersistence'
-import { measurementClient } from './measureApi'
+import { measurementClient, normalizeMeasureError } from './measureApi'
 import { testLevelDbfs } from './levelPrompts'
 import type { SurveyEngine, SurveyEngineOptions, SurveyProviders } from './survey'
 import { createDemoDraft, createSurveyEngineCore, measuredOutput } from './survey'
@@ -23,7 +23,13 @@ import {
   roomPhoneLevelCheck,
   verifyPosition,
 } from './roomApiSurvey'
-import { outputChannelFor } from './measuredChannels'
+import {
+  otherChannels,
+  outputChannelFor,
+  playAsBefore,
+  playOnMeasuredChannels,
+} from './measuredChannels'
+import { getOutputsState } from './outputsApi'
 import { roomAnalyzeCaptures, roomMicImport, roomSaveProfile, roomSimulate } from './roomApiRoom'
 
 /**
@@ -67,6 +73,19 @@ export function createSurveyEngine(options: SurveyEngineOptions = {}): SurveyEng
     cancelCapture: (draft) => cancelSurveyCapture(draft),
     restore: (draft) => restoreSurvey(draft.id),
     release: (draft) => deleteSurvey(draft.id),
+    async playOnMeasured(draft) {
+      try {
+        return await playOnMeasuredChannels(draft)
+      } catch (error: unknown) {
+        const other = otherChannels(draft, await getOutputsState())
+        throw new ApiError({
+          code: 'room.verify.other_channels',
+          message:
+            `${other ?? ''} ${normalizeMeasureError(error).message} The room is saved.`.trim(),
+        })
+      }
+    },
+    playAsBefore,
     measurePrevious: (draft, refinedId) => measurePreviousFilter(draft, refinedId),
     async verify(draft, design, previous) {
       // Saving a room does not turn the switch on, and the sweep plays through it.

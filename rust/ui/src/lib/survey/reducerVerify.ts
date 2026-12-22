@@ -2,7 +2,7 @@ import type { SurveyState } from './types'
 import { clamp } from './draft'
 import { type ActionGroup, type ActionOf, makeProfile, withCurves } from './reducerShared'
 
-/** Saving the profile, verifying it, the phone pairing and the end of the survey. */
+/** Saving the profile, moving the sound for its check, verifying it, the phone pairing and the end of the survey. */
 
 function saveProfile(state: SurveyState, action: ActionOf<'saveProfile'>): SurveyState {
   const savedProfile = withCurves(action.saved ?? makeProfile(state), state.design)
@@ -15,6 +15,10 @@ function saveProfile(state: SurveyState, action: ActionOf<'saveProfile'>): Surve
     busy: null,
     progress: 100,
   }
+}
+
+function soundMoved(state: SurveyState, action: ActionOf<'soundMoved'>): SurveyState {
+  return { ...state, soundMove: action.move }
 }
 
 function verifyProgress(state: SurveyState, action: ActionOf<'verifyProgress'>): SurveyState {
@@ -101,6 +105,7 @@ function phoneClose(state: SurveyState): SurveyState {
 
 export const verifyActions: ActionGroup<
   | 'saveProfile'
+  | 'soundMoved'
   | 'verifyProgress'
   | 'verifyDone'
   | 'verificationMeasured'
@@ -115,6 +120,7 @@ export const verifyActions: ActionGroup<
   | 'phoneClose'
 > = {
   saveProfile,
+  soundMoved,
   verifyProgress,
   verifyDone,
   verificationMeasured,

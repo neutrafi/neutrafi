@@ -5,9 +5,16 @@ import { ApplyStep } from './ApplyStep'
 import { AppearanceProvider } from '@/components/AppearanceProvider'
 import * as api from '@/lib/api'
 import { newSound } from '@/lib/outputView'
+import { playOnMeasuredChannels } from '@/lib/measuredChannels'
+import { getOutputsState } from '@/lib/outputsApi'
 import { loadReminderMonths } from '@/lib/reminder'
 import { outputSounds } from '@/lib/soundsApi'
-import { resetMockBackend, buildVerification, createMockSurveyEngine } from '@/lib/mock'
+import {
+  resetMockBackend,
+  resetOutputsMock,
+  buildVerification,
+  createMockSurveyEngine,
+} from '@/lib/mock'
 import {
   createDraft,
   saveRefineRecord,
@@ -80,6 +87,7 @@ describe('ApplyStep', () => {
   beforeEach(() => {
     window.localStorage.clear()
     resetMockBackend()
+    resetOutputsMock()
     correctionBefore(null)
     vi.mocked(api.profileActivate)
       .mockReset()
@@ -212,6 +220,53 @@ describe('ApplyStep', () => {
     await waitFor(() =>
       expect(api.restoreProfileVersion).toHaveBeenCalledWith('room-new', 'refined'),
     )
+  })
+
+  it('moves the sound with the filter that is on, and says where it plays', async () => {
+    const user = userEvent.setup()
+    correctionBefore('room-previous')
+    const route = async () => (await getOutputsState()).activeRouteId
+    const draft = createDraft()
+    draft.setup = {
+      ...draft.setup,
+      output: 'Main Output',
+      outputUid: 'out-main',
+      outputPair: 4,
+    }
+    // Apply moved it from Main Monitors before it checked both filters.
+    const soundMove = await playOnMeasuredChannels(draft)
+    expect(await route()).toBe('route-cue')
+    renderStep({ draft, savedProfile, soundMove, verification: worseVerification })
+
+    await waitFor(() =>
+      expect(screen.getByTestId('sound-moved')).toHaveTextContent(
+        /^Sound is back on Main Monitors\.$/,
+      ),
+    )
+    expect(api.profileActivate).toHaveBeenLastCalledWith('room-previous', 'out-main')
+    expect(await route()).toBe('route-main')
+
+    await user.click(screen.getByRole('radio', { name: 'Use new filter' }))
+    await waitFor(() =>
+      expect(screen.getByTestId('sound-moved')).toHaveTextContent(
+        'Sound moved to channels 5 and 6 of Main Output, where this room was measured.',
+      ),
+    )
+    expect(api.profileActivate).toHaveBeenLastCalledWith('room-new', 'out-main')
+    expect(await route()).toBe('route-cue')
+  })
+
+  it('leaves the sound on the measured channels while the new filter is still on', async () => {
+    vi.mocked(api.profileActivate).mockRejectedValue(
+      new api.ApiError({ code: 'io', message: 'disk error' }),
+    )
+    const draft = createDraft()
+    draft.setup = { ...draft.setup, output: 'Main Output', outputUid: 'out-main', outputPair: 4 }
+    const soundMove = await playOnMeasuredChannels(draft)
+    renderStep({ draft, savedProfile, soundMove, verification: worseVerification })
+    expect(await screen.findByRole('alert')).toHaveTextContent('The new filter is still on')
+    expect(screen.getByTestId('sound-moved')).toHaveTextContent('Sound moved to channels 5 and 6')
+    expect((await getOutputsState()).activeRouteId).toBe('route-cue')
   })
 
   it('says so when the previous filter could not be brought back', async () => {

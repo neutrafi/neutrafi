@@ -254,7 +254,7 @@ The Measure flow has ten steps in four phases: Setup, Measure, Review, and Liste
 - <Ui>Apply</Ui> turns Neutrafi on if it is off, measures the seat through the filter in use, saves the new filter and measures the seat again. The result is <Ui>Verified</Ui>, <Ui>Marginal</Ui> or <Ui>Fail</Ui>.
 - The seat check leaves your EQ and <Ui>Night</Ui> out, so it judges the Correction alone. They come back after the sweep.
 - When there is no filter in use, the check compares with the room without correction and says so.
-- When the sound plays on other channels than the measured ones, <Ui>Apply</Ui> saves the room and says so instead of checking it. Use <Ui>Re-verify</Ui> then: it moves the sound to the measured channels.
+- When the sound plays on other channels than the measured ones, <Ui>Apply</Ui> moves it to those channels before it measures, and says so. It uses a route of the output there, or adds one. When you keep the previous filter, the sound goes back to the route it was on. When the sound cannot move, <Ui>Apply</Ui> saves the room and says why it is not checked.
 - A new room with the name of another room gets a number behind its name.
 - The demo room has no seat, so Apply skips the seat verification and says so.
 - If the seat result is more than 0.5 dB worse than with your previous filter, Neutrafi keeps the previous filter by default. In a refine, the previous saved filter is restored and stays active. Use <Ui>Use new filter</Ui> to switch. When there was no previous filter, the output plays without a correction.

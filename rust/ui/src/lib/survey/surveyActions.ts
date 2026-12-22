@@ -14,6 +14,7 @@ import type {
   LevelState,
   PermissionState,
   SavedRoomProfile,
+  SoundMove,
   SurveyArea,
   SurveyBusy,
   SurveyCapture,
@@ -113,6 +114,7 @@ export type SurveyAction =
       analysis: AnalysisResult
       design: CorrectionDesign | null
     }
+  | { type: 'soundMoved'; move: SoundMove | null }
   | { type: 'verifyProgress'; progress: number }
   | { type: 'verifyDone' }
   | { type: 'verificationMeasured'; verification: VerificationResult }

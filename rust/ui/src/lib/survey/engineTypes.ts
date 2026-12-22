@@ -7,6 +7,7 @@ import type {
   LevelReading,
   SavedRoomProfile,
   SeatResponse,
+  SoundMove,
   SurveyCapture,
   SurveyChannel,
   SurveyDraft,
@@ -72,6 +73,10 @@ export interface SurveyProviders {
   cancelCapture?(draft: SurveyDraft): Promise<void>
   /** Free the desktop-side IRs when the survey is cancelled or completed. */
   release?(draft: SurveyDraft): Promise<void>
+  /** Move the sound to the measured channels; null when it needs no move. Rejects when it cannot. */
+  playOnMeasured?(draft: SurveyDraft): Promise<SoundMove | null>
+  /** Undo that move. */
+  playAsBefore?(draft: SurveyDraft, move: SoundMove): Promise<boolean>
   /** The seat through the filter that the save is about to replace; null when there is none. */
   measurePrevious?(draft: SurveyDraft, refinedId?: string): Promise<SeatResponse | null>
   verify?(

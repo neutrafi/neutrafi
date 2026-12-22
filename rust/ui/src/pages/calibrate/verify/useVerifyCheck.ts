@@ -2,16 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import * as api from '@/lib/api'
 import { ApiError } from '@/lib/api'
 import { measureErrorCopy } from '@/lib/measureApi'
-import {
-  getOutputsState,
-  saveRoute,
-  selectOutput,
-  setActiveRoute,
-  type OutputsState,
-} from '@/lib/outputsApi'
+import { getOutputsState, selectOutput } from '@/lib/outputsApi'
 import { normalizeRoomTarget } from '@/lib/roomTargets'
 import { adaptDesign } from '@/lib/roomApiAdapt'
-import { measuredChannels, otherChannels } from '@/lib/measuredChannels'
+import { measuredChannels, otherChannels, playOnMeasuredChannels } from '@/lib/measuredChannels'
 import { cancelSurveyCapture, roomRedesign, verifyPosition } from '@/lib/roomApi'
 import { outputSounds } from '@/lib/soundsApi'
 import { NO_DESIGN_INPUT_REASON } from './verifyReadiness'
@@ -43,37 +37,6 @@ export interface VerifyCheckState {
   fix: (blocker: VerifyBlocker) => Promise<void>
   run: () => Promise<void>
   cancel: () => void
-}
-
-/**
- * Play the measured output on the measured channels, with a route it has or a
- * new one. A route that also mixes the sides would do more than the button says.
- */
-async function playOnMeasuredChannels(draft: SurveyDraft, outputs: OutputsState): Promise<void> {
-  const deviceId = draft.setup.outputUid
-  const [leftChannel, rightChannel] = measuredChannels(draft)
-  const match = (state: OutputsState) =>
-    state.routes.find(
-      (route) =>
-        route.deviceId === deviceId &&
-        route.leftChannel === leftChannel &&
-        route.rightChannel === rightChannel &&
-        route.mode === 'stereo',
-    )
-  const route =
-    match(outputs) ??
-    match(
-      await saveRoute({
-        name: `${draft.setup.output} ${leftChannel}-${rightChannel}`,
-        deviceId,
-        leftChannel,
-        rightChannel,
-        mode: 'stereo',
-        trimDb: 0,
-        balance: 0,
-      }),
-    )
-  if (route) await setActiveRoute(route.id)
 }
 
 /** Read what must be true before a sweep measures the saved correction. */
@@ -283,7 +246,7 @@ export function useVerifyCheck({
         else if (blocker.kind === 'output') {
           if (blocker.action === 'select') await selectOutput(draftRef.current.setup.outputUid)
         } else if (blocker.kind === 'route') {
-          await playOnMeasuredChannels(draftRef.current, await getOutputsState())
+          await playOnMeasuredChannels(draftRef.current)
         } else if (blocker.action === 'restart') await api.restartAudio()
         else await api.startAudio()
         await refresh()

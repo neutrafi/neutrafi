@@ -8,7 +8,7 @@ import * as api from './api'
 import { newSound } from './outputView'
 import * as outputsApi from './outputsApi'
 import * as soundsApi from './soundsApi'
-import { roomRedesign, verifyPosition } from './roomApi'
+import { createSurveyEngine, roomRedesign, verifyPosition } from './roomApi'
 import { measurePreviousFilter } from './roomApiSurvey'
 import * as roomApiRoom from './roomApiRoom'
 
@@ -122,6 +122,16 @@ describe('a room measured on other channels than the sound uses', () => {
     draft.setup.outputPair = 0
     expect((await verifyPosition(draft, design)).verification).toBeDefined()
     expect(capture).toHaveBeenCalledTimes(2)
+  })
+
+  it('is saved, and Apply says why the sound could not move there', async () => {
+    const draft = createDraft()
+    draft.setup = { ...draft.setup, outputUid: 'out-main', outputPair: 10 }
+    const engine = createSurveyEngine({ persist: false, initialDraft: draft })
+    await engine.verify()
+    expect(engine.getState().error).toBe(
+      'Sound plays on channels 1 and 2, but this room was measured on channels 11 and 12. Those channels are not on this device. The room is saved.',
+    )
   })
 })
 

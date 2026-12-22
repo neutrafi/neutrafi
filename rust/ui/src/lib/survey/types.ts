@@ -4,6 +4,7 @@ import type { LevelBands, MeasureInputDevice } from '@/lib/measureApi'
 import type { TargetPresetId, TargetValues } from '@/lib/target'
 import type { StrengthPreset } from '@/lib/strength'
 import type { SavedRoomTarget } from '@/lib/roomTargets'
+import type { OutputRoute } from '@/lib/outputsApi'
 
 export const SURVEY_STEPS = [
   { id: 'setup', label: 'Setup', heading: 'Confirm your setup' },
@@ -526,6 +527,11 @@ export interface LevelReading {
   fix: string
 }
 
+/** Apply moved the sound to the measured channels, from this route or from channels 1 and 2. */
+export interface SoundMove {
+  from: OutputRoute | null
+}
+
 export interface SurveyState {
   status: SurveyStatus
   stepIndex: number
@@ -543,6 +549,7 @@ export interface SurveyState {
   verification: VerificationResult | null
   verificationOutcome: VerificationOutcome
   savedProfile: SavedRoomProfile | null
+  soundMove?: SoundMove | null
   lastCapture: CaptureSummary | null
   error: string | null
   /** macOS microphone TCC state, refreshed by `loadDevices`. */

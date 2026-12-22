@@ -9,8 +9,9 @@ const saved = { version: 1, name: 'Den', profileId: 'room-den' } as SavedRoomPro
 const seat: SeatResponse = { average: [{ hz: 100, db: 2 }], left: null, right: null }
 
 /** A survey whose save and check only write down when they ran. */
-function applying(providers: SurveyProviders = {}) {
+function applying(override: SurveyProviders | ((steps: string[]) => SurveyProviders) = {}) {
   const steps: string[] = []
+  const providers = typeof override === 'function' ? override(steps) : override
   const compared: Array<SeatResponse | null> = []
   const engine = createSurveyEngineCore({
     persist: false,
@@ -33,6 +34,24 @@ function applying(providers: SurveyProviders = {}) {
   })
   engine.startSurvey()
   return { engine, steps, compared }
+}
+
+/** The sound plays on other channels until Apply moves it. */
+function route(override: SurveyProviders = {}) {
+  let moved = false
+  return (steps: string[]): SurveyProviders => ({
+    playOnMeasured: async () => {
+      steps.push('move')
+      if (moved) return null
+      moved = true
+      return { from: null }
+    },
+    playAsBefore: async () => {
+      steps.push('back')
+      return true
+    },
+    ...override,
+  })
 }
 
 afterEach(() => window.localStorage.clear())
@@ -76,6 +95,47 @@ describe('Apply', () => {
     await engine.saveAndVerify()
     expect(steps).toEqual([])
     expect(engine.getState()).toMatchObject({ busy: null, savedProfile: null })
+  })
+
+  it('checks both filters on the measured channels and leaves the sound there', async () => {
+    const { engine, steps } = applying(route())
+    await engine.saveAndVerify()
+    expect(steps).toEqual(['move', 'previous', 'save', 'move', 'verify'])
+    expect(engine.getState().soundMove).toEqual({ from: null })
+  })
+
+  it('leaves the sound on the measured channels when only the check fails', async () => {
+    const { engine, steps } = applying(route({ verify: () => Promise.reject(new Error('Noise.')) }))
+    await engine.saveAndVerify()
+    expect(engine.getState()).toMatchObject({ error: 'Noise.', soundMove: { from: null } })
+    expect(steps).not.toContain('back')
+  })
+
+  it.each<[string, SurveyProviders]>([
+    ['the save fails', { save: () => Promise.reject(new Error('Disk full.')) }],
+    [
+      'the first sweep is stopped',
+      {
+        measurePrevious: async () => {
+          throw new ApiError({ code: 'measure.cancelled', message: 'Stopped.' })
+        },
+      },
+    ],
+  ])('puts the sound back when %s', async (_, failing) => {
+    const { engine, steps } = applying(route(failing))
+    await engine.saveAndVerify()
+    expect(steps.at(-1)).toBe('back')
+    expect(engine.getState()).toMatchObject({ savedProfile: null, soundMove: null })
+  })
+
+  it('saves the room and says why when the sound cannot move', async () => {
+    const { engine, steps } = applying(
+      route({ playOnMeasured: () => Promise.reject(new Error('Those channels are gone.')) }),
+    )
+    await engine.saveAndVerify()
+    expect(steps).toEqual(['previous', 'save'])
+    expect(engine.getState().savedProfile?.profileId).toBe('room-den')
+    expect(engine.getState().error).toContain('Those channels are gone.')
   })
 
   it('goes on under the name the room was saved as', async () => {

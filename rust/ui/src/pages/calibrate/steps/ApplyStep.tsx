@@ -1,6 +1,6 @@
 import { Panel, KV, Hint, ProgressBar, type StepProps } from './shared'
 import { SeatVerification } from './SeatVerification'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Check, Loader2, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -8,6 +8,8 @@ import {
   isDemoSurvey,
   loadRefineRecord,
   measuredOutput,
+  type SoundMove,
+  type SurveyDraft,
   type SurveyState,
   type VerificationResult,
 } from '@/lib/survey'
@@ -17,6 +19,7 @@ import { NotHeardNotice } from '@/components/NotHeardNotice'
 import { profileActivate, restoreProfileVersion } from '@/lib/api'
 import { FLAT_PROFILE_ID } from '@/lib/profiles'
 import { outputSounds } from '@/lib/soundsApi'
+import { measuredChannels, playAsBefore, playOnMeasuredChannels } from '@/lib/measuredChannels'
 import { remoteFollows, type RemoteViewSpec } from '@/lib/remoteView'
 import { useMainSwitch } from '@/hooks/useMainSwitch'
 import { usePublishRemoteView, useRemoteActions } from '@/hooks/useRemoteView'
@@ -109,12 +112,28 @@ export function ApplyStep({ state, engine, onRefine }: StepProps & { onRefine?: 
     }
   }
 
+  /** True once the sound went back with the previous filter. */
+  const [soundBack, setSoundBack] = useState(false)
+  /** The new filter plays on the measured channels, the previous one where it played before. */
+  const moveSound = async (pick: WorsePick) => {
+    if (!state.soundMove) return
+    try {
+      if (pick === 'use') {
+        await playOnMeasuredChannels(state.draft)
+        setSoundBack(false)
+      } else setSoundBack(await playAsBefore(state.draft, state.soundMove))
+    } catch {
+      // The filter has switched, and the sentence keeps saying where the sound is.
+    }
+  }
+
   const chooseWorse = (pick: WorsePick) => {
     const verification = state.verification
     setWorseChoice({ verification, pick })
     // One switch at a time: a later choice must not overtake the one before it.
     switching.current = switching.current
       .then(() => switchFilter(pick, verification))
+      .then(() => moveSound(pick))
       .then(
         () => setSwitchFailure(null),
         (error: unknown) => setSwitchFailure({ verification, pick, message: messageOf(error) }),
@@ -153,7 +172,12 @@ export function ApplyStep({ state, engine, onRefine }: StepProps & { onRefine?: 
     )
   }
 
-  if (isApplying(phase)) return <Applying state={state} phase={phase} />
+  const moved = state.soundMove && (
+    <p role="status" className="mt-3 text-[12px] leading-[18px]" data-testid="sound-moved">
+      {soundBack ? soundBackText(state.soundMove) : soundMovedText(state.draft)}
+    </p>
+  )
+  if (isApplying(phase)) return <Applying state={state} phase={phase} moved={moved} />
 
   const result = state.verification!
   const outcome = seatOutcome(phase, result)
@@ -174,6 +198,7 @@ export function ApplyStep({ state, engine, onRefine }: StepProps & { onRefine?: 
           : 'Before is the room without correction, as the survey measured it.'
       }
     >
+      {moved}
       {phase === 'worse' && (
         <div className="mt-3 space-y-2" role="radiogroup" aria-label="Which filter to keep">
           <WorseChoice
@@ -196,6 +221,15 @@ export function ApplyStep({ state, engine, onRefine }: StepProps & { onRefine?: 
       )}
     </SeatVerification>
   )
+}
+
+function soundMovedText(draft: SurveyDraft): string {
+  const [left, right] = measuredChannels(draft)
+  return `Sound moved to channels ${left} and ${right} of ${draft.setup.output}, where this room was measured.`
+}
+
+function soundBackText({ from }: SoundMove): string {
+  return `Sound is back on ${from ? from.name : 'channels 1 and 2'}.`
 }
 
 /** Apply is still at work, so there is no result to judge yet. */
@@ -262,7 +296,15 @@ const STAGES = [
 /** Saving activates the profile, so Activating is done once the save is. */
 const STAGE_OF = { ready: -1, previous: 0, saving: 1, checking: 3 }
 
-function Applying({ state, phase }: { state: SurveyState; phase: keyof typeof STAGE_OF }) {
+function Applying({
+  state,
+  phase,
+  moved,
+}: {
+  state: SurveyState
+  phase: keyof typeof STAGE_OF
+  moved: ReactNode
+}) {
   const current = STAGE_OF[phase]
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,0.9fr)]">
@@ -300,6 +342,7 @@ function Applying({ state, phase }: { state: SurveyState; phase: keyof typeof ST
             <ProgressBar value={state.progress} label="Sweep progress" />
           </div>
         )}
+        {moved}
         <p className="mt-3 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
           Hold the mic at your main seat and keep it still. A sweep plays through the filter in use,
           then one through the new filter.
