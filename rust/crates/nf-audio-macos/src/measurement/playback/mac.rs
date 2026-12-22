@@ -1,5 +1,10 @@
 use nf_measure::{CancelToken, MeasureError, PlaybackBackend, PlaybackPlan};
 use std::time::{Duration, Instant};
+
+/// How long a loop may play nothing before it counts as stopped.
+#[cfg(target_os = "macos")]
+const LOOP_STALL: Duration = Duration::from_secs(2);
+
 #[cfg(target_os = "macos")]
 #[repr(C)]
 struct FfiPlaybackRequest {
@@ -112,7 +117,19 @@ impl PlaybackBackend for MacPlaybackBackend {
 
         if plan.looping {
             // A loop plays until it is cancelled; cancelling is the normal stop.
+            // Core Audio only stops calling back when the device goes away.
+            let mut progress = (0_u32, Instant::now());
             while !cancel.is_cancelled() {
+                // SAFETY: the shim takes no pointers and reads an atomic frame counter.
+                let played = unsafe { nf_playback_frames_played() };
+                if played != progress.0 {
+                    progress = (played, Instant::now());
+                } else if progress.1.elapsed() > LOOP_STALL {
+                    self.stop();
+                    return Err(MeasureError::Backend(
+                        "the output stopped playing; check that it is still connected".to_string(),
+                    ));
+                }
                 // SAFETY: the shim takes no pointers and reads an atomic running flag.
                 if !unsafe { nf_playback_is_running() } {
                     self.stop();

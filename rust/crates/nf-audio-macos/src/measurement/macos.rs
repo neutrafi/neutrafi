@@ -15,6 +15,9 @@ use std::time::{Duration, Instant};
 const UID_MAX: usize = 256;
 const NAME_MAX: usize = 256;
 const RATE_MAX: usize = 16;
+/// Extra time, past the sweep's length, that a measurement may take. Core Audio
+/// only stops calling back when a device goes away; it reports nothing.
+const FINISH_MARGIN: Duration = Duration::from_secs(5);
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -237,6 +240,7 @@ pub struct MacMeasurementBackend {
     input_uid: CString,
     playback: Vec<f32>,
     total_frames: u32,
+    duration: Duration,
     sink: Option<Arc<CaptureSink>>,
     running: bool,
 }
@@ -248,6 +252,7 @@ impl MacMeasurementBackend {
             input_uid: CString::new("").expect("empty CString"),
             playback: Vec::new(),
             total_frames: 0,
+            duration: Duration::ZERO,
             sink: None,
             running: false,
         }
@@ -269,6 +274,8 @@ impl MeasurementBackend for MacMeasurementBackend {
             .map_err(|_| MeasureError::InvalidConfig("input UID contains a NUL".to_string()))?;
         self.playback = plan.playback.clone();
         self.total_frames = plan.total_frames as u32;
+        self.duration =
+            Duration::from_secs_f64(plan.total_frames as f64 / f64::from(plan.sample_rate));
         let loopback = plan
             .loopback_channel
             .map(|channel| channel as i32)
@@ -320,6 +327,7 @@ impl MeasurementBackend for MacMeasurementBackend {
                 "measurement backend was not started".to_string(),
             ));
         };
+        let deadline = Instant::now() + self.duration + FINISH_MARGIN;
         let mut last_monitor = Instant::now() - Duration::from_secs(1);
         loop {
             if cancel.is_cancelled() {
@@ -344,6 +352,12 @@ impl MeasurementBackend for MacMeasurementBackend {
                 self.stop();
                 return Err(MeasureError::Backend(
                     "Core Audio stopped the measurement capture".to_string(),
+                ));
+            }
+            if Instant::now() > deadline {
+                self.stop();
+                return Err(MeasureError::Backend(
+                    "the measurement did not finish in time; check that the microphone and the output are still connected".to_string(),
                 ));
             }
             std::thread::sleep(Duration::from_millis(10));
