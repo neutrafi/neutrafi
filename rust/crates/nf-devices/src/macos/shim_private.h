@@ -87,3 +87,9 @@ bool nf_dev_read_volume(AudioObjectID device, const NFVolumeAddress *volume, flo
 bool nf_dev_write_volume(AudioObjectID device, const NFVolumeAddress *volume, float level);
 void nf_dev_fill_volume(AudioObjectID device, NFDeviceInfo *info);
 void nf_dev_fill_mute(AudioObjectID device, NFDeviceInfo *info);
+
+// Whether a stream may leave `current` for the `offered` physical format: both are
+// PCM with the same channels, and other apps keep mixing into it. HDMI outputs also
+// offer encoded formats (AC-3, DTS), which would play PCM as noise.
+bool nf_dev_can_replace_format(const AudioStreamBasicDescription *current,
+                               const AudioStreamBasicDescription *offered);

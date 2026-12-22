@@ -31,6 +31,63 @@ fn macos_backend_lists_devices_without_touching_the_default() {
     }
 }
 
+/// `AudioStreamBasicDescription`.
+#[repr(C)]
+struct StreamFormat {
+    sample_rate: f64,
+    format: u32,
+    flags: u32,
+    bytes_per_packet: u32,
+    frames_per_packet: u32,
+    bytes_per_frame: u32,
+    channels: u32,
+    bits: u32,
+    reserved: u32,
+}
+
+unsafe extern "C" {
+    fn nf_dev_can_replace_format(
+        current: *const StreamFormat,
+        offered: *const StreamFormat,
+    ) -> bool;
+}
+
+#[test]
+fn a_bit_depth_change_stays_on_mixable_pcm_with_the_same_channels() {
+    const SIGNED: u32 = 1 << 2;
+    const NON_MIXABLE: u32 = 1 << 6;
+    let format = |format: &[u8; 4], channels: u32, flags: u32| StreamFormat {
+        sample_rate: 48_000.0,
+        format: u32::from_be_bytes(*format),
+        flags,
+        bytes_per_packet: 0,
+        frames_per_packet: 1,
+        bytes_per_frame: 0,
+        channels,
+        bits: 16,
+        reserved: 0,
+    };
+    let current = format(b"lpcm", 2, SIGNED);
+    // SAFETY: both pointers are to live locals laid out as AudioStreamBasicDescription.
+    let allowed = |current: &StreamFormat, offered: &StreamFormat| unsafe {
+        nf_dev_can_replace_format(current, offered)
+    };
+    assert!(allowed(&current, &format(b"lpcm", 2, SIGNED)));
+    assert!(
+        !allowed(&current, &format(b"cac3", 2, SIGNED)),
+        "AC-3 over HDMI"
+    );
+    assert!(!allowed(&current, &format(b"lpcm", 8, SIGNED)));
+    assert!(!allowed(
+        &current,
+        &format(b"lpcm", 2, SIGNED | NON_MIXABLE)
+    ));
+    assert!(
+        !allowed(&format(b"cac3", 2, SIGNED), &current),
+        "a bitstream is left alone"
+    );
+}
+
 fn wait_for_volume_event(receiver: &mpsc::Receiver<DeviceEvent>) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
     while std::time::Instant::now() < deadline {

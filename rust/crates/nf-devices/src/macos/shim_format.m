@@ -63,6 +63,25 @@ static UInt32 nf_fmt_available(AudioStreamID stream, AudioStreamRangedDescriptio
     return size / (UInt32)sizeof(AudioStreamRangedDescription);
 }
 
+bool nf_dev_can_replace_format(const AudioStreamBasicDescription *current,
+                               const AudioStreamBasicDescription *offered) {
+    return current->mFormatID == kAudioFormatLinearPCM &&
+           offered->mFormatID == kAudioFormatLinearPCM &&
+           offered->mChannelsPerFrame == current->mChannelsPerFrame &&
+           (offered->mFormatFlags & kAudioFormatFlagIsNonMixable) ==
+               (current->mFormatFlags & kAudioFormatFlagIsNonMixable);
+}
+
+// The physical format the stream runs in, when it is PCM. While an app plays an
+// encoded stream (AC-3, DTS) the output has no bit depth to show or change.
+static bool nf_fmt_current_pcm(AudioStreamID stream, AudioStreamBasicDescription *current) {
+    AudioObjectPropertyAddress physical = nf_fmt_address(kAudioStreamPropertyPhysicalFormat,
+                                                         kAudioObjectPropertyScopeGlobal);
+    UInt32 size = sizeof(*current);
+    return AudioObjectGetPropertyData(stream, &physical, 0, NULL, &size, current) == noErr &&
+           current->mFormatID == kAudioFormatLinearPCM;
+}
+
 static uint32_t nf_fmt_frames(Float64 value) {
     if (value <= 0.0) {
         return 0;
@@ -113,22 +132,17 @@ int nf_devices_format(const char *uid, NFFormatInfo *out, char *err, size_t err_
         }
 
         AudioStreamID stream = kAudioObjectUnknown;
-        if (nf_fmt_first_stream(device, &stream)) {
-            AudioObjectPropertyAddress physical = nf_fmt_address(
-                kAudioStreamPropertyPhysicalFormat, kAudioObjectPropertyScopeGlobal);
-            AudioStreamBasicDescription current;
-            UInt32 size = sizeof(current);
-            if (AudioObjectGetPropertyData(stream, &physical, 0, NULL, &size, &current) == noErr) {
-                out->has_bit_depth = 1;
-                out->bit_depth = current.mBitsPerChannel;
-            }
+        AudioStreamBasicDescription current;
+        if (nf_fmt_first_stream(device, &stream) && nf_fmt_current_pcm(stream, &current)) {
+            out->has_bit_depth = 1;
+            out->bit_depth = current.mBitsPerChannel;
             out->bit_depth_settable = nf_fmt_settable(stream, kAudioStreamPropertyPhysicalFormat,
                                                       kAudioObjectPropertyScopeGlobal);
             AudioStreamRangedDescription *list = NULL;
             UInt32 count = nf_fmt_available(stream, &list);
             for (UInt32 index = 0; index < count; index++) {
                 UInt32 bits = list[index].mFormat.mBitsPerChannel;
-                bool seen = bits == 0;
+                bool seen = bits == 0 || !nf_dev_can_replace_format(&current, &list[index].mFormat);
                 for (uint32_t known = 0; known < out->depth_count && !seen; known++) {
                     seen = out->depths[known] == bits;
                 }
@@ -209,6 +223,11 @@ int nf_devices_set_bit_depth(const char *uid, uint32_t bits, char *err, size_t e
             nf_dev_set_error(err, err_len, "this device reports its bit depth read-only");
             return 4;
         }
+        AudioStreamBasicDescription current;
+        if (!nf_fmt_current_pcm(stream, &current)) {
+            nf_dev_set_error(err, err_len, "an app is sending encoded sound to this device");
+            return 4;
+        }
         double rate = 0.0;
         if (nf_dev_get_double(device, kAudioDevicePropertyNominalSampleRate,
                               kAudioObjectPropertyScopeGlobal, &rate) != noErr ||
@@ -223,7 +242,8 @@ int nf_devices_set_bit_depth(const char *uid, uint32_t bits, char *err, size_t e
         bool found = false;
         for (UInt32 index = 0; index < count && !found; index++) {
             AudioStreamRangedDescription entry = list[index];
-            if (entry.mFormat.mBitsPerChannel != bits) {
+            if (entry.mFormat.mBitsPerChannel != bits ||
+                !nf_dev_can_replace_format(&current, &entry.mFormat)) {
                 continue;
             }
             if (rate < entry.mSampleRateRange.mMinimum - 0.5 ||
