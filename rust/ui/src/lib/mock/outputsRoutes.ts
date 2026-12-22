@@ -210,7 +210,11 @@ export async function deleteRoute(id: string): Promise<OutputsState> {
   state.routes = state.routes.filter((entry) => entry.id !== id)
   state.abPair = state.abPair.filter((entry) => entry !== id)
   if (state.activeRouteId === id) {
-    state.activeRouteId = state.routes.find((entry) => routeAvailable(state, entry))?.id ?? null
+    // The sound stays on its device: the next route of it, or none for channels 1-2.
+    const next = state.routes.find(
+      (entry) => entry.deviceId === state.activeOutputId && routeAvailable(state, entry),
+    )
+    state.activeRouteId = next?.id ?? null
   }
   for (const group of state.groups) {
     group.destinations = group.destinations.filter((entry) => entry.routeId !== id)

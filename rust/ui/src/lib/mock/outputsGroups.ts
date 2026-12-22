@@ -8,7 +8,6 @@ import {
   outputDevice,
   playDevice,
   requireAvailable,
-  routeAvailable,
 } from './outputsRoutes'
 import { playOn } from './sounds'
 
@@ -125,14 +124,7 @@ export async function deleteGroup(id: string): Promise<OutputsState> {
   const state = ensureStore()
   const group = state.groups.find((entry) => entry.id === id)
   if (!group) throw new OutputsApiError('outputs.group_not_found', 'That group no longer exists.')
-  const ownedActive =
-    state.activeRouteId !== null &&
-    group.destinations.some((entry) => entry.routeId === state.activeRouteId)
   state.groups = state.groups.filter((entry) => entry.id !== id)
   if (group.playing && state.activeOutputId) playOn(state.activeOutputId)
-  if (ownedActive) {
-    const fallback = state.routes.find((entry) => routeAvailable(state, entry))
-    state.activeRouteId = fallback?.id ?? null
-  }
   return clone(state)
 }

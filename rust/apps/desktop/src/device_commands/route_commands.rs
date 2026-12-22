@@ -2,14 +2,6 @@
 
 #[allow(clippy::wildcard_imports)]
 use super::*;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
-
-/// Deleting the route in use changes the output, so it counts as a user choice
-/// and the fallback watcher must not switch it back.
-pub(super) fn route_was_active(active_route_id: Option<&str>, deleted: &str) -> bool {
-    active_route_id == Some(deleted)
-}
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -127,55 +119,42 @@ pub async fn outputs_save_route(
     Ok(state)
 }
 
+/// Forget a route. The sound stays on its device: when the route was in use,
+/// `build_outputs_state` takes the device's next one, or none for channels 1-2.
+pub(super) fn remove_route(settings: &mut DeviceSettings, id: &str) -> Result<(), CommandError> {
+    if settings.routes.len() <= 1 {
+        return Err(CommandError::new(
+            "outputs.last_route",
+            "The last route cannot be deleted.",
+        ));
+    }
+    if route_with_id(&settings.routes, id).is_none() {
+        return Err(CommandError::new(
+            "outputs.route_not_found",
+            "That route no longer exists.",
+        ));
+    }
+    settings.routes.retain(|route| route.id != id);
+    settings.ab_pair.retain(|route| route != id);
+    for group in &mut settings.groups {
+        group
+            .destinations
+            .retain(|destination| destination.route_id != id);
+    }
+    settings
+        .groups
+        .retain(|group| group.destinations.len() >= 2);
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn outputs_delete_route(
     app: AppHandle,
     profiles: State<'_, ProfileStore>,
     id: String,
 ) -> Result<OutputsState, CommandError> {
-    let switched = Arc::new(AtomicBool::new(false));
-    let switched_flag = Arc::clone(&switched);
-    let state = output_command(app.clone(), profiles, move |service, settings, _| {
-        if settings.routes.len() <= 1 {
-            return Err(CommandError::new(
-                "outputs.last_route",
-                "The last route cannot be deleted.",
-            ));
-        }
-        if route_with_id(&settings.routes, &id).is_none() {
-            return Err(CommandError::new(
-                "outputs.route_not_found",
-                "That route no longer exists.",
-            ));
-        }
-        settings.routes.retain(|route| route.id != id);
-        settings.ab_pair.retain(|route| route != &id);
-        for group in &mut settings.groups {
-            group
-                .destinations
-                .retain(|destination| destination.route_id != id);
-        }
-        settings
-            .groups
-            .retain(|group| group.destinations.len() >= 2);
-        if route_was_active(settings.active_route_id.as_deref(), &id) {
-            switched_flag.store(true, Ordering::Relaxed);
-            let devices = service.backend().list_devices()?;
-            let next = settings
-                .routes
-                .iter()
-                .find(|route| !route_unavailable(route, &devices))
-                .map(|route| route.id.clone());
-            settings.active_route_id = next.clone();
-            if let Some(next) = next {
-                apply_route_id(service, settings, &next)?;
-            }
-        }
-        Ok(())
+    output_command(app, profiles, move |_, settings, _| {
+        remove_route(settings, &id)
     })
-    .await?;
-    if switched.load(Ordering::Relaxed) {
-        crate::output_fallback::user_chose(&app);
-    }
-    Ok(state)
+    .await
 }

@@ -220,7 +220,7 @@ export function RoutesView({
       {deleting && (
         <AccessibleDialog
           title={`Delete “${deleting.name}”?`}
-          description="The route is removed, also from its groups. The device itself does not change. If the route is in use, another route takes over."
+          description="The route is removed, also from its groups. If it is in use, the sound stays on this device and plays on its next route, or on channels 1 and 2."
           eyebrow="Routes"
           onClose={() => setDeleting(null)}
           testId="delete-route-dialog"

@@ -212,7 +212,7 @@ pub use route_commands::__tauri_command_name_outputs_save_route;
 pub use route_commands::outputs_delete_route;
 pub use route_commands::outputs_save_route;
 #[cfg(test)]
-use route_commands::route_was_active;
+use route_commands::remove_route;
 use routes::apply_route_id;
 use routes::default_route_for;
 use routes::follow_output_in_use;

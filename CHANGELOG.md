@@ -234,7 +234,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - After a desktop restart, a resumed phone measurement finds the positions it had already measured and continues at the next one.
 - Settings › Remote devices and the pairing sheet stay current while they are open: connections, pairing, forgotten phones and a listener that starts late or fails.
 - When the desktop drops out, the phone's Home and Calibrate say so and offer Reconnect, and the controls stay off until it is back.
-- Deleting the output route in use counts as choosing the next output, so the fallback no longer jumps back. Deleting a group moves the output only when that group was in use.
+- Deleting the route in use keeps the sound on its device, which then plays its next route, or channels 1 and 2. Before, the sound could move to another device. Deleting a group no longer moves the output.
 - Removing an app's level on Windows and Linux returns that app to 100 % in the system mixer, and rows whose control is paused say why.
 - App levels, Direct to device and Correction faults update in every window, and the tray header shows Direct to device while Neutrafi is out of the path.
 - Number fields keep what you type until Enter or until you leave the field, then clamp it to the allowed range. Arrow keys apply at once.

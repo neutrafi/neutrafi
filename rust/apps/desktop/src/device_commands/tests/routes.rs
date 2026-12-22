@@ -165,8 +165,34 @@ fn seeding_refuses_an_output_with_fewer_than_two_channels() {
 }
 
 #[test]
-fn deleting_the_active_route_counts_as_choosing_the_output() {
-    assert!(route_was_active(Some("route-main"), "route-main"));
-    assert!(!route_was_active(Some("route-other"), "route-main"));
-    assert!(!route_was_active(None, "route-main"));
+fn deleting_the_route_in_use_leaves_the_sound_on_its_device() {
+    let temp = TempDir::new();
+    let service = service_with(
+        vec![interface("dev-speakers", 2), interface("dev-phones", 4)],
+        Vec::new(),
+    );
+    let backend = service.backend();
+    backend.set_default_output("dev-phones").expect("output");
+    let mut settings = DeviceSettings {
+        routes: vec![
+            route("speakers", "dev-speakers", 1, 2),
+            route("front", "dev-phones", 1, 2),
+            route("rear", "dev-phones", 3, 4),
+        ],
+        active_route_id: Some("rear".to_string()),
+        ..DeviceSettings::default()
+    };
+    // The next route of the device, and channels 1-2 when it has none left.
+    for (deleted, now) in [("rear", Some("front")), ("front", None)] {
+        remove_route(&mut settings, deleted).expect(deleted);
+        let config = crate::config::OutputsConfig::default();
+        let state =
+            build_outputs_state(&service, &mut settings, &profiles(&temp), &config).expect("state");
+        assert_eq!(state.active_output_id.as_deref(), Some("dev-phones"));
+        assert_eq!(state.active_route_id.as_deref(), now);
+        let output = backend.default_output_uid().expect("output");
+        assert_eq!(output.as_deref(), Some("dev-phones"));
+    }
+    let error = remove_route(&mut settings, "speakers").expect_err("last");
+    assert_eq!(error.code, "outputs.last_route");
 }

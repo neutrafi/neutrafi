@@ -2,8 +2,6 @@
 
 #[allow(clippy::wildcard_imports)]
 use super::*;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
 
 /// Store an empty, single or complete Compare pair. Switching still needs both.
 pub(super) fn normalize_ab_pair(
@@ -245,37 +243,17 @@ pub async fn outputs_create_group(
     .await
 }
 
-/// Remove one group. Only when the deleted group contained the active route
-/// does playback move to the first usable route, which the caller must apply.
-pub(super) fn delete_group(
-    settings: &mut DeviceSettings,
-    devices: &[AudioDevice],
-    id: &str,
-) -> Result<Option<String>, CommandError> {
-    let owned_active = settings
-        .groups
-        .iter()
-        .find(|group| group.id == id)
-        .map(|group| {
-            settings
-                .active_route_id
-                .as_deref()
-                .is_some_and(|active| group.destinations.iter().any(|d| d.route_id == active))
-        })
-        .ok_or_else(|| {
-            CommandError::new("outputs.group_not_found", "That group no longer exists.")
-        })?;
-    settings.groups.retain(|group| group.id != id);
-    if !owned_active {
-        return Ok(None);
+/// Forget a group. A group never changes the output of the system, so the sound
+/// goes back to that one when the group was playing.
+pub(super) fn delete_group(settings: &mut DeviceSettings, id: &str) -> Result<(), CommandError> {
+    if !settings.groups.iter().any(|group| group.id == id) {
+        return Err(CommandError::new(
+            "outputs.group_not_found",
+            "That group no longer exists.",
+        ));
     }
-    let fallback = settings
-        .routes
-        .iter()
-        .find(|route| !route_unavailable(route, devices))
-        .map(|route| route.id.clone());
-    settings.active_route_id = fallback.clone();
-    Ok(fallback)
+    settings.groups.retain(|group| group.id != id);
+    Ok(())
 }
 
 #[tauri::command]
@@ -284,21 +262,10 @@ pub async fn outputs_delete_group(
     profiles: State<'_, ProfileStore>,
     id: String,
 ) -> Result<OutputsState, CommandError> {
-    let switched = Arc::new(AtomicBool::new(false));
-    let switched_flag = Arc::clone(&switched);
-    let state = output_command(app.clone(), profiles, move |service, settings, _| {
-        let devices = service.backend().list_devices()?;
-        if let Some(next) = delete_group(settings, &devices, &id)? {
-            apply_route_id(service, settings, &next)?;
-            switched_flag.store(true, Ordering::Relaxed);
-        }
-        Ok(())
+    output_command(app, profiles, move |_, settings, _| {
+        delete_group(settings, &id)
     })
-    .await?;
-    if switched.load(Ordering::Relaxed) {
-        crate::output_fallback::user_chose(&app);
-    }
-    Ok(state)
+    .await
 }
 
 // ---------------------------------------------------------------------------

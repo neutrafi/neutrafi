@@ -245,56 +245,17 @@ fn activity_percent_clamps_peaks() {
 }
 
 #[test]
-fn deleting_a_group_changes_the_active_route_only_when_it_owned_it() {
-    let devices = vec![sample_output("dev-a", "A"), sample_output("dev-b", "B")];
+fn deleting_a_group_leaves_the_route_in_use_alone() {
     let mut settings = group_settings(vec![
         route("other", "dev-a", 1, 2),
-        route("main", "dev-a", 3, 4),
         route("near", "dev-b", 1, 2),
     ]);
-    settings.groups[0].destinations = vec![
-        StoredDestination {
-            route_id: "main".to_string(),
-            muted: false,
-            trim_db: 0.0,
-            extra: BTreeMap::new(),
-        },
-        StoredDestination {
-            route_id: "near".to_string(),
-            muted: false,
-            trim_db: 0.0,
-            extra: BTreeMap::new(),
-        },
-    ];
-    settings.active_route_id = Some("other".to_string());
-    let next = delete_group(&mut settings, &devices, "group-a").expect("delete");
-    assert_eq!(next, None);
-    assert_eq!(settings.active_route_id.as_deref(), Some("other"));
-
-    let mut settings = group_settings(vec![
-        route("other", "dev-a", 1, 2),
-        route("main", "dev-a", 3, 4),
-        route("near", "dev-b", 1, 2),
-    ]);
-    settings.groups[0].destinations = vec![
-        StoredDestination {
-            route_id: "main".to_string(),
-            muted: false,
-            trim_db: 0.0,
-            extra: BTreeMap::new(),
-        },
-        StoredDestination {
-            route_id: "near".to_string(),
-            muted: false,
-            trim_db: 0.0,
-            extra: BTreeMap::new(),
-        },
-    ];
     settings.active_route_id = Some("near".to_string());
-    let next = delete_group(&mut settings, &devices, "group-a").expect("delete");
-    assert_eq!(next.as_deref(), Some("other"));
-    assert_eq!(settings.active_route_id.as_deref(), Some("other"));
+    delete_group(&mut settings, "group-a").expect("delete");
     assert!(settings.groups.is_empty());
+    assert_eq!(settings.active_route_id.as_deref(), Some("near"));
+    let error = delete_group(&mut settings, "group-a").expect_err("gone");
+    assert_eq!(error.code, "outputs.group_not_found");
 }
 
 #[test]

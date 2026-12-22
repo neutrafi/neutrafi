@@ -298,7 +298,7 @@ export function GroupsView({
       {deleting && (
         <AccessibleDialog
           title={`Delete “${deleting.name}”?`}
-          description="The group is removed. Playback falls back to the last single route; profiles using the group list it as unavailable."
+          description="The group and its own sound settings are removed. Its routes and devices stay. If the group is playing, the sound goes back to the output in use."
           eyebrow="Groups"
           onClose={() => setDeleting(null)}
           testId="delete-group-dialog"
