@@ -11,8 +11,6 @@ import type { TrackingState } from '@/lib/trackingApi'
 export const RING_RADIUS_M = 0.08
 /** A sweep the mic moved across by more than this is measured again (C4 stillness spread). */
 export const MOVED_LIMIT_M = 0.02
-/** Below this bass SNR (30–300 Hz) a take counts as noisy (W9). */
-const BASS_SNR_MIN_DB = 20
 
 export interface Point2 {
   x: number
@@ -105,13 +103,12 @@ export function captureProblem(
   if (!summary || summary.cancelled) return null
   if (!summary.accepted) {
     if (summary.code === 'measure.clipped') return 'clipped'
-    if (summary.code === 'measure.too_quiet') return 'noisy'
+    if (summary.code === 'measure.too_quiet' || summary.code === 'measure.too_noisy') return 'noisy'
     return null
   }
   if (movedM !== null && movedM > MOVED_LIMIT_M) return 'moved'
   if (summary.clipped) return 'clipped'
   if (summary.tooQuiet) return 'noisy'
-  if (summary.bandSnr && summary.bandSnr.lowDb < BASS_SNR_MIN_DB) return 'noisy'
   return null
 }
 

@@ -1,6 +1,6 @@
 import type { RoomConvergence } from '@/lib/roomApi'
 import type { ResponsePoint, RoomTarget } from '@/types'
-import type { LevelBands, MeasureBandSnr, MeasureInputDevice } from '@/lib/measureApi'
+import type { LevelBands, MeasureInputDevice } from '@/lib/measureApi'
 import type { TargetPresetId, TargetValues } from '@/lib/target'
 import type { StrengthPreset } from '@/lib/strength'
 import type { SavedRoomTarget } from '@/lib/roomTargets'
@@ -162,8 +162,6 @@ export interface CaptureSummary {
   cancelled?: boolean
   /** Error code of a failed capture, e.g. `measure.clipped`. */
   code?: string
-  /** Per-band signal-to-noise of the take, when the desktop reports it (W9). */
-  bandSnr?: MeasureBandSnr | null
   warnings?: SurveyWarning[]
 }
 

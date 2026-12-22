@@ -42,13 +42,25 @@ describe('capture routing', () => {
       }),
     )
     expect(outcome.capture?.handle).toBe(`${draft.id}/${point.id}/left`)
-    expect(outcome.summary.bandSnr?.lowDb).toBe(28)
 
     await capturePosition(draft, point, 'both')
     expect(phone).toHaveBeenLastCalledWith(
       expect.objectContaining({ channel: 'both', outputRoute: [2, 3] }),
     )
     expect(wired).not.toHaveBeenCalled()
+  })
+
+  it('refuses a phone take whose bass is lost in the room noise', async () => {
+    await joinedPhone()
+    const heard = api.remoteSurveyCapture
+    vi.spyOn(api, 'remoteSurveyCapture').mockImplementation(async (request) => {
+      const done = await heard(request)
+      return { ...done, bandSnr: { ...done.bandSnr!, lowDb: 3, passes: false, bassFails: true } }
+    })
+    const draft = draftFor('phone')
+    await expect(capturePosition(draft, draft.points[0], 'left')).rejects.toMatchObject({
+      code: 'measure.too_noisy',
+    })
   })
 
   it('sends a phone-mic verification to the phone with the correction kept on', async () => {

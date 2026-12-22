@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { doneFor } from '@/test/measureDone'
-import { measurementClient } from './measureApi'
+import { captureProblem } from './autoCapture'
+import { measurementClient, type MeasureTake } from './measureApi'
 import { createMockSurveyEngine } from './mock'
 import { capturePosition } from './roomApi'
 import {
@@ -15,15 +16,20 @@ import { transport } from './transport'
 /** The recordings the desktop keeps on disk, by handle. */
 const files = new Map<string, SurveyCapture>()
 let clipped = false
+/** Bass over the room noise, per speaker, in dB. */
+let bass: Record<string, number> = {}
 
 beforeEach(() => {
   files.clear()
   clipped = false
+  bass = {}
   vi.spyOn(measurementClient, 'capture').mockImplementation((request) => {
     const done = doneFor(request, clipped)
     // The desktop writes the recording before anyone judges it.
     files.set(done.capture!.handle, { ...done.capture!, channel: 'both' })
-    return Promise.resolve({ ...done, clipped })
+    const lowDb = bass[done.capture!.channel] ?? 40
+    const bandSnr = { lowDb, midDb: 40, highDb: 40, passes: lowDb >= 20, bassFails: lowDb < 20 }
+    return Promise.resolve({ ...done, clipped, takes: [{ bandSnr } as MeasureTake] })
   })
   vi.spyOn(transport, 'invoke').mockImplementation(((command: string, args: unknown) => {
     if (command === 'capture_release_handles') {
@@ -71,6 +77,22 @@ async function opened(draft: SurveyDraft, refine = false): Promise<SurveyEngine>
   await vi.waitFor(() => expect(engine.getState().busy).toBeNull())
   return engine
 }
+
+describe('a spot with one speaker lost in the noise', () => {
+  it.each(['left', 'right'])('is not measured when it is the %s one', async (channel) => {
+    const base = summedDraft()
+    const draft = { ...base, setup: { ...base.setup, channelMode: 'stereo' as const } }
+    const engine = await opened(draft)
+    // The amplifier of one speaker is off: its sweep records room noise only.
+    bass = { [channel]: 1 }
+    await engine.capturePoint()
+    const { lastCapture, draft: after, error } = engine.getState()
+    expect(after.points[0].captured).toBe(false)
+    expect(error).toContain('noise')
+    expect(captureProblem(lastCapture, null)).toBe('noisy')
+    expect([...files.keys()].filter((handle) => handle.endsWith(channel))).toEqual([])
+  })
+})
 
 describe('a recording the survey refused does not come back when it is opened again', () => {
   it('after a clipped sweep', async () => {

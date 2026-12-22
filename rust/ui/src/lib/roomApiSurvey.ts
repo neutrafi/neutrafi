@@ -108,9 +108,13 @@ export function weakestBandSnr(takes: MeasureTake[]): MeasureBandSnr | null {
   return weakest
 }
 
+/** Below this bass SNR (30–300 Hz) a take counts as noisy (W9). */
+const BASS_SNR_MIN_DB = 20
+
 /** Warnings that make a sweep useless: the microphone changed the sound itself. */
 const REFUSED_WARNINGS = ['measure.processed_mic', 'measure.takes_disagree']
 
+/** Judged per sweep: a spot has one for each speaker, and either can be lost. */
 function captureFailure(done: MeasureDone): MeasureWarning | null {
   if (done.clipped) {
     return {
@@ -125,6 +129,14 @@ function captureFailure(done: MeasureDone): MeasureWarning | null {
     return {
       code: 'measure.too_quiet',
       message: 'The captured sweep was too quiet to trust. Raise the gain and retry this position.',
+    }
+  }
+  const bandSnr = done.bandSnr ?? weakestBandSnr(done.takes)
+  if (bandSnr && bandSnr.lowDb < BASS_SNR_MIN_DB) {
+    return {
+      code: 'measure.too_noisy',
+      message:
+        'The room noise hid the bass of this sweep. Check that the speaker plays, quiet the room, then retry this position.',
     }
   }
   return null
@@ -270,7 +282,6 @@ export async function capturePosition(
     driftWarning: stored.driftWarning,
     clipped: done.clipped,
     tooQuiet: done.tooQuiet,
-    bandSnr: done.bandSnr ?? weakestBandSnr(done.takes),
     warnings,
   }
   return {

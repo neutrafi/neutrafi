@@ -112,10 +112,7 @@ describe('captureProblem', () => {
     expect(captureProblem({ ...clean, tooQuiet: true }, null)).toBe('noisy')
     expect(
       captureProblem(
-        {
-          ...clean,
-          bandSnr: { lowDb: 18, midDb: 30, highDb: 30, passes: false, bassFails: true },
-        },
+        { pointId: 'p0', accepted: false, message: '', code: 'measure.too_noisy' },
         null,
       ),
     ).toBe('noisy')
