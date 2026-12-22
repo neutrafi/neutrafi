@@ -21,8 +21,8 @@ use neutrafi_desktop::survey_session::{
 use nf_devices::{DeviceBackend, DeviceError};
 use nf_remote_proto::{
     OutputInfo, ProfileKind, ProfileSummary as RemoteProfileSummary, RemoteActionId, RemoteView,
-    RemoteViewId, State as RemoteState, SurveyEndReason, SurveyRole, MAX_STATE_OUTPUTS,
-    MAX_STATE_PROFILES,
+    RemoteViewId, State as RemoteState, SurveyEndReason, SurveyRole, SurveyStatus,
+    MAX_STATE_OUTPUTS, MAX_STATE_PROFILES,
 };
 use nf_remote_server::{
     profile_not_available, BackendError, CaptureOutcome, CapturedPoint, MicStreamChunk,
@@ -121,6 +121,7 @@ pub fn remote_survey_start(
     manager
         .surveys
         .start_linked(name, point_count, sweep, draft_id, Some(server.pin()))?;
+    publish_state_soon();
     survey_status_for(&manager, &app)
 }
 
@@ -168,6 +169,7 @@ pub fn remote_survey_resume(
         neutrafi_desktop::survey_session::restore_linked_captures(&state.captures, &link)
             .map_err(|error| RemoteError::new(error.code(), error.to_string()))?;
     manager.surveys.resume(link, &restored.restored, &pin)?;
+    publish_state_soon();
     let status = survey_status_for(&manager, &app)?;
     let restored_positions = status.survey.as_ref().map_or(0, |survey| {
         survey.points.iter().filter(|point| point.captured).count()
@@ -191,6 +193,7 @@ pub fn remote_survey_stop(app: AppHandle) -> Result<RemoteSurveyStatus, RemoteEr
         }
     }
     manager.surveys.stop(SurveyEndReason::DesktopEnded)?;
+    publish_state_soon();
     survey_status_for(&manager, &app)
 }
 

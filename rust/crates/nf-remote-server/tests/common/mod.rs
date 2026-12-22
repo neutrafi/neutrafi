@@ -56,6 +56,8 @@ pub struct TestBackend {
     pub(crate) ready: Mutex<Vec<(String, String)>>,
     pub(crate) stream_events: Mutex<Vec<String>>,
     pub(crate) left: Mutex<Vec<String>>,
+    /// The survey a phone that has not joined may join.
+    pub(crate) open_survey: Mutex<Option<SurveyStatus>>,
     status_changes: Mutex<usize>,
     survey: bool,
 }
@@ -110,6 +112,7 @@ impl TestBackend {
             ready: Mutex::new(Vec::new()),
             stream_events: Mutex::new(Vec::new()),
             left: Mutex::new(Vec::new()),
+            open_survey: Mutex::new(None),
             status_changes: Mutex::new(0),
             survey: true,
         })
@@ -245,6 +248,10 @@ impl RemoteBackend for TestBackend {
                 output_route: None,
             }),
         })
+    }
+
+    fn open_survey(&self, _device_id: &str) -> Option<SurveyStatus> {
+        self.open_survey.lock().unwrap().clone()
     }
 
     fn capture_ready(&self, survey_id: &str, point_id: &str) -> Result<(), BackendError> {

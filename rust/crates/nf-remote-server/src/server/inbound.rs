@@ -473,7 +473,7 @@ impl RemoteServer {
         let seq = self.next_seq();
         let mut state = self.inner.backend.state();
         state.seq = seq;
-        state.survey = connection.joined_status();
+        state.survey = self.survey_for(connection);
         if state.updated_at.is_none() {
             state.updated_at = Some(format_unix_ms(now_unix_ms()));
         }

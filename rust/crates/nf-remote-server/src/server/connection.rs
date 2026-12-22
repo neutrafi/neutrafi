@@ -160,7 +160,7 @@ impl RemoteServer {
                 changed = state_rx.recv() => {
                     if let Ok(mut state) = changed {
                         if connection.authenticated() {
-                            state.survey = connection.joined_status();
+                            state.survey = self.survey_for(&connection);
                             if state.updated_at.is_none() {
                                 state.updated_at = Some(format_unix_ms(now_unix_ms()));
                             }

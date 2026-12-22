@@ -75,6 +75,13 @@ pub trait RemoteBackend: Send + Sync + 'static {
         None
     }
 
+    /// The live survey this phone may join. Its `state` carries it before it
+    /// joins too, so a phone that is already connected can offer to join.
+    /// Default: none.
+    fn open_survey(&self, _device_id: &str) -> Option<SurveyStatus> {
+        None
+    }
+
     /// The phone has started recording and is ready for the sweep. The desktop
     /// should start playback without blocking this call. Default: the desktop
     /// cannot play a survey sweep.

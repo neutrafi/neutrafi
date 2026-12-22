@@ -77,3 +77,18 @@ fn headroom_beyond_the_wire_range_is_clamped() {
     assert_eq!(state.headroom_db, -24.0);
     let _ = fs::remove_dir_all(root);
 }
+
+#[test]
+fn a_phone_that_has_not_joined_sees_the_open_measurement() {
+    let (root, store) = temp_store();
+    let (backend, _, _) = backend_with_correction(&root, store);
+    assert_eq!(backend.open_survey("dev_1"), None);
+
+    backend.surveys.start(None, Some(9)).unwrap();
+    let open = backend.open_survey("dev_1").expect("open measurement");
+    assert_eq!((open.point_index, open.point_count), (1, 9));
+
+    backend.surveys.stop(SurveyEndReason::DesktopEnded).unwrap();
+    assert_eq!(backend.open_survey("dev_1"), None);
+    let _ = fs::remove_dir_all(root);
+}

@@ -3,7 +3,8 @@ use super::{
     CapturedPoint, CorrectionControl, CorrectionSnapshot, DeviceBackend, DeviceError,
     MicStreamChunk, Mutex, OutputInfo, ProfileKind, ProfileList, ProfileStore, RemoteActionId,
     RemoteActionNotice, RemoteBackend, RemoteProfileSummary, RemoteState, StoreError, SurveyHub,
-    SurveyRole, SurveySession, Value, VolumeChange, MANAGER, MAX_STATE_OUTPUTS, MAX_STATE_PROFILES,
+    SurveyRole, SurveySession, SurveyStatus, Value, VolumeChange, MANAGER, MAX_STATE_OUTPUTS,
+    MAX_STATE_PROFILES,
 };
 use crate::CommandError;
 use std::sync::PoisonError;
@@ -416,6 +417,20 @@ impl RemoteBackend for DesktopRemoteBackend {
 
     fn resume_hint(&self, device_id: &str) -> Option<nf_remote_proto::SurveyResume> {
         self.surveys.resume_hint(device_id)
+    }
+
+    fn open_survey(&self, device_id: &str) -> Option<SurveyStatus> {
+        // Without a live survey the hint would be read from the saved links.
+        if !self.surveys.is_active() {
+            return None;
+        }
+        let hint = self.surveys.resume_hint(device_id)?;
+        hint.active.then_some(SurveyStatus {
+            survey_id: hint.survey_id,
+            point_index: hint.point_index,
+            point_count: hint.point_count,
+            role: SurveyRole::PhoneMic,
+        })
     }
 
     fn capture_ready(&self, survey_id: &str, point_id: &str) -> Result<(), BackendError> {

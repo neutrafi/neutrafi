@@ -3,7 +3,7 @@ use crate::backend::CapturedPoint;
 use crate::store::{constant_time_eq, sha256_hex};
 use base64::Engine as _;
 use nf_remote_proto::{
-    CaptureReady, CaptureUpload, ErrorCode, MessageBody, SurveyJoin, SurveyRole,
+    CaptureReady, CaptureUpload, ErrorCode, MessageBody, SurveyJoin, SurveyRole, SurveyStatus,
 };
 use serde_json::json;
 use std::sync::atomic::Ordering;
@@ -13,6 +13,13 @@ use tokio_rustls::server::TlsStream;
 use tokio_tungstenite::WebSocketStream;
 
 impl RemoteServer {
+    /// The survey this phone joined, or else the live one it may join.
+    pub(crate) fn survey_for(&self, connection: &ConnectionState) -> Option<SurveyStatus> {
+        connection
+            .joined_status()
+            .or_else(|| self.inner.backend.open_survey(connection.device_id()?))
+    }
+
     pub(crate) async fn handle_survey_join(
         &self,
         websocket: &mut WebSocketStream<TlsStream<TcpStream>>,

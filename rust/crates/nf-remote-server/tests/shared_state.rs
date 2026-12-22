@@ -13,7 +13,9 @@
 mod common;
 
 use common::*;
-use nf_remote_proto::{BypassHold, Capability, MessageBody, SetMute, State};
+use nf_remote_proto::{
+    BypassHold, Capability, MessageBody, SetMute, State, SurveyRole, SurveyStatus,
+};
 use nf_remote_server::{BackendError, RemoteBackend};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
@@ -144,6 +146,31 @@ async fn a_snapshot_the_protocol_cannot_carry_does_not_end_the_connection() {
         )
         .await;
         receive_ack(&mut socket, "set_mute").await;
+    }
+    server.shutdown();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn a_connected_phone_learns_that_a_survey_opened_and_closed() {
+    let (server, backend, dir) = start_server("survey-open").await;
+    let ticket = server.start_pairing().unwrap();
+    let (mut socket, _, _, _) =
+        pair_phone(&server, &ticket, "Phone", vec![Capability::SurveyMic]).await;
+
+    let open = SurveyStatus {
+        survey_id: "srv_test".to_string(),
+        point_index: 1,
+        point_count: 9,
+        role: SurveyRole::PhoneMic,
+    };
+    for expected in [Some(open), None] {
+        *backend.open_survey.lock().unwrap() = expected.clone();
+        server.publish_state();
+        match receive_type(&mut socket, "state").await.body {
+            MessageBody::State(state) => assert_eq!(state.survey, expected),
+            other => panic!("expected state, got {other:?}"),
+        }
     }
     server.shutdown();
     let _ = std::fs::remove_dir_all(dir);
