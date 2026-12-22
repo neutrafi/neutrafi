@@ -255,7 +255,7 @@ export default function HomePage() {
             </svg>
             <h3>Verify</h3>
             <p>
-              Measure once more with Correction on. Hold <span className="kbd">B</span> to bypass
+              Measure once more with Neutrafi on. Hold <span className="kbd">B</span> to bypass
               and hear the difference.
             </p>
           </div>
@@ -315,7 +315,7 @@ export default function HomePage() {
             <ul className="ticks">
               <li>CLAP, with VST3 and AU wrappers on macOS</li>
               <li>Strength, output trim, mono and L/R solo</li>
-              <li>Warns when system-wide Correction is also on</li>
+              <li>Warns when the desktop app corrects the sound too</li>
             </ul>
             <img
               className="plug"

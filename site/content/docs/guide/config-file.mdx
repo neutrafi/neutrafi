@@ -46,7 +46,7 @@ A missing file uses defaults. On first start the app creates the file with short
 
 With `follow_system_output = false`, Neutrafi keeps the output you last chose in Neutrafi, or the one active when you turned the switch off, and switches back when the system changes output by itself. If that output is gone, the fallback rules apply. It returns only with `return_when_reappears`. After three switch-backs within ten seconds it stops until you choose an output again and shows one notice.
 
-With `bit_perfect_when_off = true` and Correction off, Neutrafi leaves the audio path on macOS and Linux, so apps play straight to the output. On macOS it releases the system-audio tap, and app controls (per-app levels, mute, exclusions and the software volume) pause until you turn Correction on. On Linux it stops the live engine and removes its output; app levels and mute still work. The status reads `Direct to device`. Turning Correction on, or the setting off, sets the path up again.
+With `bit_perfect_when_off = true` and Neutrafi switched off, the app leaves the audio path on macOS and Linux, so apps play straight to the output. On macOS it releases the system-audio tap, and app controls (per-app levels, mute, exclusions and the software volume) pause until you turn Neutrafi on. On Linux it stops the live engine and removes its output; app levels and mute still work. The status reads `Direct to device`. Turning Neutrafi on, or the setting off, sets the path up again.
 
 A `priority` entry names an output to use when `fallback = "priority"`, highest first. It can also be written as a `[[outputs.priority]]` table. Match by `id` first; without an `id` match, an exact name, case-insensitive, matches only when it is unique. Entries without `id` are matched by name:
 
@@ -123,7 +123,7 @@ The level is read at start-up, so restart Neutrafi after you change it. The `NEU
 [shortcuts]
 "Ctrl+Alt+O" = "output next"
 "Ctrl+Alt+1" = "output set 'Desk Speakers'"
-"Ctrl+Alt+B" = "correction toggle"
+"Ctrl+Alt+B" = "toggle"
 ```
 
 Queries, `tools` and flags that are not an action are refused; `quit` is allowed. Key spelling is normalised, and two spellings of the same combination are an error with its line. On Linux Wayland the key is the preferred trigger: the desktop portal may assign another key, which Settings › Shortcuts shows. See [System-wide shortcuts](/docs/guide/shortcuts).
@@ -140,4 +140,4 @@ A syntax error, wrong value type, out-of-range value or unknown enum keeps the l
 
 ## What stays out of this file
 
-Constantly changing state and large data stay in the app data folder or as before: Profiles, room measurements, the microphone calibration library, current volume, per-app levels and mute, the Correction switch and the sound of each output (`sound.json`), the active route, routes, groups, the A/B pair, the volume-key prompt state and the last login item value Neutrafi applied. The reminder snooze date stays local to the app.
+Constantly changing state and large data stay in the app data folder or as before: Profiles, room measurements, the microphone calibration library, current volume, per-app levels and mute, the Neutrafi switch and the sound of each output (`sound.json`), the active route, routes, groups, the A/B pair, the volume-key prompt state and the last login item value Neutrafi applied. The reminder snooze date stays local to the app.

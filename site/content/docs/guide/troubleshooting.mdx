@@ -89,7 +89,7 @@ Read [BUILDING.md](https://github.com/neutrafi/neutrafi/blob/main/BUILDING.md) f
 
 <Step>
 
-**Look at the Correction control.** If the status says <Ui>Not running</Ui> or the line says <Ui>System audio idle</Ui>, press <Ui>Start</Ui>.
+**Look under the Neutrafi switch on Home.** If the status says <Ui>Not running</Ui> or the line says <Ui>System audio idle</Ui>, press <Ui>Start</Ui>.
 
 </Step>
 
@@ -119,13 +119,13 @@ If the line shows <Ui>Retry</Ui>, press it to start the system-audio path again.
 
 </Steps>
 
-## Correction seems to do nothing
+## Neutrafi seems to do nothing
 
 <Steps>
 
 <Step>
 
-**Confirm the status word is <Ui>Correction on</Ui>.** <Ui>Not running</Ui> means the system audio path is not running; <Ui>Correction off</Ui> means the Correction switch is off.
+**Confirm the status says <Ui>On</Ui> and the name of your Profile.** <Ui>Not running</Ui> means the system audio path is not running. <Ui>Off · Original sound</Ui> means Neutrafi is switched off. <Ui>On · EQ only</Ui> and <Ui>On · Nothing to change</Ui> mean this output has no correction.
 
 </Step>
 
@@ -149,13 +149,13 @@ If the line shows <Ui>Retry</Ui>, press it to start the system-audio path again.
 
 <Step>
 
-**Read the Apply result after room measurement.** If the new filter was worse and there was no previous filter, Correction turns off. If Neutrafi kept the previous filter, choose <Ui>Use new filter</Ui> to switch.
+**Read the Apply result after room measurement.** If the new filter was worse and there was no previous filter, the output plays without a correction. If Neutrafi kept the previous filter, choose <Ui>Use new filter</Ui> to switch.
 
 </Step>
 
 <Step>
 
-**Your EQ is not heard.** The EQ needs the Correction switch on, system audio running and Bypass released. The EQ page says which one is missing, with one button that puts it right. Your EQ settings are kept meanwhile.
+**Your EQ is not heard.** The EQ needs Neutrafi switched on, system audio running and Bypass released. The EQ page says which one is missing, with one button that puts it right. Your EQ settings are kept meanwhile.
 
 </Step>
 
@@ -217,7 +217,7 @@ Check the AU bundle with `auval -v aufx mcor Ntrf`.
 
 Read [the plugin README](https://github.com/neutrafi/neutrafi/blob/main/rust/crates/nf-plugin/README.md) for the full build steps.
 
-## The plugin and system-wide Correction are both active
+## The plugin and the desktop app both correct
 
 <Steps>
 
@@ -229,19 +229,19 @@ Read [the plugin README](https://github.com/neutrafi/neutrafi/blob/main/rust/cra
 
 <Step>
 
-**Press <Ui>Disable systemwide</Ui> while the desktop app is running.** With the local control endpoint open, this does the same as turning the desktop Correction switch off.
+**Press <Ui>Disable systemwide</Ui> while the desktop app is running.** With the local control endpoint open, this does the same as turning Neutrafi off in the desktop app.
 
 </Step>
 
 <Step>
 
-**If the action is unavailable, open Neutrafi on Home and turn off Correction.** Or switch to a Profile without system-wide Correction.
+**If the action is unavailable, open the desktop app on Home and turn Neutrafi off.** Or switch to a Profile without a correction.
 
 </Step>
 
 <Step>
 
-**Turn one Correction off yourself.** The plugin warns and never bypasses itself silently.
+**Turn one of the two off yourself.** The plugin warns and never bypasses itself silently.
 
 </Step>
 

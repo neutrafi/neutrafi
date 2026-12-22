@@ -14,7 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - When another microphone takes over during a survey, Neutrafi asks for its own calibration file. Each spot is corrected with the file of the microphone that measured it.
 - Apply measures your seat through the filter in use before it saves the new one, so "worse than your previous filter" compares two measurements of the same seat.
 - The phone can measure a spot again after a restart, also when every spot of the survey was measured.
-- With the main switch on, Neutrafi starts correcting by itself when it opens. On macOS this begins after setup has explained the system audio permission.
+- With the main switch on, audio starts by itself when Neutrafi opens. On macOS this begins after setup has explained the system audio permission.
 - On Windows, Correction runs live through Neutrafi's audio effect. Every output that has the effect plays its own Correction, Target, EQ and route, also when an app plays on one that is not the default output. Home, the tray, the CLI and Remote show what the effect of the default output is doing.
 - Room measurement works on Windows. A sweep pauses live Correction, and Verify keeps it on.
 - Set up the Windows effect on an output from Home, Outputs, the tray or `neutrafi effect setup --output`. The app explains the administrator prompt first.
@@ -27,7 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Each output has its own Correction, Target and EQ. Choose another output in the window, in the tray, on the phone or with a shortcut, or let a fallback do it: it plays with its own sound. A new output starts flat. Your EQ and active Profile go to the output that plays at the first start.
 - The menu in the top bar lists your outputs. Choose one to see and edit its sound while another one plays; a notice names both and leads back. Listen here moves the sound.
 - The Outputs page shows the Correction, Target and EQ of each output, with Edit sound and Copy from… to take the Target and EQ of another output.
-- The routes on the Outputs page are heard, on macOS, Linux and Windows. A route plays on the channels you choose and applies its mode, trim and balance, also with Correction off, during a bypass and in a comparison. Compare fades between two routes of one output. When a device loses the channels of its route, a notice names what plays now. The signal path card shows what the route in use does, and a route that changes something keeps Neutrafi in the audio path when Bit-perfect when Correction is off is on.
+- The routes on the Outputs page are heard, on macOS, Linux and Windows. A route plays on the channels you choose and applies its mode, trim and balance, also with Neutrafi switched off, during a bypass and in a comparison. Compare fades between two routes of one output. When a device loses the channels of its route, a notice names what plays now. The signal path card shows what the route in use does, and a route that changes something keeps Neutrafi in the audio path when Bit-perfect when Neutrafi is off is on.
 - Verify and Apply check a room on the channels it was measured on. When the sound plays on others, Verify moves it there with one button, and Apply saves the room and says why it is not checked.
 - Forget this output on the Outputs page removes the Correction, Target and EQ of an output, also of one that is not connected. It asks first, and the output then plays flat like a new one.
 - Undo and Redo on the EQ page, with buttons and with Ctrl+Z and Ctrl+Shift+Z (⌘Z and ⇧⌘Z on macOS). Each output has its own steps, and a drag is one step.
@@ -39,7 +39,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Settings › Diagnostics shows underruns and panics on Linux. PipeWire reports no overloads, so that count is left out instead of showing 0.
 - The tray window has Sound, Apps and Device tabs. Apps is a small mixer with the master volume and a level and mute for each app; Device picks the output and shows its rate, bit depth and buffer.
 - Outputs shows the signal path of the output in use, from the app to the device, with Format controls for sample rate, buffer size and bit depth in that card and in each other output's Format section. They change the device on macOS and Linux; Windows shows them read-only and opens its Sound settings. A bit-depth change asks first. On Linux every Format change asks first, because Neutrafi saves it as a WirePlumber rule and restarts the sound server; Default removes Neutrafi's setting, and an output that is not an ALSA device (such as Bluetooth) shows them read-only with the reason.
-- On macOS, Bit-perfect when Correction is off (in the signal path card, or `bit_perfect_when_off` under `[outputs]`) takes Neutrafi out of the audio path while Correction is off. The status reads Direct to device and app controls pause. On an output without hardware volume, the volume keys change nothing and say why.
+- On macOS, Bit-perfect when Neutrafi is off (in the signal path card, or `bit_perfect_when_off` under `[outputs]`) takes the app out of the audio path while Neutrafi is switched off. The status reads Direct to device and app controls pause. On an output without hardware volume, the volume keys change nothing and say why.
 - Online headphone search in the EQ import sheet, off by default. The switch in Settings › Privacy stays disabled until a source gives written permission to share its measurements.
 - The phone lists desktops found on the network when pairing, and finds a paired desktop that changed address by its certificate pin.
 - The phone reaches the desktop over Tailscale. Enter the computer's Tailscale address by hand when you pair; the code, the certificate pin and encryption are the same as on the local network.
@@ -71,7 +71,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Saved microphone calibration files show their curve and the first and last characters of the file's SHA-256 hash. Older saved entries without a hash still show.
 - Settings › HUD turns the volume display off or on. The preference is `osd` under `[hud]` in `config.toml`, on by default, and applies live.
 - First public alpha: system-wide EQ, headphone correction, room correction with the phone as the measurement microphone, profiles, the Monitor Correction plugin (CLAP, VST3, AUv2) and the phone companion. See the README for details.
-- The menu in the top bar and the menu bar window show how long ago the room profile was measured. Settings › General sets a re-measure reminder (off, 1, 3 or 6 months; 3 by default), and Home shows it when it falls due.
+- The menu in the top bar and the tray window show how long ago the room profile was measured. Settings › General sets a re-measure reminder (off, 1, 3 or 6 months; 3 by default), and Home shows it when it falls due.
 - A room target library for speaker correction: research and standards cards with their sources, Pro curves, two-curve compare, Bass and Treble fine-tune, Night and Dialogue add-ons and up to 16 saved targets. Choose it in the survey or switch it later on the EQ page without measuring again. Saved targets are also in the menu bar's Target submenu and on the phone's target step.
 - A custom room target: start from a card, drag or add points, import a REW or CSV house curve and export it as REW text.
 - Listen before applying: a level-matched Before/After compare on whatever is playing, a switch between your target and the one you compared it with, and an optional five-round blind test.
@@ -86,7 +86,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - System-wide shortcuts: record a key combination for common actions in Settings › Shortcuts, or write them under `[shortcuts]` in `config.toml`. On Linux Wayland the desktop portal asks for permission and may assign another key.
 - Open at login: Settings › General turns on a login item that starts Neutrafi hidden in the tray (the menu bar on macOS).
 - Output fallback works when an output disconnects: the system's choice, your own priority list, the built-in speakers, the previous output, or silence. With Return when it reappears, Neutrafi goes back to the lost output, and the priority list moves to a better output as soon as it connects. Edit the list in Outputs or under `[outputs]` in `config.toml`.
-- The desktop app is also its command-line tool: `neutrafi status`, `output`, `volume`, `mute`, `correction`, `profile` and `app` commands control the running app over its own local control socket, start it hidden in the tray when needed, keep one running copy, and move the offline EQ tools under `neutrafi tools`. The desktop binary replaces `nf-eq`.
+- The desktop app is also its command-line tool: `neutrafi status`, `output`, `volume`, `mute`, `on`, `off`, `toggle`, `profile` and `app` commands control the running app over its own local control socket, start it hidden in the tray when needed, keep one running copy, and move the offline EQ tools under `neutrafi tools`. The desktop binary replaces `nf-eq`.
 - Each app row shows the app's real icon. The letter square stays when there is none.
 - A new website, built with Next.js and Fumadocs, in light and dark: a landing page in the app's Liquid Glass style with targets, the plugin and phone, project status, what's new and an FAQ, and documentation with step-by-step guide pages that show clips recorded from the real app, troubleshooting, a glossary and developer pages.
 - The Apps page lists every app playing sound, pinned apps and apps with a saved level or mute, updates live and has no limit of 8. Apps can be pinned or hidden, app levels can boost up to 200 percent on macOS (150 on Linux, 100 on Windows), and Linux and Windows use the system mixer.
@@ -102,13 +102,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A limited correction range adds at most 0.25 dB below its start, as it already did above its end. Before, the filters could add up to 6 dB just below the range.
 - One narrow dip no longer stops the correction from lifting the frequencies around it. The dip itself is still not filled; the filters beside it may add up to 0.25 dB there.
 - Refine asks before it adds spots on another output than the room was measured on, and names both. Before, it took the new output at once.
-- Correction is now the main switch: turning it off, or holding Bypass, also takes your EQ out of the sound. Profiles no longer change it.
+- The main switch is named Neutrafi in the window, the tray, the phone, the plugin and the command line (`neutrafi on`, `off` and `toggle`). Turning it off, or holding Bypass, plays the original sound: no correction, Target or EQ. Profiles no longer change it.
 - The EQ page says why you hear no change, with one button to put it right.
 - You hear the Target of an output with every Profile, also with a headphone Profile or none. A room Correction already holds its own Target and does not get it twice.
 - Auto preamp uses the real peak of Correction, Target and EQ together, not the highest slider.
 - Equalizer APO exports hold one filter for each graphic band, so Equalizer APO plays the curve you see in Neutrafi. Neutrafi puts them back on the sliders when you import the file.
 - Deleting a Profile that outputs use sets them to no correction and names them. Flat cannot be deleted.
-- Applying a room turns Correction on and starts live audio when it is not running, and shows the reason when it cannot.
+- Applying a room turns Neutrafi on and starts live audio when it is not running, and shows the reason when it cannot.
 - 0 dB in room graphs is the mean level from 500 Hz to 2 kHz instead of the level at 1 kHz, so one reflection at 1 kHz no longer moves the whole measurement against its Target. The filter is designed at the same level.
 - The default calibration file is offered only for a microphone on an audio interface, or for the USB microphone it was made for. A file uploaded in a survey is remembered for its microphone.
 - A microphone calibration file marked as inverted is refused, with the reason and what to do.
@@ -119,7 +119,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The phone app is built with Expo 58.1 and React Native 0.88.2.
 - On Windows, Settings › Permissions points to the microphone privacy settings, and live Correction, room measurement and Bit-perfect say why when they are not available.
 - Verify updates the saved room profile only after a finished check, and changes nothing when it is cancelled or fails.
-- While the output is muted, Home and the menu bar window show Muted with an Unmute button.
+- While the output is muted, Home and the tray window show Muted with an Unmute button.
 - On an output without its own volume, nothing changes the level while Neutrafi is not processing audio, also when it was never started. The knob is off and says why, and the volume keys and the phone refuse.
 - On macOS, Home says when the volume keys no longer reach Neutrafi because the permission has to be given again, which happens after an update.
 - The plugin's Bypass is now the host's bypass parameter, so a DAW's own bypass button uses Neutrafi's bit-exact pass-through.
@@ -129,7 +129,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The phone feature is called Remote everywhere.
 - Remote refuses to start when the computer has no local network address and says so, instead of listening where no phone can reach it. It stays on and starts by itself once a network appears.
 - `neutrafi` exits with code 3 when Neutrafi is not running. `neutrafi quit` waits for the survey dialog and exits with code 1 if you keep the app open.
-- Correction status uses the glossary words everywhere: Correction on, Correction off, Bypassed and System audio idle.
+- The status says what you hear, in the same words everywhere: On with the name of the Profile, On · EQ only, On · Nothing to change, Off · Original sound or Bypassed · Original sound.
 - EQ edits reach the running audio at once, so the Apply live button is gone. Reset asks before it sets the EQ to flat, and forgetting a paired phone asks first.
 - Where live Correction or room measurement is not available, such as on Linux without PipeWire, they say why, and on Linux and Windows so do Transparency and the window button position. Calibrate then points to headphone import, impulse-response import and EQ.
 - Leaving a room survey uses one set of words: Exit measurement, Keep draft and exit, Discard and exit. Design and analysis show a busy indicator instead of made-up progress.
@@ -137,7 +137,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - On macOS the app no longer declares Input Monitoring or Screen Recording, and it declares local network use for Remote.
 - The Tone stage is now called EQ everywhere, including the profile file key.
 - Phone connections now use the aws-lc-rs crypto library, so a phone that supports it agrees post-quantum TLS keys with the desktop. Existing pairings keep working.
-- The Monitor Correction plugin now builds on nice-plug 0.4 and nice-plug-egui 0.6 with egui 0.37. Its parameters, saved state and editor look stay compatible, and the plugin framework is no longer vendored.
+- The Monitor Correction plugin now builds on nice-plug 0.4 and nice-plug-egui 0.6 with egui 0.37. The port changes no parameter, saved state or editor look, and the plugin framework is no longer vendored.
 - Import correction saves a normal Profile from a room measurement or a finished correction, with stereo left and right filters, a fit difference for finished corrections, and profile JSON, CamillaDSP 4.1 YAML and 32-bit float WAV export at a chosen rate. A saved Profile is not active until you choose Use now.
 - Follow system output switched off now keeps the output you chose in Neutrafi and switches back when the system changes output by itself. It stops after three switch-backs within ten seconds until you choose an output again.
 - Fresh installs start with only the Flat profile active. Existing profiles, including an unchanged Studio room, stay as they are.
@@ -161,7 +161,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The phone guide and README now say the demo covers volume, profiles, outputs and a simple measurement, while the step-by-step guided measurement needs a real desktop. They describe switching the output and the phone's Appearance accent card.
 - Remote can be remembered across desktop restarts: Settings › Remote devices and Pair a phone save `[remote] enabled` in `config.toml`, and Neutrafi starts the listener at each launch, including a hidden start, until the switch turns it off. Starting a phone measurement turns Remote on for that run without saving it. If the port cannot open at start, the app starts anyway and Settings › Remote devices shows why.
 - The desktop tells the phone and mDNS the computer's name instead of Neutrafi, and the phone reports its model instead of Neutrafi Remote. Privacy copy says the computer's name is visible on the local network while Remote is on.
-- The volume overlay and tray popover can only call the commands they need, and the app's content security policy is stricter.
+- The volume display and the tray window can only call the commands they need, and the app's content security policy is stricter.
 - One phone build can show the demo desktop and connect to a real desktop. The real transport is the default when the native `neutrafi-pinned-ws` module is in the build, Expo Go says that build can only show the demo, Try the demo desktop works in every build, and six digits are a real pairing code when the real transport is present. A restart reopens the demo in demo mode and reconnects to the desktop after a real pairing.
 
 ### Fixed
@@ -170,11 +170,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A duplicated room profile has its own copy of the room. Before, a new target, a refine or "Keep previous filter" on one could change the other, and "Keep previous filter" never worked on a copy.
 - On macOS, every way to quit asks before it ends a running survey. Logging out never waits.
 - On Linux, opening the settings file or a link no longer freezes the app on desktops without an opener service.
-- The plugin warns about two corrections only while system audio runs.
 - The header shows the sample rate audio really runs at, and none while it is stopped.
 - Shortcuts record the letter your keyboard types on Windows and Linux, and show the key names of your system.
 - Duplicating a profile never replaces another profile that was made while the list was open.
 - Audio no longer starts when the main switch could not turn on.
+- Screen readers read the status under the main switch in the tray window.
 - Escape closes only the front dialog, and the shortcuts for tabs work on every keyboard and never behind a dialog.
 - Setup notices a permission you changed in System Settings, and its last step works with the arrow keys.
 - Tabs and Settings sections open at their top.
@@ -194,7 +194,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A click beside the first-launch setup no longer ends it. Escape, Skip setup and the close button still do.
 - The phone says why measuring waits after a microphone or output was replaced. Its button did nothing then.
 - On macOS, checking a saved room no longer restarts live audio in the middle of the sweep when the output runs at another sample rate than the measurement did.
-- Home, Calibrate and the menu bar popover show and check the room of the output on screen. With two measured outputs they all showed the room that was saved last.
+- Home, Calibrate and the tray window show and check the room of the output on screen. With two measured outputs they all showed the room that was saved last.
 - A target named during a measurement always stays with the room. Refine could drop it when the room had 16 targets, and brought an older version of a target back.
 - The Target step offers the saved targets of the room that is measured or refined. With another output playing it offered the targets of that output's room.
 - A crash or a full disk while a room is saved, or while its target changes, keeps the room and its filter as they were. Before, the measurement files could be new while the filter was still the old one.
@@ -216,7 +216,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Remote starts even when its certificate or its list of phones is damaged. The damaged file is kept aside.
 - The phone stops its microphone whenever a capture is cancelled or the measurement ends.
 - Changes made on the desktop show on the phone at once. A long profile name, more than 128 profiles or a large EQ cut no longer disconnects it.
-- Home on the phone says "Correction on" only while audio runs, and names the reason when Correction cannot run on Windows.
+- Home on the phone says "On" only while audio runs, and names the reason when Correction cannot run on Windows.
 - A phone that leaves no longer ends a bypass that somebody else started.
 - Paired phones can be listed and forgotten while Remote is off, and pairing with another desktop keeps the old one if it fails.
 - A microphone that changes the sound itself (noise suppression, echo cancellation, automatic gain) is refused in the level check and in the sweeps.
@@ -236,21 +236,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `neutrafi app volume` and `app mute` say when the change is saved but not heard.
 - Live audio no longer starts in the middle of a sweep, a level check or the locating clicks. It starts when they end.
 - Home says why audio could not start, and why the volume knob is off while the output is muted.
-- The menu bar window no longer covers its Unmute button.
+- The tray window no longer covers its Unmute button.
 - Neutrafi's own helper devices no longer appear in the device lists on macOS.
 - The duck level slider follows the pointer, and an output without its own volume shows no invented level.
 - The command line help and a new `config.toml` say "menu bar" on macOS.
 - The noise floor of a room measurement no longer counts the silence before a recording starts.
-- Your EQ, unsaved edits included, and the Correction switch come back after a restart.
+- Your EQ, unsaved edits included, and the Neutrafi switch come back after a restart.
 - EQ changes no longer click or thump, and boosted apps are limited instead of clipped.
 - The EQ graph draws one line for each side when left and right differ. It drew one line as if every filter were on both sides.
 - Imported curves play at their own level, and lines for one side no longer change both.
 - Rooms corrected separately left and right are no longer turned down too much.
 - The Home chart draws shelves correctly and no longer adds left and right together.
-- The window and the menu bar popover show why turning Correction or Bypass on or off failed.
+- The window and the tray window show why turning Neutrafi or Bypass on or off failed.
 - A crash while saving no longer damages a profile.
 - On Linux, a mono output plays both sides of the sound instead of only the left one.
-- A measurement stays free of live audio that was about to start, and with Bit-perfect when Correction is off, Neutrafi stays out of the audio path when Correction is turned off during a sweep.
+- A measurement stays free of live audio that was about to start, and with Bit-perfect when Neutrafi is off, the app stays out of the audio path when you turn Neutrafi off during a sweep.
 - On macOS, Correction follows the output in use when it or its sample rate changes, plays on mono outputs such as a headset in a call, and keeps playing when the buffer size grows.
 - On Linux, volumes from 1 to 4 % are audible, and Correction recovers after PipeWire restarts or the only output returns.
 - On Linux, a failed start or a crash no longer replaces the output you chose.
@@ -272,7 +272,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Setup and Settings › Permissions say that Linux asks no permission for system audio.
 - An Equalizer APO preamp line followed by other text is refused, instead of read as the preamp alone with the rest lost.
 - Finishing, leaving or discarding a measurement on the desktop now reaches every joined phone, which leaves the old step and says that the measurement ended.
-- A Profile, volume or Correction change from the phone updates Home, the tray, its window and other phones at once.
+- A change of the Profile, the volume or the main switch on the phone updates Home, the tray, its window and other phones at once.
 - After a desktop restart, a resumed phone measurement finds the positions it had already measured and continues at the next one.
 - Settings › Remote devices and the pairing sheet stay current while they are open: connections, pairing, forgotten phones and a listener that starts late or fails.
 - When the desktop drops out, the phone's Home and Calibrate say so and offer Reconnect, and the controls stay off until it is back.
@@ -287,11 +287,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The tray offers the Permissions page only when a permission is the cause of the start error.
 - Profile lists and the online headphone search switch refresh when they change elsewhere.
 - A Target edit is saved as you make it, so no other change can lose it.
-- The headroom meter and the Correction state follow a room target change, a saved room profile and Night at a new volume, instead of the old values.
+- The headroom meter and the status follow a room target change, a saved room profile and Night at a new volume, instead of the old values.
 - An EQ that is only a preamp boost is limited like any other EQ.
 - A flat EQ exported by Neutrafi can be imported again.
 - The re-measure reminder on Home belongs to the active profile after you switch profiles.
-- Headphones shows a saved profile as active at once, and Make active also switches the correction filters. It does not change the Correction switch.
+- Headphones shows a saved profile as active at once, and Make active also switches the correction filters. It does not change the Neutrafi switch.
 - On macOS, the volume keys and the knob no longer report an error when a device rounds the level to its own steps, as many USB outputs do.
 - On macOS, outputs that only have a volume per channel are controlled directly instead of counting as outputs without a volume.
 - The knob, the menu bar, the phone and Night follow volume and mute changes made outside Neutrafi, such as Control Centre, on macOS and Windows.
@@ -299,9 +299,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Setting the same volume again after another change is no longer ignored, and one refused change no longer blocks the ones after it. Home shows why a change was refused.
 - A `neutrafi` command that gets no answer within 30 s says to answer any dialog on the computer and try again, instead of printing a raw socket error.
 - Settings › Privacy says a measurement keeps each position's impulse response, not the raw microphone recording, and for how long.
-- Errors that were hidden now show, with Retry where it helps: an EQ that fails to load blocks the editor, and EQ library loads, Compare, the startup profile load, the shortcuts list, the app picker, the popover profile switch, volume changes and Correction faults say what went wrong. Permissions and Privacy show Unknown or Unavailable instead of Checking forever.
+- Errors that were hidden now show, with Retry where it helps: an EQ that fails to load blocks the editor, and EQ library loads, Compare, the startup profile load, the shortcuts list, the app picker, the profile switch of the tray window, volume changes and Correction faults say what went wrong. Permissions and Privacy show Unknown or Unavailable instead of Checking forever.
 - A status message that repeats shows again, and long errors wrap and can be dismissed.
-- The menu bar popover no longer shows sample profiles when the profile list is empty or fails to load.
+- The tray window no longer shows sample profiles when the profile list is empty or fails to load.
 - On Linux a global shortcut the desktop refused is tried again when you change it.
 - On Windows, Settings › Permissions no longer opens the microphone page for system audio.
 - On Windows, choosing another route on the output in use no longer counts as choosing that output again. Windows could then stop switching to headphones by itself.
@@ -314,14 +314,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A phone that disconnects while holding bypass no longer leaves the desktop bypassed.
 - Discarding a refine deletes the recordings of the spots it added and keeps the saved measurement's own.
 - On macOS, a failed system audio tap names the System Audio Recording permission.
-- The volume OSD shows long device names in full.
-- On macOS, VoiceOver, Voice Control and Switch Control can open the menu bar popover, and VoiceOver names the icon Neutrafi.
-- Import and Export in the menu bar popover's profile manager now open the main window and show the file dialog there, instead of closing without a dialog.
+- On macOS, VoiceOver, Voice Control and Switch Control can open the tray window, and VoiceOver names the icon Neutrafi.
+- Import and Export in the profile manager of the tray window now open the main window and show the file dialog there, instead of closing without a dialog.
 - Saving `config.toml` from another app no longer briefly applies default settings while that app is still writing the file.
 - On Windows, the volume-key hook stops reliably: turning volume keys off right after on can no longer hang the app, and the stop signal can no longer reach another thread.
 - On Windows, the Monitor Correction plugin checks that the pipe it connects to belongs to your user by the pipe's owner, not by the server's process ID. A reused process ID can no longer pass that check.
-- macOS keeps audio playing uncorrected and shows an error instead of quitting if Correction hits an internal error. Restart Correction to try again.
-- The Monitor Correction plugin meter shows the signal while Correction is off or bypassed.
+- macOS keeps audio playing uncorrected and shows an error instead of quitting if correction hits an internal error. Press Restart correction to try again.
+- The Monitor Correction plugin meter shows the signal while the plugin is off or bypassed.
 - A microphone file saved straight after choosing it in the browser preview now keeps its SHA-256 fingerprint. Save could store it without one if pressed before the hash was ready.
 - An imported impulse response or REW export shows and saves its own file name as the source, instead of a temporary or `pasted-rew-export.txt` name.
 - Remote rejects a malformed phone microphone frame whose sample index would overflow.
@@ -356,9 +355,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The phone now offers the `remote_actions` capability, so it receives each measurement step from the desktop and can answer it; a rejected spot now offers Retry and Skip on both sides.
 - Forgetting a paired phone on the desktop now closes its open connection, drops its session tokens and ends any survey or microphone stream it had.
 - Forgetting a phone on either side now removes the pairing on both sides; a phone the desktop forgot clears its token and pin and returns to pairing with a plain reason.
-- Verify in the tray popover starts the room measurement, or opens verification when a room profile is saved, the same as on Home.
+- Verify in the tray window starts the room measurement, or opens verification when a room profile is saved, the same as on Home.
 - A new room survey in the desktop app starts without a made-up microphone, output or timing test, and a draft saved with mock devices resumes without them.
-- `neutrafi status` and `neutrafi correction` report `Not running` when the switch is on without the live audio path, and on systems without an engine the Correction command still saves the choice.
+- `neutrafi status` and `neutrafi on` report `Not running` when the switch is on without the live audio path, and on systems without an engine the command still saves the choice.
 - On Linux the output list refreshes by itself after PipeWire or PulseAudio restarts: the device monitor reconnects with a 1 s to 30 s backoff and sends a change event.
 - The hardware check disables sweep playback and loopback where room measurement is not available and says so, instead of failing when pressed.
 - Tab tooltips show Ctrl+1 to Ctrl+7 on Linux and Windows instead of Command shortcuts.
@@ -366,7 +365,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Room modes and RT60 bands on the Results step use the same rounded Hz and kHz format as the other frequency labels.
 - The demo room skips the seat verification, says so, and finishes with Done instead of trying a live sweep, and its exit dialog no longer mentions a sweep.
 - On systems without the live engine or room measurement, the app says so plainly instead of offering Start or a room measurement that cannot run, and Setup no longer waits for microphone access.
-- The header status pill, signal strip, popover, tray tooltip and `neutrafi status` show `Not running` in the warning tone whenever Correction is switched on but system audio is not running.
+- The header status, signal strip, tray window, tray tooltip and `neutrafi status` show `Not running` in the warning tone whenever Neutrafi is switched on but system audio is not running.
 - The desktop app no longer closes by itself a moment after it starts on Linux.
 - On macOS a connected Monitor Correction plugin no longer keeps the desktop app busy all the time.
 - Room correction no longer adds the headphone 3 kHz ear-gain bump to speaker targets.
@@ -375,10 +374,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Moving trim, headroom, strength, mono or solo in the plugin no longer clicks, and an EQ change no longer dips the bass.
 - One drag in the plugin editor is one undo step in the host.
 - Bands switched off in a stored correction stay silent in the plugin.
-- The plugin warns about two corrections only while it changes the sound too, and says why when Neutrafi could not disable its own.
+- The plugin warns about two corrections only while system audio runs and the plugin changes the sound too, and says why when Neutrafi could not disable its own.
 - Android phones record measurements from the unprocessed microphone source when the phone offers it.
 - The phone's Calibrate screen shows the real microphone permission instead of "Demo capture".
-- On macOS the volume OSD and the menu bar popover show on whichever desktop or full-screen app is active, also after Neutrafi has run for a long time.
+- On macOS the volume display and the tray window show on whichever desktop or full-screen app is active, also after Neutrafi has run for a long time.
 - A custom target named during the survey is kept in the room profile's saved targets.
 - A resumed survey draws the measuring rings around the seat that was measured, not at their default positions.
 - After the phone reconnects, live locating keeps the speakers it found and does not ask for the grille holds again.

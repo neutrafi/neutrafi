@@ -1,11 +1,11 @@
 ---
 title: Tray window
-description: Use the tray window on macOS and Windows for the Sound, Apps and Device tabs, Correction and the volume without opening the app.
+description: Use the tray window on macOS and Windows for the Sound, Apps and Device tabs, the Neutrafi switch and the volume without opening the app.
 ---
 
-The tray window is the small panel that opens from the tray icon. On macOS it opens from the menu bar, and on Windows from the notification area. It shows the same Correction, volume, apps and outputs as the main window. Use it for quick changes while you listen.
+The tray window is the small panel that opens from the tray icon. On macOS it opens from the menu bar, and on Windows from the notification area. It shows the same Neutrafi switch, volume, apps and outputs as the main window. Use it for quick changes while you listen.
 
-<Clip name="tray-tabs" caption="The tray window has Sound, Apps and Device tabs. Sound holds the master volume and Correction, Apps holds a level and mute for each app, and Device picks the output." />
+<Clip name="tray-tabs" caption="The tray window has Sound, Apps and Device tabs. Sound holds the master volume and the Neutrafi switch, Apps holds a level and mute for each app, and Device picks the output." />
 
 On Linux the tray icon opens a menu instead. The tray window is not available there.
 
@@ -25,8 +25,8 @@ The Sound tab holds the profile, the output and the master volume.
 - The profile chip shows the Profile of the output that plays. Choose another one to give it to that output.
 - The line under the profile names the output and how its volume is set, such as hardware volume.
 - The knob sets the master volume. While the output is muted it shows <Ui>Muted</Ui> with an <Ui>Unmute</Ui> button.
-- <Ui>Correction</Ui> turns Correction, Target and your EQ on or off. If the change fails, the reason shows under the switch. When system audio is idle, press <Ui>Start</Ui> under the switch.
-- <Ui>Hold to bypass</Ui> plays the original sound, without Correction and EQ, while you hold it. Press and hold the `B` key does the same. Hold it longer than half a second to keep it bypassed, then press it again to restore. Correction stays on.
+- <Ui>Neutrafi</Ui> turns Correction, Target and your EQ on or off. The line under it says what you hear, such as <Ui>On · Studio room</Ui> or <Ui>Off · Original sound</Ui>. If the change fails, the reason shows under the switch. When system audio is idle, press <Ui>Start</Ui> under the switch.
+- <Ui>Hold to bypass</Ui> plays the original sound, without Correction, Target and EQ, while you hold it. The `B` key does the same. Hold it longer than half a second to keep it bypassed, then press it again to restore. Neutrafi stays on.
 - The room line shows <Ui>No room measured yet</Ui> or the date of the last measurement. Press <Ui>Measure</Ui> or <Ui>Verify</Ui> to open Calibrate in the main window.
 
 ## The Apps tab
@@ -38,7 +38,7 @@ The Apps tab is a small mixer.
 - Press an app's icon to mute it. Press it again to unmute.
 - An app that skips Correction shows <Ui>Skips correction</Ui> instead of a level.
 
-When a control is paused, the tab says why under the master level. For example, it says that Correction is off, or that per-app levels are paused while Neutrafi is out of the audio path. The full rules are in [Apps](/docs/guide/apps) and [Outputs](/docs/guide/outputs#bit-perfect-when-correction-is-off).
+When a control is paused, the tab says why under the master level. For example, it says that Neutrafi is off, or that per-app levels are paused while Neutrafi is out of the audio path. The full rules are in [Apps](/docs/guide/apps) and [Outputs](/docs/guide/outputs#bit-perfect-when-neutrafi-is-off).
 
 ## The Device tab
 

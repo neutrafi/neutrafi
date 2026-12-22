@@ -1,6 +1,6 @@
 ---
 title: Product glossary and status terms
-description: Reference definitions for Neutrafi terms such as Correction, Bypass, Target, Profile, EQ, Output, Verify, and all status words across desktop, plugin, and phone.
+description: Reference definitions for Neutrafi terms such as Neutrafi on and off, Correction, Bypass, Target, Profile, EQ, Output, Verify, and all status words across desktop, plugin, and phone.
 ---
 
 Neutrafi uses one word for each concept in every label, message and guide. Use this table to read the app, the plugin and the documentation.
@@ -9,30 +9,34 @@ Neutrafi uses one word for each concept in every label, message and guide. Use t
 
 | Term | What it means | Where you see it |
 |---|---|---|
-| Correction | The filter stage that fixes the room, speakers or headphones. Its switch is the main switch of the desktop app: with it off, Correction, Target and EQ are all out of the sound. Only you change it, never a Profile. | The Correction control on Home, the plugin editor and the phone app. |
-| Bypass | Hear the original sound for comparison while the Correction switch stays on. In the desktop app the EQ goes out together with Correction. Hold to bypass; hold longer than 600 ms to latch. | The <Ui>Hold to bypass</Ui> control and the `B` key hint. |
+| Neutrafi, on or off | The main switch. Off plays the original sound: Correction, Target and EQ are all out of it, and the app keeps running. Only you change the switch, never a Profile. | The Neutrafi switch on Home, in the tray window, the plugin editor and the phone app. `neutrafi on` and `neutrafi off` on the command line. |
+| Correction | The layer of filters that fixes the room, speakers or headphones. It comes from a measurement: a **Room correction** or a **Headphone correction**. An output can also play without one. | The Calibrate page, the Outputs page and the signal path. |
+| Bypass | Hear the original sound for comparison while Neutrafi stays on. Correction, Target and EQ go out together. Hold to bypass; hold longer than 600 ms to latch. | The <Ui>Hold to bypass</Ui> control and the `B` key hint. |
 | Measure | Capture the speaker, room or headphone response with a microphone or a file. | The Calibrate speakers card and the Measure step. |
-| Verify | Measure again after Correction is applied, to confirm it worked. Verify has a Setup step and a Check step at the seat. | The Apply step, the Calibrate speakers hub, the Home room strip and the tray popover, with <Ui>Verify</Ui> and <Ui>Re-verify</Ui>. |
+| Verify | Measure again after Correction is applied, to confirm it worked. Verify has a Setup step and a Check step at the seat. | The Apply step, the Calibrate speakers hub, the Home room strip and the tray window, with <Ui>Verify</Ui> and <Ui>Re-verify</Ui>. |
 | Compare | Put two versions side by side and switch between them, without changing the saved Profile. On the Check tab: the reference level, mono, one channel alone and Correction A/B, all temporary. On the EQ page: A · saved and B · edits. On Calibrate: Before and After in Listen, and Compare with when you pick a Target. | The Compare screen on the Check tab, the Compare version switch on the EQ page, the Compare group in Listen and the Compare with picker in the Target library. |
 | Target | The tone you prefer on top of a neutral sound: Flat, Preference, Gentle tilt or Bass-forward, chosen for each output. A room Correction is made for a room card instead, such as Living-room warm, and already holds it. | Target cards and Target settings. A room Target you try out shows <Ui>Previewing · not applied</Ui> until you apply it. |
-| EQ | Your own tone shaping on top of Correction and Target: graphic bands, parametric bands and preamp. Each output has its own. You hear it while the Correction switch is on and Bypass is not. | The EQ controls and response graph. |
+| EQ | Your own tone shaping on top of Correction and Target: graphic bands, parametric bands and preamp. Each output has its own. You hear it while Neutrafi is on and Bypass is not. | The EQ controls and response graph. |
 | Profile | A saved Correction for one setup, such as a speaker and room or a headphone, with the Target it was made for. Each output plays one Profile. | The menu in the top bar, the Profile chip in the tray window and the plugin profile selector. |
 | Output | The device or group that receives the sound. Each output keeps its own Correction, Target and EQ. The window can show and edit one output while another one plays. | The menu in the top bar, the Outputs page and the tray window. |
 
 ## Status words
 
-The Correction state has six words:
+The status says whether Neutrafi is on and what you hear:
 
-| State | Word |
+| State | Status |
 |---|---|
-| Correction switch on, system audio running, not bypassed | Correction on |
-| Correction switch on, system audio idle, starting or failed | Not running |
-| Correction switch off: Correction, Target and EQ are out of the sound | Correction off |
-| Correction on, Bypass held or latched | Bypassed |
-| Correction on, but a processing step hit an internal error; audio plays uncorrected until Restart correction | Stopped |
-| Correction off, with Bit-perfect when Correction is off on macOS or Linux: Neutrafi is out of the audio path | Direct to device |
+| On, and the output plays a correction | On · and the name of its Profile, such as On · Studio room |
+| On, the output has no correction, and its EQ or Target changes the sound | On · EQ only |
+| On, and nothing changes the sound: no correction, a flat Target and a flat EQ | On · Nothing to change |
+| On, system audio idle, starting or failed | Not running |
+| On, Bypass held or latched | Bypassed · Original sound |
+| On, Bypass held in a comparison that keeps the EQ | Bypassed · EQ only |
+| On, but a processing step hit an internal error; audio plays uncorrected until Restart correction | Stopped |
+| Off: Correction, Target and EQ are out of the sound | Off · Original sound |
+| Off, with Bit-perfect when Neutrafi is off on macOS or Linux: Neutrafi is out of the audio path | Direct to device |
 
-<Ui>System audio idle</Ui> is not a Correction status. It shows under the control when the system-audio path is idle, with one <Ui>Start</Ui> action. <Ui>Preview mode — open the desktop app</Ui> is a notice in the signal strip. It appears only when the app runs outside the desktop app, such as in a browser preview. It is not a Correction status. The desktop app shows <Ui>EQ engine ready</Ui> in the same place.
+<Ui>System audio idle</Ui> is not one of these. It shows under the switch when the system-audio path is idle, with one <Ui>Start</Ui> action. <Ui>Preview mode — open the desktop app</Ui> is a notice in the signal strip. It appears only when the app runs outside the desktop app, such as in a browser preview. It is not one of these either. The desktop app shows <Ui>EQ engine ready</Ui> in the same place.
 
 ## Other status words
 
@@ -44,10 +48,10 @@ These words appear in the desktop app, the plugin and the phone app.
 | <Ui>Waiting for audio</Ui> | An app's activity bar has no sound yet. | The Apps list. |
 | <Ui>Connected now</Ui>, <Ui>Connected</Ui>, <Ui>Offline</Ui> | Whether a paired phone is connected to the desktop, or whether the phone has a connection to the desktop. | Settings › Remote devices, and the phone's Home screen. |
 | <Ui>Draft not saved</Ui> | A survey draft could not be written to disk. Fix the cause and save again. | Calibrate. |
-| <Ui>Double correction · warning</Ui> | The Monitor Correction plugin sees system-wide Correction also running. | The plugin footer. |
+| <Ui>Double correction · warning</Ui> | The desktop app corrects the sound too while the Monitor Correction plugin plays. | The plugin footer. |
 | <Ui>Rate mismatch · recomputed</Ui> | The host's sample rate differs from the Profile's rate, so the plugin recomputes the filter at the host rate. | The plugin footer. |
 | <Ui>Not available yet</Ui> | A plugin option that this build does not offer yet, such as Balanced or Linear phase. | The plugin's phase modes. |
 | <Ui>Verified</Ui>, <Ui>Marginal</Ui> | The result after Apply or Verify measures the correction at your seat. | The Apply step and Verify. |
 | <Ui>Pass</Ui>, <Ui>Fail</Ui>, <Ui>Skipped</Ui>, <Ui>Not run</Ui> | The result of each hardware check. | Settings › Diagnostics. |
 | <Ui>Allowed</Ui>, <Ui>Blocked</Ui>, <Ui>Not asked yet</Ui>, <Ui>Not applicable on this system</Ui> | The state of a permission the system holds. | Settings › Permissions. |
-| <Ui>Stopped</Ui>, <Ui>Restart correction</Ui> | Correction hit an internal error and audio plays uncorrected. Press <Ui>Restart correction</Ui> to try again. | The Correction control on Home. |
+| <Ui>Stopped</Ui>, <Ui>Restart correction</Ui> | Correction hit an internal error and audio plays uncorrected. Press <Ui>Restart correction</Ui> to try again. | The Neutrafi switch on Home. |

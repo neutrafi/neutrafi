@@ -35,8 +35,8 @@
     "source": "README.md, rust/crates/nf-plugin/README.md, site/content/docs/guide/plugin.mdx"
   },
   {
-    "q": "Can I use the plugin and system-wide Correction together?",
-    "a": "Do not run system-wide Correction and the plugin on the same Output without checking first. The plugin shows a warning banner with a Disable systemwide action when it detects active system-wide Correction, and it never bypasses itself silently.",
+    "q": "Can I use the plugin and the desktop app together?",
+    "a": "Do not run the desktop app's correction and the plugin on the same Output without checking first. The plugin shows a warning banner with a Disable systemwide action when the desktop app corrects the sound too, and it never bypasses itself silently.",
     "source": "site/content/docs/guide/plugin.mdx, rust/crates/nf-plugin/README.md"
   },
   {
