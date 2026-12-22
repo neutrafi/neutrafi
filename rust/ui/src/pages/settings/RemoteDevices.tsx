@@ -170,9 +170,9 @@ export function RemoteDevices() {
           </dl>
 
           <p className="mt-3 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
-            This computer listens on your local network only, announced as{' '}
-            <span className="font-mono">_neutrafi._tcp</span>. The phone checks the fingerprint in
-            the QR code before sending anything.
+            This computer listens on your local network, announced as{' '}
+            <span className="font-mono">_neutrafi._tcp</span>, and on its Tailscale address if it
+            has one. The phone checks the fingerprint in the QR code before sending anything.
           </p>
         </details>
       </section>

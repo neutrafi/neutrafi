@@ -252,8 +252,9 @@ export function SettingsScreen() {
           </Text>
         </View>
         <Body muted style={{ fontSize: 13, lineHeight: 19 }}>
-          Nothing leaves your local network. The phone never processes or uploads desktop audio. App
-          light and dark follow your phone; accent is set above.
+          The phone talks only to your desktop, on your local network or over Tailscale. It never
+          processes or uploads desktop audio. App light and dark follow your phone; accent is set
+          above.
         </Body>
       </Card>
 

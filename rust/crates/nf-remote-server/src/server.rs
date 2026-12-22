@@ -83,6 +83,9 @@ pub(crate) struct SessionToken {
 pub struct RemoteServer {
     inner: Arc<Inner>,
     local_addr: SocketAddr,
+    /// The addresses of this start, the main one first. Another list from
+    /// `config::lan_ipv4s` means that the network changed.
+    bind_ips: Vec<IpAddr>,
 }
 
 impl std::fmt::Debug for RemoteServer {

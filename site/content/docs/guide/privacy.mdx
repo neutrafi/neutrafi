@@ -20,7 +20,7 @@ Neutrafi asks for access only when a feature needs it. Change any answer later i
 | Microphone | When you press <Ui>Allow microphone</Ui> in Setup, in <Ui>Settings</Ui> › <Ui>Permissions</Ui> or at first launch | Records your measurement microphone during a room measurement. Recordings stay on this computer. | A room measurement with this Mac's microphone cannot record. A phone can still be the microphone, because the phone uses its own microphone permission. |
 | System Audio Recording | The first time Neutrafi starts correcting other apps' sound: right after the setup wizard, or when you press <Ui>Start</Ui> on Home if you skipped it. macOS offers no way to check it before then. | Reads system playback through a Core Audio tap, so Correction and per-app levels can apply to it. Audio stays in memory. | Correction cannot start, and the status names the permission. Per-app levels stay paused, and <Ui>Settings</Ui> › <Ui>Permissions</Ui> says so. |
 | System & App Protection Override. On macOS 27.0 to 27.2 its name is Device Control and Data Access, before that Accessibility. | When you press <Ui>Allow</Ui> for the volume keys: at first launch, in the notice on Home, or in <Ui>Settings</Ui> › <Ui>General</Ui> or <Ui>Permissions</Ui>. Neutrafi first says what it is and which steps follow. | Lets Neutrafi take the keyboard volume keys before macOS handles them, so they change Neutrafi's volume and show its display. Apple warns that this permission lets an app control your whole Mac. Neutrafi uses it only for the volume keys. | The volume keys keep macOS's own volume and display, and still work on outputs with their own volume. Neutrafi's volume does not change from the keys. Home and <Ui>Settings</Ui> › <Ui>General</Ui> say what to allow. |
-| Local Network | The first time Remote advertises or talks to a phone on your network, after you turn Remote on | Lets a phone on the same network find this computer and pair with it. Nothing leaves the local network. | Phones cannot reach this computer, so pairing and Remote do not work. Turn Remote off to stop the local-network port. |
+| Local Network | The first time Remote advertises or talks to a phone on your network, after you turn Remote on | Lets a phone on the same network find this computer and pair with it. Remote uses only your local network, and your Tailscale network if you have one. | Phones cannot reach this computer, so pairing and Remote do not work. Turn Remote off to stop the local-network port. |
 | Login item notice | When you switch on <Ui>Open at login</Ui> in <Ui>Settings</Ui> › <Ui>General</Ui>. macOS may show a "Background item added" notice. | Starts Neutrafi hidden in the menu bar when you sign in. | Neutrafi does not start at sign-in. Manage the item in System Settings › General › Login Items. If you switch it off there, Neutrafi keeps it off. |
 
 ### Windows
@@ -70,7 +70,7 @@ On Linux, Neutrafi does not ask for microphone access. Room measurement can use 
 
 <Step>
 
-**Keep phone audio on the local network.** The phone companion talks only to a desktop on the local network. Microphone capture during room measurement goes phone to desktop only, after explicit consent.
+**Keep phone audio on the local network.** The phone companion talks only to your desktop, on the local network or, if you set it up, over [Tailscale](/docs/guide/phone#connect-over-tailscale). Microphone capture during room measurement goes phone to desktop only, after explicit consent.
 
 </Step>
 
@@ -124,7 +124,7 @@ On Linux, Neutrafi does not ask for microphone access. Room measurement can use 
 
 </Steps>
 
-## Keep the phone on the local network only
+## Keep the phone on the local network
 
 <Steps>
 
@@ -136,7 +136,7 @@ On Linux, Neutrafi does not ask for microphone access. Room measurement can use 
 
 <Step>
 
-**The local-network port opens at each start while Remote is on.** While Remote is on, the desktop opens a local-network port at each app start. Turning Remote off closes it.
+**The local-network port opens at each start while Remote is on.** While Remote is on, the desktop opens a local-network port at each app start. If the computer uses Tailscale, the port is open on its Tailscale address too. Turning Remote off closes it.
 
 </Step>
 
@@ -214,16 +214,16 @@ From [SECURITY.md](https://github.com/neutrafi/neutrafi/blob/main/SECURITY.md) a
 - The system-audio path uses a macOS Core Audio tap on macOS, PipeWire on Linux and an effect in the audio service on Windows.
 - Playback audio stays in memory.
 - Every room measurement capture is saved locally as described above.
-- The phone companion talks only to a desktop on the local network.
+- The phone companion talks only to your desktop, on the local network or over Tailscale.
 - Microphone capture during room measurement goes phone to desktop only, after explicit consent.
 - The phone never receives the desktop playback stream.
 - Captured audio is used only for the room measurement, the resulting recording is saved locally until you clear it, and it is not uploaded.
 
-### Local network only
+### Local network
 
-- The phone uses WebSocket over TLS on the local network.
+- The phone uses WebSocket over TLS on the local network, and over Tailscale if you use it.
 - While Remote is on, the computer's name is visible on the local network.
-- While Remote is on, the desktop opens a local-network port at each app start. Turning Remote off closes it.
+- While Remote is on, the desktop opens a local-network port at each app start, also on its Tailscale address if it has one. Turning Remote off closes it.
 - Pairing uses a QR payload that carries the desktop certificate fingerprint.
 - The phone pins that certificate before the handshake completes.
 - Forget removes the pairing on both sides and the saved pin.

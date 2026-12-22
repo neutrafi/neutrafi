@@ -61,9 +61,9 @@ export function PrivacyPanel() {
           Saved in Neutrafi&apos;s settings on this computer.
         </Row>
         <Row label="Remote">
-          Only when Remote is on, and only on your local network. The computer&apos;s name is
-          visible on the local network while Remote is on, and the local-network port opens at each
-          start while Remote is on.
+          Only when Remote is on, and only on your local network and your Tailscale network if you
+          use one. The computer&apos;s name is visible on the local network while Remote is on, and
+          the port opens at each start while Remote is on.
         </Row>
       </SettingsCard>
 

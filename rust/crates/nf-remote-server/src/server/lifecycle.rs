@@ -9,7 +9,7 @@ use crate::store::{DeviceStore, PairedDevice};
 use crate::tls;
 use crate::tls::TlsIdentity;
 use std::collections::HashMap;
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::net::TcpListener;
@@ -18,19 +18,44 @@ use tokio_rustls::TlsAcceptor;
 
 /// A phone cannot reach loopback, so a LAN bind without a private address
 /// fails instead of listening where no phone can connect.
-fn lan_bind_ip(private: Option<std::net::Ipv4Addr>) -> Result<IpAddr, ServerError> {
-    private.map(IpAddr::from).ok_or(ServerError::NoLocalNetwork)
+fn lan_bind_ips(found: Vec<Ipv4Addr>) -> Result<Vec<IpAddr>, ServerError> {
+    if found.is_empty() {
+        return Err(ServerError::NoLocalNetwork);
+    }
+    Ok(found.into_iter().map(IpAddr::from).collect())
 }
 
-/// Whether a listener on `bound` should start anew on `preferred`, the address
-/// a new start would pick: when its own is gone, or when nobody is connected.
-fn should_move_from(
-    bound: IpAddr,
-    preferred: Option<std::net::Ipv4Addr>,
-    gone: bool,
-    connected: bool,
-) -> bool {
-    preferred.map(IpAddr::from) != Some(bound) && (gone || !connected)
+/// One listener per address, all on the same port. The first one is needed;
+/// `warn` hears of another that fails.
+async fn open_listeners(
+    ips: &[IpAddr],
+    mut port: u16,
+    warn: impl Fn(&str),
+) -> Result<Vec<TcpListener>, ServerError> {
+    let mut listeners = Vec::new();
+    for ip in ips {
+        match TcpListener::bind(SocketAddr::new(*ip, port)).await {
+            Ok(listener) => {
+                port = listener.local_addr()?.port();
+                listeners.push(listener);
+            }
+            Err(error) if listeners.is_empty() => return Err(error.into()),
+            Err(error) => warn(&format!("phones cannot connect to {ip}: {error}")),
+        }
+    }
+    Ok(listeners)
+}
+
+/// Whether a listener on `bound` should start anew on `preferred`, the
+/// addresses a new start would pick: when its first one is gone, or when nobody
+/// is connected.
+fn should_move_from(bound: &[IpAddr], preferred: &[Ipv4Addr], gone: bool, connected: bool) -> bool {
+    let same = preferred
+        .iter()
+        .copied()
+        .map(IpAddr::from)
+        .eq(bound.iter().copied());
+    !same && (gone || !connected)
 }
 
 #[cfg(test)]
@@ -46,16 +71,16 @@ impl RemoteServer {
         config.validate()?;
         tls::install_crypto_provider();
 
-        let bind_ip = match config.bind_addr {
-            Some(ip) => ip,
+        let bind_ips = match config.bind_addr {
+            Some(ip) => vec![ip],
             None => match config.bind {
-                config::BindMode::Loopback => IpAddr::from(std::net::Ipv4Addr::LOCALHOST),
-                config::BindMode::Lan => lan_bind_ip(config::lan_ipv4())?,
-                config::BindMode::Any => IpAddr::from(std::net::Ipv4Addr::UNSPECIFIED),
+                config::BindMode::Loopback => vec![IpAddr::from(Ipv4Addr::LOCALHOST)],
+                config::BindMode::Lan => lan_bind_ips(config::lan_ipv4s())?,
+                config::BindMode::Any => vec![IpAddr::from(Ipv4Addr::UNSPECIFIED)],
             },
         };
-        let listener = TcpListener::bind(SocketAddr::new(bind_ip, config.port)).await?;
-        let local_addr = listener.local_addr()?;
+        let listeners = open_listeners(&bind_ips, config.port, |text| backend.warn(text)).await?;
+        let local_addr = listeners[0].local_addr()?;
 
         let identity = TlsIdentity::load_or_generate(&config.data_dir, &config::local_ipv4s())?;
         let acceptor = TlsAcceptor::from(identity.server_config()?);
@@ -123,31 +148,35 @@ impl RemoteServer {
             live,
             sockets: Arc::new(OpenSockets::default()),
         });
-        let server = Arc::new(Self { inner, local_addr });
+        let server = Arc::new(Self {
+            inner,
+            local_addr,
+            bind_ips,
+        });
         let accept_server = server.clone();
         tokio::spawn(async move {
-            accept_server.accept_loop(listener).await;
+            accept_server.accept_loop(listeners).await;
         });
         Ok(server)
     }
 
-    /// Bound listener address (port may be ephemeral when configured as 0).
+    /// Bound listener address on the local network (port may be ephemeral when
+    /// configured as 0).
     pub fn local_addr(&self) -> SocketAddr {
         self.local_addr
     }
 
-    /// Whether the computer's local address changed, so phones look for this
+    /// Whether the computer's addresses changed, so phones look for this
     /// desktop elsewhere. The listener does not move by itself: start a new one.
     pub fn should_move(&self) -> bool {
         let config = &self.inner.config;
         if config.bind_addr.is_some() || !matches!(config.bind, config::BindMode::Lan) {
             return false;
         }
-        let bound = self.local_addr.ip();
         should_move_from(
-            bound,
-            config::lan_ipv4(),
-            config::address_gone(bound),
+            &self.bind_ips,
+            &config::lan_ipv4s(),
+            config::address_gone(self.local_addr.ip()),
             self.live_connections().connections > 0,
         )
     }

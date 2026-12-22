@@ -30,8 +30,9 @@ pub enum BindMode {
     /// Bind to a loopback address. Useful for tests and for an explicitly
     /// local-only session.
     Loopback,
-    /// Bind to the machine's private LAN address (the default). Connections
-    /// from non-private peers are rejected even if the OS routes them here.
+    /// Bind to the machine's private LAN address, and to its Tailscale address
+    /// if it has one (the default). Connections from other peers are rejected
+    /// even if the OS routes them here.
     Lan,
     /// Bind every interface. Connections from non-private peers are still
     /// rejected unless `lan_only` is false.
@@ -53,7 +54,8 @@ pub struct RemoteServerConfig {
     pub bind: BindMode,
     /// Optional explicit bind address, overriding `bind`.
     pub bind_addr: Option<IpAddr>,
-    /// Reject connections whose peer is not private, loopback or link-local.
+    /// Reject connections whose peer is not private, loopback, link-local or in
+    /// Tailscale's range.
     pub lan_only: bool,
     /// Advertise `_neutrafi._tcp` over mDNS while running. Even when false,
     /// the QR/manual path works.
@@ -178,7 +180,8 @@ pub(crate) fn advertised_host(config: &RemoteServerConfig, bound: IpAddr) -> Str
         return host.clone();
     }
     match bound {
-        IpAddr::V4(ip) if ip.is_unspecified() => lan_ipv4()
+        IpAddr::V4(ip) if ip.is_unspecified() => lan_ipv4s()
+            .first()
             .map(|ip| ip.to_string())
             .unwrap_or_else(|| Ipv4Addr::LOCALHOST.to_string()),
         IpAddr::V6(ip) if ip.is_unspecified() => Ipv4Addr::LOCALHOST.to_string(),
@@ -186,7 +189,7 @@ pub(crate) fn advertised_host(config: &RemoteServerConfig, bound: IpAddr) -> Str
     }
 }
 
-/// A private address of this computer and what tells whether a phone can
+/// An address of this computer phones may use, and what tells whether they can
 /// reach it.
 struct Candidate {
     ip: Ipv4Addr,
@@ -209,13 +212,14 @@ const VIRTUAL_NETWORKS: [&str; 9] = [
     "VirtualBox",
 ];
 
-/// This computer's private IPv4 address on the network phones share with it.
-pub(crate) fn lan_ipv4() -> Option<Ipv4Addr> {
+/// The IPv4 addresses phones reach this computer at: the one on the network
+/// they share with it, then its Tailscale address.
+pub(crate) fn lan_ipv4s() -> Vec<Ipv4Addr> {
     let candidates: Vec<Candidate> = if_addrs::get_if_addrs()
-        .ok()?
+        .unwrap_or_default()
         .into_iter()
         .filter_map(|interface| match &interface.addr {
-            if_addrs::IfAddr::V4(v4) if !v4.ip.is_loopback() && v4.ip.is_private() => {
+            if_addrs::IfAddr::V4(v4) if phones_may_use(v4.ip, v4.prefixlen, &interface.name) => {
                 Some(Candidate {
                     ip: v4.ip,
                     // Windows does not mark every VPN as point-to-point.
@@ -226,7 +230,34 @@ pub(crate) fn lan_ipv4() -> Option<Ipv4Addr> {
             _ => None,
         })
         .collect();
-    reachable(&candidates, default_route_ipv4())
+    listen_on(&candidates, default_route_ipv4())
+}
+
+/// Whether `ip` is in 100.64.0.0/10, the range of Tailscale addresses.
+fn is_tailscale(ip: Ipv4Addr) -> bool {
+    let [first, second, ..] = ip.octets();
+    first == 100 && (64..128).contains(&second)
+}
+
+/// Whether to listen on an address of this computer. Internet providers use
+/// Tailscale's range too, on mobile broadband for example, and their other
+/// customers must not reach Remote. Tailscale gives each computer a network of
+/// one address, which providers do only on a dial-up link.
+fn phones_may_use(ip: Ipv4Addr, prefixlen: u8, interface: &str) -> bool {
+    ip.is_private() || (is_tailscale(ip) && prefixlen == 32 && !interface.starts_with("ppp"))
+}
+
+fn listen_on(candidates: &[Candidate], default_route: Option<Ipv4Addr>) -> Vec<Ipv4Addr> {
+    let main = reachable(candidates, default_route);
+    if default_route.is_none() && main.is_some_and(is_tailscale) {
+        // Offline, Tailscale keeps its address, but no phone reaches it.
+        return Vec::new();
+    }
+    let tailscale = candidates
+        .iter()
+        .map(|candidate| candidate.ip)
+        .filter(|ip| is_tailscale(*ip) && Some(*ip) != main);
+    main.into_iter().chain(tailscale).collect()
 }
 
 /// The candidate a phone most likely reaches: on the default route, else on a
@@ -281,17 +312,19 @@ pub(crate) fn local_ipv4s() -> Vec<Ipv4Addr> {
     addresses
 }
 
-/// Whether a peer address belongs to the local network classes NFRP allows.
+/// Whether a peer address belongs to the local network classes NFRP allows, or
+/// to Tailscale.
 pub(crate) fn is_lan_peer(ip: IpAddr) -> bool {
+    let allowed = |v4: Ipv4Addr| {
+        v4.is_loopback() || v4.is_private() || v4.is_link_local() || is_tailscale(v4)
+    };
     match ip {
-        IpAddr::V4(v4) => v4.is_loopback() || v4.is_private() || v4.is_link_local(),
+        IpAddr::V4(v4) => allowed(v4),
         IpAddr::V6(v6) => {
             v6.is_loopback()
                 || v6.is_unique_local()
                 || v6.is_unicast_link_local()
-                || v6
-                    .to_ipv4_mapped()
-                    .is_some_and(|v4| v4.is_loopback() || v4.is_private() || v4.is_link_local())
+                || v6.to_ipv4_mapped().is_some_and(allowed)
         }
     }
 }

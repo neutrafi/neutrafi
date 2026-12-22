@@ -74,6 +74,34 @@ The phone as microphone is not verified on real phones. The native pinned-TLS pa
 The Pair screen lists desktops it finds on the network. The QR code and manual address fields remain as the other ways to reach one.
 </Callout>
 
+## Connect over Tailscale
+
+Away from your local network, the phone can reach the desktop over [Tailscale](https://tailscale.com). Pairing, the certificate pin and encryption are the same.
+
+<Steps>
+
+<Step>
+
+**Turn Tailscale on.** Sign in to the same Tailscale network on the computer and on the phone. While Remote is on and no phone is connected, the desktop starts to listen on its Tailscale address within about ten seconds.
+
+</Step>
+
+<Step>
+
+**Enter the Tailscale address by hand.** On the Pair screen, press <Ui>Desktop not found? Enter it manually</Ui>. Type the computer's address from the Tailscale app, which starts with 100, and port 47931. The QR code and the list of desktops hold the local address, and Tailscale names do not work.
+
+</Step>
+
+<Step>
+
+**Enter the pin and the code.** Copy the long code under <Ui>Settings</Ui> › <Ui>Remote devices</Ui> › <Ui>Details</Ui> on the desktop, press <Ui>Pair a phone</Ui> there and enter the 6-digit code.
+
+</Step>
+
+</Steps>
+
+Leave Tailscale on, also at home. The phone remembers one address: if the Tailscale address fails at home, the phone finds the desktop on the local network and keeps that address instead. Pair again with the Tailscale address to change it back.
+
 ## Use the phone as a remote and microphone
 
 <Steps>

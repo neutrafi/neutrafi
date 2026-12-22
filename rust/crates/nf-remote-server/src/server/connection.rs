@@ -14,8 +14,16 @@ use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message as WsMessage};
 use tokio_tungstenite::{accept_hdr_async_with_config, WebSocketStream};
 
+/// The next connection on any of the listeners.
+pub(super) async fn accept_any(
+    listeners: &[TcpListener],
+) -> std::io::Result<(TcpStream, SocketAddr)> {
+    let waiting = listeners.iter().map(|listener| Box::pin(listener.accept()));
+    futures_util::future::select_all(waiting).await.0
+}
+
 impl RemoteServer {
-    pub(crate) async fn accept_loop(self: Arc<Self>, listener: TcpListener) {
+    pub(crate) async fn accept_loop(self: Arc<Self>, listeners: Vec<TcpListener>) {
         // Nobody may be looking at the pairing window when it runs out.
         let mut pairing_check = tokio::time::interval(Duration::from_secs(1));
         pairing_check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -25,7 +33,7 @@ impl RemoteServer {
                 _ = pairing_check.tick() => {
                     self.pairing_status();
                 }
-                accepted = listener.accept() => {
+                accepted = accept_any(&listeners) => {
                     let Ok((stream, peer)) = accepted else {
                         // Out of file handles, for example: the error repeats
                         // at once until a connection closes.

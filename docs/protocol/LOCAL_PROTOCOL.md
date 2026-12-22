@@ -90,6 +90,16 @@ that address. It is the address of the default route. A VPN tunnel, or a
 network of virtual machines or containers without the default route, is used
 only when the computer has nothing better.
 
+When the computer has a Tailscale address, the desktop listens on it as well,
+on the same port. A phone away from the local network reaches the desktop
+there by manual entry (§3.3), with the same pairing, pin and encryption.
+Internet providers use Tailscale's range `100.64.0.0/10` too, so the desktop
+listens only on an address in it that is a network of its own (`/32`) and not
+a dial-up link.
+
+The desktop closes a connection from any peer that is not loopback, link-local,
+private (RFC 1918, or unique-local IPv6) or in `100.64.0.0/10`.
+
 ### 3.2 TXT record fields
 
 | Key | Required | Example | Meaning |

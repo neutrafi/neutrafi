@@ -233,13 +233,17 @@ fn advertised_host_never_returns_an_unspecified_address() {
 }
 
 #[test]
-fn lan_peer_classes_are_private_loopback_or_link_local_only() {
+fn lan_peer_classes_are_private_loopback_link_local_or_tailscale_only() {
     let cases: &[(&str, bool)] = &[
         ("127.0.0.1", true),
         ("10.1.2.3", true),
         ("172.16.0.1", true),
         ("192.168.0.9", true),
         ("169.254.10.10", true),
+        ("100.63.255.255", false),
+        ("100.64.0.0", true),
+        ("100.127.255.255", true),
+        ("100.128.0.0", false),
         ("8.8.8.8", false),
         ("1.1.1.1", false),
         ("::1", true),
@@ -248,6 +252,8 @@ fn lan_peer_classes_are_private_loopback_or_link_local_only() {
         ("2001:4860:4860::8888", false),
         ("::ffff:192.168.1.5", true),
         ("::ffff:8.8.4.4", false),
+        ("::ffff:100.64.0.1", true),
+        ("::ffff:100.128.0.0", false),
     ];
     for (text, want) in cases {
         let ip: IpAddr = text.parse().unwrap();
@@ -256,10 +262,9 @@ fn lan_peer_classes_are_private_loopback_or_link_local_only() {
 }
 
 #[test]
-fn lan_ipv4_result_is_private_when_present() {
-    if let Some(ip) = lan_ipv4() {
-        assert!(ip.is_private());
-        assert!(!ip.is_loopback());
+fn lan_ipv4s_are_private_or_tailscale() {
+    for ip in lan_ipv4s() {
+        assert!(ip.is_private() || is_tailscale(ip), "{ip}");
     }
 }
 
@@ -326,6 +331,51 @@ fn a_vpn_that_takes_the_default_route_is_not_the_local_network() {
     // Nothing else is there: better than refusing to start.
     assert_eq!(reachable(&candidates[..1], Some(vpn)), Some(vpn));
     assert_eq!(reachable(&[], Some(vpn)), None);
+}
+
+#[test]
+fn phones_reach_the_local_address_first_and_tailscale_as_well() {
+    let lan = Ipv4Addr::new(192, 168, 1, 20);
+    let tailscale = Ipv4Addr::new(100, 101, 102, 103);
+    let candidates = [
+        candidate([100, 101, 102, 103], "tailscale0", true),
+        candidate([172, 17, 0, 1], "docker0", false),
+        candidate([192, 168, 1, 20], "wlan0", false),
+    ];
+    // With an exit node, Tailscale holds the default route.
+    for default_route in [Some(lan), Some(tailscale), None] {
+        assert_eq!(listen_on(&candidates, default_route), [lan, tailscale]);
+    }
+    let public = Some(Ipv4Addr::new(203, 0, 113, 9));
+    assert_eq!(listen_on(&candidates[..1], public), [tailscale]);
+    assert!(listen_on(&candidates[..1], None).is_empty(), "offline");
+    assert_eq!(listen_on(&candidates[1..], None), [lan]);
+    assert!(listen_on(&[], None).is_empty());
+}
+
+#[test]
+fn a_provider_address_in_the_tailscale_range_is_not_listened_on() {
+    let cases = [
+        ([100, 63, 255, 255], 32, "tailscale0", false),
+        ([100, 64, 0, 0], 32, "tailscale0", true),
+        ([100, 127, 255, 255], 32, "utun4", true),
+        ([100, 128, 0, 0], 32, "tailscale0", false),
+        ([100, 70, 1, 2], 30, "wwan0", false),
+        ([100, 70, 1, 2], 10, "eth0", false),
+        ([100, 70, 1, 2], 32, "ppp0", false),
+        ([192, 168, 1, 20], 24, "eth0", true),
+        ([10, 8, 0, 2], 32, "wg0", true),
+        ([203, 0, 113, 9], 24, "eth0", false),
+        ([127, 0, 0, 1], 8, "lo", false),
+    ];
+    for (ip, prefixlen, interface, want) in cases {
+        let ip = Ipv4Addr::from(ip);
+        assert_eq!(
+            phones_may_use(ip, prefixlen, interface),
+            want,
+            "{ip}/{prefixlen} on {interface}"
+        );
+    }
 }
 
 #[test]
