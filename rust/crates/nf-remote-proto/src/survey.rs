@@ -1,6 +1,6 @@
 use super::{
-    invalid, validate_finite, validate_message_id, validate_point, GuidanceAction, PointStatus,
-    ProtocolError, SurveyEndReason, SurveyRole,
+    invalid, validate_finite, validate_message_id, validate_point, validate_progress,
+    validate_text, GuidanceAction, PointStatus, ProtocolError, SurveyEndReason, SurveyRole,
 };
 use serde::{Deserialize, Serialize};
 
@@ -57,18 +57,14 @@ pub struct PositionGuidance {
 impl PositionGuidance {
     pub(crate) fn validate(&self) -> Result<(), ProtocolError> {
         validate_message_id(&self.survey_id)?;
-        if self.point_count == 0 || self.point_index == 0 || self.point_index > self.point_count {
-            return Err(invalid("pointIndex", "must be within 1..=pointCount"));
-        }
+        validate_progress(self.point_index, self.point_count)?;
         self.next_point.validate()?;
         self.map.validate()?;
         validate_finite("uncertainty.radiusM", self.uncertainty.radius_m, 0.0, 10.0)?;
         if let Some(improved) = self.uncertainty.improved_pct {
             validate_finite("uncertainty.improvedPct", improved, -100.0, 100.0)?;
         }
-        if self.guidance.text.is_empty() || self.guidance.text.len() > 160 {
-            return Err(invalid("guidance.text", "must be 1..=160 characters"));
-        }
+        validate_text("guidance.text", &self.guidance.text, 160)?;
         if let Some(deg) = self.guidance.direction_deg {
             validate_finite("guidance.directionDeg", deg, 0.0, 360.0)?;
         }
@@ -134,6 +130,7 @@ pub struct MapSpeaker {
 
 impl MapSpeaker {
     pub(crate) fn validate(&self) -> Result<(), ProtocolError> {
+        validate_text("speakers.id", &self.id, 32)?;
         validate_point(&self.id, &self.label, self.x_m, self.y_m)
     }
 }

@@ -1,6 +1,7 @@
 use super::{
-    invalid, validate_finite, validate_message_id, validate_sha256, ProtocolError, SampleEncoding,
-    CAPTURE_CHANNELS, CAPTURE_SAMPLE_RATE_HZ, MAX_CAPTURE_CHUNK_BYTES, MAX_CAPTURE_CHUNK_SAMPLES,
+    invalid, validate_finite, validate_message_id, validate_sha256, validate_text, ProtocolError,
+    SampleEncoding, CAPTURE_CHANNELS, CAPTURE_SAMPLE_RATE_HZ, MAX_CAPTURE_CHUNK_BYTES,
+    MAX_CAPTURE_CHUNK_SAMPLES,
 };
 use serde::{Deserialize, Serialize};
 
@@ -114,6 +115,9 @@ impl CaptureUpload {
     pub(crate) fn validate(&self) -> Result<(), ProtocolError> {
         validate_message_id(&self.survey_id)?;
         validate_message_id(&self.point_id)?;
+        if self.sequence > 1_000_000 {
+            return Err(invalid("sequence", "must be 0..=1000000"));
+        }
         if self.sample_count == 0 || self.sample_count > MAX_CAPTURE_CHUNK_SAMPLES {
             return Err(invalid("sampleCount", "must be 1..=32768"));
         }
@@ -159,10 +163,11 @@ impl CaptureResult {
     pub(crate) fn validate(&self) -> Result<(), ProtocolError> {
         validate_message_id(&self.survey_id)?;
         validate_message_id(&self.point_id)?;
+        if let Some(reason) = &self.reason {
+            validate_text("reason", reason, 200)?;
+        }
         if let Some(warning) = &self.warning {
-            if warning.is_empty() || warning.len() > 200 {
-                return Err(invalid("warning", "must be 1..=200 characters"));
-            }
+            validate_text("warning", warning, 200)?;
         }
         validate_finite("metrics.snrDb", self.metrics.snr_db, 0.0, 120.0)?;
         validate_finite("metrics.driftMs", self.metrics.drift_ms, -1000.0, 1000.0)?;

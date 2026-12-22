@@ -826,6 +826,15 @@
               "type": "null"
             }
           ]
+        },
+        "effectState": {
+          "type": "string",
+          "pattern": "^[a-z_]{1,32}$"
+        },
+        "effectMessage": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
         }
       },
       "required": [

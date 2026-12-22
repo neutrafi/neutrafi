@@ -359,3 +359,39 @@ fn phone_log_round_trips_and_enforces_the_text_limit() {
         Err(ProtocolError::Invalid(_))
     ));
 }
+
+/// Both programs read `limits.jsonl`, so a limit cannot differ between the
+/// desktop and the phone. Each case changes one field of an example message.
+#[test]
+fn field_limits_match_the_shared_cases() {
+    let cases = fs::read_to_string(examples_dir().join("limits.jsonl")).unwrap();
+    let mut wrong = Vec::new();
+    for line in cases.lines() {
+        let case: Value = serde_json::from_str(line).unwrap();
+        let file = examples_dir().join(case["file"].as_str().unwrap());
+        let mut message: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
+        let (last, parents) = case["path"].as_array().unwrap().split_last().unwrap();
+        let mut target = &mut message;
+        for key in parents {
+            target = match key.as_u64() {
+                Some(index) => &mut target[index as usize],
+                None => &mut target[key.as_str().unwrap()],
+            };
+        }
+        let count = |pair: &Value| pair[1].as_u64().unwrap() as usize;
+        let value = match (case.get("repeat"), case.get("items")) {
+            (Some(text), _) => text[0].as_str().unwrap().repeat(count(text)).into(),
+            (_, Some(items)) => vec![items[0].clone(); count(items)].into(),
+            _ => case["value"].clone(),
+        };
+        match last.as_u64() {
+            Some(index) => target[index as usize] = value,
+            None => target[last.as_str().unwrap()] = value,
+        }
+        let accepted = Message::parse_json(&message.to_string()).is_ok();
+        if accepted != case["ok"].as_bool().unwrap() {
+            wrong.push(line);
+        }
+    }
+    assert!(wrong.is_empty(), "wrong verdict:\n{}", wrong.join("\n"));
+}

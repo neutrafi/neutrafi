@@ -19,6 +19,25 @@ pub(crate) fn invalid(field: &str, reason: &str) -> ProtocolError {
     ProtocolError::Invalid(format!("{field} {reason}"))
 }
 
+/// Check a text field's length in characters, as `schema.json` counts it.
+pub(crate) fn validate_text(field: &str, text: &str, max: usize) -> Result<(), ProtocolError> {
+    if text.is_empty() || text.chars().count() > max {
+        return Err(invalid(field, &format!("must be 1..={max} characters")));
+    }
+    Ok(())
+}
+
+/// Check a 1-based survey position: at most 64 points, index within the count.
+pub(crate) fn validate_progress(index: u32, count: u32) -> Result<(), ProtocolError> {
+    if !(1..=64).contains(&count) {
+        return Err(invalid("pointCount", "must be 1..=64"));
+    }
+    if !(1..=count).contains(&index) {
+        return Err(invalid("pointIndex", "must be within 1..=pointCount"));
+    }
+    Ok(())
+}
+
 pub(crate) fn validate_message_id(id: &str) -> Result<(), ProtocolError> {
     if id.is_empty() || id.len() > 64 {
         return Err(invalid("id", "must be 1..=64 characters"));
@@ -81,9 +100,7 @@ pub(crate) fn validate_point(
     y_m: f64,
 ) -> Result<(), ProtocolError> {
     validate_message_id(id)?;
-    if label.is_empty() || label.len() > 8 {
-        return Err(invalid("label", "must be 1..=8 characters"));
-    }
+    validate_text("label", label, 8)?;
     validate_finite("xM", x_m, 0.0, 1000.0)?;
     validate_finite("yM", y_m, 0.0, 1000.0)
 }

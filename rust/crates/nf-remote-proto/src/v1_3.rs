@@ -5,7 +5,9 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{invalid, validate_finite, validate_message_id, ProtocolError, SampleEncoding};
+use crate::{
+    invalid, validate_finite, validate_message_id, validate_text, ProtocolError, SampleEncoding,
+};
 
 /// Sample rate of a mic stream.
 pub const MIC_STREAM_SAMPLE_RATE_HZ: u32 = 48_000;
@@ -264,9 +266,7 @@ impl MicStreamStop {
         validate_message_id(&self.survey_id)?;
         validate_stream_no(self.stream_no)?;
         if let Some(reason) = &self.reason {
-            if reason.is_empty() || reason.len() > 64 {
-                return Err(invalid("reason", "must be 1..=64 characters"));
-            }
+            validate_text("reason", reason, 64)?;
         }
         Ok(())
     }

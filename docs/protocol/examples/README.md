@@ -9,6 +9,12 @@ Every file is a complete v1 message: `protocol`, `version`, `id`, `type`,
   [`../schema.json`](../schema.json) with AJV and round-trips it through the
   typed client.
 
+`limits.jsonl` holds one case per line at and just past each field limit. A case
+puts `value`, a repeated text (`repeat`) or a repeated list entry (`items`) at
+`path` in the named example, and `ok` says whether a reader accepts the message.
+Rust and the phone both run every case, and AJV runs those without
+`beyondSchema`. Text limits count characters, not bytes.
+
 Files (one per message type):
 
 | File | Direction | Purpose |

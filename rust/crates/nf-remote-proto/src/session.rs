@@ -1,6 +1,6 @@
 use super::{
-    invalid, known_capabilities, validate_message_id, validate_token, AuthMethod, Capability,
-    ErrorCode, Platform, ProtocolError, PROTOCOL_VERSION,
+    invalid, known_capabilities, validate_message_id, validate_progress, validate_text,
+    validate_token, AuthMethod, Capability, ErrorCode, Platform, ProtocolError, PROTOCOL_VERSION,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -22,12 +22,8 @@ pub struct Hello {
 
 impl Hello {
     pub(crate) fn validate(&self) -> Result<(), ProtocolError> {
-        if self.client_name.is_empty() || self.client_name.len() > 64 {
-            return Err(invalid("clientName", "must be 1..=64 characters"));
-        }
-        if self.client_version.is_empty() || self.client_version.len() > 32 {
-            return Err(invalid("clientVersion", "must be 1..=32 characters"));
-        }
+        validate_text("clientName", &self.client_name, 64)?;
+        validate_text("clientVersion", &self.client_version, 32)?;
         Ok(())
     }
 }
@@ -54,14 +50,10 @@ impl HelloAck {
         if self.protocol_version != PROTOCOL_VERSION {
             return Err(ProtocolError::UnsupportedVersion(self.protocol_version));
         }
-        if self.server_name.is_empty() || self.server_name.len() > 128 {
-            return Err(invalid("serverName", "must be 1..=128 characters"));
-        }
-        if self.desktop_name.is_empty() || self.desktop_name.len() > 128 {
-            return Err(invalid("desktopName", "must be 1..=128 characters"));
-        }
-        if self.auth_methods.is_empty() {
-            return Err(invalid("authMethods", "must not be empty"));
+        validate_text("serverName", &self.server_name, 128)?;
+        validate_text("desktopName", &self.desktop_name, 128)?;
+        if !(1..=3).contains(&self.auth_methods.len()) {
+            return Err(invalid("authMethods", "must have 1..=3 entries"));
         }
         Ok(())
     }
@@ -104,6 +96,9 @@ impl Auth {
                 validate_token("token", token)?;
             }
         }
+        if let Some(name) = &self.device_name {
+            validate_text("deviceName", name, 64)?;
+        }
         Ok(())
     }
 }
@@ -143,12 +138,8 @@ impl AuthOk {
         if !(60..=86_400).contains(&self.expires_in_sec) {
             return Err(invalid("expiresInSec", "must be 60..=86400"));
         }
-        if self.desktop.name.is_empty() || self.desktop.name.len() > 128 {
-            return Err(invalid("desktop.name", "must be 1..=128 characters"));
-        }
-        if self.desktop.app_version.is_empty() || self.desktop.app_version.len() > 32 {
-            return Err(invalid("desktop.appVersion", "must be 1..=32 characters"));
-        }
+        validate_text("desktop.name", &self.desktop.name, 128)?;
+        validate_text("desktop.appVersion", &self.desktop.app_version, 32)?;
         Ok(())
     }
 }
@@ -176,15 +167,7 @@ pub struct SurveyResume {
 impl SurveyResume {
     pub(crate) fn validate(&self) -> Result<(), ProtocolError> {
         validate_message_id(&self.survey_id)?;
-        if self.point_count == 0 || self.point_count > 64 {
-            return Err(invalid("resume.pointCount", "must be 1..=64"));
-        }
-        if self.point_index == 0 || self.point_index > self.point_count {
-            return Err(invalid(
-                "resume.pointIndex",
-                "must be within 1..=pointCount",
-            ));
-        }
+        validate_progress(self.point_index, self.point_count)?;
         if self.captured_point_ids.len() > self.point_count as usize {
             return Err(invalid(
                 "resume.capturedPointIds",
@@ -223,6 +206,7 @@ pub struct Ack {
 impl Ack {
     pub(crate) fn validate(&self) -> Result<(), ProtocolError> {
         validate_message_id(&self.reply_to)?;
+        validate_text("requestType", &self.request_type, 64)?;
         if !self.ok {
             return Err(invalid(
                 "ok",
@@ -253,11 +237,16 @@ pub struct ErrorPayload {
 
 impl ErrorPayload {
     pub(crate) fn validate(&self) -> Result<(), ProtocolError> {
-        if self.message.is_empty() || self.message.len() > 300 {
-            return Err(invalid("message", "must be 1..=300 characters"));
-        }
+        validate_text("message", &self.message, 300)?;
         if let Some(reply_to) = &self.reply_to {
             validate_message_id(reply_to)?;
+        }
+        if self
+            .details
+            .as_ref()
+            .is_some_and(|value| !value.is_object())
+        {
+            return Err(invalid("details", "must be an object"));
         }
         Ok(())
     }

@@ -67,6 +67,8 @@ pub const PROTOCOL_NAME: &str = "neutrafi.remote";
 pub const PROTOCOL_VERSION: u32 = 1;
 /// Largest number of entries in an optional `state.outputs` list.
 pub const MAX_STATE_OUTPUTS: usize = 32;
+/// Largest number of entries in `state.profiles`.
+pub const MAX_STATE_PROFILES: usize = 128;
 /// Mandatory capture sample rate in v1.
 pub const CAPTURE_SAMPLE_RATE_HZ: u32 = 48_000;
 /// Mandatory capture channel count in v1.

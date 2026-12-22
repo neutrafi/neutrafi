@@ -1,5 +1,6 @@
 use super::{
-    invalid, validate_finite, validate_message_id, ProtocolError, MAX_PHONE_LOG_TEXT_BYTES,
+    invalid, validate_finite, validate_message_id, validate_text, ProtocolError,
+    MAX_PHONE_LOG_TEXT_BYTES,
 };
 use serde::{Deserialize, Serialize};
 
@@ -75,9 +76,7 @@ pub struct SwitchOutput {
 
 impl SwitchOutput {
     pub(crate) fn validate(&self) -> Result<(), ProtocolError> {
-        if self.device_id.is_empty() || self.device_id.len() > 256 {
-            return Err(invalid("deviceId", "must be 1..=256 characters"));
-        }
+        validate_text("deviceId", &self.device_id, 256)?;
         Ok(())
     }
 }

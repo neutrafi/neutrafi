@@ -1,6 +1,6 @@
 use super::{
-    invalid, validate_finite, validate_message_id, ProfileKind, ProtocolError, SurveyRole,
-    MAX_STATE_OUTPUTS,
+    invalid, validate_finite, validate_message_id, validate_progress, validate_text, ProfileKind,
+    ProtocolError, SurveyRole, MAX_STATE_OUTPUTS, MAX_STATE_PROFILES,
 };
 use serde::{Deserialize, Serialize};
 
@@ -48,10 +48,20 @@ pub struct State {
 
 impl State {
     pub(crate) fn validate(&self) -> Result<(), ProtocolError> {
+        // The phone reads JSON numbers as doubles, exact only up to 2^53 - 1.
+        if self.seq >= 1 << 53 {
+            return Err(invalid("seq", "must be 0..=9007199254740991"));
+        }
         validate_finite("volume", self.volume, 0.0, 100.0)?;
         validate_finite("headroomDb", self.headroom_db, -24.0, 24.0)?;
         if let Some(id) = &self.active_profile_id {
             validate_message_id(id)?;
+        }
+        if self.profiles.len() > MAX_STATE_PROFILES {
+            return Err(invalid(
+                "profiles",
+                &format!("must have at most {MAX_STATE_PROFILES} entries"),
+            ));
         }
         for profile in &self.profiles {
             profile.validate()?;
@@ -73,11 +83,12 @@ impl State {
         if let Some(survey) = &self.survey {
             survey.validate()?;
         }
+        if let Some(at) = &self.updated_at {
+            validate_text("updatedAt", at, 40)?;
+        }
         if let Some(state) = &self.effect_state {
-            if state.is_empty()
-                || state.len() > 32
-                || !state.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
-            {
+            validate_text("effectState", state, 32)?;
+            if !state.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') {
                 return Err(invalid(
                     "effectState",
                     "must be a short lowercase state code",
@@ -85,9 +96,7 @@ impl State {
             }
         }
         if let Some(message) = &self.effect_message {
-            if message.is_empty() || message.len() > 300 {
-                return Err(invalid("effectMessage", "must be 1..=300 characters"));
-            }
+            validate_text("effectMessage", message, 300)?;
         }
         Ok(())
     }
@@ -110,9 +119,7 @@ pub struct ProfileSummary {
 impl ProfileSummary {
     pub(crate) fn validate(&self) -> Result<(), ProtocolError> {
         validate_message_id(&self.id)?;
-        if self.name.is_empty() || self.name.len() > 80 {
-            return Err(invalid("profiles.name", "must be 1..=80 characters"));
-        }
+        validate_text("profiles.name", &self.name, 80)?;
         Ok(())
     }
 }
@@ -133,12 +140,8 @@ pub struct OutputInfo {
 
 impl OutputInfo {
     pub(crate) fn validate(&self) -> Result<(), ProtocolError> {
-        if self.device_id.is_empty() || self.device_id.len() > 256 {
-            return Err(invalid("output.deviceId", "must be 1..=256 characters"));
-        }
-        if self.name.is_empty() || self.name.len() > 128 {
-            return Err(invalid("output.name", "must be 1..=128 characters"));
-        }
+        validate_text("output.deviceId", &self.device_id, 256)?;
+        validate_text("output.name", &self.name, 128)?;
         if !(8_000..=384_000).contains(&self.sample_rate_hz) {
             return Err(invalid("output.sampleRateHz", "must be 8000..=384000"));
         }
@@ -166,9 +169,6 @@ pub struct SurveyStatus {
 impl SurveyStatus {
     pub(crate) fn validate(&self) -> Result<(), ProtocolError> {
         validate_message_id(&self.survey_id)?;
-        if self.point_count == 0 || self.point_index == 0 || self.point_index > self.point_count {
-            return Err(invalid("pointIndex", "must be within 1..=pointCount"));
-        }
-        Ok(())
+        validate_progress(self.point_index, self.point_count)
     }
 }
