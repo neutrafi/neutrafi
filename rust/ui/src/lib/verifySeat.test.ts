@@ -6,6 +6,7 @@ import { measurementClient } from './measureApi'
 import { adaptDesign } from './roomApiAdapt'
 import * as api from './api'
 import { newSound } from './outputView'
+import * as outputsApi from './outputsApi'
 import * as soundsApi from './soundsApi'
 import { roomRedesign, verifyPosition } from './roomApi'
 import { measurePreviousFilter } from './roomApiSurvey'
@@ -101,6 +102,26 @@ describe('the seat check', () => {
   it('uses the average when the room keeps no curve of the seat', async () => {
     expect((await check(4)).rmsBeforeDb).toBe(3)
     expect((await check(4, 'another-spot')).rmsBeforeDb).toBe(3)
+  })
+})
+
+describe('a room measured on other channels than the sound uses', () => {
+  it('is not judged by the wrong speakers', async () => {
+    const outputs = await outputsApi.getOutputsState()
+    const capture = vi
+      .spyOn(measurementClient, 'capture')
+      .mockImplementation(async (request) => doneFor(request))
+    const draft = createDraft()
+    draft.setup = { ...draft.setup, outputUid: outputs.activeOutputId!, outputPair: 2 }
+    const design = adaptDesign(await roomRedesign('room-test', target), draft)
+    await expect(verifyPosition(draft, design)).rejects.toMatchObject({
+      code: 'room.verify.other_channels',
+      message: expect.stringContaining('measured on channels 3 and 4'),
+    })
+    expect(capture).not.toHaveBeenCalled()
+    draft.setup.outputPair = 0
+    expect((await verifyPosition(draft, design)).verification).toBeDefined()
+    expect(capture).toHaveBeenCalledTimes(2)
   })
 })
 

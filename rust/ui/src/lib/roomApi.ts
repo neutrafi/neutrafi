@@ -20,10 +20,10 @@ import {
   levelReadingFrom,
   measurePreviousFilter,
   micFor,
-  outputChannelFor,
   roomPhoneLevelCheck,
   verifyPosition,
 } from './roomApiSurvey'
+import { outputChannelFor } from './measuredChannels'
 import { roomAnalyzeCaptures, roomMicImport, roomSaveProfile, roomSimulate } from './roomApiRoom'
 
 /**
@@ -140,7 +140,6 @@ export {
   cancelSurveyCapture,
   capturePosition,
   micFor,
-  outputChannelFor,
   verifyPosition,
   weakestBandSnr,
 } from './roomApiSurvey'

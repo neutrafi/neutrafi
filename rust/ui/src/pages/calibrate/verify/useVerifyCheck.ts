@@ -2,9 +2,16 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import * as api from '@/lib/api'
 import { ApiError } from '@/lib/api'
 import { measureErrorCopy } from '@/lib/measureApi'
-import { getOutputsState, selectOutput } from '@/lib/outputsApi'
+import {
+  getOutputsState,
+  saveRoute,
+  selectOutput,
+  setActiveRoute,
+  type OutputsState,
+} from '@/lib/outputsApi'
 import { normalizeRoomTarget } from '@/lib/roomTargets'
 import { adaptDesign } from '@/lib/roomApiAdapt'
+import { measuredChannels, otherChannels } from '@/lib/measuredChannels'
 import { cancelSurveyCapture, roomRedesign, verifyPosition } from '@/lib/roomApi'
 import { outputSounds } from '@/lib/soundsApi'
 import { NO_DESIGN_INPUT_REASON } from './verifyReadiness'
@@ -17,7 +24,7 @@ import {
 } from '@/lib/survey'
 
 interface VerifyBlocker {
-  kind: 'profile' | 'correction' | 'bypass' | 'audio' | 'output'
+  kind: 'profile' | 'correction' | 'bypass' | 'audio' | 'output' | 'route'
   action: 'start' | 'restart' | 'select' | null
   text: string
   label: string | null
@@ -36,6 +43,37 @@ export interface VerifyCheckState {
   fix: (blocker: VerifyBlocker) => Promise<void>
   run: () => Promise<void>
   cancel: () => void
+}
+
+/**
+ * Play the measured output on the measured channels, with a route it has or a
+ * new one. A route that also mixes the sides would do more than the button says.
+ */
+async function playOnMeasuredChannels(draft: SurveyDraft, outputs: OutputsState): Promise<void> {
+  const deviceId = draft.setup.outputUid
+  const [leftChannel, rightChannel] = measuredChannels(draft)
+  const match = (state: OutputsState) =>
+    state.routes.find(
+      (route) =>
+        route.deviceId === deviceId &&
+        route.leftChannel === leftChannel &&
+        route.rightChannel === rightChannel &&
+        route.mode === 'stereo',
+    )
+  const route =
+    match(outputs) ??
+    match(
+      await saveRoute({
+        name: `${draft.setup.output} ${leftChannel}-${rightChannel}`,
+        deviceId,
+        leftChannel,
+        rightChannel,
+        mode: 'stereo',
+        trimDb: 0,
+        balance: 0,
+      }),
+    )
+  if (route) await setActiveRoute(route.id)
 }
 
 /** Read what must be true before a sweep measures the saved Correction. */
@@ -112,6 +150,17 @@ async function readVerifyBlockers(profileId: string, draft: SurveyDraft): Promis
         text: `Sound plays on ${activeName}, but this room was measured on ${measuredName}.`,
         label: `Use ${measuredName}`,
       })
+    } else {
+      const text = otherChannels(draft, outputs)
+      if (text) {
+        const [left, right] = measuredChannels(draft)
+        blockers.push({
+          kind: 'route',
+          action: 'select',
+          text,
+          label: `Use channels ${left} and ${right}`,
+        })
+      }
     }
   }
   return blockers
@@ -233,6 +282,8 @@ export function useVerifyCheck({
         else if (blocker.kind === 'bypass') await api.correctionSetBypass(false)
         else if (blocker.kind === 'output') {
           if (blocker.action === 'select') await selectOutput(draftRef.current.setup.outputUid)
+        } else if (blocker.kind === 'route') {
+          await playOnMeasuredChannels(draftRef.current, await getOutputsState())
         } else if (blocker.action === 'restart') await api.restartAudio()
         else await api.startAudio()
         await refresh()

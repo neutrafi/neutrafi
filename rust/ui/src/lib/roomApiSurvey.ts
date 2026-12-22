@@ -2,6 +2,8 @@ import { call, ApiError, isTauri } from './api'
 import * as api from './api'
 // eslint-disable-next-line no-restricted-imports -- browser preview keeps its recordings in local storage
 import { saveMockCapture } from './mock/capture'
+import { otherChannels, outputChannelFor } from './measuredChannels'
+import { getOutputsState } from './outputsApi'
 import { followPhoneSweep } from './phoneSweep'
 import type {
   MeasureBandSnr,
@@ -146,12 +148,6 @@ function captureFailure(done: MeasureDone): MeasureWarning | null {
   return null
 }
 
-/** The output channel for a speaker; `swapped` follows the person's channel swap. */
-export function outputChannelFor(channel: SurveyChannel, first = 0, swapped = false): number {
-  if (channel === 'both') return first
-  return first + ((channel === 'right') !== swapped ? 1 : 0)
-}
-
 /** The phone records one sweep; progress follows the desktop's. */
 async function phoneSweep(
   request: Parameters<typeof api.remoteSurveyCapture>[0],
@@ -195,8 +191,11 @@ export async function capturePosition(
   keepLiveProcessing = false,
 ): Promise<SurveyCaptureOutcome> {
   const label = point.note ?? `Point ${point.label}`
-  const pair = draft.setup.outputPair ?? 0
   const twice = !keepLiveProcessing && isMeasuredTwice(draft, point)
+  // A check plays as music does: the live chain sends it to the channels of the route.
+  const pair = keepLiveProcessing ? 0 : (draft.setup.outputPair ?? 0)
+  const swapped = !keepLiveProcessing && draft.setup.outputSwapped
+  const outputChannel = outputChannelFor(channel, pair, swapped)
   const done = await (draft.setup.micSource === 'phone'
     ? // The phone records; the desktop plays the sweep on the same outputs a wired mic would.
       phoneCapture(
@@ -205,10 +204,7 @@ export async function capturePosition(
           pointId: point.id,
           channel,
           label,
-          outputRoute:
-            channel === 'both'
-              ? [pair, pair + 1]
-              : [outputChannelFor(channel, pair, draft.setup.outputSwapped)],
+          outputRoute: channel === 'both' ? [pair, pair + 1] : [outputChannel],
           keepLiveProcessing,
         },
         twice,
@@ -217,15 +213,8 @@ export async function capturePosition(
     : measurementClient.capture(
         {
           outputUid: draft.setup.outputUid,
-          outputChannel: outputChannelFor(
-            channel,
-            draft.setup.outputPair ?? 0,
-            draft.setup.outputSwapped,
-          ),
-          outputRoute:
-            channel === 'both'
-              ? [draft.setup.outputPair ?? 0, (draft.setup.outputPair ?? 0) + 1]
-              : undefined,
+          outputChannel,
+          outputRoute: channel === 'both' ? [pair, pair + 1] : undefined,
           inputUid: draft.setup.inputUid,
           inputChannel: 0,
           loopbackChannel: loopbackChannelFor(draft),
@@ -346,6 +335,13 @@ async function sweepSeat(
   name: 'verify' | 'previous',
   onProgress?: (progress: number) => void,
 ) {
+  const other = otherChannels(draft, await getOutputsState())
+  if (other) {
+    throw new ApiError({
+      code: 'room.verify.other_channels',
+      message: `${other} The room is saved. Use Re-verify in Calibrate to play on those channels and check it.`,
+    })
+  }
   const micText = calibrationTextFor(draft)
   const seat = draft.points[0]
   // A separate position id keeps this sweep from overwriting the seat IRs the

@@ -127,6 +127,8 @@ describe('capture routing', () => {
     expect(phone).toHaveBeenCalledWith(
       expect.objectContaining({
         pointId: `${draft.points[0].id}-verify`,
+        // As music does: the route in use sends it to the measured channels.
+        outputRoute: [0],
         keepLiveProcessing: true,
       }),
     )
@@ -150,6 +152,11 @@ describe('capture routing', () => {
     await capturePosition(draft, draft.points[0], 'left')
     expect(wired).toHaveBeenCalledWith(
       expect.objectContaining({ outputChannel: 3, keepLiveProcessing: false }),
+      expect.anything(),
+    )
+    await capturePosition(draft, draft.points[0], 'right', undefined, undefined, true)
+    expect(wired).toHaveBeenLastCalledWith(
+      expect.objectContaining({ outputChannel: 1, keepLiveProcessing: true }),
       expect.anything(),
     )
     expect(phone).not.toHaveBeenCalled()

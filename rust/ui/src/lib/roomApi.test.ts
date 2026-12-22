@@ -6,11 +6,11 @@ import {
   roomTargetCatalog,
   roomTargetCurve,
   type RoomTargetSpec,
-  outputChannelFor,
   weakestBandSnr,
   mergeSpotChannels,
   adaptAnalysis,
 } from './roomApi'
+import { outputChannelFor } from './measuredChannels'
 import type { MeasureTake } from './measureApi'
 import { onTracking, trackingHold, trackingStart, trackingStop } from './trackingApi'
 import { createDraft } from '@/lib/survey'

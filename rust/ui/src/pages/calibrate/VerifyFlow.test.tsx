@@ -5,7 +5,7 @@ import { AppearanceProvider } from '@/components/AppearanceProvider'
 import * as api from '@/lib/api'
 import { ApiError } from '@/lib/api'
 import { resetMockBackend, resetOutputsMock } from '@/lib/mock'
-import { getOutputsState, selectOutput } from '@/lib/outputsApi'
+import { getOutputsState, routeInUse, selectOutput } from '@/lib/outputsApi'
 import {
   DRAFT_STORAGE_KEY,
   createDraft,
@@ -14,6 +14,7 @@ import {
   saveRefineRecord,
   saveRoomProfile,
   type SavedRoomProfile,
+  type SurveyDraft,
   type VerificationResult,
 } from '@/lib/survey'
 import * as roomApi from '@/lib/roomApi'
@@ -103,7 +104,7 @@ function verification(
   } as VerificationResult
 }
 
-function renderVerify() {
+function renderVerify(initialDraft: SurveyDraft = draft) {
   const onExit = vi.fn()
   const onMeasureAgain = vi.fn()
   render(
@@ -111,7 +112,7 @@ function renderVerify() {
       <CorrectionProvider enabled onEnabledChange={() => {}}>
         <RoomSurvey
           mode="verify"
-          initialDraft={draft}
+          initialDraft={initialDraft}
           verify={{ profileId: PROFILE_ID, profile: loadRoomProfile()! }}
           onExit={onExit}
           onComplete={vi.fn()}
@@ -236,6 +237,29 @@ describe('Verify at your seat', () => {
     await waitFor(() => expect(screen.queryByTestId('verify-blockers')).toBeNull())
     expect((await getOutputsState()).activeOutputId).toBe('out-main')
     expect(screen.getByTestId('survey-primary')).toBeEnabled()
+  })
+
+  it('offers the measured channels when the sound plays on others', async () => {
+    const user = userEvent.setup()
+    await saveRoom()
+    await api.profileActivate(PROFILE_ID)
+    await api.startAudio()
+    vi.mocked(roomApi.verifyPosition).mockResolvedValue({ verification: verification('pass') })
+
+    renderVerify({ ...draft, setup: { ...draft.setup, outputChannels: 4, outputPair: 2 } })
+    await goToCheck(user)
+    expect(await screen.findByTestId('verify-blockers')).toHaveTextContent(
+      'Sound plays on channels 1 and 2, but this room was measured on channels 3 and 4.',
+    )
+    expect(screen.getByTestId('survey-primary')).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Use channels 3 and 4' }))
+    await waitFor(() => expect(screen.queryByTestId('verify-blockers')).toBeNull())
+    expect(routeInUse(await getOutputsState())).toMatchObject({
+      deviceId: 'out-main',
+      leftChannel: 3,
+      rightChannel: 4,
+      mode: 'stereo',
+    })
   })
 
   it('says when the measured output is not connected, with no fix button', async () => {
