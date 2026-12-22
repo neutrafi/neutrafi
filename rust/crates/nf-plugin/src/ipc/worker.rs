@@ -127,9 +127,10 @@ pub(super) fn run_stream(
     )?;
 
     let mut reader = BufReader::new(stream);
+    let mut partial = Vec::new();
     let deadline = Instant::now() + CONNECT_TIMEOUT;
     let line = loop {
-        match read_line(&mut reader, MAX_MESSAGE_BYTES) {
+        match read_line(&mut reader, &mut partial, MAX_MESSAGE_BYTES) {
             Ok(Some(line)) => break line,
             Ok(None) => {
                 return Err(io::Error::new(
@@ -202,7 +203,7 @@ pub(super) fn run_stream(
             }
         }
 
-        match read_line(&mut reader, MAX_MESSAGE_BYTES) {
+        match read_line(&mut reader, &mut partial, MAX_MESSAGE_BYTES) {
             Ok(Some(line)) => {
                 if let Ok(message) = serde_json::from_str::<ServerMessage>(&line) {
                     match message {
@@ -282,15 +283,21 @@ pub(super) fn write_message(writer: &mut impl Write, message: &ClientMessage) ->
 }
 
 /// Read one newline-terminated JSON line. Returns `Ok(None)` on EOF and lets
-/// timeout errors surface so the caller can run its command loop.
-pub(super) fn read_line(reader: &mut impl BufRead, max: usize) -> io::Result<Option<String>> {
-    let mut line = String::new();
+/// timeout errors surface so the caller can run its command loop. A timeout can
+/// fall inside a line: `partial` keeps the bytes read so far for the next call.
+pub(super) fn read_line(
+    reader: &mut impl BufRead,
+    partial: &mut Vec<u8>,
+    max: usize,
+) -> io::Result<Option<String>> {
     // Cap the allocation before reading: a local peer must not be able to make
     // the plugin allocate an unbounded line.
-    let read = reader
+    let room = (max + 1).saturating_sub(partial.len());
+    reader
         .by_ref()
-        .take((max + 1) as u64)
-        .read_line(&mut line)?;
+        .take(room as u64)
+        .read_until(b'\n', partial)?;
+    let read = partial.len();
     if read == 0 {
         return Ok(None);
     }
@@ -300,9 +307,7 @@ pub(super) fn read_line(reader: &mut impl BufRead, max: usize) -> io::Result<Opt
             format!("plugin IPC message is {read} bytes, above the {max}-byte limit"),
         ));
     }
-    let trimmed = line.trim_end_matches(['\r', '\n']);
-    if trimmed.is_empty() {
-        return Ok(Some(String::new()));
-    }
-    Ok(Some(trimmed.to_string()))
+    let line = String::from_utf8(std::mem::take(partial))
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    Ok(Some(line.trim_end_matches(['\r', '\n']).to_string()))
 }

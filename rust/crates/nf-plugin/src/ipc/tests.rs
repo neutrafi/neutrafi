@@ -192,21 +192,25 @@ fn framing_is_one_capped_json_line_per_message() {
         "{\"type\":\"hello\",\"version\":1}\n{\"type\":\"disable_systemwide_correction\"}\n"
     );
 
+    let mut partial = Vec::new();
     let mut reader = io::Cursor::new(b"{\"a\":1}\r\n\n{\"b\":2}".to_vec());
     assert_eq!(
-        read_line(&mut reader, 16).unwrap().as_deref(),
+        read_line(&mut reader, &mut partial, 16).unwrap().as_deref(),
         Some("{\"a\":1}")
     );
-    assert_eq!(read_line(&mut reader, 16).unwrap().as_deref(), Some(""));
+    assert_eq!(
+        read_line(&mut reader, &mut partial, 16).unwrap().as_deref(),
+        Some("")
+    );
     // A last line without `\n` still counts; then EOF.
     assert_eq!(
-        read_line(&mut reader, 16).unwrap().as_deref(),
+        read_line(&mut reader, &mut partial, 16).unwrap().as_deref(),
         Some("{\"b\":2}")
     );
-    assert_eq!(read_line(&mut reader, 16).unwrap(), None);
+    assert_eq!(read_line(&mut reader, &mut partial, 16).unwrap(), None);
 
     let mut oversized = io::Cursor::new(vec![b'x'; 32]);
-    let error = read_line(&mut oversized, 16).unwrap_err();
+    let error = read_line(&mut oversized, &mut partial, 16).unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::InvalidData);
 }
 
@@ -263,5 +267,6 @@ fn default_path_honours_the_environment_override() {
 }
 
 mod client;
+mod split;
 mod stream;
 mod stream_edges;
