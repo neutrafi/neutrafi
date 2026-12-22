@@ -99,8 +99,10 @@ export function RoutesView({
         <div>
           <h2 className="text-[15px] font-semibold">Routes</h2>
           <p className="nf-meta mt-0.5">
-            {state.routes.length} routes · {' '}
-            {active ? `${active.name} ${active.unavailable ? 'unavailable' : 'active'}` : 'none active'}{' '}
+            {state.routes.length} routes ·{' '}
+            {active
+              ? `${active.name} ${active.unavailable ? 'unavailable' : 'active'}`
+              : 'none active'}{' '}
             · Compare {pairReason ? 'not ready' : 'ready'}
           </p>
         </div>
@@ -118,8 +120,10 @@ export function RoutesView({
       {nonStereo.length > 0 && (
         <p role="status" className="nf-note mt-3" data-tone="warning">
           <AlertTriangle aria-hidden="true" />
-          {nonStereo.length === 1 ? nonStereo[0].name : `${nonStereo.length} routes`} use a
-          non-stereo channel mode. Left-only and right-only silence the other channel.
+          {nonStereo.length === 1
+            ? `${nonStereo[0].name} uses`
+            : `${nonStereo.length} routes use`}{' '}
+          a non-stereo channel mode. Left-only and right-only silence the other channel.
         </p>
       )}
 
