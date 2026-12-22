@@ -36,6 +36,8 @@ pub struct MonitorProcessor {
     /// [`BYPASS_CROSSFADE_MS`] so switching off or bypassing never steps the
     /// output.
     pub(super) chain_mix: f64,
+    /// Strength, headroom, trim, mono and solo.
+    pub(super) levels: Levels,
     /// The untouched input, delayed like the processed chain.
     pub(super) raw: RawPath,
     /// Whether any audio has run since construction or reset. The first block
@@ -71,6 +73,7 @@ impl MonitorProcessor {
             eq_mix: 1.0,
             eq_pending: None,
             chain_mix: 1.0,
+            levels: Levels::default(),
             raw: RawPath::default(),
             running: false,
             auto_linear: [1.0; 2],
@@ -251,26 +254,15 @@ impl MonitorProcessor {
         let untouched = settings.bypass || !settings.correction_enabled;
         let chain_target = if untouched { 0.0 } else { 1.0 };
         let delay_target = if self.latency_samples() > 0 { 1.0 } else { 0.0 };
-        if !self.running {
-            self.running = true;
+        let step = crossfade_step(self.sample_rate);
+        let running = std::mem::replace(&mut self.running, true);
+        if !running {
             self.chain_mix = chain_target;
             self.raw.delay_mix = delay_target;
         }
+        self.levels
+            .set(settings, (1.0 / step).round() as u32, running);
 
-        // Apps -> Correction -> EQ -> Safety -> Output.
-        let preamp = db_to_gain(settings.preamp_db);
-        let wet = if settings.dry_wet.is_finite() {
-            f64::from(settings.dry_wet.clamp(0.0, 1.0))
-        } else {
-            0.0
-        };
-        let dry_factor = preamp * (1.0 - wet);
-        let wet_factor = preamp * wet;
-        let trim = db_to_gain(settings.output_trim_db);
-        let mono = settings.mono;
-        let solo = settings.solo;
-
-        let step = crossfade_step(self.sample_rate);
         let fading = self.eq_mix < 1.0;
         let mut eq_mix = self.eq_mix;
         let mut chain_mix = self.chain_mix;
@@ -280,6 +272,7 @@ impl MonitorProcessor {
         let mut peak_l = 0.0_f32;
         let mut peak_r = 0.0_f32;
 
+        // Apps -> Correction -> EQ -> Safety -> Output.
         let mut frame = 0;
         while frame < frames {
             let end = (frame + CHUNK_FRAMES).min(frames);
@@ -337,31 +330,14 @@ impl MonitorProcessor {
                     eq_mix = (eq_mix + step).min(1.0);
                 }
 
-                // A dry/wet blend weights the two branches by `dry_factor` and
-                // `wet_factor`, which sum to the preamp (at most 1). Each branch is
-                // level-safe, so the blend is too: |a*x + b*y| <= a|x| + b|y| <= 1.
-                let mut out_l = dry_l * dry_factor + wet_l * wet_factor;
-                let mut out_r = dry_r * dry_factor + wet_r * wet_factor;
-
-                if mono {
-                    let mid = 0.5 * (out_l + out_r);
-                    out_l = mid;
-                    out_r = mid;
-                }
-
-                match solo {
-                    SoloMode::Off => {}
-                    SoloMode::Left => out_r = 0.0,
-                    SoloMode::Right => out_l = 0.0,
-                }
-
+                let [out_l, out_r] = self.levels.mix([dry_l, dry_r], [wet_l, wet_r]);
                 let [raw_l, raw_r] = self.raw.next(
                     [raw_left[index_offset], raw_right[index_offset]],
                     delay_target,
                     step,
                 );
-                let out_l = blend(raw_l, out_l * trim, chain_mix);
-                let out_r = blend(raw_r, out_r * trim, chain_mix);
+                let out_l = blend(raw_l, out_l, chain_mix);
+                let out_r = blend(raw_r, out_r, chain_mix);
                 peak_l = peak_l.max(out_l.abs());
                 peak_r = peak_r.max(out_r.abs());
                 left[index] = out_l;

@@ -310,7 +310,8 @@ parameter. The worker publishes them when they change.
   poison filter state. State and outputs are flushed to zero below
   `f32::MIN_POSITIVE`, and any non-finite intermediate resets that stage's
   state.
-- Parameters are read once per block as atomics. Bypassed or switched off, the
+- Parameters are read once per block as atomics. Strength, headroom, trim, mono
+  and solo ramp to a new value over 10 ms. Bypassed or switched off, the
   chain still runs and its output is replaced by the untouched input. The target
   controls are
   compared against the last block's values and only set an atomic reload flag

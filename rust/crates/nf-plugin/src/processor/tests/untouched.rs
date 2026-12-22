@@ -132,7 +132,8 @@ fn switching_a_profile_off_and_on_never_steps() {
         ..on
     };
     for delay_ms in [[0.0, 0.0], [10.0, 0.0]] {
-        for off in [bypassed, switched_off] {
+        // The last one also moves every level control, as a host preset does.
+        for off in [bypassed, switched_off, untouched_settings()[0]] {
             let mut processor = MonitorProcessor::new(RATE);
             processor.set_banks(profile_banks(delay_ms));
             let mut frame = 0;

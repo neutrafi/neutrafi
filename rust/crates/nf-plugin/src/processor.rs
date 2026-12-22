@@ -41,11 +41,13 @@ pub const MIN_SAMPLE_RATE: u32 = 8_000;
 pub const MAX_SAMPLE_RATE: u32 = 384_000;
 mod banks;
 mod eq_bank;
+mod levels;
 mod monitor;
 mod settings;
 
 pub(crate) use banks::*;
 pub(crate) use eq_bank::*;
+use levels::Levels;
 pub(crate) use monitor::*;
 pub(crate) use settings::*;
 

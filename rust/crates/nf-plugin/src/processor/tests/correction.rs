@@ -256,6 +256,8 @@ fn solo_mutes_the_other_channel() {
     assert!((left[0] - 0.25).abs() <= 1e-6);
     assert_eq!(right[0], 0.0);
 
+    // A fresh processor, because a change of solo ramps.
+    let mut processor = processor_with(&GlobalEq::default());
     let mut left = [0.25_f32];
     let mut right = [0.5_f32];
     process_settled(

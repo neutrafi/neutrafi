@@ -5,6 +5,91 @@ use super::*;
 
 const RATE: u32 = 48_000;
 
+/// Largest sample-to-sample step on either channel while `settings` replace the
+/// defaults on a constant signal, across the block border.
+fn worst_step(processor: &mut MonitorProcessor, settings: &MonitorSettings) -> f32 {
+    let mut left = vec![0.5_f32; 2_400];
+    let mut right = vec![-0.25_f32; 2_400];
+    processor.process_block(
+        &mut left[..1_200],
+        &mut right[..1_200],
+        &MonitorSettings::default(),
+    );
+    processor.process_block(&mut left[1_200..], &mut right[1_200..], settings);
+    let steps = |samples: &[f32]| {
+        samples
+            .windows(2)
+            .map(|pair| (pair[1] - pair[0]).abs())
+            .fold(0.0, f32::max)
+    };
+    steps(&left).max(steps(&right))
+}
+
+#[test]
+fn moving_a_level_control_ramps_instead_of_stepping() {
+    let default = MonitorSettings::default();
+    let cases = [
+        (
+            "trim",
+            MonitorSettings {
+                output_trim_db: -24.0,
+                ..default
+            },
+        ),
+        (
+            "headroom",
+            MonitorSettings {
+                preamp_db: -24.0,
+                ..default
+            },
+        ),
+        (
+            "strength",
+            MonitorSettings {
+                dry_wet: 0.0,
+                ..default
+            },
+        ),
+        (
+            "mono",
+            MonitorSettings {
+                mono: true,
+                ..default
+            },
+        ),
+        (
+            "solo",
+            MonitorSettings {
+                solo: SoloMode::Right,
+                ..default
+            },
+        ),
+    ];
+    for (name, settings) in cases {
+        // -12 dB of EQ preamp, so Strength changes the level as well.
+        let mut processor = processor_with(&GlobalEq {
+            preamp_db: -12.0,
+            ..GlobalEq::default()
+        });
+        let worst = worst_step(&mut processor, &settings);
+        // The widest swing here is under 0.5, spread over 480 samples.
+        assert!(worst < 0.5 / 480.0 * 1.5, "{name} stepped by {worst}");
+    }
+}
+
+#[test]
+fn a_stopped_plugin_starts_at_the_set_level() {
+    let mut processor = processor_with(&GlobalEq::default());
+    let settings = MonitorSettings {
+        output_trim_db: -20.0,
+        ..MonitorSettings::default()
+    };
+    let mut left = [1.0_f32; 8];
+    let mut right = left;
+    processor.process_block(&mut left, &mut right, &settings);
+    assert!((left[0] - 0.1).abs() < 1e-6, "started at {}", left[0]);
+}
+
 /// A narrow bass boost and one treble band, as a stored correction holds them.
 fn bass_and_treble(treble_db: f32) -> BankSet {
     let mut eq = peaking(40.0, 9.0);
