@@ -227,9 +227,9 @@ fn live_message(info: &nf_audio_linux::LiveInfo) -> String {
     let base = "System audio is routed through Neutrafi.";
     match info.passthrough_streams {
         0 => base.to_string(),
-        1 => format!("{base} One app sends a bitstream straight to the device, uncorrected."),
+        1 => format!("{base} One app sends a bitstream straight to the device, unchanged."),
         count => {
-            format!("{base} {count} apps send a bitstream straight to the device, uncorrected.")
+            format!("{base} {count} apps send a bitstream straight to the device, unchanged.")
         }
     }
 }
@@ -615,11 +615,11 @@ mod tests {
         );
         assert_eq!(
             live_message(&info(1)),
-            "System audio is routed through Neutrafi. One app sends a bitstream straight to the device, uncorrected."
+            "System audio is routed through Neutrafi. One app sends a bitstream straight to the device, unchanged."
         );
         assert_eq!(
             live_message(&info(3)),
-            "System audio is routed through Neutrafi. 3 apps send a bitstream straight to the device, uncorrected."
+            "System audio is routed through Neutrafi. 3 apps send a bitstream straight to the device, unchanged."
         );
     }
 }

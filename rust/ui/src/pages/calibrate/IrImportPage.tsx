@@ -555,7 +555,7 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
             <p className="nf-notice mt-3 flex items-start gap-2 px-3.5 py-2.5 text-[11px] leading-4">
               <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               Save correction makes a normal correction Profile named after the file. It is not
-              active until you choose Use now, and it works live wherever Correction works.
+              active until you choose Use now, and then plays like any other Profile.
             </p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <Button

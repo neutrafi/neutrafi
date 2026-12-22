@@ -259,7 +259,7 @@ pub(super) fn reconcile_group_playback(
                 .iter_mut()
                 .find(|group| group.id == playback.group_id)
             {
-                group.notice = Some(crate::CORRECTION_FAULT_NOTICE.to_string());
+                group.notice = Some(crate::FAULT_NOTICE.to_string());
             }
         }
         if let Some(playback) = group_playback().as_ref() {

@@ -178,7 +178,7 @@ const STATES: Record<string, Answers> = {
   'Neutrafi off': { audio: LIVE, correction: { enabled: false } },
   'Neutrafi on, audio not running': {},
   'Neutrafi on, start failed': { fail: { start_audio: START_ERROR } },
-  'correction stopped after an error': { audio: { ...LIVE, correctionFaulted: true } },
+  'Neutrafi stopped after an error': { audio: { ...LIVE, correctionFaulted: true } },
   bypassed: { audio: LIVE, correction: { bypassed: true } },
   'direct to device': { audio: { steppedAside: true }, correction: { enabled: false } },
   muted: { audio: LIVE, volume: MUTED },
@@ -186,7 +186,7 @@ const STATES: Record<string, Answers> = {
   'muted, room measured': { audio: LIVE, volume: MUTED, roomMeasured: true },
   'muted, Neutrafi off': { audio: LIVE, volume: MUTED, correction: { enabled: false } },
   'muted, no volume control': { volume: { ...MUTED, ...REASON } },
-  'muted, correction stopped, long names': {
+  'muted, Neutrafi stopped, long names': {
     audio: { ...LIVE, correctionFaulted: true },
     volume: MUTED,
     outputName: LONG_OUTPUT,

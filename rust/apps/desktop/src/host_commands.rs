@@ -388,7 +388,7 @@ pub(crate) fn prompt_effect_setup(app: &AppHandle, output_id: &str, output_name:
         .message(format!(
             "Windows will ask for an administrator and sound stops for a moment while Neutrafi sets up the effect on {title_name}."
         ))
-        .title(format!("Set up correction on {title_name}?"))
+        .title(format!("Set up Neutrafi on {title_name}?"))
         .kind(tauri_plugin_dialog::MessageDialogKind::Info)
         .buttons(
             tauri_plugin_dialog::MessageDialogButtons::OkCancelCustom(
@@ -407,7 +407,7 @@ pub(crate) fn prompt_effect_setup(app: &AppHandle, output_id: &str, output_name:
                 match effect_setup(app.clone(), id).await {
                     Ok(()) => {
                         app.dialog()
-                            .message(format!("Correction is set up on {name}."))
+                            .message(format!("Neutrafi is set up on {name}."))
                             .title("Set up complete")
                             .kind(tauri_plugin_dialog::MessageDialogKind::Info)
                             .buttons(tauri_plugin_dialog::MessageDialogButtons::Ok)

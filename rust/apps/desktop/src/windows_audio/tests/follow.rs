@@ -205,7 +205,7 @@ fn a_second_neutrafi_leaves_the_settings_of_the_first_alone() {
     assert_eq!(session.info().state.code(), "fault");
     assert_eq!(
         session.info().state.message(),
-        "Could not start live correction: Another Neutrafi is already running for this output. Restart correction to try again."
+        "Neutrafi could not start: Another Neutrafi is already running for this output. Restart Neutrafi to try again."
     );
 
     // The other one quit.

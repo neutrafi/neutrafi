@@ -7,7 +7,7 @@ const audio = {
   running: false,
   sampleRate: 0,
   bufferFrames: 0,
-  message: 'Correction is not set up on Speakers.',
+  message: 'Neutrafi is not set up on Speakers.',
   effectState: 'not_set_up',
   setupOutputId: '{0.0.0.00000000}.{aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa}',
   setupOutputName: 'Speakers',
@@ -29,9 +29,9 @@ describe('EffectSetupNotice', () => {
     vi.restoreAllMocks()
   })
 
-  it('says correction is not set up with one Set up button and explains first', async () => {
+  it('says Neutrafi is not set up with one Set up button and explains first', async () => {
     render(<EffectSetupNotice />)
-    expect(screen.getByText('Correction is not set up on Speakers.')).toBeInTheDocument()
+    expect(screen.getByText('Neutrafi is not set up on Speakers.')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Set up' }))
     const dialog = await screen.findByTestId('effect-setup-dialog')
     expect(dialog).toHaveTextContent('Windows will ask for an administrator')
@@ -45,7 +45,7 @@ describe('EffectSetupNotice', () => {
     render(<EffectSetupNotice />)
     fireEvent.click(screen.getByRole('button', { name: 'Set up' }))
     fireEvent.click(await screen.findByTestId('effect-setup-confirm'))
-    expect(await screen.findByText('Correction is set up on Speakers.')).toBeInTheDocument()
+    expect(await screen.findByText('Neutrafi is set up on Speakers.')).toBeInTheDocument()
     expect(setup).toHaveBeenCalledWith(audio.setupOutputId)
     expect(screen.queryByTestId('effect-setup-notice')).not.toBeInTheDocument()
   })
@@ -55,14 +55,14 @@ describe('EffectSetupNotice', () => {
     const { rerender } = render(<EffectSetupNotice />)
     fireEvent.click(screen.getByRole('button', { name: 'Set up' }))
     fireEvent.click(await screen.findByTestId('effect-setup-confirm'))
-    expect(await screen.findByText('Correction is set up on Speakers.')).toBeInTheDocument()
+    expect(await screen.findByText('Neutrafi is set up on Speakers.')).toBeInTheDocument()
     audio.effectState = 'ready'
     rerender(<EffectSetupNotice />)
-    expect(screen.getByText('Correction is set up on Speakers.')).toBeInTheDocument()
+    expect(screen.getByText('Neutrafi is set up on Speakers.')).toBeInTheDocument()
     audio.effectState = 'not_set_up'
     rerender(<EffectSetupNotice />)
     expect(screen.getByRole('button', { name: 'Set up' })).toBeInTheDocument()
-    expect(screen.queryByText('Correction is set up on Speakers.')).not.toBeInTheDocument()
+    expect(screen.queryByText('Neutrafi is set up on Speakers.')).not.toBeInTheDocument()
   })
 
   it('reports a cancelled administrator prompt and a failure', async () => {
@@ -80,7 +80,7 @@ describe('EffectSetupNotice', () => {
     await waitFor(() => expect(screen.queryByTestId('effect-setup-dialog')).not.toBeInTheDocument())
   })
 
-  it('renders nothing when correction is set up', () => {
+  it('renders nothing when Neutrafi is set up', () => {
     ;(audio as { effectState: string }).effectState = 'ready'
     render(<EffectSetupNotice />)
     expect(screen.queryByTestId('effect-setup-notice')).not.toBeInTheDocument()

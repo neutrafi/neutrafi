@@ -143,7 +143,7 @@ pub(crate) fn on_device_event(app: &AppHandle) {
     if RECHECK_WAITS.swap(true, Ordering::AcqRel) {
         return;
     }
-    tracing::warn!("Could not check the output for correction: {error}");
+    tracing::warn!("Could not check this output: {error}");
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(RECHECK_AFTER);

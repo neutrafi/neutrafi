@@ -205,7 +205,7 @@ export function AppsPage() {
           <p className="mt-1 max-w-[72ch] text-[13px] leading-5 text-[var(--nf-color-text-secondary)]">
             Turn one app down{maxLevel > 100 ? ', up' : ''} or mute it without touching the master.
             {maxLevel > 100 ? ' A level can lower an app or boost it above 100 percent.' : ''} Apps
-            you exclude skip Correction.
+            you exclude play their original sound.
           </p>
         </div>
         <div className="nf-segmented nf-segmented-md mt-1" role="group" aria-label="Apps view">

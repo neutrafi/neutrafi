@@ -201,7 +201,7 @@ describe('App', () => {
     const toggle = await screen.findByRole('switch', { name: 'Neutrafi' })
     await waitFor(() => expect(toggle).toBeEnabled())
     expect(
-      screen.queryByText('Live correction needs macOS 14.2 or newer, or PipeWire on Linux.'),
+      screen.queryByText('Neutrafi cannot change the sound on this system.'),
     ).not.toBeInTheDocument()
     // Turning it off works on Linux as on macOS.
     fireEvent.click(toggle)

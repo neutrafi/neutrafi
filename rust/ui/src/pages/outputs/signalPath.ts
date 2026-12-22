@@ -27,7 +27,7 @@ export interface SignalInputs {
   correction: CorrectionSnapshot | null
   /** System audio runs, so the sound goes through Neutrafi. */
   running: boolean
-  /** Correction stopped on an error; audio passes through uncorrected. */
+  /** Neutrafi stopped on an error; the original sound plays. */
   faulted: boolean
   volume: VolumeChange | null
   /** The route of the output in use, if it has one. */
@@ -50,7 +50,7 @@ function neutrafiStep({
   if (!correction) return step('Unknown', 'The status is not loaded yet.')
   if (!correction.settings.enabled) return step('Off', 'Sound is not changed.')
   if (!running) return step('Not running', 'Sound is not changed.')
-  if (faulted) return step('Stopped', 'Correction hit an error. Sound is not changed.')
+  if (faulted) return step('Stopped', 'Neutrafi hit an error. Sound is not changed.')
 
   const { bypassed, stageCount, eqHeard, eqActive, targetActive, headroomDb } = correction
   const parts: string[] = []
@@ -81,7 +81,7 @@ function routeStep({
   ]
   if (!running) return step('Not running', 'Sound plays without this route.')
   const channels = `Channels ${route.leftChannel}–${route.rightChannel}`
-  if (faulted) return step(channels, 'Correction hit an error. Only the channels are used.')
+  if (faulted) return step(channels, 'Neutrafi hit an error. Only the channels are used.')
   const parts = [
     route.mode === 'stereo' ? null : routeModeLabel(route.mode),
     route.trimDb === 0 ? null : `trim ${formatTrimDb(route.trimDb)}`,

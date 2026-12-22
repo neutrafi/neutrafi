@@ -237,7 +237,7 @@ fn effect_state_and_message_are_validated() {
         survey: None,
         updated_at: None,
         effect_state: Some("not_set_up".into()),
-        effect_message: Some("Correction is not set up on Speakers.".into()),
+        effect_message: Some("Neutrafi is not set up on Speakers.".into()),
     };
     assert!(Message::new("s-1", MessageBody::State(base.clone()))
         .validate()

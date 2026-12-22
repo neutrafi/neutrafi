@@ -4,7 +4,7 @@ import { useCorrection } from '@/hooks/useCorrection'
 import { useMainSwitch } from '@/hooks/useMainSwitch'
 import { useSystemAudio } from '@/hooks/useSystemAudio'
 import { blockedByOutput, switchStatus } from '@/lib/switchStatus'
-import { LIVE_CORRECTION_UNAVAILABLE } from '@/lib/hostApi'
+import { SOUND_UNAVAILABLE } from '@/lib/hostApi'
 import { cn } from '@/lib/utils'
 
 interface MainSwitchControlsProps {
@@ -13,8 +13,8 @@ interface MainSwitchControlsProps {
 }
 
 /** Shown when a correction callback hit an internal error. Matches the desktop's group notice. */
-export const CORRECTION_FAULT_MESSAGE =
-  'Correction stopped after an internal error. Audio is playing uncorrected. Restart correction to try again.'
+export const FAULT_MESSAGE =
+  'Neutrafi stopped after an internal error. You hear the original sound. Restart Neutrafi to try again.'
 
 /**
  * The main switch, named Neutrafi, one Hold-to-bypass button (pointer hold,
@@ -40,7 +40,7 @@ export function MainSwitchControls({ className, compact = false }: MainSwitchCon
   const effectState = audio.effectState ?? ''
   const effectFault =
     effectState === 'refused' || effectState === 'fault' || effectState === 'not_loaded'
-  const faultText = effectFault ? audio.message : CORRECTION_FAULT_MESSAGE
+  const faultText = effectFault ? audio.message : FAULT_MESSAGE
 
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.key !== ' ' && event.key !== 'Enter') return
@@ -189,7 +189,7 @@ export function MainSwitchControls({ className, compact = false }: MainSwitchCon
             data-testid="correction-restart"
             className="text-[var(--accent-focus)] hover:underline disabled:opacity-60"
           >
-            {busy ? 'Restarting…' : 'Restart correction'}
+            {busy ? 'Restarting…' : 'Restart Neutrafi'}
           </button>
         </p>
       )}
@@ -215,7 +215,7 @@ export function MainSwitchControls({ className, compact = false }: MainSwitchCon
           )}
           data-testid="correction-unavailable"
         >
-          {LIVE_CORRECTION_UNAVAILABLE}
+          {SOUND_UNAVAILABLE}
         </p>
       )}
 

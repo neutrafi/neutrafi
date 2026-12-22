@@ -77,7 +77,7 @@ mod command_error;
 pub(crate) use app_state::LiveEqProcessor;
 pub(crate) use command_error::CommandError;
 #[cfg(target_os = "macos")]
-pub(crate) use command_error::CORRECTION_FAULT_NOTICE;
+pub(crate) use command_error::FAULT_NOTICE;
 mod eq_commands;
 pub(crate) use eq_commands::{
     apply_apo, eq_audition, eq_load, eq_set_entry, export_apo, get_state, offload, reset,

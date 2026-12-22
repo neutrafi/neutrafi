@@ -17,7 +17,7 @@ The card at the top of the page counts audio dropouts since Neutrafi launched. I
 
 - <Ui>Overloads</Ui> (macOS only): Core Audio missed a processing deadline.
 - <Ui>Underruns</Ui>: the audio callback ran short of input and played silence.
-- <Ui>Panics</Ui>: an audio callback failed, and audio passed through uncorrected.
+- <Ui>Panics</Ui>: an audio callback failed, and you heard the original sound.
 
 Neutrafi writes one log line a minute when a count changes. The card shows <Ui>No dropouts so far.</Ui> when all counts are zero. On Linux the card shows <Ui>Underruns</Ui> and <Ui>Panics</Ui> and leaves out <Ui>Overloads</Ui>, because PipeWire reports no overloads. On Windows the card says it is not available on this platform yet. Counts are also in the report.
 

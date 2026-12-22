@@ -242,9 +242,9 @@ export function audioStatus(): AudioStatus {
           running: false,
           sampleRate: 0,
           bufferFrames: 0,
-          message: `Correction is not set up on ${outputName}.`,
+          message: `Neutrafi is not set up on ${outputName}.`,
           // As the desktop after its own start at launch failed.
-          startError: `Correction is not set up on ${outputName}.`,
+          startError: `Neutrafi is not set up on ${outputName}.`,
           correctionFaulted: false,
           effectState,
           setupOutputId,
@@ -265,7 +265,7 @@ export function audioStatus(): AudioStatus {
           sampleRate: 48000,
           bufferFrames: 0,
           message:
-            'Windows refused the correction settings (bad_json). Restart correction to try again.',
+            'Windows refused the Neutrafi settings (bad_json). Restart Neutrafi to try again.',
           correctionFaulted: true,
           effectState: 'refused',
         }
@@ -274,7 +274,7 @@ export function audioStatus(): AudioStatus {
           running: true,
           sampleRate: 48000,
           bufferFrames: 0,
-          message: 'Correction stopped after an internal error. Restart correction to try again.',
+          message: 'Neutrafi stopped after an internal error. Restart Neutrafi to try again.',
           correctionFaulted: true,
           effectState: 'fault',
         }
@@ -293,7 +293,7 @@ export function audioStatus(): AudioStatus {
           sampleRate: 48000,
           bufferFrames: 0,
           message:
-            'This output plays 1 channel at 48 kHz. Correction needs 2 to 8 channels and at most 384 kHz, so sound passes through unchanged.',
+            'This output plays 1 channel at 48 kHz. Neutrafi needs 2 to 8 channels and at most 384 kHz, so sound passes through unchanged.',
           correctionFaulted: false,
           effectState: 'unsupported_format',
         }
@@ -302,7 +302,7 @@ export function audioStatus(): AudioStatus {
           running: true,
           sampleRate: 48000,
           bufferFrames: 0,
-          message: 'Ready. Correction starts with the next sound.',
+          message: 'Ready. Neutrafi starts with the next sound.',
           correctionFaulted: false,
           effectState: 'ready',
         }

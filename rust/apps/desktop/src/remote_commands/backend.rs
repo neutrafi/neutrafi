@@ -517,18 +517,18 @@ mod tests {
     #[test]
     fn effect_message_drops_empty_and_clips_a_long_output_name() {
         assert_eq!(effect_message(String::new()), None);
-        let short = "Correction is not set up on Speakers.".to_string();
+        let short = "Neutrafi is not set up on Speakers.".to_string();
         assert_eq!(effect_message(short.clone()), Some(short));
 
         let name = "Very Long Output Name ".repeat(20);
-        let original = format!("Correction is not set up on {name}.");
+        let original = format!("Neutrafi is not set up on {name}.");
         let clipped = effect_message(original).expect("clipped message");
         assert_eq!(clipped.chars().count(), 300);
         assert!(clipped.ends_with('…'));
-        assert!(clipped.starts_with("Correction is not set up on Very Long"));
+        assert!(clipped.starts_with("Neutrafi is not set up on Very Long"));
 
         // The limit counts characters: a name in another script is not cut early.
-        let unicode = format!("Correction is not set up on {}.", "音".repeat(200));
+        let unicode = format!("Neutrafi is not set up on {}.", "音".repeat(200));
         assert_eq!(effect_message(unicode.clone()), Some(unicode));
     }
 }

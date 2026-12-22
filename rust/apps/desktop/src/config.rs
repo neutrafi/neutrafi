@@ -88,7 +88,7 @@ talk_apps = ["us.zoom.xos", "com.apple.FaceTime", "com.microsoft.teams2", "com.m
 pinned_apps = []
 # Apps hidden from the Apps list. Each entry has a name and identifier.
 hidden_apps = []
-# Apps that skip Correction. Each entry has a name and identifier.
+# Apps that Neutrafi leaves alone. Each entry has a name and identifier.
 excluded_apps = []
 
 [hud]

@@ -11,7 +11,7 @@ interface Outcome {
 }
 
 /**
- * Windows: correction is not set up on the default output until its effect is
+ * Windows: Neutrafi is not set up on the default output until its effect is
  * installed for that output. Explains the administrator prompt first, then
  * runs `neutrafi effect setup --output <id>` elevated and reports cancel,
  * failure and success. `missed` is a sentence on what the user does not hear.
@@ -34,7 +34,7 @@ export function EffectSetupNotice({ missed = '' }: { missed?: string }) {
   }
   const name = audio.setupOutputName ?? 'this output'
   const outputId = audio.setupOutputId ?? ''
-  const message = audio.message || `Correction is not set up on ${name}.`
+  const message = audio.message || `Neutrafi is not set up on ${name}.`
 
   const finished = finishedFor === outputId
 
@@ -46,7 +46,7 @@ export function EffectSetupNotice({ missed = '' }: { missed?: string }) {
     setOutcome(null)
     try {
       await api.effectSetup(outputId)
-      setOutcome({ tone: 'success', message: `Correction is set up on ${name}.` })
+      setOutcome({ tone: 'success', message: `Neutrafi is set up on ${name}.` })
       setFinishedFor(outputId)
       setOpen(false)
     } catch (cause) {
@@ -113,7 +113,7 @@ export function EffectSetupNotice({ missed = '' }: { missed?: string }) {
       )}
       {open && (
         <AccessibleDialog
-          title={`Set up correction on ${name}?`}
+          title={`Set up Neutrafi on ${name}?`}
           description="Windows will ask for an administrator. Sound stops for a moment while Neutrafi sets up the effect. Nothing else changes."
           onClose={() => {
             if (!busy) setOpen(false)

@@ -108,7 +108,7 @@ export function ExclusionsPanel({
   return (
     <div className="mt-5 grid gap-3">
       <p className="px-1 text-[13px] leading-5 text-[var(--nf-color-text-secondary)]">
-        Excluded apps play straight to the output, without Correction, EQ or app levels.
+        Excluded apps play their original sound straight to the output, without app levels.
       </p>
 
       {platformNote && (
@@ -254,7 +254,7 @@ export function ExclusionsPanel({
       </section>
 
       <PlatformNote title="Why exclude a DAW?">
-        An excluded app is not processed at all: no correction, no EQ tools and no per-app level.
+        Neutrafi leaves an excluded app alone: it plays its original sound, without an app level.
         Its playback still uses the device directly.
       </PlatformNote>
 

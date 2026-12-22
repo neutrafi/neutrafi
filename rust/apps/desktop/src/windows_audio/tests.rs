@@ -323,7 +323,7 @@ fn a_session_writes_settings_and_lock_then_follows_the_state_file() {
     )));
     assert_eq!(
         session.info().state.message(),
-        "Windows refused the correction settings (bad_json). Restart correction to try again."
+        "Windows refused the Neutrafi settings (bad_json). Restart Neutrafi to try again."
     );
     assert!(session.faulted());
 
@@ -412,7 +412,7 @@ fn the_state_follows_the_default_output() {
     assert!(session.info().state.code() == "not_set_up");
     assert_eq!(
         session.info().state.message(),
-        "Correction is not set up on Headphones."
+        "Neutrafi is not set up on Headphones."
     );
     assert_eq!(
         session.info().state.setup_target(),
@@ -512,7 +512,7 @@ fn probe_and_idle_state_report_missing_setup_without_changing_anything() {
         },
     );
     let error = WindowsLiveSession::probe_on(&platform).expect_err("not set up");
-    assert_eq!(error, "Correction is not set up on Speakers.");
+    assert_eq!(error, "Neutrafi is not set up on Speakers.");
     let idle = WindowsLiveSession::idle_state_on(&platform);
     assert_eq!(idle.code(), "not_set_up");
     assert_eq!(idle.setup_target(), Some((OUT_A, "Speakers")));
@@ -656,7 +656,7 @@ fn a_writer_error_after_an_output_change_shows_in_the_session_state() {
     );
     match session.info().state {
         LiveState::Fault { detail } => assert!(
-            detail.contains("Could not write the correction settings"),
+            detail.contains("Could not write the Neutrafi settings"),
             "{detail}"
         ),
         other => panic!("expected fault, got {other:?}"),

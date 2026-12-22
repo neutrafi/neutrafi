@@ -9,7 +9,7 @@ import { useLevelDrag } from '@/hooks/useLevelDrag'
 
 const NO_OUTPUT = 'No output · choose one in Outputs'
 const HELP_NOTE =
-  'Click an app icon to mute it. Skips correction means Neutrafi leaves the app alone.'
+  'Click an app icon to mute it. Original sound means Neutrafi leaves the app alone.'
 
 /**
  * The Apps tab: a small mixer. The first row is the master volume; then one
@@ -230,7 +230,7 @@ function AppMixRow({
 
       {excluded ? (
         <span className="col-span-2 text-[12px] text-[var(--nf-color-text-secondary)]">
-          Skips correction
+          Original sound
         </span>
       ) : (
         <>

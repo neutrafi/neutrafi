@@ -273,7 +273,7 @@ describe('HomeScreen', () => {
       act(() => root.unmount())
       return all
     }
-    const setUp = 'Correction is not set up on Speakers.'
+    const setUp = 'Neutrafi is not set up on Speakers.'
     const blocked = shown({
       processing: false,
       effectState: 'not_set_up',
@@ -291,7 +291,7 @@ describe('HomeScreen', () => {
     expect(faulted.split(missing)).toHaveLength(2)
     expect(faulted).not.toContain('On · ')
 
-    const ready = 'Ready. Correction starts with the next sound.'
+    const ready = 'Ready. Neutrafi starts with the next sound.'
     const waiting = shown({ processing: true, effectState: 'ready', effectMessage: ready })
     expect(waiting).toContain('On · Room')
     expect(waiting).toContain(ready)

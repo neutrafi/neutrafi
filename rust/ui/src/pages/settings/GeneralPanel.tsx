@@ -10,7 +10,7 @@ import { openWizard } from '@/onboarding/onboardingStore'
 import { LaunchAtLoginRow } from './LaunchAtLoginRow'
 import { Row, SettingsCard, SettingsPanel, messageOf } from './SettingsParts'
 import { VolumeKeysRow } from './VolumeKeysRow'
-import { LIVE_CORRECTION_UNAVAILABLE } from '@/lib/hostApi'
+import { SOUND_UNAVAILABLE } from '@/lib/hostApi'
 
 /** General: system audio, setup, volume keys, login item and preferences. */
 export function GeneralPanel() {
@@ -38,7 +38,7 @@ export function GeneralPanel() {
           {perms === null
             ? 'Checking system audio…'
             : perms.liveCorrection === false
-              ? LIVE_CORRECTION_UNAVAILABLE
+              ? SOUND_UNAVAILABLE
               : systemAudio.audio.starting
                 ? systemAudio.audio.message
                 : (systemAudio.error ??

@@ -93,30 +93,30 @@ impl LiveState {
         }
     }
 
-    /// The message shown under Correction, in the tray and by the CLI.
+    /// The message shown under the main switch, in the tray and by the CLI.
     pub fn message(&self) -> String {
         match self {
             Self::NotInstalled { output_name, .. } | Self::NotSetUp { output_name, .. } => {
-                format!("Correction is not set up on {output_name}.")
+                format!("Neutrafi is not set up on {output_name}.")
             }
             Self::NoOutput => "No output device is connected.".to_string(),
             Self::Stopped => {
                 "Preview only — start system audio to apply EQ to playback.".to_string()
             }
-            Self::Ready => "Ready. Correction starts with the next sound.".to_string(),
+            Self::Ready => "Ready. Neutrafi starts with the next sound.".to_string(),
             Self::Live { .. } => "System audio is routed through Neutrafi.".to_string(),
             Self::Refused { kind } if kind == "wrong_version" => {
                 "The Windows effect is from another version of Neutrafi, so sound passes through unchanged. Install Neutrafi again.".to_string()
             }
             Self::Refused { kind } => format!(
-                "Windows refused the correction settings ({kind}). Restart correction to try again."
+                "Windows refused the Neutrafi settings ({kind}). Restart Neutrafi to try again."
             ),
             Self::Fault { detail } if !detail.is_empty() => {
                 let reason = detail.trim_end_matches('.');
-                format!("{reason}. Restart correction to try again.")
+                format!("{reason}. Restart Neutrafi to try again.")
             }
             Self::Fault { .. } => {
-                "Correction stopped after an internal error. Restart correction to try again."
+                "Neutrafi stopped after an internal error. Restart Neutrafi to try again."
                     .to_string()
             }
             Self::NotLoaded { enhancements_off } => {
@@ -131,7 +131,7 @@ impl LiveState {
                 sample_rate,
                 channels,
             } => format!(
-                "This output plays {channels} {} at {} kHz. Correction needs {} to {} channels and at most {} kHz, so sound passes through unchanged.",
+                "This output plays {channels} {} at {} kHz. Neutrafi needs {} to {} channels and at most {} kHz, so sound passes through unchanged.",
                 if *channels == 1 { "channel" } else { "channels" },
                 f64::from(*sample_rate) / 1_000.0,
                 CORRECTED_CHANNELS.start(),
@@ -236,7 +236,7 @@ pub fn classify(inputs: Inputs<'_>) -> LiveState {
     }
     if let Some(error) = inputs.writer_error {
         return LiveState::Fault {
-            detail: format!("Could not write the correction settings: {error}."),
+            detail: format!("Could not write the Neutrafi settings: {error}."),
         };
     }
     if let Some(error) = inputs.state_error {
@@ -255,7 +255,7 @@ pub fn classify(inputs: Inputs<'_>) -> LiveState {
     }
     if effect.fault.is_some() {
         return LiveState::Fault {
-            detail: "Correction stopped after an internal error.".to_string(),
+            detail: "Neutrafi stopped after an internal error.".to_string(),
         };
     }
     if effect.settings == SettingsStatus::Refused {
@@ -336,7 +336,7 @@ mod tests {
         };
         let state = classify(inputs(&output, &not_installed, &effect));
         assert_eq!(state.code(), "not_installed");
-        assert_eq!(state.message(), "Correction is not set up on Speakers.");
+        assert_eq!(state.message(), "Neutrafi is not set up on Speakers.");
         assert_eq!(state.setup_target(), Some((output.id.as_str(), "Speakers")));
         assert!(!state.is_running());
 
@@ -379,7 +379,7 @@ mod tests {
     fn an_effect_of_another_version_asks_for_a_new_installation() {
         let refused = |kind: &str| LiveState::Refused { kind: kind.into() }.message();
         assert!(refused("wrong_version").ends_with("Install Neutrafi again."));
-        assert!(refused("bad_json").ends_with("Restart correction to try again."));
+        assert!(refused("bad_json").ends_with("Restart Neutrafi to try again."));
     }
 
     #[test]
@@ -402,7 +402,7 @@ mod tests {
         assert_eq!(classify(inputs(&output, &setup, &effect)), LiveState::Ready);
         assert_eq!(
             LiveState::Ready.message(),
-            "Ready. Correction starts with the next sound."
+            "Ready. Neutrafi starts with the next sound."
         );
 
         effect.processing = true;
@@ -450,7 +450,7 @@ mod tests {
         assert_eq!(state.code(), "unsupported_format");
         assert_eq!(
             state.message(),
-            "This output plays 1 channel at 48 kHz. Correction needs 2 to 8 channels and at most 384 kHz, so sound passes through unchanged."
+            "This output plays 1 channel at 48 kHz. Neutrafi needs 2 to 8 channels and at most 384 kHz, so sound passes through unchanged."
         );
         assert!(!state.is_running() && !state.is_faulted());
 

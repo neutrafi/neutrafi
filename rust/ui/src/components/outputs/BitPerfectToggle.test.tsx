@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getConfig } from '@/lib/configApi'
 import { defaultUserConfig, type ConfigSnapshot } from '@/lib/configTypes'
-import { BIT_PERFECT_UNAVAILABLE, LIVE_CORRECTION_UNAVAILABLE } from '@/lib/hostApi'
+import { BIT_PERFECT_UNAVAILABLE, SOUND_UNAVAILABLE } from '@/lib/hostApi'
 import { setBitPerfectWhenOff } from '@/lib/outputsApi'
 import { useHostPermissions } from '@/hooks/useHostPermissions'
 import { BitPerfectToggle } from './BitPerfectToggle'
@@ -68,8 +68,8 @@ describe('BitPerfectToggle', () => {
       name: 'Bit-perfect when Neutrafi is off',
     })
     expect(toggle).toBeDisabled()
-    expect(screen.getByText(LIVE_CORRECTION_UNAVAILABLE)).toBeInTheDocument()
-    expect(toggle).toHaveAccessibleDescription(LIVE_CORRECTION_UNAVAILABLE)
+    expect(screen.getByText(SOUND_UNAVAILABLE)).toBeInTheDocument()
+    expect(toggle).toHaveAccessibleDescription(SOUND_UNAVAILABLE)
   })
 
   it('is disabled on Windows with its own capability reason', async () => {

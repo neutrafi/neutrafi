@@ -1,9 +1,9 @@
 use super::{ImportError, Serialize, StoreError};
 
-/// Shown on a card when its correction hit an internal error. The Correction
+/// Shown on a card when its audio callback hit an internal error. The Neutrafi
 /// card in the UI carries the same sentence.
 #[cfg(target_os = "macos")]
-pub(crate) const CORRECTION_FAULT_NOTICE: &str = "Correction stopped after an internal error. Audio is playing uncorrected. Restart correction to try again.";
+pub(crate) const FAULT_NOTICE: &str = "Neutrafi stopped after an internal error. You hear the original sound. Restart Neutrafi to try again.";
 
 /// Structured command error. The UI shows `message` and, for import failures,
 /// the offending `line` next to the file picker.

@@ -27,8 +27,8 @@ export interface HostPermissions {
   bitPerfect?: boolean
 }
 
-/** Shown where correction cannot run here; the main switch says the same. */
-export const LIVE_CORRECTION_UNAVAILABLE = 'Live correction is not available on this system.'
+/** Shown where Neutrafi cannot run here; the main switch says the same. */
+export const SOUND_UNAVAILABLE = 'Neutrafi cannot change the sound on this system.'
 /** Linux asks no microphone permission, so the row says so instead of offering a prompt. */
 export const NO_MIC_PROMPT_LINUX =
   'Linux does not ask for microphone access. Room measurement can use it at any time.'

@@ -320,7 +320,7 @@ async function setAppMuted(id: string, muted: boolean): Promise<AppsState> {
   const app = current.apps.find((entry) => entry.id === id)
   if (!app) throw new AppsApiError('apps.not_found', 'That app is no longer in the list.')
   if (app.status === 'excluded') {
-    throw new AppsApiError('apps.excluded', 'Apps excluded from Correction bypass mute and gain.')
+    throw new AppsApiError('apps.excluded', 'An excluded app has no mute or level.')
   }
   app.muted = muted
   app.changed = true

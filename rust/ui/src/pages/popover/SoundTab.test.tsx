@@ -83,17 +83,15 @@ describe('Sound tab', () => {
     const status = screen.getByTestId('switch-status')
     await waitFor(() => expect(status).toHaveTextContent(/Stopped/))
     expect(status).not.toHaveTextContent(/On ·/)
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      'Correction stopped after an internal error',
-    )
-    expect(screen.getByTestId('correction-restart')).toHaveTextContent('Restart correction')
+    expect(screen.getByRole('alert')).toHaveTextContent('Neutrafi stopped after an internal error')
+    expect(screen.getByTestId('correction-restart')).toHaveTextContent('Restart Neutrafi')
   })
 
   it('says why a Windows output format cannot be corrected, with nothing to start', async () => {
     window.history.replaceState({}, '', '/?platform=win&mockEffect=unsupported_format')
     render(<PopoverPage />)
     expect(await screen.findByTestId('effect-message')).toHaveTextContent(
-      'Correction needs 2 to 8 channels',
+      'Neutrafi needs 2 to 8 channels',
     )
     expect(screen.queryByTestId('audio-start')).not.toBeInTheDocument()
     window.history.replaceState({}, '', '/')
@@ -103,7 +101,7 @@ describe('Sound tab', () => {
     window.history.replaceState({}, '', '/?platform=win&mockEffect=not_set_up')
     render(<PopoverPage />)
     await screen.findByTestId('effect-setup-notice')
-    expect(screen.getAllByText(/Correction is not set up on Speakers\./)).toHaveLength(1)
+    expect(screen.getAllByText(/Neutrafi is not set up on Speakers\./)).toHaveLength(1)
     expect(screen.queryByText(/Audio failed/)).not.toBeInTheDocument()
     window.history.replaceState({}, '', '/')
   })

@@ -40,7 +40,6 @@ describe('switchStatus', () => {
   const label = (change: Partial<Parameters<typeof switchStatus>[0]>) =>
     switchStatus({ ...on, ...change }).label
 
-  // The same cases as `the_status_names_what_is_in_the_sound` in Rust.
   it('names what is in the sound', () => {
     expect(label({})).toBe('On · Studio room')
     // A comparison takes out the correction and leaves the EQ on.
@@ -76,7 +75,7 @@ describe('MainSwitchControls', () => {
     window.history.replaceState({}, '', '/?platform=win&mockEffect=ready')
     render(<Harness />)
     expect(await screen.findByTestId('effect-message')).toHaveTextContent(
-      'Ready. Correction starts with the next sound.',
+      'Ready. Neutrafi starts with the next sound.',
     )
     await waitFor(() =>
       expect(screen.getByTestId('switch-status')).toHaveTextContent('On · Studio room'),
@@ -84,11 +83,11 @@ describe('MainSwitchControls', () => {
     window.history.replaceState({}, '', '/')
   })
 
-  it('shows the Windows refused message with Restart correction', async () => {
+  it('shows the Windows refused message with Restart Neutrafi', async () => {
     window.history.replaceState({}, '', '/?platform=win&mockEffect=refused')
     render(<Harness />)
     expect(await screen.findByTestId('correction-fault')).toHaveTextContent(
-      'Windows refused the correction settings (bad_json). Restart correction to try again.',
+      'Windows refused the Neutrafi settings (bad_json). Restart Neutrafi to try again.',
     )
     expect(screen.getByTestId('correction-restart')).toBeInTheDocument()
     window.history.replaceState({}, '', '/')
@@ -98,7 +97,7 @@ describe('MainSwitchControls', () => {
     window.history.replaceState({}, '', '/?platform=win&mockEffect=unsupported_format')
     render(<Harness />)
     expect(await screen.findByTestId('effect-message')).toHaveTextContent(
-      'Correction needs 2 to 8 channels',
+      'Neutrafi needs 2 to 8 channels',
     )
     expect(screen.getByTestId('switch-status')).toHaveTextContent('Not running')
     expect(screen.queryByTestId('audio-start')).not.toBeInTheDocument()
@@ -125,7 +124,7 @@ describe('MainSwitchControls', () => {
     await startAudio()
     await waitFor(() =>
       expect(screen.getByTestId('correction-fault')).toHaveTextContent(
-        'Correction stopped after an internal error. Audio is playing uncorrected.',
+        'Neutrafi stopped after an internal error. You hear the original sound.',
       ),
     )
     expect(screen.getByTestId('switch-status')).toHaveTextContent('Stopped')

@@ -1,6 +1,6 @@
 use clap::Subcommand;
 
-/// The Windows effect: the correction Windows loads into its audio service.
+/// The Windows effect: the part of Neutrafi that Windows loads into its audio service.
 #[derive(Debug, Subcommand)]
 pub(crate) enum EffectCommand {
     /// Set up the Windows effect on every output, or on one with `--output`.

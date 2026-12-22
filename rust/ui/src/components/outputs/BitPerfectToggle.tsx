@@ -3,7 +3,7 @@ import { Switch } from '@/components/ui/switch'
 import { useHostPermissions } from '@/hooks/useHostPermissions'
 import { getConfig, subscribeConfigChanges } from '@/lib/configApi'
 import type { ConfigSnapshot } from '@/lib/configTypes'
-import { BIT_PERFECT_UNAVAILABLE, LIVE_CORRECTION_UNAVAILABLE } from '@/lib/hostApi'
+import { BIT_PERFECT_UNAVAILABLE, SOUND_UNAVAILABLE } from '@/lib/hostApi'
 import { setBitPerfectWhenOff } from '@/lib/outputsApi'
 
 const HELP =
@@ -75,7 +75,7 @@ export function BitPerfectToggle() {
           {unavailable
             ? BIT_PERFECT_UNAVAILABLE
             : legacyUnavailable
-              ? LIVE_CORRECTION_UNAVAILABLE
+              ? SOUND_UNAVAILABLE
               : perms?.platform === 'linux'
                 ? HELP_LINUX
                 : HELP}

@@ -78,9 +78,9 @@ impl Outputs {
         let paths = OutputPaths::new(&platform.data_dir()?, output)?;
         // The lock comes first: another Neutrafi that holds it plays from the settings file.
         let lock = platform::acquire_lock(platform, &paths.lock)
-            .map_err(|error| format!("Could not start live correction: {}", error.message()))?;
+            .map_err(|error| format!("Neutrafi could not start: {}", error.message()))?;
         let bytes = settings_bytes(&(self.sound)(output))
-            .map_err(|error| format!("Could not write the correction settings: {error}."))?;
+            .map_err(|error| format!("Could not write the Neutrafi settings: {error}."))?;
         let first_error = platform.write_file(&paths.settings, &bytes).err();
         let written = first_error.is_none().then_some(bytes);
         let status = Arc::new(Mutex::new(WriterStatus {

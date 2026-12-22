@@ -6,7 +6,7 @@ import {
   hostPermissions,
   hostRequestMicrophone,
   isHostSimulated,
-  LIVE_CORRECTION_UNAVAILABLE,
+  SOUND_UNAVAILABLE,
   NO_MIC_PROMPT_LINUX,
   NO_SYSTEM_AUDIO_PROMPT_LINUX,
   WINDOWS_MIC_PRIVACY,
@@ -300,7 +300,7 @@ function PermissionsStep() {
     <div data-testid="wizard-step-permissions" className="flex flex-col gap-3">
       <p className="text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
         {perms?.liveCorrection === false
-          ? `${LIVE_CORRECTION_UNAVAILABLE} There is no audio access prompt to complete here. Nothing is recorded or uploaded.`
+          ? `${SOUND_UNAVAILABLE} There is no audio access prompt to complete here. Nothing is recorded or uploaded.`
           : 'The microphone is only used when you measure your room. System audio access lets Neutrafi correct what other apps play. Neither is recorded or uploaded.'}
       </p>
       {isHostSimulated() && (
@@ -350,7 +350,7 @@ function PermissionsStep() {
             <p className="text-[13px] font-medium">System audio</p>
             <p className="text-[11px] text-[var(--nf-color-text-secondary)]">
               {perms?.liveCorrection === false
-                ? LIVE_CORRECTION_UNAVAILABLE
+                ? SOUND_UNAVAILABLE
                 : perms?.platform === 'linux'
                   ? NO_SYSTEM_AUDIO_PROMPT_LINUX
                   : perms?.platform === 'windows'

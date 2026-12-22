@@ -55,5 +55,5 @@ export function mockDraft(now = Date.now()): HubDraftModel {
 }
 
 export const HUB_IR_IMPORT = {
-  note: 'Saves a normal correction profile that works live with Correction.',
+  note: 'Saves a normal correction Profile that plays like any other.',
 } as const

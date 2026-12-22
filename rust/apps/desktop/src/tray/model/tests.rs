@@ -307,18 +307,18 @@ fn a_fault_says_stopped_and_a_missing_effect_offers_setup() {
     let mut state = live_state();
     state.live = false;
     assert_eq!(state.status(), Status::NotRunning);
-    state.effect_setup_message = Some("Correction is not set up on Speakers.".to_string());
+    state.effect_setup_message = Some("Neutrafi is not set up on Speakers.".to_string());
     state.effect_setup_output = Some(choice("out", "Speakers"));
     let entries = menu_entries(&state);
     assert!(entries
         .iter()
-        .any(|entry| matches!(entry, Entry::Item { id, label, enabled } if id == ids::EFFECT_STATUS && label == "Correction is not set up on Speakers." && !enabled)));
+        .any(|entry| matches!(entry, Entry::Item { id, label, enabled } if id == ids::EFFECT_STATUS && label == "Neutrafi is not set up on Speakers." && !enabled)));
     assert!(matches!(
         find(&entries, ids::EFFECT_SETUP),
         Some(Entry::Item { label, enabled: true, .. }) if label == "Set up"
     ));
     assert_eq!(parse_action(ids::EFFECT_SETUP), Some(Action::SetUp));
-    assert_eq!(state.tooltip(), "Correction is not set up on Speakers.");
+    assert_eq!(state.tooltip(), "Neutrafi is not set up on Speakers.");
 }
 
 #[test]

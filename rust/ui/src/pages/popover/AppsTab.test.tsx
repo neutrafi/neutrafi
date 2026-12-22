@@ -176,7 +176,7 @@ describe('Apps tab', () => {
 
   it('labels an app excluded from correction as skipping it, with no level or mute', () => {
     renderTab(appsState({ apps: [ardour] }))
-    expect(screen.getByTestId('mixer-row-org.ardour')).toHaveTextContent('Skips correction')
+    expect(screen.getByTestId('mixer-row-org.ardour')).toHaveTextContent('Original sound')
     expect(screen.queryByRole('slider', { name: 'Ardour level' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Mute Ardour' })).not.toBeInTheDocument()
   })

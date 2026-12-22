@@ -4,7 +4,7 @@ import { useCorrection } from '@/hooks/useCorrection'
 import { useMainSwitch } from '@/hooks/useMainSwitch'
 import { useSystemAudio } from '@/hooks/useSystemAudio'
 import { SWITCH_IS_OFF, TURN_SWITCH_ON, blockedByOutput, needsSetup } from '@/lib/switchStatus'
-import { LIVE_CORRECTION_UNAVAILABLE } from '@/lib/hostApi'
+import { SOUND_UNAVAILABLE } from '@/lib/hostApi'
 
 /**
  * Says why the sound does not follow this page right now, with the one button
@@ -50,7 +50,7 @@ export function NotHeardNotice({ effect }: { effect: string }) {
     <p role="status" className="nf-note mt-3" data-tone="warning" data-testid="not-heard-notice">
       <VolumeX aria-hidden="true" />
       <span>
-        {canRun ? `${reason}, so ${effect}.` : `${LIVE_CORRECTION_UNAVAILABLE} So ${effect}.`}{' '}
+        {canRun ? `${reason}, so ${effect}.` : `${SOUND_UNAVAILABLE} So ${effect}.`}{' '}
         {canRun && error && !audio.running && `${error} `}
         {canRun && (
           <button

@@ -101,7 +101,7 @@ Read [BUILDING.md](https://github.com/neutrafi/neutrafi/blob/main/BUILDING.md) f
 
 <Step>
 
-**On Windows, follow the message on Home.** Correction runs as an effect on the output. Press <Ui>Set up</Ui> if the effect is not set up there. If sound plays but Windows has not loaded the effect, the message says so and offers <Ui>Restart correction</Ui>. When the message also says that the output's audio enhancements are off, turn them on in the Windows Sound settings first.
+**On Windows, follow the message on Home.** Neutrafi runs as an effect on the output. Press <Ui>Set up</Ui> if the effect is not set up there. If sound plays but Windows has not loaded the effect, the message says so and offers <Ui>Restart Neutrafi</Ui>. When the message also says that the output's audio enhancements are off, turn them on in the Windows Sound settings first.
 
 </Step>
 
@@ -511,7 +511,7 @@ Open <Ui>Settings</Ui>, then choose <Ui>Diagnostics</Ui>. The card <Ui>Dropouts 
 
 <Step>
 
-Read the counts. <Ui>Overloads</Ui> means Core Audio missed a deadline and is shown on macOS only. <Ui>Underruns</Ui> means the input ran short and silence played, and <Ui>Panics</Ui> means audio passed through uncorrected. On Linux the card shows <Ui>Underruns</Ui> and <Ui>Panics</Ui> only, because PipeWire reports no overloads.
+Read the counts. <Ui>Overloads</Ui> means Core Audio missed a deadline and is shown on macOS only. <Ui>Underruns</Ui> means the input ran short and silence played, and <Ui>Panics</Ui> means an audio callback failed and you heard the original sound. On Linux the card shows <Ui>Underruns</Ui> and <Ui>Panics</Ui> only, because PipeWire reports no overloads.
 
 </Step>
 

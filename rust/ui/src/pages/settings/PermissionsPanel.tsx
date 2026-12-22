@@ -19,7 +19,7 @@ import {
 } from '@/lib/volumeApi'
 import { Row, SettingsCard, SettingsPanel, messageOf } from './SettingsParts'
 import {
-  LIVE_CORRECTION_UNAVAILABLE,
+  SOUND_UNAVAILABLE,
   NO_MIC_PROMPT_LINUX,
   NO_SYSTEM_AUDIO_PROMPT_LINUX,
   WINDOWS_MIC_PRIVACY,
@@ -146,7 +146,7 @@ export function PermissionsPanel() {
           {perms === null
             ? stateText(perms, loadFailed)
             : perms.liveCorrection === false
-              ? LIVE_CORRECTION_UNAVAILABLE
+              ? SOUND_UNAVAILABLE
               : perms.platform === 'windows'
                 ? 'Windows loads the Neutrafi effect in its audio service. It asks for no system audio permission.'
                 : perms.platform === 'macos'

@@ -283,7 +283,7 @@ impl WindowsLiveSession {
         match look(platform) {
             Ok((output, setup)) => idle(output.as_ref(), &setup),
             Err(error) => LiveState::Fault {
-                detail: format!("Could not check the output for correction: {error}."),
+                detail: format!("Could not check this output: {error}."),
             },
         }
     }

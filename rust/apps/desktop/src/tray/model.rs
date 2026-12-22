@@ -83,7 +83,7 @@ pub struct TrayState {
     pub live: bool,
     /// The live path faulted and passes sound through until Restart.
     pub faulted: bool,
-    /// "Correction is not set up on <output>." when the effect needs setup.
+    /// "Neutrafi is not set up on <output>." when the effect needs setup.
     pub effect_setup_message: Option<String>,
     /// The output the Set up action targets.
     pub effect_setup_output: Option<Choice>,

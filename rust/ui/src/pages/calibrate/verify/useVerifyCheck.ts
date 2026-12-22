@@ -89,7 +89,7 @@ async function readVerifyBlockers(profileId: string, draft: SurveyDraft): Promis
     blockers.push({
       kind: 'audio',
       action: 'restart',
-      text: 'Correction stopped after an error. Restart it before checking.',
+      text: 'Neutrafi stopped after an error. Restart it before checking.',
       label: 'Restart',
     })
   }

@@ -27,9 +27,7 @@ describe('MainSwitchControls without live correction', () => {
       </CorrectionProvider>,
     )
 
-    await waitFor(() =>
-      expect(screen.getByText(hostApi.LIVE_CORRECTION_UNAVAILABLE)).toBeInTheDocument(),
-    )
+    await waitFor(() => expect(screen.getByText(hostApi.SOUND_UNAVAILABLE)).toBeInTheDocument())
     expect(screen.getByRole('switch', { name: 'Neutrafi' })).toBeDisabled()
     expect(screen.queryByTestId('audio-start')).not.toBeInTheDocument()
   })

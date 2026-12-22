@@ -163,7 +163,7 @@ pub(super) fn check_obstacle(
     if !running {
         Some("Neutrafi is not processing audio. Start system audio before checking.")
     } else if faulted {
-        Some("Correction stopped after an error. Restart it before checking.")
+        Some("Neutrafi stopped after an error. Restart it before checking.")
     } else if !correction.is_enabled() {
         Some("Neutrafi is off, so the sweep would measure the room without correction.")
     } else if correction.is_bypassed() {

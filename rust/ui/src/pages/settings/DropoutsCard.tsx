@@ -86,7 +86,7 @@ export function DropoutsCard() {
         <p className="mt-0.5 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
           {countsOverloads && 'Overloads: Core Audio missed a processing deadline. '}Underruns: the
           audio callback ran short of input and played silence. Panics: an audio callback failed and
-          audio passed through uncorrected. A line is written to the log once a minute when a count
+          you heard the original sound. A line is written to the log once a minute when a count
           changes.
           {status ? launchedText(status.launchedAt) : ''}
         </p>

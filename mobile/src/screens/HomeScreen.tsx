@@ -426,8 +426,8 @@ export function HomeScreen() {
         </Pressable>
         <Meta>
           {switchOn
-            ? 'Hold to hear the original sound, without correction and EQ. Hold longer to keep it until you tap.'
-            : 'Turn Neutrafi on to A/B.'}
+            ? 'Hold to hear the original sound. Hold longer to keep it until you tap.'
+            : 'Turn Neutrafi on to use the bypass.'}
         </Meta>
       </Card>
 

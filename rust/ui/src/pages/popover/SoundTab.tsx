@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from 'react'
-import { CORRECTION_FAULT_MESSAGE } from '@/components/MainSwitchControls'
+import { FAULT_MESSAGE } from '@/components/MainSwitchControls'
 import { EffectSetupNotice } from '@/components/EffectSetupNotice'
 import { blockedByOutput, switchStatus } from '@/lib/switchStatus'
 import { HeadroomMeter } from '@/components/Meters'
@@ -17,7 +17,7 @@ import { volumePathLabel } from '@/lib/volumeApi'
 import { MeasureIcon, OutputDeviceIcon } from '@/popover/icons'
 import { openMain, onTrayEvent, applyProfile, TRAY_EVENTS } from '@/popover/trayApi'
 import { calibrateActionPath } from '@/onboarding/navigation'
-import { LIVE_CORRECTION_UNAVAILABLE } from '@/lib/hostApi'
+import { SOUND_UNAVAILABLE } from '@/lib/hostApi'
 import type { ProfileList, ProfileSummary } from '@/types'
 import { cn } from '@/lib/utils'
 
@@ -253,7 +253,7 @@ function PopoverSwitch() {
   const effectState = audio.effectState ?? ''
   const effectFault =
     effectState === 'refused' || effectState === 'fault' || effectState === 'not_loaded'
-  const faultText = effectFault ? audio.message : CORRECTION_FAULT_MESSAGE
+  const faultText = effectFault ? audio.message : FAULT_MESSAGE
   const shown = switchStatus({
     enabled,
     bypassed,
@@ -321,7 +321,7 @@ function PopoverSwitch() {
             data-testid="correction-restart"
             className="font-semibold text-foreground hover:underline disabled:opacity-60"
           >
-            {busy ? 'Restarting…' : 'Restart correction'}
+            {busy ? 'Restarting…' : 'Restart Neutrafi'}
           </button>
         </p>
       )}
@@ -340,7 +340,7 @@ function PopoverSwitch() {
         (!canRun || (enabled && !audio.running && !blockedByOutput(effectState))) && (
           <p className="mt-1 text-[11px] leading-[14px] text-[var(--nf-color-text-tertiary)]">
             {!canRun ? (
-              LIVE_CORRECTION_UNAVAILABLE
+              SOUND_UNAVAILABLE
             ) : (
               <>
                 {audio.starting ? `${audio.message} ` : error ? 'Audio failed · ' : 'Audio idle · '}
