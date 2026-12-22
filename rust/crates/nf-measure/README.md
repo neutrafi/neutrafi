@@ -18,7 +18,8 @@ is in `nf-audio-macos`; the Linux backend is in `nf-audio-linux`.
   touches. It pushes interleaved samples into a preallocated lock-free ring and
   updates atomic peak and RMS counters.
 - `drift.rs`: clock drift from the loopback reference.
-- `diagnostics.rs`: level, noise floor, clipping and direct-sound checks.
+- `diagnostics.rs`: level, noise floor, clipping, direct-sound and processed
+  microphone checks.
 - `level.rs`: the 2 s pink-noise level check.
 - `live_input.rs`: a live input stream for tracking.
 - `playback.rs`, `playback/click_train.rs`: sweep, noise burst and click-train
@@ -33,7 +34,7 @@ is in `nf-audio-macos`; the Linux backend is in `nf-audio-linux`.
 | Platform | Backend | Status |
 | --- | --- | --- |
 | macOS 14.2+ | `nf-audio-macos::PLATFORM` (Core Audio) | Shipping in the desktop. |
-| Linux | `nf-audio-linux::measurement::PLATFORM` (PipeWire) | Tested on a private PipeWire; not verified on hardware. The desktop does not install it yet. |
+| Linux | `nf-audio-linux::measurement::PLATFORM` (PipeWire) | In the desktop. Tested on a private PipeWire; not verified on hardware. |
 | Other | none | Every query answers `Unsupported`, and `permission_status` answers `Unknown`. |
 
 ## Platform hooks
