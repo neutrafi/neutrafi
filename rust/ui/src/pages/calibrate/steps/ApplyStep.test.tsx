@@ -101,6 +101,12 @@ describe('ApplyStep', () => {
     expect(saveAndVerify).toHaveBeenCalledTimes(1)
   })
 
+  it('shows no progress after a check that was refused', () => {
+    renderStep({ savedProfile, verification: null })
+    expect(screen.getByText('Verifying at the seat')).toBeInTheDocument()
+    expect(document.querySelector('.animate-spin')).toBeNull()
+  })
+
   it('keeps the previous filter by default when the new one measured worse', async () => {
     vi.mocked(api.profileList).mockResolvedValue({
       profiles: [],

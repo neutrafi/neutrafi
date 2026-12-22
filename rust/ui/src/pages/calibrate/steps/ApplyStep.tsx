@@ -269,7 +269,7 @@ function Applying({ state, phase }: { state: SurveyState; phase: ApplyPhase }) {
                   {done && <Check className="h-3 w-3" />}
                 </span>
                 <span className={active ? 'font-medium' : undefined}>{stage}</span>
-                {active && (
+                {active && state.busy !== null && (
                   <Loader2
                     className="ml-auto h-3.5 w-3.5 animate-spin text-[var(--nf-color-text-secondary)]"
                     aria-hidden="true"

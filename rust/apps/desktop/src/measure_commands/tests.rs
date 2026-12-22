@@ -246,3 +246,19 @@ fn a_check_hears_the_correction_without_the_eq() {
     hook::set_live_eq(&control, None);
     assert!(bass_over_treble() > 3.0, "the EQ is back after the check");
 }
+
+#[test]
+fn a_check_is_refused_when_the_sweep_would_not_play_through_the_correction() {
+    let mut control = crate::correction_commands::CorrectionControl::default();
+    control.set_enabled(true).expect("on");
+    assert_eq!(hook::check_obstacle(true, false, &control), None);
+    let refused = |running, faulted, control: &_| {
+        hook::check_obstacle(running, faulted, control).expect("refused")
+    };
+    assert!(refused(false, false, &control).contains("Start system audio"));
+    assert!(refused(true, true, &control).contains("Restart it"));
+    control.set_bypass(true);
+    assert!(refused(true, false, &control).contains("bypassed"));
+    control.set_enabled(false).expect("off");
+    assert!(refused(true, false, &control).contains("off"));
+}

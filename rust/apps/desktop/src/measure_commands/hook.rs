@@ -132,24 +132,63 @@ impl DesktopLiveTapHook {
     fn restart(&self) {}
 }
 
+/// Why a check sweep would not hear the saved Correction, if it would not.
+pub(super) fn check_obstacle(
+    running: bool,
+    faulted: bool,
+    correction: &CorrectionControl,
+) -> Option<&'static str> {
+    if !running {
+        Some("Neutrafi is not processing audio. Start system audio before checking.")
+    } else if faulted {
+        Some("Correction stopped after an error. Restart it before checking.")
+    } else if !correction.is_enabled() {
+        Some("Correction is off, so the sweep would measure the room without it.")
+    } else if correction.is_bypassed() {
+        Some("Correction is bypassed, so the sweep would hear the original sound.")
+    } else {
+        None
+    }
+}
+
+/// `suspend` stops the live chain for the sweep. Without it the sweep is a
+/// check of the saved Correction, so it is refused when it would not play
+/// through that Correction.
 pub(crate) fn build_hook(
     app: &AppHandle,
     suspend: bool,
 ) -> Result<Arc<dyn LiveTapHook>, CommandError> {
-    // A session that died counts too: left in place, a device change would
-    // start it again in the middle of the sweep.
+    // A session that died is stopped for a sweep too: left in place, a device
+    // change would start it again while the sweep plays.
     #[cfg(any(target_os = "macos", target_os = "linux"))]
-    let running = app
-        .state::<AppState>()
-        .live
-        .lock()
-        .map_err(|_| CommandError::internal("live audio lock poisoned"))?
-        .is_some();
+    let (present, running, faulted) = {
+        let state = app.state::<AppState>();
+        let live = state
+            .live
+            .lock()
+            .map_err(|_| CommandError::internal("live audio lock poisoned"))?;
+        let session = live.as_ref();
+        (
+            session.is_some(),
+            session.is_some_and(LiveSession::is_running),
+            session.is_some_and(LiveSession::faulted),
+        )
+    };
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    let running = false;
+    let (present, running, faulted) = (false, false, false);
+    if !suspend {
+        let state = app.state::<AppState>();
+        let correction = state
+            .correction
+            .lock()
+            .map_err(|_| CommandError::internal("correction state lock poisoned"))?;
+        if let Some(reason) = check_obstacle(running, faulted, &correction) {
+            return Err(CommandError::new("measure.not_processing", reason));
+        }
+    }
     Ok(Arc::new(DesktopLiveTapHook {
         app: app.clone(),
-        was_running: running && suspend,
+        was_running: present && suspend,
         checks: running && !suspend,
         rates: Mutex::new(None),
     }))
