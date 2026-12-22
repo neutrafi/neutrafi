@@ -9,7 +9,8 @@ import { trayCommands } from './tray'
 import { measureCommands } from './measure'
 import { eqOnlineCommands } from './eqOnline'
 import { mockState } from './mockState'
-import { emitMockCorrection, emitMockRemoteStatus } from './mockEvents'
+import { emitMockAudio, emitMockCorrection, emitMockRemoteStatus } from './mockEvents'
+import { activeVolume } from './outputsState'
 import { approximateResponse, defaultBand, defaultSettings } from '../eq'
 import { DEFAULT_PROFILE_ID } from '../profiles'
 import { targetResponseDb } from '../target'
@@ -263,15 +264,18 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
       return undefined as T
     case 'start_audio':
       mockState.audioRunning = true
+      emitMockAudio(activeVolume())
       return audioStatus() as T
     case 'restart_audio':
       mockState.audioRunning = true
       mockState.correctionFaulted = false
+      emitMockAudio(activeVolume())
       return audioStatus() as T
     case 'stop_audio':
       mockState.audioRunning = false
       // The Check override ends with the session, as on the desktop.
       mockState.checkSettings = IDLE_CHECK
+      emitMockAudio(activeVolume())
       return audioStatus() as T
     case 'check_get':
       return checkSnapshot() as T

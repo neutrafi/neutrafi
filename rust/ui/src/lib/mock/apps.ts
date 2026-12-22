@@ -13,12 +13,11 @@ import type {
 /**
  * Browser mock for S-APPS-LIST / S-APPS-ADD / S-APPS-EXCLUSIONS.
  *
- * The desktop host has no app-level commands yet, so `appsApi` keeps the
- * contract here and the Tauri side stays behind the same functions. Scenario
- * knobs for the preview: `?apps=empty|loading|error|permission` (and
+ * Answers the same commands as `device_commands` in the desktop app. Scenario
+ * knobs for the preview: `?apps=empty|loading|error` (and
  * `?platform=mac|win|linux`).
  */
-export type AppsScenario = 'default' | 'empty' | 'loading' | 'error' | 'permission'
+export type AppsScenario = 'default' | 'empty' | 'loading' | 'error'
 
 class AppsApiError extends Error {
   readonly code: string
@@ -130,7 +129,6 @@ function appsScenario(search?: string): AppsScenario {
     case 'empty':
     case 'loading':
     case 'error':
-    case 'permission':
       return value
     default:
       return 'default'
@@ -145,7 +143,6 @@ function seedApps(platform: Platform, scenario: AppsScenario): AppsState {
   if (scenario === 'empty') {
     return {
       platform,
-      permission: 'granted',
       processingEnabled: true,
       duckingEnabled: true,
       duckLevel: 35,
@@ -222,7 +219,6 @@ function seedApps(platform: Platform, scenario: AppsScenario): AppsState {
   )
   return {
     platform,
-    permission: scenario === 'permission' ? 'denied' : 'granted',
     processingEnabled: true,
     duckingEnabled: true,
     duckLevel: 35,
@@ -345,12 +341,6 @@ async function setDuckLevel(level: number): Promise<AppsState> {
 
 async function addApp(input: AddAppInput): Promise<AppsState> {
   const current = ensureStore()
-  if (current.permission === 'denied') {
-    throw new AppsApiError(
-      'apps.permission_denied',
-      'System Audio Recording is off. Turn it on in Settings › Permissions first.',
-    )
-  }
   const identifier = assertIdentifier(input.identifier)
   const key = identifier.toLowerCase()
   const existing = current.apps.find((entry) => entry.identifier.toLowerCase() === key)

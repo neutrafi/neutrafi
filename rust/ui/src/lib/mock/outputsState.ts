@@ -2,6 +2,7 @@ import type { Platform } from '../platform'
 import { resolvePlatform } from '../platform'
 import type { OutputsScenario, OutputsState } from '../outputsApi'
 import type { VolumeChange } from '../volumeApi'
+import { mockState } from './mockState'
 import { OutputsApiError, outputDevice } from './outputsRoutes'
 import { seed } from './outputs'
 
@@ -97,7 +98,8 @@ export function activeVolume(): VolumeChange {
     path: 'software',
     deviceName: device?.name ?? null,
     deviceId: device?.id ?? null,
-    adjustable: true,
+    // As in volume_control.rs: software volume is heard only while audio runs.
+    adjustable: mockState.audioRunning,
   }
 }
 

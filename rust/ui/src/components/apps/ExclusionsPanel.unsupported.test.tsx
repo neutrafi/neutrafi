@@ -5,7 +5,6 @@ import { ExclusionsPanel } from './ExclusionsPanel'
 
 const state: AppsState = {
   platform: 'mac',
-  permission: 'granted',
   processingEnabled: true,
   duckingEnabled: false,
   duckLevel: 35,

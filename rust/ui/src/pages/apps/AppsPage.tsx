@@ -191,7 +191,6 @@ export function AppsPage() {
     }
   }
 
-  const permissionDenied = state?.permission === 'denied'
   const capability = state?.capabilities
   const maxLevel = capability?.maxLevel ?? 100
   const duckingUnsupported = capability ? !capability.ducking : false
@@ -247,14 +246,6 @@ export function AppsPage() {
       {steppedAside && (
         <PlatformNote tone="warning" className="mt-3">
           {STEPPED_ASIDE_REASON}
-        </PlatformNote>
-      )}
-
-      {permissionDenied && (
-        <PlatformNote tone="warning" title="System Audio Recording is off" className="mt-3">
-          Per-app levels need the system-audio permission. Everything still plays through the
-          master, and saved levels apply when access returns. Permission settings live in Settings ›
-          Permissions.
         </PlatformNote>
       )}
 
@@ -317,14 +308,8 @@ export function AppsPage() {
                 type="button"
                 size="sm"
                 onClick={openAdd}
-                disabled={permissionDenied || loading || steppedAside}
-                title={
-                  permissionDenied
-                    ? 'Allow System Audio Recording first'
-                    : steppedAside
-                      ? STEPPED_ASIDE_REASON
-                      : undefined
-                }
+                disabled={loading || steppedAside}
+                title={steppedAside ? STEPPED_ASIDE_REASON : undefined}
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 Add app
@@ -352,12 +337,7 @@ export function AppsPage() {
                 body="Nothing is playing or pinned. Add an app when one needs its own level or mute."
                 icon={<Volume2 className="h-5 w-5" aria-hidden="true" />}
                 action={
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={permissionDenied || steppedAside}
-                    onClick={openAdd}
-                  >
+                  <Button type="button" size="sm" disabled={steppedAside} onClick={openAdd}>
                     <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                     Add app
                   </Button>

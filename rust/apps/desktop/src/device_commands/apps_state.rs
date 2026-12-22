@@ -229,7 +229,6 @@ pub(super) fn build_apps_state(
 
     Ok(AppsState {
         platform: service.platform().as_str(),
-        permission: "granted",
         processing_enabled: true,
         // Linux keeps app levels and mute working while stepped aside: PipeWire
         // holds each stream's volume, so Neutrafi is not needed for them.

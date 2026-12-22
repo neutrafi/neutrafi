@@ -1,4 +1,5 @@
 import { REMOTE_STATUS_EVENT } from '../remoteEvents'
+import type { VolumeChange } from '../volumeApi'
 
 type Listener = (payload: unknown) => void
 
@@ -28,6 +29,12 @@ export function emitMockRemoteStatus(): void {
 /** The desktop also sends this for an EQ change, because the headroom follows the EQ. */
 export function emitMockCorrection(): void {
   mockEmit('correction://changed')
+}
+
+/** System audio started or stopped, which also decides if a software volume is heard. */
+export function emitMockAudio(volume: VolumeChange): void {
+  mockEmit('audio://changed')
+  mockEmit('volume://changed', volume)
 }
 
 export function resetMockEvents(): void {

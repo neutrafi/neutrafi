@@ -22,21 +22,18 @@ const NO_ACCESS: PerAppAccess = {
 
 export function perAppAccess(state: AppsState | null): PerAppAccess {
   if (!state) return NO_ACCESS
-  const permissionDenied = state.permission === 'denied'
   const processingOff = !state.processingEnabled
   const capability = state.capabilities
   const perAppUnsupported = capability ? !capability.perAppVolume : false
   const steppedAside = state.steppedAside === true
-  const levelsDisabled = permissionDenied || processingOff || perAppUnsupported || steppedAside
-  const disabledReason = permissionDenied
-    ? 'Per-app levels are paused until System Audio Recording is allowed.'
-    : steppedAside
-      ? STEPPED_ASIDE_REASON
-      : processingOff
-        ? 'Correction is off. Saved levels apply when you turn it on.'
-        : perAppUnsupported
-          ? (capability?.detail ??
-            'Per-app gain is not available on this system. Apps are listed read-only.')
-          : null
+  const levelsDisabled = processingOff || perAppUnsupported || steppedAside
+  const disabledReason = steppedAside
+    ? STEPPED_ASIDE_REASON
+    : processingOff
+      ? 'Correction is off. Saved levels apply when you turn it on.'
+      : perAppUnsupported
+        ? (capability?.detail ??
+          'Per-app gain is not available on this system. Apps are listed read-only.')
+        : null
   return { levelsDisabled, disabledReason, perAppUnsupported }
 }

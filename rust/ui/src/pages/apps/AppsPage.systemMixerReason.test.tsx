@@ -48,7 +48,6 @@ describe('AppsPage system mixer paused rows', () => {
   it('says why a listed app that is not playing has disabled controls', async () => {
     const state: AppsState = {
       platform: 'win',
-      permission: 'granted',
       processingEnabled: true,
       duckingEnabled: false,
       duckLevel: 35,

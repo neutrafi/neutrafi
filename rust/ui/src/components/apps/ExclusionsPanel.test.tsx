@@ -6,7 +6,6 @@ import type { AppsState } from '@/lib/appsApi'
 function appsState(overrides: Partial<AppsState> = {}): AppsState {
   return {
     platform: 'mac',
-    permission: 'granted',
     processingEnabled: true,
     duckingEnabled: true,
     duckLevel: 35,

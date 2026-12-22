@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { mockInvoke, resetOutputsMock } from './mock'
+import { mockInvoke, mockListen, resetMockBackend, resetOutputsMock } from './mock'
 import type { VolumeChange } from './volumeApi'
 import {
   changeSampleRate,
@@ -53,6 +53,19 @@ describe('volume commands mock', () => {
     expect(change.level).toBeCloseTo(0.98)
     expect(await mockInvoke('volume_get')).toMatchObject({ level: change.level })
     expect(await mockInvoke('volume_toggle_mute')).toMatchObject({ path: 'software', muted: true })
+  })
+
+  it('reports a software volume as adjustable only while audio runs, like the desktop', async () => {
+    resetMockBackend()
+    await selectOutput('out-builtin')
+    expect(await mockInvoke('volume_get')).toMatchObject({ path: 'software', adjustable: false })
+    const heard: unknown[] = []
+    const off = mockListen('volume://changed', (change) => heard.push(change))
+    await mockInvoke('start_audio')
+    off()
+    expect(heard).toEqual([expect.objectContaining({ path: 'software', adjustable: true })])
+    expect(await mockInvoke('volume_get')).toMatchObject({ adjustable: true })
+    resetMockBackend()
   })
 
   it('reads and sets the active output volume through volume_get and volume_set', async () => {

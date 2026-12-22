@@ -6,11 +6,7 @@ export type { PriorityOutput }
 export const SAMPLE_RATES = [44_100, 48_000, 88_200, 96_000, 192_000] as const
 
 /**
- * Browser mock for S-OUT-DEVICES / S-OUT-ROUTES / S-OUT-GROUPS plus the
- * sample-rate and device dialogs.
- *
- * Device enumeration is not wired to a Tauri command yet; this module is the
- * single seam the pages use. Preview knobs:
+ * Preview knobs for the browser mock (`mock/outputsState.ts`):
  * `?outputs=empty|loading|error|missing|group-error|survey`.
  */
 export type OutputsScenario =

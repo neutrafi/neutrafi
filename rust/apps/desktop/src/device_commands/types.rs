@@ -192,7 +192,6 @@ pub struct AppsCapabilities {
 #[serde(rename_all = "camelCase")]
 pub struct AppsState {
     pub(super) platform: &'static str,
-    pub(super) permission: &'static str,
     pub(super) processing_enabled: bool,
     /// Bit-perfect when Correction is off: app controls are paused.
     pub(super) stepped_aside: bool,

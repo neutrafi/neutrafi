@@ -6,7 +6,6 @@ import { litStages } from './signalStages'
 function appsState(patch: Partial<AppsState> = {}): AppsState {
   return {
     platform: 'mac',
-    permission: 'granted',
     processingEnabled: true,
     duckingEnabled: false,
     duckLevel: 35,

@@ -36,7 +36,6 @@ function app(identifier: string, name: string, pinned: boolean): AppLevel {
 function state(apps: AppLevel[], runningApps: RunningApp[]): AppsState {
   return {
     platform: 'mac',
-    permission: 'granted',
     processingEnabled: true,
     duckingEnabled: true,
     duckLevel: 35,

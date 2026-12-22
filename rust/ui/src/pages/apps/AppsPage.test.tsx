@@ -61,7 +61,6 @@ function state(
 ): AppsState {
   return {
     platform,
-    permission: 'granted',
     processingEnabled: true,
     duckingEnabled: true,
     duckLevel: 35,

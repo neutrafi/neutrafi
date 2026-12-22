@@ -2,7 +2,6 @@ import { call, subscribe } from './api'
 import type { Platform } from './platform'
 
 type AppStatus = 'active' | 'waiting' | 'excluded' | 'no-tap'
-type AppsPermission = 'granted' | 'denied'
 
 export interface AppLevel {
   id: string
@@ -56,7 +55,6 @@ export interface AppsCapabilities {
 
 export interface AppsState {
   platform: Platform
-  permission: AppsPermission
   processingEnabled: boolean
   /** Bit-perfect when Correction is off: Neutrafi is out of the audio path. Absent in older mocks. */
   steppedAside?: boolean

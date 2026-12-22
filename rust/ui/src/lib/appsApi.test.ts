@@ -24,7 +24,6 @@ describe('apps mock', () => {
   it('seeds the designed per-app rows and exclusions on macOS', async () => {
     const state = await getAppsState()
     expect(state.platform).toBe('mac')
-    expect(state.permission).toBe('granted')
     expect(state.apps.map((app) => app.name)).toEqual(['Chrome', 'Slack', 'Spotify', 'Zoom'])
     expect(state.hiddenApps).toEqual([])
     expect(state.exclusions.map((entry) => entry.name)).toEqual([
@@ -165,16 +164,11 @@ describe('apps mock', () => {
     expect(level.duckLevel).toBe(100)
   })
 
-  it('models empty and permission-denied states', async () => {
+  it('models an empty state', async () => {
     resetAppsMock('mac', 'empty')
     const empty = await getAppsState()
     expect(empty.apps).toEqual([])
     expect(empty.exclusions).toEqual([])
-
-    resetAppsMock('mac', 'permission')
-    const denied = await getAppsState()
-    expect(denied.permission).toBe('denied')
-    await expect(addApp({ identifier: 'com.test.app' })).rejects.toThrow(/System Audio Recording/)
   })
 
   it('fails once in the error scenario so Retry can recover', async () => {
