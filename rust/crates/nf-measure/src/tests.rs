@@ -270,6 +270,18 @@ fn level_check_reports_level_and_noise_floor() {
 }
 
 #[test]
+fn a_cancelled_level_check_stops_and_gives_live_audio_back() {
+    let hook = Arc::new(FakeHook::new());
+    let options = SessionOptions::new()
+        .with_backend(Box::new(FakeBackend::new(FakeBehavior::CancelForever)))
+        .with_hook(hook.clone());
+    let cancel = CancelToken::new();
+    let result = level_check_with(&level_config(), options, &cancel, &mut |_| cancel.cancel());
+    assert!(matches!(result, Err(MeasureError::Cancelled)), "{result:?}");
+    assert_eq!(hook.restore_count(), 1);
+}
+
+#[test]
 fn pink_noise_is_deterministic_finite_and_normalised() {
     let first = pink_noise(4_800, 48_000, 7);
     let second = pink_noise(4_800, 48_000, 7);

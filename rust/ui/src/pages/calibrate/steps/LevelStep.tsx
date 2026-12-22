@@ -4,6 +4,7 @@ import {
   Check,
   CircleAlert,
   Info,
+  Pause,
   Play,
   RefreshCw,
   ShieldCheck,
@@ -192,15 +193,17 @@ export function LevelStep({ state, engine }: StepProps) {
 
   const runTest = async () => {
     setFailed(false)
+    const before = engine.getState().level
     await engine.checkLevel()
     const next = engine.getState()
+    const done = next.level
     if (next.error) {
       setFailed(true)
       return
     }
-    const done = next.level
-    if (done === null) {
-      setFailed(true)
+    if (done === null || done === before) {
+      // Stopped: an earlier result stays, else the test can be started again.
+      setPrompt(result ? 'result' : prompts[prompts.length - 2])
       return
     }
     const splDb = seatSplDb(done, sensitivity)
@@ -208,7 +211,6 @@ export function LevelStep({ state, engine }: StepProps) {
     setPrompt('result')
   }
   const startTest = () => {
-    setResult(null)
     setPrompt('test')
     void runTest()
   }
@@ -308,6 +310,7 @@ export function LevelStep({ state, engine }: StepProps) {
                     <Play className="h-3.5 w-3.5" aria-hidden="true" />
                     Play test sound
                   </Button>
+                  {busy && <StopTest onStop={() => void engine.cancelCapture()} />}
                   {!busy && (state.permission !== 'authorized' || !state.draft.setup.inputUid) && (
                     <p className="nf-meta mt-2">
                       {state.permission !== 'authorized'
@@ -330,6 +333,7 @@ export function LevelStep({ state, engine }: StepProps) {
                     <LevelMeter reading={reading} busy={busy} />
                   </div>
                   <Hint>The test plays at a fixed level.</Hint>
+                  {busy && <StopTest onStop={() => void engine.cancelCapture()} />}
                   {failed && (
                     <div className="mt-3">
                       <Hint warn>
@@ -477,6 +481,15 @@ function PromptCard({
       <h2 className="mt-1.5 text-[22px] font-semibold leading-[28px] tracking-[-0.3px]">{title}</h2>
       {children}
     </Panel>
+  )
+}
+
+function StopTest({ onStop }: { onStop: () => void }) {
+  return (
+    <Button variant="ghost" size="sm" className="mt-2" onClick={onStop} data-testid="stop-test">
+      <Pause className="h-3 w-3" aria-hidden="true" />
+      Stop test
+    </Button>
   )
 }
 

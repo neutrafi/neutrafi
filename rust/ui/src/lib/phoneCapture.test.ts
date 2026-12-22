@@ -162,16 +162,16 @@ describe('capture routing', () => {
     expect(phone).not.toHaveBeenCalled()
   })
 
-  it('cancels on the mic that records', async () => {
+  it('cancels on the mic that records, and the sound this computer plays', async () => {
     const phoneCancel = vi.spyOn(api, 'remoteSurveyCaptureCancel')
     const wiredCancel = vi.spyOn(measurementClient, 'cancel')
 
     await cancelSurveyCapture(draftFor('phone'))
     expect(phoneCancel).toHaveBeenCalledTimes(1)
-    expect(wiredCancel).not.toHaveBeenCalled()
+    expect(wiredCancel).toHaveBeenCalledTimes(1)
 
     await cancelSurveyCapture(draftFor('device'))
-    expect(wiredCancel).toHaveBeenCalledTimes(1)
+    expect(wiredCancel).toHaveBeenCalledTimes(2)
     expect(phoneCancel).toHaveBeenCalledTimes(1)
   })
 })

@@ -1,7 +1,7 @@
 use crate::CommandError;
-use nf_measure::{MeasureError, SessionControl};
+use nf_measure::{CancelToken, MeasureError};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 pub(super) static JOB_COUNTER: AtomicU64 = AtomicU64::new(1);
 
@@ -14,7 +14,44 @@ pub(super) fn next_job_id() -> String {
 
 pub(super) struct ActiveJob {
     pub(super) id: String,
-    pub(super) control: Arc<SessionControl>,
+    pub(super) cancel: CancelToken,
+}
+
+pub(super) fn busy() -> CommandError {
+    CommandError::new("measure.busy", "A measurement is already running")
+}
+
+/// A level check in progress, wired or on the phone. It counts as the active
+/// job, so [`super::measure_cancel`] stops it. Dropping it ends the job.
+pub(crate) struct LevelJob {
+    id: String,
+    pub(crate) cancel: CancelToken,
+}
+
+impl LevelJob {
+    pub(crate) fn begin() -> Result<Self, CommandError> {
+        let mut active = ACTIVE_JOB
+            .lock()
+            .map_err(|_| CommandError::internal("measurement lock poisoned"))?;
+        if active.is_some() {
+            return Err(busy());
+        }
+        let job = Self {
+            id: next_job_id(),
+            cancel: CancelToken::new(),
+        };
+        *active = Some(ActiveJob {
+            id: job.id.clone(),
+            cancel: job.cancel.clone(),
+        });
+        Ok(job)
+    }
+}
+
+impl Drop for LevelJob {
+    fn drop(&mut self) {
+        clear_active(&self.id);
+    }
 }
 
 // ---------------------------------------------------------------------------

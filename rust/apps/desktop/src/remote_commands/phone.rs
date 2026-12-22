@@ -1,6 +1,9 @@
 use super::manager::manager;
 use super::types::{PhoneLevelDto, PhoneLevelRequest};
 use super::{Duration, PhoneCaptureDone, RemoteError, RemoteManager, SurveyError};
+use crate::measure_commands::LevelJob;
+use nf_measure::{CancelToken, MeasureError};
+use std::time::Instant;
 use tauri::AppHandle;
 
 /// How long a phone capture may take from the request to the stored IR: the
@@ -58,6 +61,27 @@ pub(super) fn phone_done(done: PhoneCaptureDone) -> crate::measure_commands::Don
     }
 }
 
+/// Wait for `duration`, or until the check is cancelled.
+fn pause(cancel: &CancelToken, duration: Duration) -> Result<(), MeasureError> {
+    let end = Instant::now() + duration;
+    while Instant::now() < end {
+        if cancel.is_cancelled() {
+            return Err(MeasureError::Cancelled);
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    Ok(())
+}
+
+/// The page tells a cancelled check from a failed one by its code.
+fn play_error(error: MeasureError) -> RemoteError {
+    let code = match error {
+        MeasureError::Cancelled => error.code(),
+        _ => "remote.level.play",
+    };
+    RemoteError::new(code, error.to_string())
+}
+
 pub(super) fn phone_level_check_blocking(
     app: &AppHandle,
     request: &PhoneLevelRequest,
@@ -65,6 +89,7 @@ pub(super) fn phone_level_check_blocking(
     use neutrafi_desktop::phone_level;
     use nf_measure::{play_noise_burst, NoiseBurstConfig, OutputRoute, PlaybackOptions};
     let manager = manager(app)?;
+    let job = LevelJob::begin().map_err(|error| RemoteError::new(error.code, error.message))?;
     let stream = manager.pause_clicks().ok_or_else(|| {
         RemoteError::new(
             "remote.level.no_stream",
@@ -73,15 +98,17 @@ pub(super) fn phone_level_check_blocking(
     })?;
     let result = (|| {
         // Let the last click die away before the noise floor.
-        std::thread::sleep(std::time::Duration::from_millis(300));
+        pause(&job.cancel, Duration::from_millis(300)).map_err(play_error)?;
         manager.level_tap.start();
-        std::thread::sleep(std::time::Duration::from_secs(1));
+        pause(&job.cancel, Duration::from_secs(1)).map_err(play_error)?;
         let noise = manager.level_tap.take();
         let output_uid = nf_measure::default_output_uid()
             .map_err(|error| RemoteError::new("remote.level.output", error.to_string()))?;
         let hook = crate::measure_commands::build_hook(app, true)
             .map_err(|error| RemoteError::new("remote.level.output", error.message.clone()))?;
-        let mut options = PlaybackOptions::new().with_hook(hook);
+        let mut options = PlaybackOptions::new()
+            .with_hook(hook)
+            .with_cancel(job.cancel.clone());
         if let Some(channel) = request.output_channel {
             options = options.with_output_route(OutputRoute::Channels(vec![channel]));
         }
@@ -95,9 +122,9 @@ pub(super) fn phone_level_check_blocking(
             },
             options,
         )
-        .map_err(|error| RemoteError::new("remote.level.play", error.to_string()))?;
+        .map_err(play_error)?;
         // The stream arrives late over the network.
-        std::thread::sleep(std::time::Duration::from_secs(1));
+        pause(&job.cancel, Duration::from_secs(1)).map_err(play_error)?;
         let heard = manager.level_tap.take();
         phone_level::reading(&noise, &heard, phone_level::SAMPLE_RATE_HZ * 3 / 2).ok_or_else(|| {
             RemoteError::new(

@@ -199,7 +199,9 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
         .catch((error: unknown) => {
           clearTimer()
           commit({ type: 'liveLevel', levelDb: null })
-          commit({ type: 'error', message: measureErrorCopy(error) })
+          const stopped =
+            busy === 'level' && normalizeMeasureError(error).code === 'measure.cancelled'
+          commit(stopped ? { type: 'pause' } : { type: 'error', message: measureErrorCopy(error) })
         })
         .finally(() => resolve())
     })

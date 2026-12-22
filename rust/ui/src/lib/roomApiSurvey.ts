@@ -310,10 +310,12 @@ export async function capturePosition(
   }
 }
 
-/** Stop the capture in flight on whichever mic is recording it. */
+/** Stop the capture or the level check in flight, on whichever mic records it. */
 export async function cancelSurveyCapture(draft: SurveyDraft): Promise<void> {
+  // This computer plays the test sound of a phone's level check too.
+  const played = measurementClient.cancel()
   if (draft.setup.micSource === 'phone') await api.remoteSurveyCaptureCancel()
-  else await measurementClient.cancel()
+  await played
 }
 
 function verificationOutcome(

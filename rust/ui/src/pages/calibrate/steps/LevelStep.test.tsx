@@ -1,7 +1,9 @@
 import { LEVEL_READINGS, MOCK_INPUT_DEVICES } from '@/lib/mock'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useSyncExternalStore } from 'react'
+import { createSurveyEngine } from '@/lib/roomApi'
 import { LevelStep } from './LevelStep'
 import { MIC_LIBRARY_KEY, type MicLibrary } from '@/lib/micLibrary'
 
@@ -238,6 +240,37 @@ describe('LevelStep prompts', () => {
 
     await user.click(screen.getByTestId('level-skip-phone'))
     expect(engine.setLevelState).toHaveBeenCalledWith('good')
+  })
+})
+
+describe('LevelStep Stop test', () => {
+  it('stops the sound and offers the test again, without an error', async () => {
+    const user = userEvent.setup()
+    const engine = createSurveyEngine({ persist: false })
+    engine.startSurvey()
+    await engine.loadDevices()
+    const Live = () => (
+      <LevelStep state={useSyncExternalStore(engine.subscribe, engine.getState)} engine={engine} />
+    )
+    render(<Live />)
+
+    await user.click(screen.getByTestId('level-next'))
+    await user.click(await screen.findByRole('button', { name: 'Stop test' }))
+
+    await waitFor(() => expect(engine.getState().busy).toBeNull())
+    expect(engine.getState()).toMatchObject({ level: null, error: null })
+    expect(screen.queryByText(/The test could not run/)).toBeNull()
+    expect(await screen.findByTestId('level-next')).toBeEnabled()
+
+    // An earlier result stays when a second test is stopped.
+    await user.click(screen.getByTestId('level-next'))
+    const again = await screen.findByTestId('level-test-again', undefined, { timeout: 3_000 })
+    const reading = engine.getState().level
+    await user.click(again)
+    await user.click(await screen.findByRole('button', { name: 'Stop test' }))
+    expect(await screen.findByTestId('level-result')).toBeInTheDocument()
+    expect(engine.getState().level).toBe(reading)
+    engine.dispose()
   })
 })
 

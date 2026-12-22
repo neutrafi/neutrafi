@@ -10,7 +10,6 @@ use super::LevelSnapshot;
 use super::MeasureError;
 use super::MeasurementBackend;
 use super::OutputRoute;
-use super::SessionControl;
 use super::SessionOptions;
 use super::CLIP_LEVEL;
 use super::DEFAULT_LEVEL_DBFS;
@@ -99,16 +98,18 @@ pub fn level_check(
     config: &LevelCheckConfig,
     options: SessionOptions,
 ) -> Result<LevelCheckResult, MeasureError> {
-    level_check_with(config, options, &mut |_| {})
+    level_check_with(config, options, &CancelToken::new(), &mut |_| {})
 }
 
-/// [`level_check`] that also reports the live input level while the burst plays.
+/// [`level_check`] that also reports the live input level while the burst
+/// plays. `cancel` stops the burst and frees the devices.
 ///
 /// `on_level` runs on the capture control thread during `backend.wait`; it must
 /// stay cheap (a channel send or an event emit), never touch realtime state.
 pub fn level_check_with(
     config: &LevelCheckConfig,
     options: SessionOptions,
+    cancel: &CancelToken,
     on_level: &mut dyn FnMut(LevelSnapshot),
 ) -> Result<LevelCheckResult, MeasureError> {
     config.validate()?;
@@ -116,7 +117,7 @@ pub fn level_check_with(
     let hook = options.hook.take();
     let mut backend = options.backend.take().unwrap_or_else(default_backend);
     let mut guard = HookGuard::suspend(hook)?;
-    let result = run_level_check(backend.as_mut(), config, on_level);
+    let result = run_level_check(backend.as_mut(), config, cancel, on_level);
     backend.stop();
     guard.restore();
     result
@@ -125,6 +126,7 @@ pub fn level_check_with(
 pub(super) fn run_level_check(
     backend: &mut dyn MeasurementBackend,
     config: &LevelCheckConfig,
+    cancel: &CancelToken,
     on_level: &mut dyn FnMut(LevelSnapshot),
 ) -> Result<LevelCheckResult, MeasureError> {
     let pre_roll = frames(0.5, config.sample_rate);
@@ -161,10 +163,8 @@ pub(super) fn run_level_check(
         playback,
     };
     let (sink, consumer) = CaptureSink::new(1, total_frames.saturating_add(16_384));
-    let control = SessionControl::new();
-    let cancel = CancelToken { control };
     backend.start(&plan, Arc::clone(&sink))?;
-    backend.wait(&cancel, &mut |sink| on_level(sink.level()))?;
+    backend.wait(cancel, &mut |sink| on_level(sink.level()))?;
     backend.stop();
     if sink.overflowed() {
         return Err(MeasureError::RingOverflow);

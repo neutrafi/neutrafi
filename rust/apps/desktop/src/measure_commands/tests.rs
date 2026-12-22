@@ -184,7 +184,7 @@ fn the_page_hears_of_the_end_only_when_the_next_sweep_can_start() {
     .expect("start");
     *ACTIVE_JOB.lock().expect("lock") = Some(ActiveJob {
         id: "sweep".to_string(),
-        control: session.control(),
+        cancel: session.cancel_token(),
     });
     let clicking = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let mut heard = false;

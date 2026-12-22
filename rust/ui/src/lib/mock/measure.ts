@@ -179,9 +179,11 @@ export class BrowserMeasurementClient implements MeasurementClient {
     _request: MeasureLevelCheckRequest,
     handlers?: Pick<MeasureHandlers, 'onLevel'>,
   ): Promise<MeasureLevelCheck> {
+    this.cancelled = false
     const result = mockLevelResult()
     for (let step = 1; step <= 12; step += 1) {
       await wait(55)
+      this.stopIfCancelled()
       handlers?.onLevel?.({
         jobId: 'level-check',
         rmsDbfs: result.rmsDbfs - (12 - step) * 1.1,
@@ -197,12 +199,7 @@ export class BrowserMeasurementClient implements MeasurementClient {
     const steps = 14
     for (let step = 1; step <= steps; step += 1) {
       await wait(55)
-      if (this.cancelled) {
-        throw new ApiError({
-          code: 'measure.cancelled',
-          message: 'Measurement cancelled. The device was released and playback restored.',
-        })
-      }
+      this.stopIfCancelled()
       handlers?.onProgress?.({
         jobId: 'mock-measure',
         stage: step < 9 ? 'recording' : step < 12 ? 'deconvolving' : 'analyzing',
@@ -257,6 +254,14 @@ export class BrowserMeasurementClient implements MeasurementClient {
       tooQuiet: false,
       warnings,
     }
+  }
+
+  private stopIfCancelled() {
+    if (!this.cancelled) return
+    throw new ApiError({
+      code: 'measure.cancelled',
+      message: 'Measurement cancelled. The device was released and playback restored.',
+    })
   }
 
   async cancel(): Promise<void> {

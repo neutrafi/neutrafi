@@ -23,7 +23,8 @@ use crate::CommandError;
 
 pub(crate) use hook::build_hook;
 use hook::pump_events;
-use job::{clear_active, measure_error, next_job_id, ActiveJob, ACTIVE_JOB};
+pub(crate) use job::LevelJob;
+use job::{busy, clear_active, measure_error, next_job_id, ActiveJob, ACTIVE_JOB};
 pub(crate) use rates::{restore_rates_on_exit, RatesInUse};
 
 mod job;
@@ -89,12 +90,14 @@ pub async fn measure_level_check(
     request: LevelCheckRequest,
 ) -> Result<LevelCheckDto, CommandError> {
     tauri::async_runtime::spawn_blocking(move || {
-        let _pause = crate::wired_tracking::pause_for_sweep(&app);
         let config = request.into_config()?;
+        let job = LevelJob::begin()?;
+        let _pause = crate::wired_tracking::pause_for_sweep(&app);
         let hook = build_hook(&app, true)?;
         level_check_with(
             &config,
             SessionOptions::new().with_hook(hook),
+            &job.cancel,
             &mut |level| {
                 let _ = app.emit(
                     "measure://level",
@@ -173,10 +176,7 @@ fn start_job(app: AppHandle, request: StartRequest) -> Result<StartResponse, Com
         .lock()
         .map_err(|_| CommandError::internal("measurement lock poisoned"))?;
     if active.is_some() {
-        return Err(CommandError::new(
-            "measure.busy",
-            "A measurement is already running",
-        ));
+        return Err(busy());
     }
     let job_id = next_job_id();
     let mut options = SessionOptions::new().with_hook(hook);
@@ -186,7 +186,7 @@ fn start_job(app: AppHandle, request: StartRequest) -> Result<StartResponse, Com
     let session = MeasurementSession::start_with(config, options).map_err(measure_error)?;
     *active = Some(ActiveJob {
         id: job_id.clone(),
-        control: session.control(),
+        cancel: session.cancel_token(),
     });
     drop(active);
     let pump_id = job_id.clone();
@@ -209,8 +209,9 @@ fn start_job(app: AppHandle, request: StartRequest) -> Result<StartResponse, Com
     Ok(StartResponse { job_id })
 }
 
-/// Cancel the running measurement. The worker still restores live audio and
-/// emits a terminal `measure://error` with code `measure.cancelled`.
+/// Cancel the running measurement or level check. The worker still restores
+/// live audio. A measurement then emits a terminal `measure://error` with code
+/// `measure.cancelled`; a level check returns that error.
 #[tauri::command(async)]
 pub fn measure_cancel() -> Result<CancelResponse, CommandError> {
     let active = ACTIVE_JOB
@@ -218,7 +219,7 @@ pub fn measure_cancel() -> Result<CancelResponse, CommandError> {
         .map_err(|_| CommandError::internal("measurement lock poisoned"))?;
     match active.as_ref() {
         Some(job) => {
-            job.control.cancel();
+            job.cancel.cancel();
             Ok(CancelResponse { cancelled: true })
         }
         None => Ok(CancelResponse { cancelled: false }),
