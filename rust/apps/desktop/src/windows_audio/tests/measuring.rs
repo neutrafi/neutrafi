@@ -28,7 +28,11 @@ fn a_change_while_measurement_is_suspended_stays_off_until_restored() {
     for (id, preamp_db) in [(OUT_A, -9.0), (OUT_B, -4.0)] {
         let suspended = settings_of(&dir, id).expect("settings");
         assert!(!suspended.process, "a sweep can play on any output");
-        assert_eq!(suspended.eq.preamp_db, preamp_db);
+        // The wait above ends once sound passes through; a changed EQ can come one write later.
+        assert!(wait_for(|| {
+            settings_of(&dir, id)
+                .is_some_and(|settings| !settings.process && settings.eq.preamp_db == preamp_db)
+        }));
     }
 
     set_measurement_suspended(false);
