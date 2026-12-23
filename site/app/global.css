@@ -300,7 +300,7 @@ html.light #nd-docs-layout {
 }
 
 /* Segmented Guide / Developers capsule */
-#nd-sidebar .docs-seg {
+:is(#nd-sidebar, #nd-sidebar-mobile) .docs-seg {
   display: grid;
   grid-template-columns: 1fr 1fr;
   padding: 4px;
@@ -310,7 +310,7 @@ html.light #nd-docs-layout {
   width: 100%;
 }
 
-#nd-sidebar .docs-seg a {
+:is(#nd-sidebar, #nd-sidebar-mobile) .docs-seg a {
   padding: 7px 0;
   border-radius: 999px;
   color: var(--text2);
@@ -318,11 +318,11 @@ html.light #nd-docs-layout {
   transition: color 0.2s;
 }
 
-#nd-sidebar .docs-seg a:hover {
+:is(#nd-sidebar, #nd-sidebar-mobile) .docs-seg a:hover {
   color: var(--text);
 }
 
-#nd-sidebar .docs-seg a.on {
+:is(#nd-sidebar, #nd-sidebar-mobile) .docs-seg a.on {
   background: var(--pill);
   color: var(--pillfg);
   font-weight: 600;
@@ -438,7 +438,7 @@ html.light #nd-docs-layout {
   border-radius: 0;
 }
 
-#nd-sidebar > div:last-child > div > a,
+#nd-sidebar > div:last-child > div:not(.side-foot) > a,
 #nd-sidebar > div:last-child > div > button {
   width: 40px;
   height: 40px;
@@ -489,25 +489,26 @@ html.light #nd-sidebar [data-theme-toggle] svg:last-child {
   display: none;
 }
 
-#nd-sidebar .side-foot {
+:is(#nd-sidebar, #nd-sidebar-mobile) .side-foot {
   margin-left: auto;
   display: inline-flex;
   align-items: center;
   gap: 10px;
 }
 
-#nd-sidebar .side-sponsor {
+:is(#nd-sidebar, #nd-sidebar-mobile) .side-sponsor {
   font-size: 12px;
+  white-space: nowrap;
   color: var(--color-fd-muted-foreground);
   text-decoration: none;
   transition: color 0.15s ease;
 }
 
-#nd-sidebar .side-sponsor:hover {
+:is(#nd-sidebar, #nd-sidebar-mobile) .side-sponsor:hover {
   color: var(--color-fd-foreground);
 }
 
-#nd-sidebar .side-alpha {
+:is(#nd-sidebar, #nd-sidebar-mobile) .side-alpha {
   font-size: 12px;
   color: var(--text3);
 }
