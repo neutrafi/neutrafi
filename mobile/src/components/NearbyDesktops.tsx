@@ -54,9 +54,17 @@ export function NearbyDesktops({ outcome, chosenPin, onChoose, onSearch }: Props
                   <Text style={{ color: theme.color.ink, fontSize: 15, fontWeight: '600' }}>
                     {desktop.name}
                   </Text>
-                  <Meta>{desktop.pairingOpen ? 'Pairing open' : 'Pairing closed'}</Meta>
+                  <Meta>
+                    {desktop.pairingOpen
+                      ? chosen
+                        ? 'Pairing open. Enter its six-digit code below.'
+                        : 'Pairing open'
+                      : 'Pairing closed. Press Pair a phone on the desktop.'}
+                  </Meta>
                 </View>
-                {chosen ? <Meta>Chosen. Enter its six-digit code below.</Meta> : null}
+                {chosen ? (
+                  <Text style={{ color: theme.color.ink, fontSize: 17, fontWeight: '600' }}>✓</Text>
+                ) : null}
               </Pressable>
             )
           })
