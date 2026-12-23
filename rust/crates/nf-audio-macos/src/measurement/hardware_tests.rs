@@ -31,9 +31,8 @@ fn hardware_default_devices_capture_an_ir_peak() {
     }
     let output_uid = default_output_uid().expect("default output");
     let devices = list_input_devices().expect("input devices");
-    eprintln!("default output: {output_uid}");
     for device in &devices {
-        eprintln!("input: {device:?}");
+        eprintln!("input: {}", device.name);
     }
     let Some(input) = devices
         .iter()
@@ -71,7 +70,7 @@ fn hardware_default_devices_capture_an_ir_peak() {
                 assert!(take.analysis.peak_amplitude > 1.0e-6, "{:?}", take.analysis);
                 eprintln!(
                     "hardware measurement: input={} peak_db={:.1} delay={:.1} warnings={:?}",
-                    input.uid, take.analysis.peak_db, take.direct_delay_samples, result.warnings
+                    input.name, take.analysis.peak_db, take.direct_delay_samples, result.warnings
                 );
                 break;
             }

@@ -518,7 +518,7 @@ mod tests {
             assert_eq!(info.AceCount, 1);
             let mut ace = null_mut();
             assert_ne!(GetAce(acl, 0, &mut ace), 0);
-            let ace = &*(ace as *const ACCESS_ALLOWED_ACE);
+            let ace = ace.cast::<ACCESS_ALLOWED_ACE>().as_ref().expect("ace");
             assert_eq!(ace.Header.AceType, 0); // ACCESS_ALLOWED_ACE_TYPE
             assert_eq!(ace.Mask, windows_sys::Win32::Foundation::GENERIC_ALL);
             let mut token = null_mut();
