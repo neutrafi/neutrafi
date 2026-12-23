@@ -110,6 +110,28 @@ static OSStatus get_buffer_frames(AudioObjectID device, UInt32 *frames) {
     return AudioObjectGetPropertyData(device, &address, 0, NULL, &size, frames);
 }
 
+// The aggregate keeps a buffer size of its own, so a size chosen for the output
+// reaches the sound only when it is set here too. A refusal leaves the old size.
+static void copy_buffer_frames(AudioObjectID output, AudioObjectID aggregate) {
+    UInt32 wanted = 0;
+    UInt32 now = 0;
+    if (get_buffer_frames(output, &wanted) != noErr || wanted == 0 || wanted > NF_LIVE_MAX_FRAMES) {
+        return;
+    }
+    AudioObjectPropertyAddress address = {
+        kAudioDevicePropertyBufferFrameSize,
+        kAudioObjectPropertyScopeGlobal,
+        kAudioObjectPropertyElementMain
+    };
+    if (AudioObjectSetPropertyData(aggregate, &address, 0, NULL, sizeof(wanted), &wanted) != noErr) {
+        return;
+    }
+    for (int attempt = 0; attempt < 25; attempt++) {
+        if (get_buffer_frames(aggregate, &now) == noErr && now == wanted) return;
+        usleep(20 * 1000);
+    }
+}
+
 static OSStatus get_tap_uid(AudioObjectID tap, CFStringRef *uid) {
     AudioObjectPropertyAddress address = {
         kAudioTapPropertyUID,
@@ -352,6 +374,7 @@ static int start_pipeline(NSArray<NSNumber *> *excluded,
     g_output_parts = nf_aggregate_uids(parts);
     get_output_channels(output, &g_output_channels);
     nf_dropout_watch_device(aggregate);
+    copy_buffer_frames(output, aggregate);
 
     Float64 actual_rate = 0;
     UInt32 actual_frames = 0;
@@ -549,6 +572,15 @@ bool nf_live_output_changed(double rate) {
            (get_nominal_rate(output, &now) == noErr && fabs(now - rate) >= 0.5) ||
            (get_output_channels(output, &channels) && channels != g_output_channels) ||
            parts_changed(output);
+}
+
+// Play with the buffer size now set on the output. Returns the size in use, or 0
+// when nothing plays. Call it with no start or rebuild in progress.
+uint32_t nf_live_follow_buffer(void) {
+    UInt32 frames = 0;
+    if (!g_running) return 0;
+    copy_buffer_frames(g_output_device, g_aggregate);
+    return get_buffer_frames(g_aggregate, &frames) == noErr ? frames : 0;
 }
 
 bool nf_live_exclusions_supported(void) {

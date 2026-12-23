@@ -94,10 +94,28 @@ pub async fn outputs_device_format(device_id: String) -> Result<OutputFormat, Co
 
 #[tauri::command]
 pub async fn outputs_set_buffer_frames(
+    app: AppHandle,
     device_id: String,
     frames: u32,
 ) -> Result<OutputFormat, CommandError> {
-    on_worker(move || set_buffer_frames(service(), &device_id, frames)).await
+    on_worker(move || {
+        let format = set_buffer_frames(service(), &device_id, frames)?;
+        follow_buffer(&app);
+        Ok(format)
+    })
+    .await
+}
+
+/// The macOS engine plays through a device of its own, which has to take the new size too.
+fn follow_buffer(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    if let Ok(live) = app.state::<AppState>().live.lock() {
+        if let Some(session) = live.as_ref() {
+            session.follow_buffer();
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
 }
 
 #[tauri::command]

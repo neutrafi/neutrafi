@@ -239,6 +239,7 @@ unsafe extern "C" {
     );
     fn nf_live_is_running() -> bool;
     fn nf_live_output_changed(rate: f64) -> bool;
+    fn nf_live_follow_buffer() -> u32;
     fn nf_live_exclusions_supported() -> bool;
     fn nf_live_tap_description_probe(
         objects: *const u32,
@@ -551,6 +552,17 @@ impl MacAudioSession {
     /// goes to the old device or nowhere until a new session starts.
     pub fn output_changed(&self) -> bool {
         output_changed(&lock(&self.rebuild_lock), &self.info)
+    }
+
+    /// Play with the buffer size now set on the output device, without a restart.
+    pub fn follow_buffer(&self) {
+        let _guard = lock(&self.rebuild_lock);
+        // SAFETY: the shim takes no pointers. The rebuild lock is held, so no rebuild or stop
+        // changes the device ids it uses.
+        let frames = unsafe { nf_live_follow_buffer() };
+        if frames > 0 {
+            lock(&self.info).buffer_frames = frames;
+        }
     }
 
     /// True once a callback panicked. Audio has passed through uncorrected
