@@ -220,3 +220,24 @@ fn a_pairing_that_cannot_be_saved_is_an_internal_error_not_a_join() {
     );
     let _ = std::fs::remove_file(&root);
 }
+
+#[test]
+fn a_saved_measurement_is_not_offered_again_after_a_quit() {
+    let root = restart_root("saved");
+    let hub = SurveyHub::new(&root);
+    hub.start_linked(
+        None,
+        Some(3),
+        SweepSettings::default(),
+        Some("draft-saved".into()),
+        Some(PIN.into()),
+    )
+    .unwrap();
+    hub.join("dev_owner", None, SurveyRole::PhoneMic).unwrap();
+    hub.forget_link().unwrap();
+    hub.join("dev_owner", None, SurveyRole::PhoneMic)
+        .expect("the phone still shows the last page");
+    drop(hub);
+    assert_eq!(SurveyHub::new(&root).resume_hint("dev_owner"), None);
+    let _ = std::fs::remove_dir_all(root);
+}

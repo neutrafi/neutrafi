@@ -130,6 +130,20 @@ impl SurveyHub {
         Ok(snapshot)
     }
 
+    /// The measurement is saved, though its last page is still open: a quit from
+    /// here must not leave the phone with an unfinished measurement.
+    pub fn forget_link(&self) -> Result<(), SurveyError> {
+        let mut slot = self.current.lock().map_err(|_| SurveyError::Locked)?;
+        let Some(survey) = slot.as_mut().filter(|survey| survey.persist_links) else {
+            return Ok(());
+        };
+        if let Some(draft_id) = &survey.link.draft_id {
+            survey_link::remove_for_draft(&self.data_dir, draft_id)?;
+        }
+        survey.persist_links = false;
+        Ok(())
+    }
+
     /// Stop the active survey, if any.
     pub fn stop(&self, reason: SurveyEndReason) -> Result<Option<SurveySnapshot>, SurveyError> {
         let mut slot = self.current.lock().map_err(|_| SurveyError::Locked)?;

@@ -436,6 +436,9 @@ pub fn remote_view_publish(
     let Some(survey) = manager.surveys.snapshot() else {
         return Ok(());
     };
+    if view == RemoteViewId::Done {
+        manager.surveys.forget_link()?;
+    }
     let revision = manager.view_revision.fetch_add(1, Ordering::Relaxed) + 1;
     manager
         .listener
