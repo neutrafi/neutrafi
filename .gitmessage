@@ -12,7 +12,6 @@
 #
 # Trailers (optional, one per line, after one blank line):
 #   Closes #123
-#   Co-Authored-By: Name <email>
 #
 # Lines starting with # are removed. Enable this template once per clone:
 #   git config commit.template .gitmessage

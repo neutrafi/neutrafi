@@ -46,7 +46,7 @@ Claim device compatibility, latency or audio quality only from a measurement on 
 - Make each commit one logical change. Put refactors, formatting and dependency bumps in their own commits.
 - Use the body, wrapped at 72 columns, to explain why when the subject cannot.
 - Keep history linear: rebase onto `main` instead of merging `main` into a branch.
-- Commit under the human's git identity. The human owns every change, so commit messages carry only human `Co-Authored-By` trailers and no tool attribution lines.
+- Commit under the human's git identity. The person who commits is responsible for all of the code, so commit messages, pull requests and release notes carry no `Co-Authored-By` trailers and no "Generated with" or other tool attribution lines.
 
 ## Pull requests
 
