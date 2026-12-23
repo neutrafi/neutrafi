@@ -23,7 +23,9 @@ fn delete_survey_refuses_bad_ids_and_removes_files_and_memory() {
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput, "id {bad:?}");
     }
     assert_eq!(store.stats().captures, 2, "refused ids remove nothing");
+    link_draft(&root, "srv_phone_1", "survey-a");
     assert_eq!(store.delete_survey("survey-a").unwrap(), 2);
+    assert!(!root.join("surveys/srv_phone_1").exists(), "its phone link");
     assert!(!root.join("surveys/survey-a").exists());
     assert_eq!(store.survey_len("survey-a"), 0);
     assert_eq!(store.stats(), CaptureStoreStats::default());
@@ -86,14 +88,17 @@ fn clear_all_removes_everything_and_is_safe_when_empty() {
 }
 
 #[test]
-fn retention_skips_files_and_folders_without_captures() {
+fn retention_keeps_loose_files_and_drops_old_folders_without_captures() {
     let root = scratch("retain-skip");
     std::fs::create_dir_all(root.join("surveys/no-captures")).unwrap();
     std::fs::write(root.join("surveys/loose.txt"), b"not a survey").unwrap();
     let store = CaptureStore::with_root(&root);
-    let far_future = std::time::SystemTime::now() + std::time::Duration::from_secs(90 * 86400);
-    store.retain_recent(far_future).unwrap();
+    let now = std::time::SystemTime::now();
+    store.retain_recent(now).unwrap();
     assert!(root.join("surveys/no-captures").exists());
+    let far_future = now + std::time::Duration::from_secs(90 * 86400);
+    store.retain_recent(far_future).unwrap();
+    assert!(!root.join("surveys/no-captures").exists());
     assert!(root.join("surveys/loose.txt").exists());
     std::fs::remove_dir_all(root).unwrap();
     // No root and no surveys folder are both fine.

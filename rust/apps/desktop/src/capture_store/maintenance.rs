@@ -88,6 +88,7 @@ impl CaptureStore {
                 remove_directory(&root.join("room").join(survey_id).join("ir"))?;
             }
             remove_directory(&root.join("surveys").join(survey_id))?;
+            survey_link::remove_for_draft(root, survey_id)?;
         }
         let captures = inner.surveys.remove(survey_id).unwrap_or_default();
         inner.total_samples = inner
@@ -114,7 +115,10 @@ impl CaptureStore {
             let captures = entry.path().join("captures");
             let modified = match std::fs::metadata(&captures) {
                 Ok(meta) => meta.modified()?,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                // Only a phone link is left in it.
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    entry.metadata()?.modified()?
+                }
                 Err(error) => return Err(error),
             };
             if now

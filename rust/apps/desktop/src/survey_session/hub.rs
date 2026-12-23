@@ -106,6 +106,10 @@ impl SurveyHub {
         if slot.is_some() {
             return Err(SurveyError::AlreadyActive);
         }
+        if let Some(draft_id) = &draft_id {
+            // The new survey takes over; an older link would offer the old one.
+            survey_link::remove_for_draft(&self.data_dir, draft_id)?;
+        }
         let event_sink = self.event_sink.lock().ok().and_then(|slot| slot.clone());
         let playback_sink = self.playback_sink.lock().ok().and_then(|slot| slot.clone());
         let mut survey = ActiveSurvey::new(

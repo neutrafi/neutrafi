@@ -238,8 +238,9 @@ export const remoteSurveyStart = (
 export const remoteSurveyResume = (draftId: string): Promise<RemoteSurveyResume> =>
   call<RemoteSurveyResume>('remote_survey_resume', { draftId })
 
-export const remoteSurveyStop = (): Promise<RemoteSurveyStatus> =>
-  call<RemoteSurveyStatus>('remote_survey_stop')
+/** `resumable`: the draft was kept, so the phone may be offered the measurement again. */
+export const remoteSurveyStop = (resumable: boolean): Promise<RemoteSurveyStatus> =>
+  call<RemoteSurveyStatus>('remote_survey_stop', { resumable })
 
 export const remoteSurveyStatus = (): Promise<RemoteSurveyStatus> =>
   call<RemoteSurveyStatus>('remote_survey_status')

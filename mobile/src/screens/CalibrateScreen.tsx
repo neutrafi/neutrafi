@@ -456,16 +456,9 @@ export function CalibrateScreen() {
     : micPermissionLabel(micReading)
   const online = connection === 'connected'
   const survey = online ? snapshot.survey : undefined
-  const surveyInfo = survey
-    ? { pointIndex: survey.pointIndex, pointCount: survey.pointCount, active: true }
-    : online && resume
-      ? {
-          pointIndex: resume.pointIndex,
-          pointCount: resume.pointCount,
-          active: resume.active === true,
-        }
-      : null
-  const surveyReady = surveyInfo?.active === true
+  const surveyReady = survey !== undefined
+  /** A kept draft: the desktop has to open it before this phone can join. */
+  const unfinished = online && !surveyReady && resume !== null && resume.active !== true
   const canJoin = connection === 'connected' && surveyReady
   const output = snapshot.output
   const outputLine = output ? `Output: ${output.name} · ${rateText(output.sampleRateHz)}` : null
@@ -474,9 +467,7 @@ export function CalibrateScreen() {
     <Screen>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
         <Title>Calibrate</Title>
-        {surveyInfo ? (
-          <Meta>{`Spot ${surveyInfo.pointIndex} of ${surveyInfo.pointCount}`}</Meta>
-        ) : null}
+        {survey ? <Meta>{`Spot ${survey.pointIndex} of ${survey.pointCount}`}</Meta> : null}
       </View>
       {notice ? <Notice text={notice} onDismiss={clearNotice} /> : null}
       {!online ? (
@@ -532,24 +523,24 @@ export function CalibrateScreen() {
 
       <Card style={{ gap: 8 }}>
         <Eyebrow>Desktop survey</Eyebrow>
-        {surveyInfo ? (
+        {survey ? (
           <>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              {surveyReady ? <Dot color={theme.signal.live} /> : null}
+              <Dot color={theme.signal.live} />
               <Text style={{ color: theme.color.ink, fontSize: 15, fontWeight: '600' }}>
-                Spot {surveyInfo.pointIndex} of {surveyInfo.pointCount}
+                Spot {survey.pointIndex} of {survey.pointCount}
               </Text>
             </View>
             {outputLine ? <Meta>{outputLine}</Meta> : null}
-            {surveyReady ? (
-              <View style={{ marginTop: 4 }}>
-                <Meter value={surveyInfo.pointIndex / surveyInfo.pointCount} accent />
-              </View>
-            ) : null}
+            <View style={{ marginTop: 4 }}>
+              <Meter value={survey.pointIndex / survey.pointCount} accent />
+            </View>
           </>
         ) : (
           <Body muted style={{ fontSize: 13, lineHeight: 19 }}>
-            No measurement is running. Start one on the desktop, then join from here.
+            {unfinished
+              ? 'A measurement is not finished. Open it on the desktop, then join from here.'
+              : 'No measurement is running. Start one on the desktop, then join from here.'}
           </Body>
         )}
       </Card>

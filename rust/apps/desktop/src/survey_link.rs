@@ -208,6 +208,23 @@ pub fn find_for_draft(root: &Path, draft_id: &str) -> Option<SurveyLink> {
         .find(|link| link.draft_id.as_deref() == Some(draft_id))
 }
 
+/// Forget every link a draft started, once the draft cannot be opened again.
+/// Recordings saved beside a link stay.
+pub fn remove_for_draft(root: &Path, draft_id: &str) -> io::Result<()> {
+    for link in all(root) {
+        if link.draft_id.as_deref() != Some(draft_id) {
+            continue;
+        }
+        let path = link_path(root, &link.survey_id);
+        std::fs::remove_file(&path)?;
+        if let Some(folder) = path.parent() {
+            // Fails when recordings are left in it, which is wanted.
+            let _ = std::fs::remove_dir(folder);
+        }
+    }
+    Ok(())
+}
+
 /// Wizard position id for a phone position id.
 ///
 /// The phone survey numbers its positions `pt_001`, `pt_002`, … and the wizard
@@ -270,6 +287,33 @@ mod tests {
         assert!(!text.contains("token"), "links never store tokens");
         assert_eq!(find_for_draft(&root, "draft-1").unwrap().survey_id, "srv_a");
         assert!(find_for_draft(&root, "other").is_none());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_draft_that_is_over_leaves_no_link() {
+        let root = temp_root("over");
+        for (id, draft) in [
+            ("srv_a", "draft-1"),
+            ("srv_b", "draft-1"),
+            ("srv_c", "draft-2"),
+        ] {
+            let mut value = link(id, 1_000);
+            value.draft_id = Some(draft.into());
+            value.bind_device("dev_1", 1_000);
+            save(&root, &value).unwrap();
+        }
+        let recording = root.join("surveys/srv_b/captures");
+        std::fs::create_dir_all(&recording).unwrap();
+
+        remove_for_draft(&root, "draft-1").unwrap();
+        assert!(!root.join("surveys/srv_a").exists());
+        assert!(
+            recording.exists(),
+            "recordings are not the link's to delete"
+        );
+        let found = find_for_device(&root, "dev_1", 2_000).unwrap();
+        assert_eq!(found.survey_id, "srv_c");
         let _ = std::fs::remove_dir_all(root);
     }
 

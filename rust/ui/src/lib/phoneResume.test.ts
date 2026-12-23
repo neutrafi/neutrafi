@@ -115,7 +115,7 @@ describe('mock backend resume', () => {
   it('reattaches a saved survey and follows the phone reconnect', async () => {
     await api.remoteEnable()
     await api.remoteSurveyStart('Living room', 9, undefined, 'draft-resume')
-    await api.remoteSurveyStop()
+    await api.remoteSurveyStop(true)
 
     const resumed = await api.remoteSurveyResume('draft-resume')
     expect(resumed.restoredPositions).toBe(1)
@@ -131,7 +131,7 @@ describe('mock backend resume', () => {
   it('reports a rejected phone with the desktop reason', async () => {
     await api.remoteEnable()
     await api.remoteSurveyStart('Living room', 9, undefined, 'draft-reject')
-    await api.remoteSurveyStop()
+    await api.remoteSurveyStop(true)
     await api.remoteSurveyResume('draft-reject')
     simulateRemotePhoneRejected('This phone is not paired with the resumed survey.')
     const status = await api.remoteSurveyStatus()
@@ -141,7 +141,7 @@ describe('mock backend resume', () => {
   it('refuses an expired pairing before anything is restored', async () => {
     await api.remoteEnable()
     await api.remoteSurveyStart('Living room', 9, undefined, 'draft-old')
-    await api.remoteSurveyStop()
+    await api.remoteSurveyStop(true)
     simulateRemoteLinkExpired(true)
     const error = await api.remoteSurveyResume('draft-old').catch((caught: unknown) => caught)
     expect(resumeErrorNotice(error)?.text).toContain('expired')

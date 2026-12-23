@@ -181,16 +181,26 @@ pub fn remote_survey_resume(
     })
 }
 
+/// End the phone survey. `resumable` says whether its draft was kept; without
+/// a draft the phone must not be told of an unfinished measurement.
 #[tauri::command]
-pub fn remote_survey_stop(app: AppHandle) -> Result<RemoteSurveyStatus, RemoteError> {
+pub fn remote_survey_stop(
+    app: AppHandle,
+    resumable: bool,
+) -> Result<RemoteSurveyStatus, RemoteError> {
     let manager = manager(&app)?;
     manager.stop_tracking();
+    let draft_id = manager.surveys.active_draft_id();
     let survey_id = manager.surveys.snapshot().map(|survey| survey.survey_id);
     manager.listener.show(None)?;
     if let (Some(server), Some(survey_id)) = (manager.current(), survey_id.as_deref()) {
         server.end_survey(survey_id, SurveyEndReason::DesktopEnded);
     }
     manager.surveys.stop(SurveyEndReason::DesktopEnded)?;
+    if let Some(draft_id) = draft_id.filter(|_| !resumable) {
+        survey_link::remove_for_draft(manager.surveys.data_dir(), &draft_id)
+            .map_err(|error| RemoteError::new("io", error.to_string()))?;
+    }
     publish_state();
     survey_status_for(&manager, &app)
 }

@@ -438,3 +438,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The phone puts a warning such as "The microphone stopped" away once you go on, says what an uncalibrated phone corrects, and shows a speaker that is still waiting in grey.
 - Keep going and Continue without a level check move on to the next step. The phone no longer shows an older level after a test that could not run.
 - The Capture button at the bottom of Measure waits, and says why, while a replaced microphone or output needs an answer.
+- The phone no longer shows "Spot 1 of 15" for a measurement that is finished or discarded. For a kept draft it says to open it on the computer first.

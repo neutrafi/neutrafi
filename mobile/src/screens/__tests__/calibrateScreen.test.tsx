@@ -171,6 +171,26 @@ describe('CalibrateScreen', () => {
     act(() => root.unmount())
   })
 
+  it('says where to go on with a kept draft, and offers no join yet', async () => {
+    mockApp.surveyView = 'idle'
+    const shown = async (resume: unknown) => {
+      mockApp.resume = resume as never
+      const root = mount()
+      await act(async () => {
+        await Promise.resolve()
+      })
+      const seen = text(root)
+      act(() => root.unmount())
+      return seen
+    }
+    const kept = { surveyId: 'srv_1', pointIndex: 6, pointCount: 15, active: false }
+    expect(await shown(kept)).toContain('A measurement is not finished. Open it on the desktop')
+    // The survey this phone came back to has ended since.
+    expect(await shown({ ...kept, active: true })).toContain('No measurement is running.')
+    expect(await shown(null)).toContain('No measurement is running.')
+    mockApp.resume = null
+  })
+
   it('offers Reconnect and hides stale survey progress when the desktop drops', async () => {
     mockApp.surveyView = 'idle'
     mockApp.connection = 'offline'

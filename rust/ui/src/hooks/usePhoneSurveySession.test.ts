@@ -15,6 +15,7 @@ import {
   STEP_INDEX,
   type SpeakerCheck,
 } from '@/lib/survey'
+import { DRAFT_STORAGE_KEY } from '@/lib/survey/storage'
 import type { RemoteSurveyStatus } from '@/types'
 import { followPhone, usePhoneSurveySession } from './usePhoneSurveySession'
 
@@ -76,6 +77,25 @@ describe('usePhoneSurveySession', () => {
     await waitFor(() => expect(onStatus).toHaveBeenCalled())
     rerender({ finished: true })
     await waitFor(async () => expect((await api.remoteSurveyStatus()).active).toBe(false))
+  })
+
+  it('lets the phone come back only to a kept draft', async () => {
+    const stop = vi.spyOn(api, 'remoteSurveyStop')
+    const leave = async () => {
+      const onStatus = vi.fn()
+      const { unmount } = renderHook(() => usePhoneSurveySession(true, false, START, onStatus))
+      await waitFor(() => expect(onStatus).toHaveBeenCalled())
+      unmount()
+    }
+    await leave()
+    expect(stop).toHaveBeenLastCalledWith(false)
+
+    await waitFor(async () => expect((await api.remoteSurveyStatus()).active).toBe(false))
+    localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify({ id: START.draftId }))
+    await leave()
+    expect(stop).toHaveBeenLastCalledWith(true)
+    localStorage.removeItem(DRAFT_STORAGE_KEY)
+    stop.mockRestore()
   })
 })
 

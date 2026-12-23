@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState, type MutableRefObject } from 'react'
 import * as api from '@/lib/api'
 import type { SurveyEngine } from '@/lib/survey'
+import { savedDraftId } from '@/lib/survey/storage'
 import type { RemoteSurveyStatus } from '@/types'
 
 /** How often the joined phone's state is read while the session runs. */
 const PHONE_POLL_MS = 1_000
+
+/** Only a kept draft may be offered to the phone again; a finished or discarded one may not. */
+const stopSurvey = (draftId: string) => api.remoteSurveyStop(savedDraftId() === draftId)
 
 export interface PhoneSurveyStart {
   draftId: string
@@ -93,7 +97,7 @@ export function usePhoneSurveySession(
       }
       if (leftRef.current) {
         // The wizard was left while the survey was starting.
-        await api.remoteSurveyStop()
+        await stopSurvey(startRef.current.draftId)
         return
       }
       usedRef.current = true
@@ -115,14 +119,14 @@ export function usePhoneSurveySession(
   useEffect(() => {
     if (!finished || !usedRef.current) return
     usedRef.current = false
-    void api.remoteSurveyStop().catch(() => undefined)
+    void stopSurvey(startRef.current.draftId).catch(() => undefined)
   }, [finished])
 
   useEffect(() => {
     leftRef.current = false
     return () => {
       leftRef.current = true
-      if (usedRef.current) void api.remoteSurveyStop().catch(() => undefined)
+      if (usedRef.current) void stopSurvey(startRef.current.draftId).catch(() => undefined)
     }
   }, [])
 
