@@ -21,7 +21,7 @@ Each platform applies app levels in its own way. The page tells you when a contr
 | Exclusions | Available | Not available on this platform | Not available on this platform |
 | Ducking | Available | Not available | Not available |
 
-On Windows, the session volume also changes the app outside Neutrafi, so per-app levels are coarse. On Linux the system mixer applies a boost above 100 % itself, without Neutrafi's limiter.
+On macOS, app levels, mutes, ducking and exclusions need macOS 14.4 or newer. On Windows, the session volume also changes the app outside Neutrafi, so per-app levels are coarse. On Linux the system mixer applies a boost above 100 % itself, without Neutrafi's limiter.
 
 App levels and mutes keep working while Neutrafi is switched off. On macOS they pause when [Bit-perfect when Neutrafi is off](/docs/guide/outputs#bit-perfect-when-neutrafi-is-off) takes Neutrafi out of the audio path. When System Audio Recording is not allowed on macOS, the page pauses per-app levels. The master volume then works only on an output with its own volume control. On Windows and Linux, an app that is not playing has its level and mute disabled with a note that they start when it plays. Removing an app level returns it to 100 percent and unmuted. On Linux and Windows the system mixer keeps an app's level, so remove it while the app plays. On macOS at most 64 apps can have their own level at the same time. See [Privacy](/docs/guide/privacy#permissions-by-platform).
 

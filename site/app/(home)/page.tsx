@@ -78,14 +78,14 @@ const featureCards = [
     viz: null,
     icon: 'eq-graphic' as const,
     title: 'App volumes',
-    text: 'Set a level or a mute for each app, on macOS, Windows and Linux.',
+    text: 'Set a level or a mute for each app, on macOS 14.4 or newer, Windows and Linux.',
   },
   {
     className: 'card glass w2',
     viz: null,
     icon: 'shortcut' as const,
     title: 'Always in reach',
-    text: 'Change the output, volume or Profile from the tray, with a system-wide shortcut or with the neutrafi command.',
+    text: 'Switch the output or the Profile from the tray, with a system-wide shortcut or with the neutrafi command.',
   },
 ];
 

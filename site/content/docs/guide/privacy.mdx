@@ -47,6 +47,14 @@ Windows has no permission for system audio. Neutrafi runs as an effect inside th
 
 On Linux, Neutrafi does not ask for microphone access. Room measurement can use the microphone at any time. It also does not ask for system audio access: apps play to Neutrafi, which passes the sound on to your output.
 
+### Phone
+
+| What asks | When | Why | What stops working if you refuse |
+| --- | --- | --- | --- |
+| Camera | When you scan the pairing code | Reads the QR code on your computer's screen, and nothing else. | Type the six-digit code instead. |
+| Microphone | When you use the phone as the microphone | Records the test sounds of a room measurement and sends them only to your computer. | The phone cannot measure. It can still be the remote control. |
+| Local Network (iPhone and iPad) | When the app first looks for your computer or connects to it | Finds and reaches your computer on the same network. | The phone cannot find or reach your computer. |
+
 ## Keep your data local
 
 <Steps>
@@ -83,7 +91,7 @@ On Linux, Neutrafi does not ask for microphone access. Room measurement can use 
 
 <Step>
 
-**Keep playback on your computer.** The phone never receives the desktop playback stream. Captured audio is used only for the room measurement, the resulting recording is saved locally until you clear it, and it is not uploaded.
+**Keep playback on your computer.** The phone never receives the desktop playback stream. Captured audio is used only for the room measurement. The resulting recording is saved on this computer and is not uploaded.
 
 </Step>
 
@@ -149,7 +157,7 @@ On Linux, Neutrafi does not ask for microphone access. Room measurement can use 
 
 <Step>
 
-**Forget a pairing.** <Ui>Forget</Ui> removes the pairing on both sides and the saved pin.
+**Forget a pairing.** <Ui>Forget</Ui> on the phone removes the pairing and the saved pin there. The desktop forgets the phone too if the two are connected. If not, press <Ui>Forget</Ui> on the desktop as well.
 
 </Step>
 
@@ -199,6 +207,9 @@ On Linux, Neutrafi does not ask for microphone access. Room measurement can use 
 - Every room measurement capture is saved under the app data folder (`surveys/<survey id>/captures/`) as a mono float WAV impulse response with a JSON sidecar, so a measurement can be resumed or refined. Phone sweep audio is deconvolved on the desktop and the resulting impulse response is what is stored. Nothing is recorded outside a measurement.
 - Saved measurement recordings stay until you choose <Ui>Clear measurement data</Ui> in Settings › Privacy (which leaves profiles and preferences untouched), delete the profile that owns a refine recording, or 30 days pass with no use and Neutrafi next starts.
 - A room profile keeps its impulse responses, the microphone calibration file and the data for a new target in `room/<id>/` in the app data folder. Next to it are the versions before and after the last refine. Deleting the profile deletes all of them, but `room/<id>/` stays while another saved profile, such as an imported one, still uses it.
+- The app data folder also holds your saved and imported EQs (`eq-library/`), the routes, groups and app levels (`devices/`), and, if you use Remote, the certificate of this computer and the paired phones (`remote/`): their name, when they paired and were last seen, and a hash of the pairing token.
+- Microphone calibration files you add, the state of a room measurement and small choices such as the note on Compare are in the storage of the app window. <Ui>Clear measurement data</Ui> does not remove them. Delete a calibration file on the Microphones page.
+- On Windows, the effect keeps the sound of each output, a backup of its original settings and a log in `%ProgramData%\Neutrafi\effect\`.
 - On Linux, Outputs › Format writes one file in your WirePlumber config folder (`~/.config/wireplumber/` unless `XDG_CONFIG_HOME` is set): `wireplumber.conf.d/90-neutrafi-format.conf` for WirePlumber 0.5, or `main.lua.d/51-neutrafi-format.lua` for 0.4. It holds only the format rules you set, and Neutrafi removes it when none are left. The guide's Linux section shows how to delete it.
 - Diagnostics contain technical device and engine state, not audio samples. Review device names before sharing reports.
 - The report zip from <Ui>Settings</Ui> › <Ui>Diagnostics</Ui> › <Ui>Export report…</Ui> holds `report.md` and `report.json` (the hardware check results, with device names and no device IDs or serial numbers), `system.txt` (app version, operating system name and version, and CPU architecture), the log files from the last seven days (`neutrafi.log*`), crash reports (`crash-*.txt`) and phone log files (`phone.log*`). It stays under 25 MB; when the logs would be larger, the oldest are left out and `system.txt` names them.
@@ -219,7 +230,7 @@ From [SECURITY.md](https://github.com/neutrafi/neutrafi/blob/main/SECURITY.md) a
 - The phone companion talks only to your desktop, on the local network or over Tailscale.
 - Microphone capture during room measurement goes phone to desktop only, after explicit consent.
 - The phone never receives the desktop playback stream.
-- Captured audio is used only for the room measurement, the resulting recording is saved locally until you clear it, and it is not uploaded.
+- Captured audio is used only for the room measurement. The resulting recording is saved on this computer and is not uploaded.
 
 ### Local network
 
@@ -228,7 +239,7 @@ From [SECURITY.md](https://github.com/neutrafi/neutrafi/blob/main/SECURITY.md) a
 - While Remote is on, the desktop opens a local-network port at each app start, also on its Tailscale address if it has one. Turning Remote off closes it.
 - Pairing uses a QR payload that carries the desktop certificate fingerprint.
 - The phone pins that certificate before the handshake completes.
-- Forget removes the pairing on both sides and the saved pin.
+- Forget on the phone also removes the pairing on the desktop while the two are connected. Otherwise the desktop still lists the phone until you remove it there.
 
 ### Reporting a security issue
 

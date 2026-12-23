@@ -41,6 +41,7 @@ AI-assisted contributions are welcome under the [AI policy](AI_POLICY.md): discl
 Neutrafi has no contributor license agreement and needs no sign-off. Your contribution is licensed under the same license as the files it changes:
 
 - AGPL-3.0-only for most of the repository ([LICENSE](LICENSE)).
-- MIT OR Apache-2.0 for `rust/crates/nf-remote-proto` and `mobile/`.
+- MIT OR Apache-2.0 for `rust/crates/nf-remote-proto`, `mobile/`, and the schema, examples and reference code in `docs/protocol`.
+- CC-BY-4.0 for the text of the protocol specification.
 
 You keep the copyright in your work. Only submit code you wrote or have the right to submit under these licenses.

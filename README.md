@@ -27,7 +27,7 @@ Neutrafi is an open-source, system-wide EQ with room and headphone correction fo
 | **Monitor Correction plugin** | Loads the desktop Profile inside a DAW as CLAP, with VST3 and AUv2 wrappers on macOS | `nf-plugin`, `rust/plugin-wrapper` |
 | **Phone as mic** | Expo / React Native companion pairing over the local network with pinned TLS (`neutrafi.remote` v1) | `mobile/`, `nf-remote-proto` |
 
-The live system-audio path uses a Core Audio tap (`nf-audio-macos`) on macOS 14.2+, an audio effect on each output (`nf-audio-windows`, `nf-windows-effect`) on Windows 11, and PipeWire (`nf-audio-linux`) on Linux. Neutrafi has no account, telemetry or cloud dependency. Playback audio is processed in memory and never uploaded; room measurement recordings stay on disk until you clear them.
+The live system-audio path uses a Core Audio tap (`nf-audio-macos`) on macOS 14.2+, an audio effect on each output (`nf-audio-windows`, `nf-windows-effect`) on Windows 11, and PipeWire (`nf-audio-linux`) on Linux. Neutrafi has no account, telemetry or cloud dependency. Playback audio is processed in memory and never uploaded; room measurement recordings stay on this computer, and you can clear them at any time.
 
 ## Quick start
 

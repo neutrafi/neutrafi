@@ -15,6 +15,11 @@ configuration surface, the **Profile document**, Neutrafi's authored
 | `crates/nf-profile` | Versioned Profile document (output + correction + EQ + safety + provenance), validation, caps, SHA-256 sidecar references, JSON load/save/migration hook |
 | `crates/nf-headphone` | Import user-supplied AutoEQ `ParametricEQ`/`GraphicEQ` or two-column CSV; line-numbered errors, original file SHA-256, no extrapolation |
 | `crates/nf-room` | Room-correction offline bench (R0): ESS sweep/deconvolution, synthetic image-source rooms, IR analysis, WAV/REW and mic-calibration import, IIR designer preview, versioned room-profile schema |
+| `crates/nf-correction` | Dedicated room and headphone correction stage, before the EQ |
+| `crates/nf-devices` | Platform-neutral audio device and per-app audio plumbing |
+| `crates/nf-remote-proto` | Neutrafi Remote Protocol v1 wire types (serde only, no networking) |
+| `crates/nf-remote-server` | Neutrafi Remote Protocol v1 desktop server: mDNS, pinned TLS, pairing and survey capture |
+| `crates/nf-test-support` | Test helpers shared by the crates (development only) |
 | `crates/nf-cli` | Offline EQ tools library used by `neutrafi tools`: response curve, WAV processing, APO↔JSON, `profile validate`, `target sample`, `headphone import` |
 | `crates/nf-plugin` | Neutrafi Monitor Correction CLAP (built on nice-plug 0.4 from crates.io): desktop-profile loading, correction, trim, preamp, dry/wet, mono and L/R solo |
 | `xtask` | `cargo xtask` alias using `nice-plug-xtask` to bundle the CLAP |
