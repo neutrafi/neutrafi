@@ -167,7 +167,8 @@ export function LevelStep({ state, engine }: StepProps) {
     if (busy || resuming) return
     setPrompt('test')
     setFailed(false)
-    if (phoneMic && tracking && !tracking.running) {
+    // The browser preview has no phone stream to wait for.
+    if (remoteFollows(state) && tracking && !tracking.running) {
       setResuming(true)
       const running = await tracking.restart()
       setResuming(false)

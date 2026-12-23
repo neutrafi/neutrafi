@@ -92,7 +92,7 @@ test('a phone microphone opens the pairing sheet and checks its level', async ({
   const setupSheet = page.getByTestId('change-setup-sheet')
   await setupSheet.getByRole('radio', { name: /Neutrafi Remote/ }).click()
   await setupSheet.getByRole('button', { name: 'Done' }).click()
-  await expect(page.getByTestId('mic-source-note')).toContainText('pair your phone')
+  await expect(page.getByTestId('mic-source-note')).toContainText('Join survey')
   await expect(page.getByTestId('setup-row-microphone')).toContainText('Uncalibrated phone')
   await continueTo(page, 'Find your speakers')
   // The sheet opens once Setup is confirmed, where the phone measurement starts.

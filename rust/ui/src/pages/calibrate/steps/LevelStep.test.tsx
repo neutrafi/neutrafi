@@ -22,6 +22,11 @@ import {
 const phone = vi.hoisted((): { send: (notice: RemoteActionNotice) => void } => ({
   send: () => {},
 }))
+// These tests play the desktop app; the browser preview has no phone to follow.
+vi.mock('@/lib/remoteView', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/remoteView')>()),
+  remoteFollows: () => true,
+}))
 vi.mock('@/hooks/useRemoteView', () => ({
   useRemoteActions: (handler: (notice: RemoteActionNotice) => void) => {
     phone.send = handler
