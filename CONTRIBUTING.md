@@ -34,7 +34,7 @@ Keep every source file at 700 lines or fewer, tests included: split a long file 
 
 Never copy proprietary code, images, logos or marketing assets. Use primary API documentation for platform behavior. Never commit captured audio, personal settings, secrets or signing material. Existing user edits belong to their author; preserve unrelated changes.
 
-AI-assisted contributions are welcome under the [AI policy](AI_POLICY.md): disclose the tool, and understand every line you submit.
+AI-assisted contributions are welcome under the [AI policy](AI_POLICY.md): you are responsible for every line you submit, and must understand it.
 
 ## Licensing
 

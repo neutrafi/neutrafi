@@ -19,7 +19,3 @@ How can a reviewer check it?
 - [ ] Tests cover the new or changed behavior
 - [ ] CHANGELOG.md has a line under `Unreleased`, if this is user-facing
 - [ ] No captured audio, personal settings, secrets or signing material
-
-## AI assistance
-
-<!-- "None", or the tool and how much of the change it produced. See AI_POLICY.md. -->

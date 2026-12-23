@@ -52,5 +52,4 @@ Claim device compatibility, latency or audio quality only from a measurement on 
 
 - Title the pull request in the same form as a commit subject.
 - Fill every section of `.github/pull_request_template.md`. Tick only the checklist items you did.
-- Record AI use in the template's "AI assistance" section, per AI_POLICY.md, and nowhere else in the body.
 - Add a line under `Unreleased` in CHANGELOG.md for every user-facing change, in the same pull request.
