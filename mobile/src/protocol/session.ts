@@ -8,7 +8,7 @@
  */
 import { Platform } from 'react-native'
 
-import { REAL_TRANSPORT_AVAILABLE, websocketUrl } from '../config'
+import { APP_VERSION, REAL_TRANSPORT_AVAILABLE, websocketUrl } from '../config'
 import { ProtocolClient, type ClientTransport } from './client'
 import { makeMessage } from './messages'
 import { MOCK_DESKTOP_NAME, MOCK_PAIRING_TOKEN, MOCK_SESSION_TOKEN, MockServer } from './mockServer'
@@ -233,7 +233,7 @@ export class NetworkSession implements RemoteSession {
     if (transport.canStreamMic?.()) capabilities.push('mic_stream')
     const hello: Hello = {
       clientName: deviceName.slice(0, 64),
-      clientVersion: '1.0.0',
+      clientVersion: APP_VERSION,
       platform: Platform.OS === 'ios' ? 'ios' : Platform.OS === 'android' ? 'android' : 'other',
       capabilities,
     }

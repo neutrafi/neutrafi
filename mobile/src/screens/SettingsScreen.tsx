@@ -18,13 +18,13 @@ import {
   Title,
 } from '../components/ui'
 import { dismissLabel, useAnnouncement } from '../components/Notice'
+import { APP_VERSION } from '../config'
 import { shareEventLog } from '../log/shareLog'
 import { PROTOCOL_VERSION } from '../protocol/types'
 import { useApp } from '../state/AppState'
 import { useTheme } from '../theme/ThemeProvider'
 import { ACCENTS, DEFAULT_ACCENT, type AccentName } from '../theme/tokens'
 
-const APP_VERSION = '1.0.0'
 const ACCENT_NAMES = Object.keys(ACCENTS) as AccentName[]
 
 function LinkRow({ label, onPress }: { label: string; onPress: () => void }) {

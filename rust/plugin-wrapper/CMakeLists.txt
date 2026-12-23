@@ -49,7 +49,14 @@ set(CLAP_WRAPPER_DOWNLOAD_DEPENDENCIES ON CACHE BOOL
     "Fetch clap-wrapper's pinned VST3 SDK and AudioUnitSDK")
 set(CLAP_WRAPPER_BUILD_AUV2 ON CACHE BOOL "Build the AUv2 wrapper")
 set(CLAP_WRAPPER_BUILD_TESTS OFF CACHE BOOL "Do not build clap-wrapper tests")
-set(CLAP_WRAPPER_BUNDLE_VERSION "0.1.0" CACHE STRING "Wrapper bundle version")
+# The workspace version in rust/Cargo.toml is the product version.
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/../Cargo.toml" CLAP_WRAPPER_BUNDLE_VERSION
+    REGEX "^version = \"[0-9.]+\"$")
+string(REGEX REPLACE "^version = \"(.*)\"$" "\\1"
+    CLAP_WRAPPER_BUNDLE_VERSION "${CLAP_WRAPPER_BUNDLE_VERSION}")
+if(NOT CLAP_WRAPPER_BUNDLE_VERSION)
+    message(FATAL_ERROR "No workspace version found in rust/Cargo.toml.")
+endif()
 
 if(NOT APPLE)
     message(FATAL_ERROR "This project produces macOS VST3/AUv2 bundles; build it on macOS.")

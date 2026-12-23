@@ -1,6 +1,6 @@
 {
   "name": "neutrafi-remote",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "main": "index.ts",
   "dependencies": {
     "expo": "~58.1.3",

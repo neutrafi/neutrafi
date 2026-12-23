@@ -2,7 +2,20 @@
 
 Before public release, complete the hardware matrix in DEVICE_COMPATIBILITY.md, confirm the final bundle ID, name and licence, and supply the signing identities and notarization profile for each platform. Do not add certificates or credentials to git.
 
-For each release, move the `Unreleased` entries in CHANGELOG.md under a new version heading, then tag the commit `vX.Y.Z`.
+## Versions
+
+The desktop app, command line, Windows effect, plugin and phone app share one version, one tag and one changelog. `[workspace.package] version` in `rust/Cargo.toml` is the source, and CI checks that the other files match it. A release that changes nothing in the phone app is not sent to the app stores; the phone app then takes the next number later.
+
+Versions are plain `MAJOR.MINOR.PATCH` numbers without a suffix, because the App Store accepts nothing else. Before 1.0.0, a new feature or a breaking change raises MINOR, and a release with only fixes raises PATCH. From 1.0.0 on, Semantic Versioning applies to the command line, the settings file, Profiles and the plugin state.
+
+Every Windows build given to other people needs a new version: the installed effect file has the version in its name. The protocol, Profile and plugin state formats keep their own version numbers.
+
+For each release:
+
+1. Set the new version in `rust/Cargo.toml`, then run `python3 -I rust/scripts/check-version.py` and correct each file it names.
+2. Run `cargo check --workspace` in `rust/`, and `npm install --package-lock-only` in `rust/ui` and `mobile/`, to update the lock files.
+3. Move the `Unreleased` entries in CHANGELOG.md under a new version heading.
+4. Commit, run `python3 -I rust/scripts/check-version.py vX.Y.Z` and tag the commit `vX.Y.Z`.
 
 ## Repository settings
 

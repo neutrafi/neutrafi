@@ -8,7 +8,11 @@
  *
  * See README.md "Development build with the real transport".
  */
+import appJson from '../app.json'
 import { isNativeTransportAvailable } from './protocol/native'
+
+/** The product version, shared with the desktop app and the plugin. */
+export const APP_VERSION: string = appJson.expo.version
 
 export type TransportMode = 'mock' | 'pinned'
 

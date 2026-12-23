@@ -32,7 +32,7 @@ import {
   Title,
   well,
 } from '../components/ui'
-import { REAL_TRANSPORT_AVAILABLE } from '../config'
+import { APP_VERSION, REAL_TRANSPORT_AVAILABLE } from '../config'
 import { browseForDesktops, type BrowseOutcome, type FoundDesktop } from '../protocol/discovery'
 import { parsePairUri } from '../protocol/pairing'
 import { useApp } from '../state/AppState'
@@ -416,7 +416,7 @@ export function PairScreen() {
                 </Meta>
               ) : null}
               <Meta style={{ textAlign: 'center' }}>
-                Local protocol v1 · 1.0.0 · MIT / Apache-2.0
+                Local protocol v1 · {APP_VERSION} · MIT / Apache-2.0
               </Meta>
             </>
           )}
