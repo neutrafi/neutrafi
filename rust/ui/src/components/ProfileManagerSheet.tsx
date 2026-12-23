@@ -300,7 +300,12 @@ export function ProfileManagerSheet({
                           }
                           aria-hidden="true"
                         />
-                        <span className="truncate">{profile.name}</span>
+                        <span className="truncate" title={profile.name}>
+                          {profile.name}
+                        </span>
+                      </p>
+                      <p className="mt-0.5 flex items-center gap-2 pl-4 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
+                        {profile.meta}
                         {isActive && (
                           <span
                             className="nf-badge !h-5 shrink-0 !px-2 !text-[10.5px]"
@@ -309,9 +314,6 @@ export function ProfileManagerSheet({
                             Active
                           </span>
                         )}
-                      </p>
-                      <p className="mt-0.5 pl-4 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
-                        {profile.meta}
                       </p>
                     </>
                   )}

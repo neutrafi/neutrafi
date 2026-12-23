@@ -450,3 +450,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The pairing sheet closes when the phone leads the measurement, so it no longer covers the step.
 - Before it joins, the phone says Ready to join, not Spot 1 of 15 in a room that already has spots.
 - When a desktop forgets the phone, the reason shows at the top of the Pair screen, and Forget explains itself in plain words.
+- Manage profiles shows the active profile's whole name.
