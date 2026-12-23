@@ -20,9 +20,7 @@ export function LevelsView({ data }: { data: LevelsData }) {
   // Amber until a test says the level is good.
   const cardColor = hasMeter ? toneColor : theme.signal.warning
   return (
-    <View
-      style={[tinted(theme, cardColor, theme.radius.card), { padding: 16, gap: 10 }]}
-    >
+    <View style={[tinted(theme, cardColor, theme.radius.card), { padding: 16, gap: 10 }]}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         <Dot color={cardColor} />
         <Text

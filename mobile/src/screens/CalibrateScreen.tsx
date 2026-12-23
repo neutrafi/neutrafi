@@ -331,9 +331,7 @@ export function CalibrateScreen() {
           style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}
         >
           <Title>Calibrate</Title>
-          {guidance ? (
-            <Meta>{`Spot ${guidance.pointIndex} of ${guidance.pointCount}`}</Meta>
-          ) : null}
+          {guidance ? <Meta>{`Spot ${guidance.pointIndex} of ${guidance.pointCount}`}</Meta> : null}
         </View>
         {resumeText ? <Meta>{resumeText}</Meta> : null}
         {guidance ? (
@@ -471,9 +469,7 @@ export function CalibrateScreen() {
   const surveyReady = surveyInfo?.active === true
   const canJoin = connection === 'connected' && surveyReady
   const output = snapshot.output
-  const outputLine = output
-    ? `Output: ${output.name} · ${rateText(output.sampleRateHz)}`
-    : null
+  const outputLine = output ? `Output: ${output.name} · ${rateText(output.sampleRateHz)}` : null
   const localNetworkProven = mode === 'network' && connection === 'connected'
   return (
     <Screen>
