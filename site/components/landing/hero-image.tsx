@@ -3,8 +3,9 @@
 import { useEffect, useState } from 'react';
 import { useTheme } from 'next-themes';
 
-const DARK_SRC = '/landing/window-dark.webp';
-const LIGHT_SRC = '/landing/window-light.webp';
+const srcSet = (scheme: 'dark' | 'light') =>
+  `/landing/window-${scheme}-small.webp 1180w, /landing/window-${scheme}.webp 2360w`;
+const SIZES = '(max-width: 860px) calc(100vw - 40px), (max-width: 1240px) 78vw, 940px';
 const ALT = 'Neutrafi main window: Correction for Studio room, master volume 68%';
 
 /**
@@ -25,7 +26,9 @@ export function HeroWindowImage() {
       <picture className="win-pic">
         <img
           className="win"
-          src={resolvedTheme === 'light' ? LIGHT_SRC : DARK_SRC}
+          srcSet={srcSet(resolvedTheme === 'light' ? 'light' : 'dark')}
+          sizes={SIZES}
+          src={`/landing/window-${resolvedTheme === 'light' ? 'light' : 'dark'}.webp`}
           alt={ALT}
           width={1180}
           height={820}
@@ -37,10 +40,12 @@ export function HeroWindowImage() {
 
   return (
     <picture className="win-pic">
-      <source media="(prefers-color-scheme: light)" srcSet={LIGHT_SRC} />
+      <source media="(prefers-color-scheme: light)" srcSet={srcSet('light')} sizes={SIZES} />
       <img
         className="win"
-        src={DARK_SRC}
+        srcSet={srcSet('dark')}
+        sizes={SIZES}
+        src="/landing/window-dark.webp"
         alt={ALT}
         width={1180}
         height={820}

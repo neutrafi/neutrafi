@@ -26,18 +26,26 @@ async function open(browser: Browser, scheme: 'dark' | 'light', width: number, h
   return context.newPage()
 }
 
-async function saveWebp(page: Page, target: Page | Locator, name: string): Promise<void> {
+async function saveWebp(
+  page: Page,
+  target: Page | Locator,
+  name: string,
+  scale = 1,
+): Promise<void> {
   const png = (await target.screenshot({ omitBackground: true })).toString('base64')
-  const webp = await page.evaluate(async (source) => {
+  const input = { source: png, scale }
+  const webp = await page.evaluate(async ({ source, scale }) => {
     const image = new Image()
     image.src = `data:image/png;base64,${source}`
     await image.decode()
     const canvas = document.createElement('canvas')
-    canvas.width = image.naturalWidth
-    canvas.height = image.naturalHeight
-    canvas.getContext('2d')?.drawImage(image, 0, 0)
+    canvas.width = image.naturalWidth * scale
+    canvas.height = image.naturalHeight * scale
+    const context = canvas.getContext('2d')
+    if (context) context.imageSmoothingQuality = 'high'
+    context?.drawImage(image, 0, 0, canvas.width, canvas.height)
     return canvas.toDataURL('image/webp', 0.88)
-  }, png)
+  }, input)
   await writeFile(path.join(landing, `${name}.webp`), webp.split(',')[1], 'base64')
 }
 
@@ -50,6 +58,8 @@ for (const scheme of SCHEMES) {
     await page.getByText('Preview mode').evaluate((hint) => hint.remove())
     await page.waitForTimeout(1_000)
     await saveWebp(page, page, `window-${scheme}`)
+    // Phones load this one.
+    await saveWebp(page, page, `window-${scheme}-small`, 0.5)
     await page.context().close()
   })
 

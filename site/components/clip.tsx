@@ -15,6 +15,7 @@ export function Clip({ name, caption }: { name: string; caption?: string }) {
   const frameRef = useRef<HTMLDivElement>(null);
   const [reduced, setReduced] = useState(false);
   const [playing, setPlaying] = useState(false);
+  const [started, setStarted] = useState(false);
   const [userPaused, setUserPaused] = useState(false);
   const [progress, setProgress] = useState(0);
   const [time, setTime] = useState('0:00');
@@ -102,19 +103,29 @@ export function Clip({ name, caption }: { name: string; caption?: string }) {
           <video
             ref={videoRef}
             src={`/docs/clips/${name}.mp4`}
-            poster={`/docs/clips/${name}.jpg`}
             width={1600}
             height={1000}
             muted
             loop
             playsInline
-            preload="metadata"
+            preload="none"
             aria-label={caption ?? `${name} clip`}
             onPlay={() => setPlaying(true)}
+            onPlaying={() => setStarted(true)}
             onPause={() => setPlaying(false)}
             onTimeUpdate={onTimeUpdate}
             onLoadedMetadata={onLoadedMetadata}
           />
+          {/* A video's own poster loads at once. This picture waits until it is near the screen. */}
+          {!started && (
+            <img
+              src={`/docs/clips/${name}.jpg`}
+              alt=""
+              width={1600}
+              height={1000}
+              loading="lazy"
+            />
+          )}
           {!playing && (
             <button
               type="button"
@@ -128,9 +139,11 @@ export function Clip({ name, caption }: { name: string; caption?: string }) {
             </button>
           )}
           <div className="ctrl">
-            <span className="time">
-              {time} / {duration}
-            </span>
+            {started && (
+              <span className="time">
+                {time} / {duration}
+              </span>
+            )}
             <button
               type="button"
               className="clip-toggle"
