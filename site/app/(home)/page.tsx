@@ -626,7 +626,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section className="closing wrap rise">
+      <section className="closing wrap">
         <h2>Try the alpha.</h2>
         <p>Build it from source on macOS, Windows or Linux.</p>
         <div className="ctas">

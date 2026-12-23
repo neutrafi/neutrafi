@@ -1,35 +1,32 @@
 /* Motion for the landing page. Without JS or with reduced motion everything stays static. */
 @media screen and (prefers-reduced-motion: no-preference) {
-  .js .landing .hero::before {
-    will-change: transform, opacity;
-    animation: landing-glow-breathe 9s ease-in-out infinite;
-  }
-
-  @keyframes landing-glow-breathe {
-    0%,
-    100% {
-      opacity: 0.68;
-      transform: scale(0.97);
-    }
-    50% {
-      opacity: 1;
-      transform: scale(1.04);
-    }
-  }
-
-  /* One-time reveals: fade and rise as each piece enters the viewport. */
+  /* Each piece fades and rises when it comes in at the bottom, and drops in from above when you
+     scroll back up. The far side of the screen puts it back, unseen. */
   .js .landing .rise {
     opacity: 0;
-    transform: translate3d(0, 24px, 0);
+    transform: translate3d(0, 36px, 0) scale(0.97);
     transition:
-      opacity 0.6s cubic-bezier(0.22, 1, 0.36, 1),
-      transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
-    transition-delay: var(--d, 0ms);
+      opacity 0.35s ease-out,
+      transform 0.35s ease-out;
+  }
+
+  .js .landing .rise.above {
+    transform: translate3d(0, -36px, 0) scale(0.97);
   }
 
   .js .landing .rise.in {
     opacity: 1;
     transform: none;
+    transition-duration: 0.55s, 0.8s;
+    transition-timing-function: ease-out, cubic-bezier(0.16, 1, 0.3, 1);
+    transition-delay: var(--d, 0ms);
+  }
+
+  /* What a piece draws inside waits until the piece itself is gone. */
+  .js .landing .rise:not(.in) :is(svg *, .bars b),
+  .js .landing .rise:not(.in) .knob::after,
+  .js .landing .path.rise:not(.in) span::before {
+    transition: all 0s 0.35s;
   }
 
   /* Curves draw when their card reveals; the target stays dashed and fades. */
@@ -166,26 +163,43 @@
     from {
       transform: perspective(1600px) rotateX(var(--win-tilt, 14deg)) scale(0.95);
     }
+  }
+
+  @keyframes landing-win-out {
     to {
-      transform: perspective(1600px) rotateX(0deg) scale(1);
+      opacity: 0.35;
+      transform: perspective(1600px) rotateX(-7deg) scale(0.92);
     }
   }
 
-  @keyframes landing-pop-in {
-    from {
-      transform: translate3d(0, 90px, 0);
-    }
-    to {
-      transform: translate3d(0, 0, 0);
-    }
-  }
-
-  @keyframes landing-panel-in {
+  @keyframes landing-from-below {
     from {
       transform: translate3d(0, var(--lift, 70px), 0);
     }
+  }
+
+  @keyframes landing-to-above {
     to {
-      transform: none;
+      transform: translate3d(0, calc(var(--lift, 70px) * -0.6), 0);
+    }
+  }
+
+  /* The hero stays behind the page: its parts slip away at different speeds. */
+  @keyframes landing-hero-out {
+    50% {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+      transform: translate3d(0, var(--slip, 90px), 0) scale(0.95);
+    }
+  }
+
+  /* The last call to action grows until the page ends. */
+  @keyframes landing-closing-in {
+    from {
+      opacity: 0;
+      transform: translate3d(0, var(--lift, 60px), 0) scale(var(--small, 1));
     }
   }
 
@@ -193,32 +207,73 @@
     from {
       transform: scaleY(0);
     }
-    to {
-      transform: scaleY(1);
-    }
   }
 
   /* Scroll-linked effects, CSS only; other browsers keep the final state. The scroll position sets
      the pace: the 1ms is there because Firefox skips an animation without a duration. */
   @supports (animation-timeline: view()) {
+    .js .landing .hero > * {
+      animation: landing-hero-out 1ms linear both;
+      animation-timeline: scroll(root);
+      animation-range: 40px 620px;
+    }
+
+    .js .landing .hero > h1 {
+      --slip: 60px;
+    }
+
+    .js .landing .hero > .ctas {
+      --slip: 30px;
+    }
+
     .js .landing .stage .win {
       transform-origin: 50% 0;
-      animation: landing-win-in 1ms linear both;
+      animation:
+        landing-win-in 1ms linear both,
+        landing-win-out 1ms linear forwards;
       animation-timeline: view();
-      animation-range: entry 0% cover 45%;
+      animation-range:
+        entry 0% cover 45%,
+        exit 25% exit 100%;
+    }
+
+    .js .landing .stage .pop,
+    .js .landing .panel .plug,
+    .js .landing .panel .phone2 {
+      animation:
+        landing-from-below 1ms linear both,
+        landing-to-above 1ms linear forwards;
+      animation-timeline: view();
+      animation-range:
+        entry 0% cover 42%,
+        exit 0% exit 100%;
     }
 
     .js .landing .stage .pop {
-      animation: landing-pop-in 1ms linear both;
-      animation-timeline: view();
-      animation-range: entry 0% cover 45%;
+      --lift: 110px;
     }
 
-    .js .landing .panel .plug,
-    .js .landing .panel .phone2 {
-      animation: landing-panel-in 1ms linear both;
-      animation-timeline: view();
-      animation-range: entry 0% cover 40%;
+    .js .landing .closing > * {
+      animation: landing-closing-in 1ms linear both;
+      animation-timeline: --closing;
+      animation-range: entry var(--start, 0%) entry 100%;
+    }
+
+    .js .landing .closing {
+      view-timeline-name: --closing;
+    }
+
+    .js .landing .closing > h2 {
+      --small: 0.72;
+    }
+
+    .js .landing .closing > p {
+      --start: 25%;
+    }
+
+    .js .landing .closing > .ctas {
+      --start: 40%;
+      --lift: 90px;
     }
 
     .js .landing .clA {
@@ -240,6 +295,10 @@
       .js .landing .panel .plug,
       .js .landing .panel .phone2 {
         --lift: 40px;
+      }
+
+      .js .landing .closing > * {
+        --lift: 36px;
       }
     }
   }

@@ -103,40 +103,46 @@ html.light .landing .only-dark {
   outline-offset: 3px;
 }
 
-/* Header */
+/* Header. Its height never changes and the pill only fades in, so a scroll moves nothing below it. */
 .landing header {
+  height: 68px;
   padding-top: 20px;
   position: sticky;
   top: 0;
   z-index: 20;
-  transition: padding-top 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .landing header .bar {
-  transition:
-    padding 0.22s cubic-bezier(0.22, 1, 0.36, 1),
-    background-color 0.22s cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 0.22s cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  position: relative;
+  z-index: 0;
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.landing header.scrolled {
-  padding-top: 10px;
-}
-
-.landing header.scrolled .bar {
-  max-width: 1100px;
-  padding: 6px;
+.landing header .bar::before {
+  content: '';
+  position: absolute;
+  inset: -5px 27px;
+  z-index: -1;
+  border: 1px solid var(--rim);
   border-radius: 999px;
   background: rgba(14, 14, 14, 0.78);
-  border: 1px solid var(--rim);
   box-shadow: var(--shadow);
   -webkit-backdrop-filter: blur(18px);
   backdrop-filter: blur(18px);
+  opacity: 0;
+  transition: opacity 0.25s ease-out;
 }
 
-html.light .landing header.scrolled .bar {
+html.light .landing header .bar::before {
   background: rgba(246, 246, 246, 0.8);
+}
+
+.landing header.scrolled .bar {
+  transform: translateY(-6px);
+}
+
+.landing header.scrolled .bar::before {
+  opacity: 1;
 }
 
 .landing header.scrolled .brand,
@@ -145,26 +151,6 @@ html.light .landing header.scrolled .bar {
   background: transparent;
   border-color: transparent;
   box-shadow: none;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-
-.landing header.scrolled .brand {
-  height: 40px;
-}
-
-.landing header.scrolled .round {
-  width: 40px;
-  height: 40px;
-}
-
-.landing header.scrolled .btn {
-  height: 40px;
-  padding: 0 18px;
-}
-
-.landing header.scrolled .tabs {
-  padding: 0;
 }
 
 .landing .bar {
@@ -1278,8 +1264,8 @@ html.light .landing .faqA .help a {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .landing header,
-  .landing header .bar {
+  .landing header .bar,
+  .landing header .bar::before {
     transition: none;
   }
 
@@ -1422,9 +1408,8 @@ html.light .landing .faqA .help a {
     margin-top: 36px;
   }
 
-  .landing header.scrolled .bar {
-    margin: 0 12px;
-    padding: 4px;
+  .landing header .bar::before {
+    inset: -4px 15px;
   }
 
   .landing .tgrid {
