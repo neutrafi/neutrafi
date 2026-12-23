@@ -60,3 +60,20 @@ After you change the app's look, take the pictures again.
    two banners in `../docs/assets/` from all pictures.
 
 The phone pictures are exported from the landing design.
+
+## Guide clips
+
+`npm run clips -- <name>` in `rust/ui` films the real interface into
+`public/docs/clips/`, one picture at a time, so a slow computer makes the same
+smooth clip. Without a name it films all of them, and `--workers=4` films four
+at once.
+
+GitHub does not play video files in a README, so four clips are also animated
+pictures. After you film one of them again, convert it in `public/docs/clips/`:
+
+```sh
+for clip in calibrate-measure eq-graphic phone-pair tray-tabs; do
+  ffmpeg -y -i $clip.mp4 -vf fps=20,scale=800:-1:flags=lanczos \
+    -c:v libwebp_anim -q:v 65 -compression_level 6 -loop 0 ../../../../docs/assets/$clip.webp
+done
+```

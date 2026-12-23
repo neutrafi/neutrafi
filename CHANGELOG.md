@@ -109,6 +109,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Every guide clip runs at a smooth 60 pictures a second. The camera moves to each control, a ring marks it and a numbered caption says what to do.
 - The website's first page moves in both directions: pieces come in from below as you scroll down and from above as you scroll up, the top drifts away behind the page and the last call to action grows in. The header no longer pushes the page when it shrinks.
 - The guide says each thing once. The phone, plugin, privacy and room pages repeated their steps under Details.
+- The README starts with what Neutrafi does for you and shows four clips.
 - The website loads less: phones get a smaller first picture, a guide page loads each clip and its picture when you reach it, and files that never change stay in the browser's cache.
 - The website's first page moves as you scroll: the app window straightens, cards and curves appear when you reach them. It stays still when your system asks for reduced motion.
 - The Privacy page says that the website counts visits with Cloudflare Web Analytics. The apps have no analytics.

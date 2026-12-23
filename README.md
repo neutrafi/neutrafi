@@ -1,5 +1,19 @@
 <p align="center"><img src="docs/assets/readme-header.png" alt="Neutrafi: system-wide EQ with room and headphone correction" width="100%"></p>
 
+<h3 align="center">One Correction for everything you play.</h3>
+
+<p align="center">
+  Your room and your headphones colour every song, film and mix.<br>
+  Neutrafi corrects both, for every app on your computer.
+</p>
+
+<p align="center">
+  <a href="https://neutrafi.com"><b>Website</b></a> ·
+  <a href="https://neutrafi.com/docs/guide/"><b>Guide</b></a> ·
+  <a href="#get-neutrafi"><b>Get Neutrafi</b></a> ·
+  <a href="https://github.com/neutrafi/neutrafi/discussions"><b>Discussions</b></a>
+</p>
+
 <p align="center">
   <a href="https://github.com/neutrafi/neutrafi/actions/workflows/rust.yml"><img src="https://img.shields.io/github/actions/workflow/status/neutrafi/neutrafi/rust.yml?branch=main&label=rust&style=flat&color=1c1e26&labelColor=0d0f14" alt="Rust CI"></a>
   <a href="https://github.com/neutrafi/neutrafi/actions/workflows/mobile.yml"><img src="https://img.shields.io/github/actions/workflow/status/neutrafi/neutrafi/mobile.yml?branch=main&label=mobile&style=flat&color=1c1e26&labelColor=0d0f14" alt="Mobile CI"></a>
@@ -7,45 +21,65 @@
   <a href="https://github.com/sponsors/Kallz02"><img src="https://img.shields.io/badge/sponsor-Kallz02-1c1e26?logo=githubsponsors&logoColor=f5f7fb&labelColor=0d0f14" alt="Sponsor on GitHub"></a>
 </p>
 
-<p align="center">
-  <a href="https://neutrafi.com/docs/guide/">Docs</a> ·
-  <a href="#quick-start">Quick start</a> ·
-  <a href="DEVICE_COMPATIBILITY.md">Status</a> ·
-  <a href="https://github.com/neutrafi/neutrafi/discussions">Discussions</a> ·
-  <a href="https://github.com/sponsors/Kallz02">Sponsor</a>
-</p>
+> [!WARNING]
+> **Alpha.** There is no download yet, so you build Neutrafi from source. Hardware compatibility, latency and audio quality are not verified. See [what is tested](DEVICE_COMPATIBILITY.md).
 
-Neutrafi is an open-source, system-wide EQ with room and headphone correction for macOS, Windows and Linux. A desktop app (Rust core, Tauri shell, React UI) applies a Correction Profile to everything you play. Your phone can act as the measurement microphone for room correction, and the same Correction runs inside a DAW as a CLAP plugin with VST3 and AUv2 wrappers on macOS.
+## See it work
 
-> **Alpha:** Public-release qualification, multi-device hardware testing, and signed and notarized builds are still required. Hardware compatibility, latency and audio quality are not verified.
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://neutrafi.com/docs/guide/measure-your-room/"><img src="docs/assets/calibrate-measure.webp" alt="Measuring a room: set the levels, choose the listening area and capture spots" width="100%"></a>
+      <p><b>Measure your room</b><br>Play test sounds, hold the microphone at a few spots around your seat, and Neutrafi designs a Correction for your speakers.</p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://neutrafi.com/docs/guide/eq/"><img src="docs/assets/eq-graphic.webp" alt="The EQ page: choose Graphic, raise a fader and set the preamp" width="100%"></a>
+      <p><b>Shape it to your taste</b><br>Ten faders, up to 16 parametric bands or a text EQ, on top of the Correction.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://neutrafi.com/docs/guide/phone/"><img src="docs/assets/phone-pair.webp" alt="Pairing a phone with a QR code" width="100%"></a>
+      <p><b>Use your phone</b><br>Scan a code. Your phone is then the measurement microphone and a remote control.</p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://neutrafi.com/docs/guide/tray/"><img src="docs/assets/tray-tabs.webp" alt="The tray window with its Sound, Apps and Device tabs" width="100%"></a>
+      <p><b>Keep it at hand</b><br>Volume, bypass, a level for each app and your output, from the tray.</p>
+    </td>
+  </tr>
+</table>
 
-| Area | Details | Crates / Dir |
+These clips show the app's own interface with demo data. The [guide](https://neutrafi.com/docs/guide/) shows every task this way, step by step.
+
+## What you get
+
+- **Speakers that fit your room.** Measure 5 to 15 spots, choose the sound you want to correct toward, and hear before and after at the same loudness. Verify then measures the result at your seat.
+- **Headphones with their own Correction.** Import an AutoEQ-style or CSV file for your model. Neutrafi bundles none.
+- **The right sound on every output.** Speakers and headphones each keep their own Correction, Target and EQ. Switch the output and the sound switches with it.
+- **A mixer for your apps.** Set a level or a mute for each app. On macOS, also lower the others during a call or leave an app out.
+- **The same Correction in your DAW.** The Monitor Correction plugin loads your Profile: CLAP on all systems, VST3 and AUv2 on macOS.
+- **The original sound, one key away.** Hold `B` to compare at any time.
+- **Control from anywhere.** The tray, system-wide shortcuts, your phone, or the [`neutrafi` command](https://neutrafi.com/docs/guide/cli/).
+
+## Private by design
+
+No account, no telemetry and no cloud. Your music is processed in memory and never uploaded. Room recordings stay on your computer, and you can clear them at any time. Your phone talks to your computer directly, over an encrypted connection. [Read more](https://neutrafi.com/docs/guide/privacy/).
+
+## Get Neutrafi
+
+| Your system | You need | Steps |
 | --- | --- | --- |
-| **System-wide EQ** | 10-band graphic EQ, up to 16 parametric bands, preamp, and Equalizer APO import/export subset | `nf-eq`, `nf-apo` |
-| **Room correction** | Sine-sweep measurement, impulse-response analysis, IIR Correction designer, and Verify workflow | `nf-room`, `nf-correction` |
-| **Headphone correction** | Import AutoEQ-style or CSV headphone correction files you supply (no files bundled) | `nf-headphone` |
-| **Monitor Correction plugin** | Loads the desktop Profile inside a DAW as CLAP, with VST3 and AUv2 wrappers on macOS | `nf-plugin`, `rust/plugin-wrapper` |
-| **Phone as mic** | Expo / React Native companion pairing over the local network with pinned TLS (`neutrafi.remote` v1) | `mobile/`, `nf-remote-proto` |
+| **macOS** | 14.2 or newer | [Install on macOS](https://neutrafi.com/docs/guide/install/#install-on-macos) |
+| **Windows** | Windows 11 | [Install on Windows](https://neutrafi.com/docs/guide/install/#install-on-windows) |
+| **Linux** | PipeWire | [Install on Linux](https://neutrafi.com/docs/guide/install/#install-on-linux) |
 
-The live system-audio path uses a Core Audio tap (`nf-audio-macos`) on macOS 14.2+, an audio effect on each output (`nf-audio-windows`, `nf-windows-effect`) on Windows 11, and PipeWire (`nf-audio-linux`) on Linux. Neutrafi has no account, telemetry or cloud dependency. Playback audio is processed in memory and never uploaded; room measurement recordings stay on this computer, and you can clear them at any time.
+Then follow [Get started](https://neutrafi.com/docs/guide/): five steps from the first launch to your own sound. If something does not work, see [Troubleshooting](https://neutrafi.com/docs/guide/troubleshooting/) or [ask in Discussions](https://github.com/neutrafi/neutrafi/discussions).
 
-## Quick start
+## Help build it
 
-See [BUILDING.md](BUILDING.md) for full prerequisites (current stable Rust, Node 22+, npm, Xcode or Command Line Tools on macOS 14.2+, the Tauri prerequisites on Windows, and PipeWire on Linux for live audio).
+Neutrafi is a Rust audio core with a Tauri and React desktop app, a CLAP plugin and an Expo phone app. [Contributing](CONTRIBUTING.md) tells you how to start, [Building](BUILDING.md) how to run it, and [Architecture](ARCHITECTURE.md) how it fits together. Hardware tests help most right now: [see what is missing](DEVICE_COMPATIBILITY.md).
 
-```sh
-cd rust
-cargo test --workspace
-cd ui && npm ci && npm run tauri:dev
-```
-
-On Windows, [build the installer](BUILDING.md#windows-installer): it sets up the effect that changes the sound.
-
-## Documentation
-
-[Website & Docs](https://neutrafi.com/docs/guide/) · [Architecture](ARCHITECTURE.md) · [Realtime rules](REALTIME_AUDIO.md) · [Building](BUILDING.md) · [Hardware qualification](DEVICE_COMPATIBILITY.md) · [Contributing](CONTRIBUTING.md) · [Releasing](RELEASING.md) · [Security and privacy](SECURITY.md) · [Rust workspace](rust/README.md) · [Mobile companion](mobile/README.md)
-
-[Code of conduct](CODE_OF_CONDUCT.md) · [Support](SUPPORT.md) · [AI policy](AI_POLICY.md) · [Changelog](CHANGELOG.md)
+More: [Changelog](CHANGELOG.md) · [Realtime rules](REALTIME_AUDIO.md) · [Rust workspace](rust/README.md) · [Phone app](mobile/README.md) · [Releasing](RELEASING.md) · [Security](SECURITY.md) · [Support](SUPPORT.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [AI policy](AI_POLICY.md)
 
 ## Support development
 
