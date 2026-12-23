@@ -215,8 +215,7 @@ describe('PairScreen failed pairing', () => {
     expect(
       snapshot().some(
         (node) =>
-          node.props.children ===
-          'Scan the QR code on your desktop, or open Desktop not found? to enter its address.',
+          node.props.children === 'Choose your desktop above, or scan the QR code it shows.',
       ),
     ).toBe(true)
     act(() => root.unmount())

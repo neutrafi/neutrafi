@@ -176,6 +176,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Calibrate and Listen no longer show a filter latency, which was always empty.
 - The survey says "Both together" instead of "Summed", says why the correction stops at 10 kHz, and says "None found" when a room has no modes to correct.
 - The tray menu has one switch, Turn Neutrafi on or off. "Processing" is gone; Start system audio appears only when that audio stopped while Neutrafi is on. "Bypass (latched)" is now Bypass.
+- Neutrafi Remote pairs with a typed code alone when one desktop has pairing open, and notices by itself when a desktop opens pairing.
 
 ### Fixed
 
@@ -448,3 +449,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Quitting on All set no longer leaves the phone with a measurement that is not finished.
 - The pairing sheet closes when the phone leads the measurement, so it no longer covers the step.
 - Before it joins, the phone says Ready to join, not Spot 1 of 15 in a room that already has spots.
+- When a desktop forgets the phone, the reason shows at the top of the Pair screen, and Forget explains itself in plain words.

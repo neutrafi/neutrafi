@@ -320,7 +320,7 @@ describe('connection loss, offline state and reconnect', () => {
     expect(transports).toHaveLength(2)
     expect(app.phase).toBe('pair')
     expect(app.connection).toBe('offline')
-    expect(app.pairingError).toMatch(/no longer lists this phone/)
+    expect(app.notice).toMatch(/no longer lists this phone/)
     const secure = SecureStore as unknown as { __data: Map<string, string> }
     expect(secure.__data.size).toBe(0)
     await advance(120_000)

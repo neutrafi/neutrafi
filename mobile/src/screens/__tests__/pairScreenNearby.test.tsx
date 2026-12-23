@@ -165,6 +165,68 @@ describe('PairScreen desktops on this network', () => {
     act(() => root.unmount())
   })
 
+  test('takes the only desktop with pairing open for a typed code, never one of two', async () => {
+    const desktop = (host: string, name: string, fp: string, pair: string) => ({
+      name,
+      host,
+      port: 47931,
+      txt: { v: '1', name, pair, fp },
+    })
+    const den = desktop('192.168.1.30', 'Den PC', `sha256:${'1a'.repeat(32)}`, '0')
+    const connectWith = async (found: (typeof den)[]) => {
+      browse.mockResolvedValue(found)
+      const session = sessionThatFails()
+      const { root, textShown, typeCode, pressConnect } = mountPair(session)
+      await settle()
+      typeCode('428137')
+      pressConnect()
+      await settle()
+      const asked = textShown('Choose your desktop above, or scan the QR code it shows.')
+      act(() => root.unmount())
+      return { session, asked }
+    }
+    const studio = desktop('192.168.1.24', 'Studio Mac', PIN, '1')
+
+    const one = await connectWith([den, studio])
+    expect(one.session.connect).toHaveBeenCalledWith(
+      expect.objectContaining({ host: '192.168.1.24', fingerprint: PIN, code: '428137' }),
+    )
+    const two = await connectWith([{ ...den, txt: { ...den.txt, pair: '1' } }, studio])
+    expect(two.session.connect).not.toHaveBeenCalled()
+    expect(two.asked).toBe(true)
+  })
+
+  test('sees on its own that the desktop has opened pairing, then stops looking', async () => {
+    const studio = (pair: '0' | '1') => ({
+      name: 'studio-mac',
+      host: '192.168.1.24',
+      port: 47931,
+      txt: { v: '1', name: 'Studio Mac', pair, fp: PIN },
+    })
+    jest.useFakeTimers()
+    browse.mockResolvedValue([studio('0')])
+    const { root, byLabel } = mountPair(sessionThatFails())
+    const wait = async () => {
+      act(() => jest.advanceTimersByTime(5_000))
+      await settle()
+    }
+    await settle()
+    expect(byLabel('Studio Mac, pairing closed')).toBeDefined()
+
+    browse.mockResolvedValue([])
+    await wait()
+    expect(byLabel('Studio Mac, pairing closed')).toBeDefined()
+
+    browse.mockResolvedValue([studio('1')])
+    await wait()
+    expect(byLabel('Studio Mac, pairing open')).toBeDefined()
+    const searches = browse.mock.calls.length
+    await wait()
+    expect(browse).toHaveBeenCalledTimes(searches)
+    act(() => root.unmount())
+    jest.useRealTimers()
+  })
+
   test('shows one plain line and keeps manual entry when nothing is found', async () => {
     browse.mockResolvedValue([])
     const { root, textShown, nodes } = mountPair(sessionThatFails())

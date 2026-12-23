@@ -15,6 +15,7 @@ import Svg, { Path } from 'react-native-svg'
 import { BrandMark } from '../components/BrandMark'
 import { CodeInput } from '../components/CodeInput'
 import { NearbyDesktops } from '../components/NearbyDesktops'
+import { Notice, useAnnouncement } from '../components/Notice'
 import { QrScannerCard } from '../components/QrScannerCard'
 import {
   backdrop,
@@ -38,12 +39,17 @@ import { useApp } from '../state/AppState'
 import { rateText } from '../state/soundText'
 import { useTheme } from '../theme/ThemeProvider'
 
+/** How often the phone looks for a desktop that has opened pairing (a phone-side choice). */
+const SEARCH_AGAIN_MS = 5_000
+
 export function PairScreen() {
   const { theme } = useTheme()
   const {
     phase,
     showPair,
     pairingError,
+    notice,
+    clearNotice,
     pair,
     forget,
     closePair,
@@ -51,6 +57,7 @@ export function PairScreen() {
     snapshot,
     connection,
   } = useApp()
+  useAnnouncement(pairingError)
   const [code, setCode] = useState('')
   const [host, setHost] = useState('')
   const [port, setPort] = useState('47931')
@@ -61,7 +68,12 @@ export function PairScreen() {
   const [chosenPin, setChosenPin] = useState<string | null>(null)
   const paired = phase === 'ready'
   const runSearch = useCallback(() => {
-    void browseForDesktops().then(setNearby)
+    void browseForDesktops().then((next) =>
+      // One search that hears nothing does not take a listed desktop away.
+      setNearby((shown) =>
+        next.kind !== 'found' && shown !== 'searching' && shown.kind === 'found' ? shown : next,
+      ),
+    )
   }, [])
   const searchNearby = useCallback(() => {
     setNearby('searching')
@@ -70,12 +82,25 @@ export function PairScreen() {
   useEffect(() => {
     if (!paired && REAL_TRANSPORT_AVAILABLE) runSearch()
   }, [paired, runSearch])
+  // The desktop opens pairing while this screen waits, so look again until it has.
+  const open =
+    nearby !== 'searching' && nearby.kind === 'found'
+      ? nearby.desktops.filter((desktop) => desktop.pairingOpen)
+      : []
+  const pairingOpen = open.length > 0
+  useEffect(() => {
+    if (paired || pairingOpen || !REAL_TRANSPORT_AVAILABLE) return
+    const timer = setInterval(runSearch, SEARCH_AGAIN_MS)
+    return () => clearInterval(timer)
+  }, [paired, pairingOpen, runSearch])
   const chooseDesktop = (desktop: FoundDesktop) => {
     setHost(desktop.host)
     setPort(String(desktop.port))
     setFingerprint(desktop.fingerprint)
     setChosenPin(desktop.fingerprint)
   }
+  /** The code can only be from the one desktop that has opened pairing. */
+  const only = host.trim() === '' && open.length === 1 ? open[0] : null
   const connected = connection === 'connected'
   const desktopLabel = desktopName || 'Desktop'
   const output = snapshot?.output
@@ -85,9 +110,9 @@ export function PairScreen() {
     const parsedPort = Number(port)
     void pair({
       code,
-      host: host.trim(),
-      port: Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : undefined,
-      fingerprint: fingerprint.trim() || undefined,
+      host: only?.host ?? host.trim(),
+      port: only?.port ?? (Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : undefined),
+      fingerprint: only?.fingerprint ?? (fingerprint.trim() || undefined),
     }).then((result) => {
       // Only a refused code is stale; other failures keep it for another try.
       if (result === 'refused') setCode('')
@@ -116,8 +141,8 @@ export function PairScreen() {
     Alert.alert(
       'Forget this desktop?',
       connected
-        ? 'The pairing token and certificate pin will be deleted from this phone, and the desktop will forget this phone.'
-        : 'The pairing token and certificate pin will be deleted from this phone. The desktop still lists this phone until you remove it there.',
+        ? 'This phone and the desktop forget each other. Pair again to reconnect.'
+        : 'This phone forgets the desktop. The desktop is offline, so it still lists this phone until you remove it there.',
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Forget', style: 'destructive', onPress: () => void forget() },
@@ -129,8 +154,8 @@ export function PairScreen() {
     Alert.alert(
       'Pair another desktop?',
       connected
-        ? 'This removes the saved pairing on this phone first, and the desktop will forget this phone too.'
-        : 'This removes the saved pairing on this phone first. The desktop still lists this phone until you remove it there.',
+        ? 'This phone and the current desktop forget each other first.'
+        : 'This phone forgets the current desktop first. That desktop is offline, so it still lists this phone until you remove it there.',
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Continue', style: 'destructive', onPress: () => void forget() },
@@ -254,6 +279,7 @@ export function PairScreen() {
           ) : (
             <>
               <Title style={{ marginTop: 18 }}>Pair with your desktop</Title>
+              {notice ? <Notice text={notice} onDismiss={clearNotice} /> : null}
               {REAL_TRANSPORT_AVAILABLE ? (
                 <>
                   <Body muted>
@@ -267,7 +293,7 @@ export function PairScreen() {
 
                   <NearbyDesktops
                     outcome={nearby}
-                    chosenPin={chosenPin}
+                    chosenPin={only?.fingerprint ?? chosenPin}
                     onChoose={chooseDesktop}
                     onSearch={searchNearby}
                   />
@@ -279,6 +305,14 @@ export function PairScreen() {
                       <View style={{ flex: 1, height: 1, backgroundColor: theme.color.hairline }} />
                     </View>
                     <CodeInput value={code} onChange={setCode} />
+                    {pairingError ? (
+                      <Text
+                        accessibilityLiveRegion="polite"
+                        style={{ color: theme.color.danger, fontSize: 13, textAlign: 'center' }}
+                      >
+                        {pairingError}
+                      </Text>
+                    ) : null}
                     <Button
                       label={phase === 'connecting' ? 'Connecting…' : 'Connect'}
                       height={52}
@@ -286,13 +320,6 @@ export function PairScreen() {
                       disabled={code.length !== 6 || phase === 'connecting'}
                       testID="pair-connect"
                     />
-                    {pairingError ? (
-                      <Text
-                        style={{ color: theme.color.danger, fontSize: 13, textAlign: 'center' }}
-                      >
-                        {pairingError}
-                      </Text>
-                    ) : null}
                   </View>
                 </>
               ) : (

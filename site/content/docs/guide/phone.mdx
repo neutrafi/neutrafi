@@ -40,7 +40,7 @@ The phone as microphone is not verified on real phones. The native pinned-TLS pa
 
 <Step>
 
-**Choose a desktop on this network.** The Pair screen lists the desktops it finds under <Ui>Desktops on this network</Ui>. Each one shows its name and whether pairing is open. Choose one to fill in its address and certificate pin. You still enter the 6-digit code from that desktop. Press <Ui>Search again</Ui> to look again.
+**Choose a desktop on this network.** The Pair screen lists the desktops it finds under <Ui>Desktops on this network</Ui>. Each one shows its name and whether pairing is open. The only desktop with pairing open is chosen for you. If there are more, choose yours; this fills in its address and certificate pin. You still enter the 6-digit code from that desktop. The list notices by itself when a desktop opens pairing; press <Ui>Search again</Ui> to look at once.
 
 </Step>
 
@@ -196,7 +196,7 @@ Neutrafi Remote connects directly to your desktop. It is a remote, not a streami
 - The mock server in the app works in every build and is labelled Demo desktop. Tap <Ui>Try the demo desktop</Ui>. The demo covers volume, profiles, outputs and a simple measurement; the step-by-step guided measurement needs a real desktop. Six digits are a real pairing code when the native transport is present, and Forget or a real pairing leaves the demo again.
 - Expo Go has no native module and can only show the demo desktop. A development or release build uses the real transport by default.
 - The desktop advertises on the local network while Remote is on. The Pair screen lists what it finds under <Ui>Desktops on this network</Ui>, with <Ui>Pairing open</Ui> or <Ui>Pairing closed</Ui>. A desktop with pairing closed needs <Ui>Pair a phone</Ui> on the desktop first.
-- Choosing a listed desktop fills in its address and pin. It does not pair. Enter the 6-digit code to pair.
+- Choosing a listed desktop fills in its address and pin. It does not pair. Enter the 6-digit code to pair. When only one desktop has pairing open and no address is entered, it is chosen for you.
 - On iOS, a list that says Local Network access is off for Neutrafi Remote offers <Ui>Open Settings</Ui>. Turn it on there, then search again.
 - Manual entry stays under <Ui>Desktop not found? Enter it manually</Ui>.
 

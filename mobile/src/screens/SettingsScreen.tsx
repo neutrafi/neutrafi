@@ -90,8 +90,8 @@ export function SettingsScreen() {
 
   const forgetCopy =
     connection === 'connected'
-      ? 'The pairing token and certificate pin will be deleted from this phone, and the desktop will forget this phone.'
-      : 'The pairing token and certificate pin will be deleted from this phone. The desktop still lists this phone until you remove it there.'
+      ? 'This phone and the desktop forget each other. Pair again to reconnect.'
+      : 'This phone forgets the desktop. The desktop is offline, so it still lists this phone until you remove it there.'
 
   return (
     <Screen>

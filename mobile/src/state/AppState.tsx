@@ -186,8 +186,8 @@ export function AppStateProvider({
       setShowPair(false)
       setPairing(false)
       setPhase('pair')
-      setPairingError(reason)
-      setNotice(null)
+      setPairingError(null)
+      setNotice(reason)
       resetSurvey()
       setResume(null)
       try {
@@ -431,9 +431,7 @@ export function AppStateProvider({
         return 'failed'
       }
       if (!options.demo && !(options.host ?? '').trim()) {
-        setPairingError(
-          'Scan the QR code on your desktop, or open Desktop not found? to enter its address.',
-        )
+        setPairingError('Choose your desktop above, or scan the QR code it shows.')
         return 'failed'
       }
       if (!options.demo) {
