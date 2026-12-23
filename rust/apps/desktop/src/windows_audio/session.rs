@@ -476,7 +476,8 @@ impl StateWatcher {
             .name("neutrafi-windows-state".to_string())
             .spawn(move || {
                 let mut watcher = notify::recommended_watcher(move |result: Result<Event, _>| {
-                    if result.is_ok() {
+                    // On Linux each read of the file is an event too, and would cause the next read.
+                    if result.is_ok_and(|event| !event.kind.is_access()) {
                         let _ = event_tx.send(());
                     }
                 })
