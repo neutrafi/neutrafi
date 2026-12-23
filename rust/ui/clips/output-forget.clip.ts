@@ -1,11 +1,8 @@
 import { expect, test } from '@playwright/test'
-import { clickLike, installCursor, record, zoomOut, zoomTo } from './record'
+import { clickLike, openApp, record, zoomOut, zoomTo } from './record'
 
 test('output-forget', async ({ page }) => {
-  await installCursor(page)
-  await page.goto('/')
-  await page.getByTestId('audio-start').click()
-  await page.getByRole('tab', { name: 'Outputs' }).click()
+  await openApp(page, 'Outputs')
   await expect(page.getByRole('heading', { level: 1, name: 'Outputs' })).toBeVisible()
 
   const forget = page.getByRole('button', { name: /^Forget this output: / }).first()
@@ -15,13 +12,13 @@ test('output-forget', async ({ page }) => {
 
   await record(page, 'output-forget', async () => {
     await page.waitForTimeout(400)
-    await zoomTo(page, forget, { scale: 1.8 })
+    await zoomTo(page, forget, { scale: 1.8, say: 'Press Forget this output' })
     await clickLike(page, forget)
     await expect(dialog).toBeVisible()
-    await zoomOut(page, 550)
+    await zoomOut(page)
 
     const confirm = dialog.getByRole('button', { name: 'Forget this output' })
-    await zoomTo(page, dialog, { scale: 1.6 })
+    await zoomTo(page, dialog, { scale: 1.6, say: 'Read what goes away, then confirm' })
     await page.waitForTimeout(900)
     await clickLike(page, confirm)
     await expect(dialog).toHaveCount(0)

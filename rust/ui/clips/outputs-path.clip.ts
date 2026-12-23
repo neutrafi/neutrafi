@@ -1,10 +1,8 @@
 import { expect, test } from '@playwright/test'
-import { clickLike, installCursor, record, zoomOut, zoomTo } from './record'
+import { clickLike, openApp, record, zoomOut, zoomTo } from './record'
 
 test('outputs-path', async ({ page }) => {
-  await installCursor(page)
-  await page.goto('/')
-  await page.getByRole('tab', { name: 'Outputs' }).click()
+  await openApp(page, 'Outputs')
   await expect(page.getByRole('heading', { level: 1, name: 'Outputs' })).toBeVisible()
 
   const card = page.getByTestId('signal-path-card')
@@ -13,18 +11,20 @@ test('outputs-path', async ({ page }) => {
 
   await record(page, 'outputs-path', async () => {
     await page.waitForTimeout(400)
-    await zoomTo(page, steps, { scale: 1.6 })
-    await page.waitForTimeout(500)
-    await zoomOut(page, 550)
+    await zoomTo(page, steps, { scale: 1.6, say: 'Follow the sound from the app to the device' })
+    await page.waitForTimeout(1100)
 
-    await zoomTo(page, bitPerfect, { scale: 1.9 })
+    await zoomTo(page, bitPerfect, {
+      scale: 1.9,
+      say: 'Switch on Bit-perfect when Neutrafi is off',
+    })
     await expect(bitPerfect).toBeEnabled()
     await clickLike(page, bitPerfect)
     await expect(bitPerfect).toBeChecked()
     await page.waitForTimeout(300)
     await clickLike(page, bitPerfect)
     await expect(bitPerfect).not.toBeChecked()
-    await zoomOut(page, 550)
+    await zoomOut(page)
     await page.waitForTimeout(300)
   })
 })

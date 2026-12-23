@@ -1,14 +1,11 @@
 import { fileURLToPath } from 'node:url'
 import { expect, test } from '@playwright/test'
-import { clickLike, installCursor, record, typeLike, zoomOut, zoomTo } from './record'
+import { clickLike, openApp, record, typeLike, zoomOut, zoomTo } from './record'
 
 const fixture = fileURLToPath(new URL('./fixtures/autoeq-parametric.txt', import.meta.url))
 
 test('headphone-import', async ({ page }) => {
-  await installCursor(page)
-  await page.goto('/')
-  await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible()
-  await page.getByRole('tab', { name: 'Calibrate' }).click()
+  await openApp(page, 'Calibrate')
   await expect(page.getByRole('heading', { name: 'Calibrate', exact: true })).toBeVisible()
   await page.getByTestId('hub-tile-headphones').getByRole('link').click()
   await expect(page.getByRole('heading', { level: 1, name: 'Headphones' })).toBeVisible()
@@ -21,7 +18,7 @@ test('headphone-import', async ({ page }) => {
   await record(page, 'headphone-import', async () => {
     await page.waitForTimeout(400)
     const formRow = page.getByTestId('import-headphone-button').locator('xpath=..')
-    await zoomTo(page, formRow, { scale: 1.8 })
+    await zoomTo(page, formRow, { scale: 1.8, say: 'Name the model and choose its file' })
     await clickLike(page, modelInput)
     await page.waitForTimeout(250)
     await typeLike(modelInput, 'HD 600 Studio')
@@ -35,14 +32,17 @@ test('headphone-import', async ({ page }) => {
     await page.waitForTimeout(300)
     await zoomOut(page)
 
-    await zoomTo(page, page.getByTestId('import-preview'), { scale: 1.8 })
+    await zoomTo(page, page.getByTestId('import-preview'), {
+      scale: 1.8,
+      say: 'Press Save as profile',
+    })
     await clickLike(page, save)
     await expect(page.getByTestId('import-saved')).toContainText('Headphones · HD 600 Studio')
     await expect(chip).toContainText('Headphones · HD 600 Studio')
     await page.waitForTimeout(350)
     await zoomOut(page)
 
-    await zoomTo(page, chip, { scale: 1.9 })
+    await zoomTo(page, chip, { scale: 1.9, say: 'The new Profile is in the menu' })
     await clickLike(page, chip)
     await expect(menu).toBeVisible()
     await expect(menu).toContainText('Headphones · HD 600 Studio')

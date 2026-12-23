@@ -1,10 +1,8 @@
 import { expect, test } from '@playwright/test'
-import { clickLike, glide, installCursor, record, zoomOut, zoomTo } from './record'
+import { clickLike, glide, openApp, record, zoomOut, zoomTo } from './record'
 
 test('target-library', async ({ page }) => {
-  await installCursor(page)
-  await page.goto('/')
-  await page.getByRole('tab', { name: 'EQ' }).click()
+  await openApp(page, 'EQ')
   await page.getByRole('button', { name: 'Target', exact: true }).click()
   const section = page.getByTestId('room-target-section')
   await expect(section).toBeVisible()
@@ -18,22 +16,20 @@ test('target-library', async ({ page }) => {
 
   await record(page, 'target-library', async () => {
     await page.waitForTimeout(300)
-    await zoomTo(page, studioFlat, { scale: 1.8 })
+    await zoomTo(page, studioFlat, { scale: 1.8, say: 'Choose a Target' })
     await clickLike(page, studioFlat)
     await expect(studioFlat).toHaveAttribute('aria-pressed', 'true')
     await expect(bar).toContainText('Previewing · not applied')
     await page.waitForTimeout(200)
-    await zoomOut(page)
 
-    await zoomTo(page, compare, { scale: 1.8 })
+    await zoomTo(page, compare, { scale: 1.8, say: 'Compare it with another one' })
     await clickLike(page, compare)
     await page.waitForTimeout(250)
     await clickLike(page, page.getByRole('option', { name: 'Living-room warm' }))
     await expect(legend).toContainText('Living-room warm')
     await page.waitForTimeout(150)
-    await zoomOut(page)
 
-    await zoomTo(page, bass, { scale: 1.8 })
+    await zoomTo(page, bass, { scale: 1.8, say: 'Fine-tune Bass and Treble' })
     await glide(page, bass)
     const box = await bass.boundingBox()
     if (!box) throw new Error('Bass slider has no bounding box')
@@ -41,7 +37,7 @@ test('target-library', async ({ page }) => {
     const cy = box.y + box.height / 2
     await page.mouse.down()
     await page.waitForTimeout(100)
-    await page.mouse.move(cx + 90, cy, { steps: 14 })
+    await page.mouse.move(cx + 90, cy)
     await page.waitForTimeout(150)
     await page.mouse.up()
     await page.waitForTimeout(600)

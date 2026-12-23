@@ -1,12 +1,9 @@
 import { expect, test } from '@playwright/test'
-import { clickLike, glide, installCursor, record, zoomOut, zoomTo } from './record'
+import { clickLike, glide, openApp, record, say, zoomOut, zoomTo } from './record'
 import { captureSpots, continueTo, startSurvey } from './survey'
 
 test('results-apply', async ({ page }) => {
-  await installCursor(page)
-  await page.goto('/')
-  await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible()
-  await page.getByRole('tab', { name: 'Calibrate' }).click()
+  await openApp(page, 'Calibrate')
   await expect(page.getByRole('heading', { name: 'Calibrate', exact: true })).toBeVisible()
 
   // Get to Results before recording so the clip shows target → strength → listen → apply.
@@ -31,10 +28,13 @@ test('results-apply', async ({ page }) => {
     await page.waitForTimeout(100)
     await clickLike(page, primary, { settleMs: 30, postMs: 40 })
     await expect(page.getByRole('heading', { level: 1, name: 'Choose your target' })).toBeVisible()
+    await say(page, 'Choose your target', true)
+    await page.waitForTimeout(1000)
 
     await clickLike(page, primary, { settleMs: 30, postMs: 40 })
     await expect(page.getByRole('heading', { level: 1, name: 'Correction strength' })).toBeVisible()
 
+    await say(page, 'Set the correction strength', true)
     await clickLike(page, strength.getByRole('button', { name: 'Strong' }), {
       settleMs: 30,
       postMs: 40,
@@ -51,7 +51,7 @@ test('results-apply', async ({ page }) => {
 
     await zoomTo(page, page.getByRole('group', { name: 'Compare', exact: true }), {
       scale: 1.8,
-      ms: 500,
+      say: 'Compare Before and After',
     })
     await clickLike(page, before)
     await expect(before).toHaveAttribute('aria-pressed', 'true')
@@ -59,15 +59,18 @@ test('results-apply', async ({ page }) => {
     await clickLike(page, after)
     await expect(after).toHaveAttribute('aria-pressed', 'true')
     await page.waitForTimeout(50)
-    await zoomOut(page, 500)
+    await zoomOut(page)
 
     await clickLike(page, primary, { settleMs: 30, postMs: 40 })
     await expect(page.getByRole('heading', { level: 1, name: 'Apply' })).toBeVisible()
     const outcome = page.getByTestId('verification-outcome')
     await expect(outcome).toContainText(/Verified|Marginal/)
-    await zoomTo(page, outcome.locator('xpath=..'), { scale: 1.7, ms: 500 })
+    await zoomTo(page, outcome.locator('xpath=..'), {
+      scale: 1.7,
+      say: 'Apply it and read the seat check',
+    })
     await glide(page, outcome, { settleMs: 400 })
-    await zoomOut(page, 500)
+    await zoomOut(page)
     await page.waitForTimeout(50)
   })
 })

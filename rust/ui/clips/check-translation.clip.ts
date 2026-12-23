@@ -1,11 +1,8 @@
 import { expect, test } from '@playwright/test'
-import { clickLike, installCursor, record, zoomOut, zoomTo } from './record'
+import { clickLike, openApp, record, zoomOut, zoomTo } from './record'
 
 test('check-translation', async ({ page }) => {
-  await installCursor(page)
-  await page.goto('/')
-  await page.getByTestId('audio-start').click()
-  await expect(page.getByTestId('audio-start')).toHaveCount(0)
+  await openApp(page)
 
   const tab = page.getByRole('tab', { name: 'Check' })
   const open = page.getByRole('button', { name: 'Open Translation Check' })
@@ -13,24 +10,25 @@ test('check-translation', async ({ page }) => {
 
   await record(page, 'check-translation', async () => {
     await page.waitForTimeout(400)
-    await zoomTo(page, tab, { scale: 1.9 })
+    await zoomTo(page, tab, { scale: 1.9, say: 'Open Check' })
     await clickLike(page, tab)
     await expect(page.getByRole('heading', { name: 'Check', exact: true })).toBeVisible()
     await zoomOut(page)
-    await zoomTo(page, open, { scale: 1.6 })
-    await clickLike(page, open)
+    await zoomTo(page, open, { scale: 1.6, say: 'Press Open Translation Check' })
+    await clickLike(page, open, { postMs: 120 })
     await expect(page.getByRole('heading', { name: 'Translation Check' })).toBeVisible()
     await zoomOut(page)
 
     const phone = page.getByRole('button', { name: /^Phone/ })
-    await zoomTo(page, phone, { scale: 1.5 })
+    await zoomTo(page, phone, { scale: 1.5, say: 'Choose up to 4 devices' })
     await clickLike(page, phone)
-    await clickLike(page, page.getByRole('button', { name: /^Car/ }))
+    const car = page.getByRole('button', { name: /^Car/ })
+    await zoomTo(page, car, { scale: 1.5 })
+    await clickLike(page, car)
     await expect(page.getByText('3 of 4 active')).toBeVisible()
     await page.waitForTimeout(300)
-    await zoomOut(page)
 
-    await zoomTo(page, next, { scale: 1.6 })
+    await zoomTo(page, next, { scale: 1.6, say: 'Press Next to hear the next device' })
     await clickLike(page, next)
     await expect(page.getByRole('heading', { name: 'Phone' })).toBeVisible()
     await page.waitForTimeout(700)

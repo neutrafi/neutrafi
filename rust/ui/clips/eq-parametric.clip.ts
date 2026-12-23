@@ -1,10 +1,8 @@
 import { expect, test } from '@playwright/test'
-import { clickLike, glide, installCursor, record, zoomOut, zoomTo } from './record'
+import { clickLike, glide, openApp, record, zoomOut, zoomTo } from './record'
 
 test('eq-parametric', async ({ page }) => {
-  await installCursor(page)
-  await page.goto('/')
-  await page.getByRole('tab', { name: 'EQ' }).click()
+  await openApp(page, 'EQ')
   await expect(page.getByTestId('eq-graph')).toBeVisible()
   await expect(page.getByTestId('eq-inspector')).toContainText('No bands yet')
 
@@ -16,7 +14,7 @@ test('eq-parametric', async ({ page }) => {
   await record(page, 'eq-parametric', async () => {
     await page.waitForTimeout(600)
     const addBand = page.getByRole('button', { name: 'Add band' })
-    await zoomTo(page, addBand, { scale: 1.8 })
+    await zoomTo(page, addBand, { scale: 1.8, say: 'Press Add band' })
     await clickLike(page, addBand)
     await expect(node).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Band 1' })).toBeVisible()
@@ -25,9 +23,8 @@ test('eq-parametric', async ({ page }) => {
     await clickLike(page, bandCard)
     await expect(bandCard).toHaveAttribute('aria-pressed', 'true')
     await page.waitForTimeout(400)
-    await zoomOut(page)
 
-    await zoomTo(page, node, { scale: 1.9 })
+    await zoomTo(page, node, { scale: 1.9, say: 'Drag the band on the graph' })
     await glide(page, node)
     const box = await node.boundingBox()
     if (!box) throw new Error('EQ band node has no bounding box')
@@ -35,9 +32,9 @@ test('eq-parametric', async ({ page }) => {
     const cy = box.y + box.height / 2
     await page.mouse.down()
     await page.waitForTimeout(100)
-    await page.mouse.move(cx + 114, cy - 76, { steps: 12 })
+    await page.mouse.move(cx + 114, cy - 76)
     await page.waitForTimeout(150)
-    await page.mouse.move(cx + 228, cy - 133, { steps: 12 })
+    await page.mouse.move(cx + 228, cy - 133)
     await page.waitForTimeout(200)
     await page.mouse.up()
     await page.waitForTimeout(600)

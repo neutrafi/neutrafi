@@ -1,9 +1,8 @@
 import { expect, test } from '@playwright/test'
-import { clickLike, installCursor, record, zoomOut, zoomTo } from './record'
+import { clickLike, openApp, record, zoomOut, zoomTo } from './record'
 
 test('shortcuts-record', async ({ page }) => {
-  await installCursor(page)
-  await page.goto('/settings')
+  await openApp(page, 'Settings')
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
 
   const nav = page.getByRole('button', { name: 'Shortcuts' })
@@ -14,18 +13,18 @@ test('shortcuts-record', async ({ page }) => {
 
   await record(page, 'shortcuts-record', async () => {
     await page.waitForTimeout(400)
-    await zoomTo(page, nav, { scale: 1.9 })
+    await zoomTo(page, nav, { scale: 1.9, say: 'Open Shortcuts' })
     await clickLike(page, nav)
     await expect(system).toBeVisible()
     await page.waitForTimeout(300)
     await zoomOut(page)
 
-    await zoomTo(page, system, { scale: 1.55 })
+    await zoomTo(page, system, { scale: 1.55, say: 'Press Add shortcut' })
     await clickLike(page, add)
     await expect(page.getByTestId('shortcut-add-row')).toBeVisible()
     await page.waitForTimeout(250)
 
-    await zoomTo(page, recorder, { scale: 1.9 })
+    await zoomTo(page, recorder, { scale: 1.9, say: 'Press Record shortcut, then your keys' })
     await clickLike(page, recorder)
     await expect(recorder).toContainText('Press keys')
     await page.waitForTimeout(300)

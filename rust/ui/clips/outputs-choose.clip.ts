@@ -1,10 +1,8 @@
 import { expect, test } from '@playwright/test'
-import { clickLike, installCursor, record, zoomOut, zoomTo } from './record'
+import { clickLike, openApp, record, zoomOut, zoomTo } from './record'
 
 test('outputs-choose', async ({ page }) => {
-  await installCursor(page)
-  await page.goto('/')
-  await page.getByRole('tab', { name: 'Outputs' }).click()
+  await openApp(page, 'Outputs')
   await expect(page.getByRole('heading', { level: 1, name: 'Outputs' })).toBeVisible()
 
   const list = page.getByRole('list', { name: 'Audio devices' })
@@ -13,16 +11,15 @@ test('outputs-choose', async ({ page }) => {
 
   await record(page, 'outputs-choose', async () => {
     await page.waitForTimeout(400)
-    await zoomTo(page, list, { scale: 1.5 })
-    await page.waitForTimeout(400)
-    await zoomOut(page, 550)
+    await zoomTo(page, list, { scale: 1.5, say: 'Find your device' })
+    await page.waitForTimeout(700)
 
-    await zoomTo(page, use, { scale: 1.9 })
+    await zoomTo(page, use, { scale: 1.9, say: 'Press Listen here' })
     await clickLike(page, use)
     await expect(
       page.getByRole('status').filter({ hasText: 'Sound now plays on MacBook Pro Speakers' }),
     ).toBeVisible()
-    await zoomOut(page, 550)
+    await zoomOut(page)
     await page.waitForTimeout(300)
   })
 })

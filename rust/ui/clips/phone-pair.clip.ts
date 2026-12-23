@@ -1,9 +1,8 @@
 import { expect, test } from '@playwright/test'
-import { clickLike, glide, installCursor, record, zoomOut, zoomTo } from './record'
+import { clickLike, glide, openApp, record, say, zoomOut, zoomTo } from './record'
 
 test('phone-pair', async ({ page }) => {
-  await installCursor(page)
-  await page.goto('/settings')
+  await openApp(page, 'Settings')
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
   await page.getByRole('button', { name: 'Remote devices' }).click()
   await expect(page.getByTestId('settings-remote')).toBeVisible()
@@ -18,13 +17,14 @@ test('phone-pair', async ({ page }) => {
 
   await record(page, 'phone-pair', async () => {
     await page.waitForTimeout(300)
-    await zoomTo(page, enable, { scale: 1.8, ms: 550 })
+    await zoomTo(page, enable, { scale: 1.8, say: 'Switch on Remote' })
     await clickLike(page, enable)
     await expect(page.getByText('Remote is on')).toBeVisible()
     await expect(enable).toBeChecked()
     await page.waitForTimeout(200)
-    await zoomOut(page, 550)
+    await zoomOut(page)
 
+    await say(page, 'Press Pair a phone')
     await clickLike(page, page.getByRole('button', { name: 'Pair a phone' }))
     await expect(sheet).toBeVisible()
     await expect(code).toContainText('428')
@@ -32,7 +32,10 @@ test('phone-pair', async ({ page }) => {
     await expect(qr.locator('svg')).toBeVisible()
     await page.waitForTimeout(200)
 
-    await zoomTo(page, qr.locator('xpath=../..'), { scale: 1.8, ms: 550 })
+    await zoomTo(page, qr.locator('xpath=../..'), {
+      scale: 1.8,
+      say: 'Scan the QR code or type the six digits',
+    })
     await expect(code).toContainText('428')
     await expect(qr.locator('svg')).toBeVisible()
     await glide(page, qr)
@@ -40,7 +43,7 @@ test('phone-pair', async ({ page }) => {
     await glide(page, code)
     await page.waitForTimeout(500)
     await expect(code).toContainText('428')
-    await zoomOut(page, 550)
+    await zoomOut(page)
     await page.waitForTimeout(200)
   })
 })

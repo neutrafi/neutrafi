@@ -1,19 +1,8 @@
 import { expect, test } from '@playwright/test'
-import { glide, installCursor, record, zoomOut, zoomTo } from './record'
+import { clickLike, glide, openApp, record, say, zoomOut, zoomTo } from './record'
 
 test('home-bypass', async ({ page }) => {
-  await installCursor(page)
-  await page.goto('/')
-  await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible()
-
-  // Freeze timers while the pointer is held so the 600 ms latch cannot fire
-  // and turn the hold into a latched bypass (same approach as shell.spec.ts).
-  await page.clock.install()
-  await page.reload()
-  await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible()
-  await page.clock.pauseAt(new Date(Date.now() + 6_000))
-  await page.getByTestId('audio-start').click()
-  await expect(page.getByTestId('audio-start')).toHaveCount(0)
+  await openApp(page)
 
   const mainSwitch = page.getByRole('switch', { name: 'Neutrafi' })
   const status = page.getByTestId('status-badge')
@@ -23,22 +12,30 @@ test('home-bypass', async ({ page }) => {
 
   await record(page, 'home-bypass', async () => {
     await page.waitForTimeout(500)
-    await zoomTo(page, bypass.locator('xpath=../..'), { scale: 1.75 })
+    await zoomTo(page, bypass.locator('xpath=../..'), {
+      scale: 1.75,
+      say: 'Neutrafi is on: you hear the Correction',
+    })
     await glide(page, mainSwitch)
     await page.waitForTimeout(700)
     await expect(mainSwitch).toBeChecked()
     await expect(status).toContainText('On ·')
 
+    await say(page, 'Press and hold Hold to bypass')
     await glide(page, bypass)
     await page.waitForTimeout(400)
     await page.mouse.down()
     await expect(status).toContainText('Bypassed')
     await expect(page.getByTestId('switch-status')).toContainText('Bypassed')
     await expect(mainSwitch).toBeChecked()
-    await page.waitForTimeout(1600)
-    await expect(status).toContainText('Bypassed')
+    await page.waitForTimeout(1500)
     await page.mouse.up()
-    await page.waitForTimeout(300)
+    // A hold of more than 600 ms keeps the bypass, and the button says so.
+    await expect(bypass).toContainText('Bypassed · press to restore')
+
+    await say(page, 'Press once more to hear the Correction')
+    await page.waitForTimeout(1100)
+    await clickLike(page, bypass)
     await expect(status).toContainText('On ·')
     await expect(mainSwitch).toBeChecked()
     await page.waitForTimeout(600)
