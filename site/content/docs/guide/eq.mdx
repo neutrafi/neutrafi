@@ -83,11 +83,13 @@ Neutrafi remembers the EQ of each output, unsaved edits included. It comes back 
 
 <Step>
 
-**Save the EQ.** Press <Ui>Save</Ui>.
+**Save the EQ.** Press <Ui>Save</Ui>. The EQ goes into the <Ui>Library</Ui> beside the editor, under <Ui>My EQ</Ui>.
 
 </Step>
 
 </Steps>
+
+To start again, press <Ui>Reset</Ui>. It asks first, then sets the bands and the preamp to flat. <Ui>Undo</Ui> brings them back.
 
 ## Undo and redo
 
@@ -113,7 +115,42 @@ Each output has its own steps, up to 100. Neutrafi forgets them when it closes. 
 
 Undo never touches a change that was made elsewhere. When something other than the editor changes the EQ of an output, such as <Ui>Copy from…</Ui> or <Ui>Forget this output</Ui> on the Outputs page, the steps of that output start again from there. Undo changes only the EQ, not the Correction or the Target.
 
-## Import and export Equalizer APO text
+## Import an EQ file
+
+<Clip name="eq-import" caption="On the EQ tab, press Import…, choose a file, check the preview and press Import. The EQ appears in the Library under Imported, where its menu exports it in four formats." />
+
+<Steps>
+
+<Step>
+
+**Open the file.** Press <Ui>Import…</Ui> under the <Ui>Library</Ui> and choose, drop or paste an EQ. You can also drop a file on the EQ page or paste the text there. Neutrafi reads Equalizer APO, REW, AutoEQ `ParametricEQ`, `GraphicEQ` (Wavelet) and CSV files.
+
+</Step>
+
+<Step>
+
+**Choose what it is for.** Under <Ui>Apply as</Ui>, choose <Ui>EQ</Ui> to load it into the editor, or <Ui>Correction for this output</Ui> to save it as a headphone Profile and use that. With <Ui>EQ</Ui>, <Ui>Auto preamp</Ui> sets the preamp so that boosts cannot clip.
+
+</Step>
+
+<Step>
+
+**Check the preview and import.** The sheet shows the curve and lists each line it skipped, with the reason. Nothing changes until you press the <Ui>Import</Ui> button.
+
+</Step>
+
+</Steps>
+
+## Use the Library
+
+The <Ui>Library</Ui> beside the editor lists the Targets, the EQs you saved under <Ui>My EQ</Ui> and the files you brought in under <Ui>Imported</Ui>.
+
+- Click an EQ to load it. If the editor holds unsaved edits, Neutrafi first keeps them as an EQ of their own.
+- <Ui>New EQ</Ui> starts a flat one.
+- The menu beside an EQ renames, exports or deletes it. It exports as an Equalizer APO config, AutoEQ `ParametricEQ.txt`, `GraphicEQ.txt` or CSV. <Ui>Export</Ui> above the editor does the same for the EQ you are editing.
+- <Ui>A · saved</Ui> and <Ui>B · edits</Ui> under the editor switch between the saved version and your changes while you listen.
+
+## Edit an EQ as text
 
 <Steps>
 
@@ -176,4 +213,4 @@ Neutrafi exports each graphic band as a `Filter` line of its own, under the comm
 
 `Channel` applies to the `Filter` lines after it. Neutrafi has one preamp and one graphic EQ for both channels, so a `Preamp` or `GraphicEQ` line for one channel only is skipped. The import lists each skipped line with the reason.
 
-Unsupported Equalizer APO features are rejected, not silently ignored. These are Convolution, VST, Delay, Copy and Includes.
+Neutrafi does not support Convolution, VST, Delay, Copy, Include, Device, Stage and LoudnessCorrection lines. <Ui>Apply APO</Ui> refuses text that has one and names the line. When you import a file, these lines are skipped and listed with the reason.

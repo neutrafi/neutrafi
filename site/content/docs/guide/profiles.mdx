@@ -25,7 +25,7 @@ A Profile is a saved Correction for one setup: a speaker and room, or a headphon
 
 <Step>
 
-**Manage Profiles.** Choose <Ui>Manage profiles…</Ui> to rename, duplicate, export or delete a Profile. When you delete a Profile that outputs use, they play without a correction and Neutrafi names them. Flat cannot be deleted.
+**Manage Profiles.** Choose <Ui>Manage profiles…</Ui> to rename, duplicate, export or delete a Profile. <Ui>Import…</Ui> adds a Profile that you exported on another computer. When you delete a Profile that outputs use, they play without a correction and Neutrafi names them. Flat cannot be deleted.
 
 </Step>
 
@@ -99,7 +99,7 @@ You can switch a room Target later on the EQ page, under <Ui>Target</Ui>, withou
 
 ### What a Profile contains
 
-From [rust/README.md](https://github.com/neutrafi/neutrafi/blob/main/rust/README.md):
+A Profile file holds these parts:
 
 - `output` binding.
 - `correction`: none, headphone or a room reference.
@@ -123,9 +123,9 @@ The Preference Target is Neutrafi's own parametric curve. It has:
 - A 105 Hz low shelf, default +6 dB.
 - A 1 kHz-anchored tilt that acts only above 1 kHz, default −6 dB at 20 kHz.
 - A 10 kHz treble shelf, default 0 dB.
-- A broad 3 kHz ear-gain stage, default +4 dB. Its magnitude is configurable and its acoustic validation is pending.
+- A broad 3 kHz ear-gain stage, default +4 dB. The page shows its value, and there is no control to change it. Its acoustic validation is pending.
 
-The complete curve is 0 dB at 1 kHz. The curve contains no published Harman or AutoEQ curve points. Slider ranges are bass −6 to +12 dB, tilt −12 to +6 dB and treble −6 to +6 dB.
+The complete curve is 0 dB at 1 kHz. The curve contains no published Harman or AutoEQ curve points. Slider ranges are bass 0 to +12 dB, tilt −9 to 0 dB and treble −3 to +3 dB.
 
 Targets named for this curve are <Ui>Preference</Ui>, <Ui>Flat</Ui>, <Ui>Gentle tilt</Ui> and <Ui>Bass-forward</Ui>.
 

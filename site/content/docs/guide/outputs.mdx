@@ -31,7 +31,7 @@ The Outputs page chooses the device that plays your sound. The card at the top s
 
 </Steps>
 
-Only stereo outputs are listed. Press <Ui>Scan again</Ui> after you connect a device that does not appear. The fallback rules for a disconnected output are in [config file](/docs/guide/config-file).
+The list also shows microphones and other inputs, marked <Ui>Input</Ui>. They cannot play sound, so they have no <Ui>Listen here</Ui>. Open <Ui>Details</Ui> on a row to change the device's sample rate, its own volume and its mute, where the device allows it. Press <Ui>Scan again</Ui> after you connect a device that does not appear. The fallback rules for a disconnected output are in [config file](/docs/guide/config-file).
 
 ## Each output has its own sound
 
@@ -85,7 +85,7 @@ The card at the top of Devices describes the output in use. It lists these steps
 
 - **Source** shows <Ui>Unknown</Ui>. Neutrafi does not read an app's own sample rate, so it never guesses it.
 - **System mixer** shows the rate the system mixes at. Every app is mixed here, and apps at another rate are converted.
-- **Neutrafi** shows <Ui>Off</Ui>, <Ui>On</Ui>, <Ui>Bypassed</Ui> or <Ui>Not running</Ui>. When it is on, the line under it lists the number of filters, the Target, your EQ and the headroom, or says that there is nothing to apply.
+- **Neutrafi** shows <Ui>Off</Ui>, <Ui>On</Ui>, <Ui>Bypassed</Ui>, <Ui>Not running</Ui>, or <Ui>Stopped</Ui> after an error; the sound is then not changed. When it is on, the line under it lists the number of filters, the Target, your EQ and the headroom, or says that there is nothing to apply.
 - **Volume** shows the level and whether it is set on the device, by the system mixer, or by Neutrafi.
 - **Route** shows only when the route in use changes something. It lists the channels, the mode, the trim and the balance that are applied now.
 - **Output** shows the rate and bit depth the device receives, with the buffer size.
@@ -98,7 +98,7 @@ A step with a warning edge changes the samples. The card's status uses the same 
 
 On macOS and Linux, <Ui>Bit-perfect when Neutrafi is off</Ui> lets apps play straight to the output while Neutrafi is switched off. The setting sits in the signal path card, under the steps. It is saved as `bit_perfect_when_off` under `[outputs]` in `config.toml`.
 
-With this setting on and Neutrafi switched off, the app leaves the audio path. It stays only when the route in use needs it: other channels than 1 and 2, a mode, a trim or a balance. The card then says which route keeps it there. On macOS it stops its system-audio tap. On Linux it stops the live engine, so no processing sits between the app and the device.
+With this setting on and Neutrafi switched off, the app leaves the audio path. It stays while a group plays, and when the route in use needs it: other channels than 1 and 2, a mode, a trim or a balance. The card then says which route keeps it there. On macOS it stops its system-audio tap. On Linux it stops the live engine, so no processing sits between the app and the device.
 
 - The status reads <Ui>Direct to device</Ui>. The same words show on the card, under the Neutrafi switch and in the tray window.
 - On macOS, app controls pause. Per-app levels, mutes and exclusions cannot change until you turn Neutrafi on. The Apps tab in the tray window and the Apps page say so. On Linux, app levels and mute still work.
@@ -220,7 +220,7 @@ The Routes & Compare and Groups views sit beside Devices. You can leave them unu
 
 - **Routes** say how one device is used. See [Make a route](#make-a-route) and [What a route changes](#what-a-route-changes).
 - **Compare pair** keeps up to two routes, saved as you tick them. Press <Ui>Switch</Ui> to move between them; it needs two routes and says so otherwise. A [shortcut](/docs/guide/shortcuts), <Ui>Compare: switch to…</Ui> in the tray menu and `neutrafi output switch-pair` do the same. Each keeps its own level. Two routes of the same output share its Correction and EQ, so you hear only what the routes change.
-- **Groups** play one mix on several devices at once, each with its own trim and mute. This is experimental and works on macOS only. Make a group from at least two routes, then press <Ui>Play</Ui>. A group uses the device and the channels of each route, not its mode, trim or balance. The devices must share a sample rate; otherwise the group shows <Ui>Blocked</Ui> and cannot start. An output that Audio MIDI Setup combined from several devices cannot join a group; use routes on those devices. Press <Ui>Stop</Ui>, or choose another output or a route, to end the group. Stop it before you measure a room. After you restart Neutrafi, the single output plays again until you press <Ui>Play</Ui>. While a group plays, macOS can also change the volume of its own output with the volume keys; [let Neutrafi take over the keys](/docs/guide/settings#volume-keys) to avoid that. Long-run stability is not qualified yet.
+- **Groups** play one mix on several devices at once, each with its own trim (−24 to 0 dB) and mute. This is experimental and works on macOS only. Make a group from at least two routes, then press <Ui>Play</Ui>. A group uses the device and the channels of each route, not its mode, trim or balance. The devices must share a sample rate; otherwise the group shows <Ui>Blocked</Ui> and cannot start. An output that Audio MIDI Setup combined from several devices cannot join a group; use routes on those devices. Press <Ui>Stop</Ui>, or choose another output or a route, to end the group. Stop it before you measure a room. After you restart Neutrafi, the single output plays again until you press <Ui>Play</Ui>. While a group plays, macOS can also change the volume of its own output with the volume keys; [let Neutrafi take over the keys](/docs/guide/settings#volume-keys) to avoid that. Long-run stability is not qualified yet.
 
 ### Make a route
 
@@ -261,5 +261,6 @@ The Routes & Compare and Groups views sit beside Devices. You can leave them unu
 - Correction belongs to a speaker. With <Ui>Swap L/R</Ui>, the left speaker plays the right side of the music with its own Correction. If your cables are swapped, choose the channels the other way round instead.
 - A room measurement plays on the channels you chose for it, whatever the route is. Verify needs a route on the measured channels, and offers one button to use them. Its sweep leaves out the mode, the trim and the balance.
 - A device can lose the channels of the route in use, for example after a format change. Another route of that device then plays, or channels 1 and 2, and a notice says which.
+- When the device of a route is not connected, or no longer has its channels, the row shows <Ui>Rebind</Ui>. It suggests another output: press <Ui>Use this output</Ui> to move the route there with its mode, trim and balance. <Ui>Apply without output</Ui> keeps the route as it is. It works again when the device or its channels are back.
 - An output comes back with its last used route, however you change outputs and after a restart. If that route is deleted, the first one of that output plays, or channels 1 and 2.
 - On Windows, a route works on outputs with 2 to 8 channels.

@@ -9,10 +9,6 @@ Headphone correction in Neutrafi v1 is import-only. Neutrafi bundles no headphon
 
 <SignalFlow active="correction" />
 
-<Callout type="warn" title="Alpha software">
-Neutrafi is an alpha. Headphone import is implemented in the Rust workspace (`nf-headphone`).
-</Callout>
-
 ## Before you start
 
 Have a headphone correction file you obtained yourself. Neutrafi fetches and uploads nothing.
@@ -76,7 +72,7 @@ There is no clip for online search, because the search cannot run in this build.
 
 ### Supported files
 
-From `nf-headphone` in [rust/README.md](https://github.com/neutrafi/neutrafi/blob/main/rust/README.md):
+Neutrafi reads these files:
 
 - AutoEQ-style `ParametricEQ.txt` with `Preamp:` and `Filter N: ON PK|LSC|HSC` lines. `LSC` and `HSC` map to the engine's `LS` and `HS` vocabulary.
 - AutoEQ-style `GraphicEQ.txt`, kept as a response table.
@@ -86,7 +82,7 @@ From `nf-headphone` in [rust/README.md](https://github.com/neutrafi/neutrafi/blo
 
 - The import stores the file name and exact SHA-256.
 - The import rejects duplicate or non-monotonic frequencies, NaN or non-finite values, and values outside the Correction caps.
-- Errors name the line number.
+- An error in a line names its line number.
 - The import never extrapolates outside the file's frequency range.
 - Unsupported AutoEQ keys such as Convolution and Include are rejected.
 - Headphone import caps are ±20 dB: up to +20 dB boost and −20 dB cut. Room correction keeps its own caps, +6 dB boost and −12 dB cut.
@@ -94,7 +90,7 @@ From `nf-headphone` in [rust/README.md](https://github.com/neutrafi/neutrafi/blo
 ### Room and headphone Targets
 
 - Headphone Targets are not derived from room measurements.
-- The Preference Target is Neutrafi's own parametric curve. It has a 105 Hz low shelf, a 1 kHz-anchored tilt above 1 kHz, a 10 kHz treble shelf and a configurable ear-gain stage.
+- The Preference Target is Neutrafi's own parametric curve. It has a 105 Hz low shelf, a 1 kHz-anchored tilt above 1 kHz, a 10 kHz treble shelf and an ear-gain stage.
 - The default response is 0 dB at 1 kHz.
 - Bass, tilt and treble sliders set the curve.
 - The curve contains no published Harman or AutoEQ points.

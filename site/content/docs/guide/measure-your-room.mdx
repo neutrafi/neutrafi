@@ -46,7 +46,7 @@ On Windows, Neutrafi records the microphone without noise suppression and gain c
 
 <Step>
 
-**Set your levels.** Follow the level prompts for volume, mic gain on interface inputs only, and the test sound. A phone without live locating cannot run the test. You may continue without a level check.
+**Set your levels.** Follow the prompts for the volume and the test sound. With an audio interface you also set the mic gain and press <Ui>Play test sound</Ui>. <Ui>Stop test</Ui> ends the sound at once. A phone without live locating cannot run the test. You may continue without a level check.
 
 </Step>
 
@@ -58,13 +58,13 @@ On Windows, Neutrafi records the microphone without noise suppression and gain c
 
 <Step>
 
-**Measure 5 to 15 spots.** The app settles when the average changes by less than 0.3 dB. It captures a spot automatically when the dot holds still inside the next ring. The first spot takes longer: every sweep plays twice, to check that the microphone does not change the sound.
+**Measure 5 to 15 spots.** The app settles when the average changes by less than 0.3 dB. It captures a spot automatically when the dot holds still inside the next ring. The first spot takes longer: every sweep plays twice, to check that the microphone does not change the sound. After five spots you can press <Ui>Stop here</Ui> and go on with what you have.
 
 </Step>
 
 <Step>
 
-**Handle a failed take.** If a take is moved over 2 cm, clipped or noisy in the bass, the app retries once. Then choose <Ui>Retry</Ui> or <Ui>Skip spot</Ui>.
+**Handle a failed take.** If a take is moved over 2 cm, clipped or noisy in the bass, the app retries once. Then choose <Ui>Retry</Ui> or <Ui>Skip spot</Ui>. Your seat cannot be skipped.
 
 </Step>
 
@@ -126,7 +126,7 @@ Set your speakers to the level you usually use. With a calibrated microphone, th
 
 <Step>
 
-**Verify at your seat.** Use <Ui>Verify</Ui> or <Ui>Re-verify this room</Ui> to measure at the seat again after the Correction is applied. Verify has two steps: Setup confirms the microphone, output and level from the saved measurement, and Check runs one sweep at the seat.
+**Verify at your seat.** Use <Ui>Verify</Ui> or <Ui>Re-verify this room</Ui> to measure at the seat again after the Correction is applied. Verify has two steps: Setup shows the microphone and output of the saved measurement and lets you check the level, and Check runs one sweep at the seat.
 
 </Step>
 
@@ -174,7 +174,7 @@ Set your speakers to the level you usually use. With a calibrated microphone, th
 
 <Step>
 
-**Read the status.** It starts with <Ui>On</Ui>, <Ui>Off</Ui>, <Ui>Bypassed</Ui> or <Ui>Not running</Ui>, and <Ui>On</Ui> is followed by the name of your room. <Ui>On</Ui> appears only while system audio runs through Neutrafi. The [glossary](/docs/guide/glossary#status-words) lists every status.
+**Read the status.** <Ui>On</Ui> with the name of your room means that you hear the Correction. <Ui>On</Ui> appears only while system audio runs through Neutrafi. The [glossary](/docs/guide/glossary#status-words) lists every status.
 
 </Step>
 
@@ -194,7 +194,13 @@ Set your speakers to the level you usually use. With a calibrated microphone, th
 
 <Step>
 
-**Choose what the file is.** Under <Ui>This file is</Ui>, pick <Ui>A room measurement</Ui> to correct the file toward a Target, or <Ui>A finished correction</Ui> to fit filters to the file's magnitude. The graph shows the file response and the dashed target.
+**Choose the file.** Drop a WAV file (mono or stereo, up to 60 seconds) or a REW text export on the page, or press <Ui>choose file</Ui>.
+
+</Step>
+
+<Step>
+
+**Say what the file is.** Under <Ui>This file is</Ui>, pick <Ui>A room measurement</Ui> to correct the file toward a Target, or <Ui>A finished correction</Ui> to fit filters to the file's magnitude. The graph shows the file response and the dashed target.
 
 </Step>
 
@@ -206,7 +212,7 @@ Set your speakers to the level you usually use. With a calibrated microphone, th
 
 <Step>
 
-**Export if needed.** Choose <Ui>Profile JSON</Ui>, <Ui>CamillaDSP YAML</Ui> (CamillaDSP 4.1 format) or <Ui>WAV impulse</Ui> (32-bit float at the export rate) and press <Ui>Export</Ui>.
+**Export if needed.** Set the <Ui>Channels</Ui> and the <Ui>Export rate</Ui>. Choose <Ui>Profile JSON</Ui>, <Ui>CamillaDSP YAML</Ui> (CamillaDSP 4.1 format) or <Ui>WAV impulse</Ui> (32-bit float at the export rate) and press <Ui>Export</Ui>.
 
 </Step>
 
@@ -236,7 +242,7 @@ The Measure flow has ten steps in four phases: Setup, Measure, Review, and Liste
 
 - Measure 5 to 15 spots. The app settles when the average changes by less than 0.3 dB.
 - The app captures a spot automatically when the dot holds still inside the next ring.
-- If a take is moved over 2 cm, clipped or noisy in the bass, the app retries once. Then choose <Ui>Retry</Ui> or <Ui>Skip spot</Ui>. The noise is judged for each speaker.
+- The noise of a take is judged for each speaker.
 - A microphone that changes the sound itself is refused: two equal sweeps that differ by more than 3 dB, or digital silence before the sound, show noise suppression or automatic gain. The first spot of each microphone plays every sweep twice for this check.
 - After a restart, the phone can join a survey with every spot measured and measure a spot again.
 - The seat capture anchors the rings. You can untick a spot and use <Ui>Undo</Ui>.
@@ -258,9 +264,8 @@ The Measure flow has ten steps in four phases: Setup, Measure, Review, and Liste
 - A new room with the name of another room gets a number behind its name.
 - The demo room has no seat, so Apply skips the seat verification and says so.
 - If the seat result is more than 0.5 dB worse than with your previous filter, Neutrafi keeps the previous filter by default. In a refine, the previous saved filter is restored and stays active. Use <Ui>Use new filter</Ui> to switch. When there was no previous filter, the output plays without a correction.
-- Use <Ui>Verify</Ui> or <Ui>Re-verify this room</Ui> to measure at the seat again after the Correction is applied. Setup confirms the saved microphone, output and level; Check runs one sweep through the saved filter with the profile active, Neutrafi on and not bypassed, sound playing on the measured output and its measured channels, and audio processing.
+- Use <Ui>Verify</Ui> or <Ui>Re-verify this room</Ui> to measure at the seat again after the Correction is applied. Setup shows the saved microphone and output and has the level check; Check runs one sweep through the saved filter with the profile active, Neutrafi on and not bypassed, sound playing on the measured output and its measured channels, and audio processing.
 - Check reports <Ui>Verified</Ui>, <Ui>Marginal</Ui> or <Ui>Fail</Ui> with measured before and after numbers and curves. Nothing is designed or saved, check recordings are released after the check, and only a finished check updates the saved room's verified date, RMS and stale state. A worse result offers <Ui>Check again</Ui> and <Ui>Measure again</Ui>.
 - A room without a saved measurement or a stored design input cannot be checked; <Ui>Re-verify</Ui> is disabled with the reason and <Ui>New measurement</Ui>. The demo room has no seat and cannot be checked.
 - Set a re-measure reminder to Off, 1, 3 or 6 months. The default is 3 months.
 - Hold <Ui>Hold to bypass</Ui> to hear the original sound, without Correction, Target and EQ, while Neutrafi stays on. After 600 ms, Bypass stays on until the next press.
-- The status starts with <Ui>On</Ui>, <Ui>Off</Ui>, <Ui>Bypassed</Ui> or <Ui>Not running</Ui>. See the [glossary](/docs/guide/glossary#status-words).

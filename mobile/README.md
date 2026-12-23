@@ -80,9 +80,10 @@ The module is linked automatically from `modules/`
   chunk. Android requests `RECORD_AUDIO` through React Native; iOS uses the
   `NSMicrophoneUsageDescription` string and the system prompt.
 
-Pairing and microphone messages are the only network traffic: WSS to the LAN
-desktop, no cloud, account, relay or telemetry. Captures go phone → desktop and
-are deconvolved into room IRs on the desktop.
+The phone talks only to your desktop: pinned WSS messages for pairing, control,
+the survey and the phone log you choose to send, and mDNS discovery on the
+local network. There is no cloud, account, relay or telemetry. Captures go
+phone → desktop and are deconvolved into room IRs on the desktop.
 
 ## Protocol and license boundary
 
@@ -121,9 +122,6 @@ Jest covers:
   path, microphone permission and 48 kHz capture still need verification on
   real hardware; the JS seams (`PinnedWebSocketTransport`,
   `NativeCaptureBackend`, chunking) are unit-tested with fakes.
-- **mDNS/DNS-SD discovery** is specified but not implemented in JS; the QR and
-  manual host/pin fields are the current paths. A native Bonjour/NSD module is
-  the next step.
 - Camera QR scanning requires a physical device / development build; the
   manual code path is always available.
 - No App Store metadata, EAS config, screenshots or accessibility audit yet.

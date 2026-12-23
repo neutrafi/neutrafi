@@ -6,12 +6,12 @@ description: Control the running Neutrafi app and run offline EQ tools from a te
 The desktop app's own program, `neutrafi`, is also its command-line tool. With no arguments it opens the app as usual. A subcommand controls the running app through its own local socket, restricted to your user.
 
 <Callout type="info" title="One local endpoint">
-Commands never open a network port. The CLI talks to the app over a local Unix socket or Windows named pipe. If the app is not running, every command except `status` and `quit` starts it hidden in the tray (the menu bar on macOS), waits up to about 10 seconds for the socket, then runs the action. `open` also shows the window. `status` and `quit` never start the app.
+Commands never open a network port. The CLI talks to the app over a local Unix socket or Windows named pipe. If the app is not running, a command that controls it starts it hidden in the tray (the menu bar on macOS), waits up to about 10 seconds for the socket, then runs. `open` also shows the window. `status`, `quit`, `tools` and `effect` never start the app.
 </Callout>
 
 ## Get the command
 
-On Linux, the installed package puts `neutrafi` on your path. On macOS and Windows, do this once.
+On Linux, the [install steps](/docs/guide/install#install-on-linux) put `neutrafi` on your path. On macOS and Windows, do this once.
 
 <Steps>
 
@@ -106,7 +106,7 @@ neutrafi volume get --json
 
 `status` prints the output that plays, or the group, then the volume, mute, the state of the Neutrafi switch and the active Profile of that output, the live engine state and the version. If the app is not running, `status` says it is not running and exits with `3` instead of starting it. The `Neutrafi` line uses the same words as the app, such as `Neutrafi: On · Studio room` or `Neutrafi: Off · Original sound`. When Neutrafi is switched on but system audio is not running, the line says `Not running` and `neutrafi on` prints the same state; on systems without the live engine the switch choice is still saved.
 
-`status` always answers. When the outputs cannot be read, for example while PipeWire restarts, it says so in the `Output` line and still prints the rest. The `output` commands and `app list` then end with the same sentence and exit `1`. While macOS asks if Neutrafi may record system audio, the `Engine` line says `Waiting for permission`. Until you answer, macOS tells Neutrafi nothing about your outputs, so commands that need them end with the same message and exit `1`.
+`status` always answers. When the outputs cannot be read, for example while PipeWire restarts, it says so in the `Output` line and still prints the rest. The `output` commands then end with `The outputs cannot be read now. Try again in a moment.`, `app list` says the same about the apps, and both exit `1`. While macOS asks if Neutrafi may record system audio, the `Engine` line says `Waiting for permission`. Until you answer, macOS tells Neutrafi nothing about your outputs, so commands that need them end with the same message and exit `1`.
 
 ## Switch output
 
@@ -162,7 +162,7 @@ With fewer than two routes ticked, the command ends with `Select exactly two rou
 
 ## Change volume and mute
 
-`volume set` takes `0` to `100`. `volume up` and `volume down` take an optional step in percentage points; the default is `2`.
+`volume set` takes `0` to `100`. `volume up` and `volume down` take an optional step in percentage points, a whole number from `1` to `100`; the default is `2`.
 
 <Steps>
 
@@ -235,7 +235,7 @@ neutrafi profile use flat
 
 ## Control apps
 
-`app list` shows the Apps list: playing apps, pinned apps and apps with a saved level or mute, sorted by name. `app volume` sets a level from `0` to the platform maximum: 200 on macOS, 150 on Linux and 100 on Windows (use `up`/`down` for master volume, 0 to 100). `app mute` takes `on`, `off` or `toggle`. App names match by exact identifier or unique name; a hidden app is still reachable by its exact identifier. Identifiers are 1 to 256 characters with no control characters and no space at either end, such as `spotify.exe`, `firefox` or `Some App.exe`. On Linux the system mixer applies a boost above 100 percent itself, without Neutrafi's limiter. When a change is saved but nothing applies it now, for example on macOS while Neutrafi is switched off, a second line says why. On platforms without per-app audio these commands return the same unsupported error as the app.
+`app list` shows the Apps list: playing apps, pinned apps and apps with a saved level or mute, sorted by name. `app volume` sets a level from `0` to the platform maximum: 200 on macOS, 150 on Linux and 100 on Windows (use `up`/`down` for master volume, 0 to 100). `app mute` takes `on`, `off` or `toggle`. App names match by exact identifier or unique name; a hidden app is still reachable by its exact identifier. Identifiers are 1 to 256 characters with no control characters and no space at either end, such as `spotify.exe`, `firefox` or `Some App.exe`. On Linux the system mixer applies a boost above 100 percent itself, without Neutrafi's limiter. When a change is saved but nothing applies it now, for example on macOS while a group plays, or while [Bit-perfect when Neutrafi is off](/docs/guide/outputs#bit-perfect-when-neutrafi-is-off) keeps Neutrafi out of the audio path, a second line says why. On platforms without per-app audio these commands return the same unsupported error as the app.
 
 <Steps>
 
@@ -361,7 +361,7 @@ Windows only. On macOS and Linux these commands print that the Windows effect do
 - `effect remove`: restores every output to the settings it had before setup and removes the effect. If the audio enhancements of an output were ever set in the Windows Sound settings before setup, they stay as they are now. If not, they are on again. An output whose settings a driver update has replaced stays as it is. If a backup is damaged, the effect still comes off that output, and a warning says to reinstall its audio driver to get the maker's effects back. Needs an administrator prompt.
 - `effect status [--json]`: shows, for each output, whether the effect is set up, whether a backup exists and which maker effects were found. Does not need an administrator prompt.
 
-Setup and remove write each step to `%ProgramData%\Neutrafi\effect\logs\setup.log`. If a step fails, Neutrafi puts back what it had already changed and prints the failed step and the log path. The installer runs `effect setup` after install and `effect remove` before uninstall; if removal fails, the uninstall stops.
+Setup and remove write each step to `%ProgramData%\Neutrafi\effect\logs\setup.log`. If a setup step fails, Neutrafi puts back what it had already changed, names anything it could not put back, and prints the failed step and the log path. If an output cannot be restored during `effect remove`, its backup stays, so you can run the command again. The installer runs `effect setup` after install and `effect remove` before uninstall; if removal fails, the uninstall stops.
 
 ## Offline tools
 
@@ -400,3 +400,13 @@ neutrafi tools headphone import rust/fixtures/headphones/synthetic-parametric.tx
 | `3` | Neutrafi is not running (`status` and `quit` never start it) |
 
 Plain output is for people. `--json` on every query (`status`, `output list`, `profile list`, `app list` and `volume get`) prints one pretty-printed JSON document to stdout. Every action command (`output set`, `output next`, `output previous`, `output switch-pair`, `volume set`, `volume up`, `volume down`, `mute`, `on`, `off`, `toggle`, `profile use`, `app volume` and `app mute`) also accepts `--json` and prints the change object it made. With `--json`, a failure is printed to stdout as `{"error": {"code": "...", "message": "..."}}` and the exit code still says it failed. Without `--json`, errors and usage problems go to stderr. Usage errors (exit code `2`) are always printed as plain text to stderr, even with `--json`. Offline `tools` commands also return `1` on a failed file or validation error.
+
+The query commands answer with these fields. A field in brackets can be missing or `null`.
+
+| Command | Fields |
+| --- | --- |
+| `status` | `version`, `output` (`id`, `name`), `volume` (`level` from 0 to 1, `percent`, `path`), `mute`, [`outputsError`], `neutrafi` (`enabled`, `bypassed`, `status`), [`activeProfile`] (`id`, `name`), `engine`. When the outputs cannot be read, `output`, `volume` and `mute` are `null` and `outputsError` says why |
+| `output list` | [`activeId`], `outputs`: a list of `id`, `name`, `active` |
+| `volume get` | `level`, `percent`, `path`, `muted` |
+| `profile list` | [`activeId`], `profiles`: a list of `id`, `name`, `kind` (`room`, `headphone` or `flat`), `meta` (a short description) |
+| `app list` | `apps`: a list of `id`, `name`, `level`, `muted`, `status`; `perAppVolume`, `perAppMute`, [`detail`] |

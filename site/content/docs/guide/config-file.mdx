@@ -48,7 +48,7 @@ With `follow_system_output = false`, Neutrafi keeps the output you last chose in
 
 With `bit_perfect_when_off = true` and Neutrafi switched off, the app leaves the audio path on macOS and Linux, so apps play straight to the output. On macOS it releases the system-audio tap, and app controls (per-app levels, mute, exclusions and the software volume) pause until you turn Neutrafi on. On Linux it stops the live engine and removes its output; app levels and mute still work. The status reads `Direct to device`. Turning Neutrafi on, or the setting off, sets the path up again.
 
-A `priority` entry names an output to use when `fallback = "priority"`, highest first. It can also be written as a `[[outputs.priority]]` table. Match by `id` first; without an `id` match, an exact name, case-insensitive, matches only when it is unique. Entries without `id` are matched by name:
+A `priority` entry names an output to use when `fallback = "priority"`, highest first. It can also be written as a `[[outputs.priority]]` table. Match by `id` first; without an `id` match, an exact name, case-insensitive, matches only when it is unique. Entries without `id` are matched by name, so `name` cannot be empty:
 
 ```toml
 [outputs]
@@ -60,7 +60,7 @@ priority = [{ name = "Desk Speakers" }, { name = "Built-in Output", id = "builti
 
 | Key | Default | Allowed values |
 | --- | --- | --- |
-| `osd` | `true` | Boolean. Shows the volume display at the bottom of the screen when the output or volume changes |
+| `osd` | `true` | Boolean. Shows the volume display at the bottom of the screen when the volume or mute changes, or when a volume key or shortcut could not do its job |
 
 ### `[window]`
 
@@ -137,7 +137,7 @@ Valid hand edits apply live: the theme changes in every open window, ducking, pi
 
 ## Invalid files
 
-A syntax error, wrong value type, out-of-range value or unknown enum keeps the last good settings active in memory. The app never overwrites the file while it is invalid. Changes made in the app during that time fail and leave the file alone. The control that failed shows the error beside it, with the line and key or quoted line; the backend error also carries the key name. Settings › General shows file errors with their line. Fix the file, or undo the edit, and changes apply again.
+A syntax error, wrong value type, out-of-range value or unknown enum keeps the last good settings active in memory. The app never overwrites the file while it is invalid. Changes made in the app during that time fail and leave the file alone. The control that failed shows the error beside it, with the line and key or quoted line. Settings › General shows file errors with their line. Fix the file, or undo the edit, and changes apply again.
 
 ## What stays out of this file
 
