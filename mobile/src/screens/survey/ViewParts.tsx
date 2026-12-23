@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { Body, Title, glass, tinted } from '../../components/ui'
 import { useTheme } from '../../theme/ThemeProvider'
@@ -5,16 +6,19 @@ import { useTheme } from '../../theme/ThemeProvider'
 export function ViewHead({
   title,
   bodyText,
-  center = false,
+  mark,
 }: {
   title: string
   bodyText?: string
-  center?: boolean
+  /** A sign above the title; the text is centred under it. */
+  mark?: ReactNode
 }) {
+  const center = mark !== undefined
   const { theme } = useTheme()
   return (
     <>
       <Title>Calibrate</Title>
+      {mark}
       <Text
         style={{
           color: theme.color.ink,

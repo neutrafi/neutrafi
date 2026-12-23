@@ -76,6 +76,7 @@ function acceptVerification(state: SurveyState): SurveyState {
     verification,
     savedProfile: profile,
     busy: null,
+    error: null,
   }
 }
 

@@ -5,7 +5,7 @@
  * view's fields and one button per action id in `actions`, and answers with
  * `remote_action` carrying the view's revision.
  */
-import React from 'react'
+import React, { useEffect, useRef } from 'react'
 import { Button, Screen } from '../components/ui'
 import { Notice, openAppSettings } from '../components/Notice'
 import {
@@ -310,6 +310,13 @@ export function RemoteSurveyScreen() {
     micBlocked,
     leaveSurvey,
   } = useApp()
+  // An older warning, such as a stopped microphone, ends with the step it was about.
+  const kind = remoteView?.view
+  const lastKind = useRef(kind)
+  useEffect(() => {
+    if (kind && lastKind.current && kind !== lastKind.current) clearNotice()
+    lastKind.current = kind
+  }, [kind, clearNotice])
   if (!remoteView) return null
   return (
     <RemoteSurveyView

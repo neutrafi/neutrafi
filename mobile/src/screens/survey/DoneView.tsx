@@ -5,9 +5,10 @@ import { ViewHead, ViewMark } from './ViewParts'
 export function DoneView({ data }: { data: RemoteViewCopy }) {
   const { theme } = useTheme()
   return (
-    <>
-      <ViewMark glyph="✓" color={theme.signal.live} ink={theme.signal.live} />
-      <ViewHead title={data.title ?? ''} bodyText={data.body} center />
-    </>
+    <ViewHead
+      title={data.title ?? ''}
+      bodyText={data.body}
+      mark={<ViewMark glyph="✓" color={theme.signal.live} ink={theme.signal.live} />}
+    />
   )
 }

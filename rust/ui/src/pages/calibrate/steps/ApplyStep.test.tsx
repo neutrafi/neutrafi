@@ -97,10 +97,11 @@ const worseVerification = {
 describe('ApplyStep', () => {
   it('can finish without the check when the check failed', async () => {
     const user = userEvent.setup()
-    const engine = renderStep({ savedProfile })
+    const engine = renderStep({ savedProfile, error: 'The sweep was too quiet to trust.' })
     const accept = vi.spyOn(engine, 'acceptVerification')
     await user.click(screen.getByRole('button', { name: 'Finish without the check' }))
     expect(accept).toHaveBeenCalledOnce()
+    expect(engine.getState()).toMatchObject({ accepted: true, error: null })
   })
 
   it('lets the phone repeat a check that failed, or finish without it', () => {
