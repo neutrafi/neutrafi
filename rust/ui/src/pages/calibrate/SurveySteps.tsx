@@ -5,6 +5,7 @@ import {
   SURVEY_STEPS,
   activePoints,
   capturedPoints,
+  replacedDeviceHold,
   spotProgress,
   stopRule,
   type SurveyEngine,
@@ -156,15 +157,14 @@ export function primaryAction(
       }
       // A phone mic records only while the phone is in the survey.
       const noPhone = state.draft.setup.micSource === 'phone' && state.phone !== 'paired'
+      const hold = replacedDeviceHold(state)
       return {
         label: 'Capture',
-        disabled: busy || noPhone,
+        disabled: busy || noPhone || hold !== null,
         action: 'capture',
         hint: noPhone
           ? 'Waiting for the phone to join.'
-          : stop.canStop
-            ? null
-            : `Measure at least ${MIN_SPOTS} spots.`,
+          : (hold ?? (stop.canStop ? null : `Measure at least ${MIN_SPOTS} spots.`)),
       }
     }
     case STEP_INDEX.listen: {

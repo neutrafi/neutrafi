@@ -266,7 +266,17 @@ describe('MeasureStep without live locating', () => {
     // With live locating the footer only moves on; without it, it captures.
     const early = { ...state, convergence: null, analysis: null }
     expect(primaryAction(early, true)).toMatchObject({ label: 'Continue', action: 'finish' })
-    expect(primaryAction(early, false)).toMatchObject({ label: 'Capture', action: 'capture' })
+    expect(primaryAction(early, false)).toMatchObject({
+      label: 'Capture',
+      action: 'capture',
+      disabled: false,
+    })
+    // A replaced microphone without an answer holds the footer too.
+    const setup = { ...early.draft.setup, askMicFile: true }
+    expect(primaryAction({ ...early, draft: { ...early.draft, setup } }, false)).toMatchObject({
+      disabled: true,
+      hint: 'Choose the calibration file of the new microphone first.',
+    })
   })
 
   it('offers only Reconnect when the phone mic leaves', async () => {
