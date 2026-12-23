@@ -191,6 +191,24 @@ describe('CalibrateScreen', () => {
     mockApp.resume = null
   })
 
+  it('names a spot before joining only when this phone has recorded some', () => {
+    mockApp.surveyView = 'idle'
+    const shown = (pointIndex: number) => {
+      mockApp.snapshot = {
+        ...mockApp.snapshot,
+        survey: { surveyId: 'srv_1', pointIndex, pointCount: 15, role: 'phone_mic' },
+      } as never
+      const root = mount()
+      const seen = text(root)
+      act(() => root.unmount())
+      return seen
+    }
+    // A refine has spots from before, which the phone does not know of.
+    expect(shown(1)).toContain('Ready to join')
+    expect(shown(1)).not.toContain('Spot 1 of 15')
+    expect(shown(4)).toContain('Spot 4 of 15')
+  })
+
   it('offers Reconnect and hides stale survey progress when the desktop drops', async () => {
     mockApp.surveyView = 'idle'
     mockApp.connection = 'offline'

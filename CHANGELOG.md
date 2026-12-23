@@ -447,3 +447,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A warning on the phone or on All set goes away once the measurement moves to the next step.
 - Quitting on All set no longer leaves the phone with a measurement that is not finished.
 - The pairing sheet closes when the phone leads the measurement, so it no longer covers the step.
+- Before it joins, the phone says Ready to join, not Spot 1 of 15 in a room that already has spots.

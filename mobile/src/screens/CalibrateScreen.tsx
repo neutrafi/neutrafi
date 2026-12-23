@@ -457,6 +457,8 @@ export function CalibrateScreen() {
   const online = connection === 'connected'
   const survey = online ? snapshot.survey : undefined
   const surveyReady = survey !== undefined
+  /** Before this phone has recorded a spot, only the desktop knows the next one. */
+  const spots = survey && survey.pointIndex > 1 ? survey : undefined
   /** A kept draft: the desktop has to open it before this phone can join. */
   const unfinished = online && !surveyReady && resume !== null && resume.active !== true
   const canJoin = connection === 'connected' && surveyReady
@@ -467,7 +469,7 @@ export function CalibrateScreen() {
     <Screen>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
         <Title>Calibrate</Title>
-        {survey ? <Meta>{`Spot ${survey.pointIndex} of ${survey.pointCount}`}</Meta> : null}
+        {spots ? <Meta>{`Spot ${spots.pointIndex} of ${spots.pointCount}`}</Meta> : null}
       </View>
       {notice ? <Notice text={notice} onDismiss={clearNotice} /> : null}
       {!online ? (
@@ -528,13 +530,15 @@ export function CalibrateScreen() {
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <Dot color={theme.signal.live} />
               <Text style={{ color: theme.color.ink, fontSize: 15, fontWeight: '600' }}>
-                Spot {survey.pointIndex} of {survey.pointCount}
+                {spots ? `Spot ${spots.pointIndex} of ${spots.pointCount}` : 'Ready to join'}
               </Text>
             </View>
             {outputLine ? <Meta>{outputLine}</Meta> : null}
-            <View style={{ marginTop: 4 }}>
-              <Meter value={survey.pointIndex / survey.pointCount} accent />
-            </View>
+            {spots ? (
+              <View style={{ marginTop: 4 }}>
+                <Meter value={spots.pointIndex / spots.pointCount} accent />
+              </View>
+            ) : null}
           </>
         ) : (
           <Body muted style={{ fontSize: 13, lineHeight: 19 }}>
