@@ -13,6 +13,9 @@ updates:
         versions: [">=0.63"]
       - dependency-name: "windows-core"
         versions: [">=0.63"]
+      # The plug-in framework's editor still uses egui 0.37; the types must match.
+      - dependency-name: "egui"
+        versions: [">=0.38"]
 
   - package-ecosystem: npm
     directory: /rust/ui
