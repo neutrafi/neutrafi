@@ -203,7 +203,9 @@ export function SpeakersView({ data }: { data: SpeakersData }) {
             ? theme.signal.live
             : failed
               ? theme.signal.danger
-              : theme.color.accent
+              : speaker.state === 'waiting'
+                ? theme.color.inkSecondary
+                : theme.color.accent
           return (
             <View key={speaker.side}>
               {index > 0 ? <Divider /> : null}

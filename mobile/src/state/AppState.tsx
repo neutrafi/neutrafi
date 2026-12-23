@@ -587,6 +587,8 @@ export function AppStateProvider({
 
   const sendRemoteAction = useCallback(
     (action: RemoteAction) => {
+      // An older warning, such as a stopped microphone, is answered by going on.
+      setNotice(null)
       session.send(makeMessage(nextId('m'), 'remote_action', action))
     },
     [nextId, session],

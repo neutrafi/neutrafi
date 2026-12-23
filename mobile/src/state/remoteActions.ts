@@ -51,7 +51,7 @@ export function stopHere(view: RemoteViewRef): RemoteAction {
   return base(view, 'stop_here')
 }
 
-/** Move on from `target` or `strength`, like Continue on the desktop. */
+/** Move on to the next step, like Continue on the desktop. */
 export function continueStep(view: RemoteViewRef): RemoteAction {
   return base(view, 'continue')
 }

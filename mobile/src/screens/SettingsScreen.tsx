@@ -17,7 +17,7 @@ import {
   StatusBadge,
   Title,
 } from '../components/ui'
-import { useAnnouncement } from '../components/Notice'
+import { dismissLabel, useAnnouncement } from '../components/Notice'
 import { shareEventLog } from '../log/shareLog'
 import { PROTOCOL_VERSION } from '../protocol/types'
 import { useApp } from '../state/AppState'
@@ -97,7 +97,7 @@ export function SettingsScreen() {
     <Screen>
       <View style={{ gap: 2 }}>
         <Title>Settings</Title>
-        <Meta>Companion app · local only</Meta>
+        <Meta>Companion app · no cloud</Meta>
       </View>
 
       <Card style={{ gap: 12 }}>
@@ -154,7 +154,7 @@ export function SettingsScreen() {
       {notice ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`${notice}. Tap to dismiss.`}
+          accessibilityLabel={dismissLabel(notice)}
           accessibilityLiveRegion="polite"
           onPress={clearNotice}
           style={{ minHeight: 44, justifyContent: 'center' }}
@@ -203,8 +203,8 @@ export function SettingsScreen() {
         <Eyebrow>Licence</Eyebrow>
         <SectionTitle>MIT / Apache-2.0</SectionTitle>
         <Body muted style={{ fontSize: 13, lineHeight: 19 }}>
-          The companion is a separate MIT/Apache-2.0 client. It links no GPL DSP code; the desktop
-          app stays AGPL-3.0-only. Design token values are reused from the Neutrafi design system.
+          You may use Neutrafi Remote under either licence. The desktop app has its own licence,
+          AGPL-3.0-only.
         </Body>
         <LinkRow label="Open source licences" onPress={() => setLicencesOpen(true)} />
       </Card>
@@ -283,9 +283,8 @@ export function SettingsScreen() {
               <SectionTitle>Neutrafi Remote</SectionTitle>
               <Meta>MIT OR Apache-2.0</Meta>
               <Body muted style={{ fontSize: 13, lineHeight: 19 }}>
-                The licence texts and notices ship with the app's source code. The desktop Neutrafi
-                app is licensed AGPL-3.0-only separately; this companion does not link or copy GPL
-                code.
+                The licence texts and notices ship with the app's source code. The desktop app has
+                its own licence, AGPL-3.0-only.
               </Body>
             </Card>
             <Card style={{ paddingVertical: 6 }}>

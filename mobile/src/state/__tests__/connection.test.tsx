@@ -13,6 +13,7 @@ import {
   type RemoteSession,
 } from '../../protocol/session'
 import { AppStateProvider, useApp } from '../AppState'
+import { retry } from '../remoteActions'
 import {
   STORED,
   advance,
@@ -521,6 +522,8 @@ describe('connection loss, offline state and reconnect', () => {
     interrupt.mockReturnValue(true)
     background()
     expect(harness.app.notice).toMatch(/the microphone stopped because .* went to the background/i)
+    act(() => harness.app.sendRemoteAction(retry({ surveyId: 's', revision: 1 })))
+    expect(harness.app.notice).toBeNull()
     interrupt.mockRestore()
     act(() => harness.root.unmount())
   })

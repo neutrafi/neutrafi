@@ -407,7 +407,7 @@ export function CalibrateScreen() {
                 {secondsLeft !== null ? <Meta>{secondsLeft} s left</Meta> : null}
               </View>
               <Meter value={captureProgress / 100} accent height={8} />
-              <Meta>{Math.round(captureProgress)} % · nothing leaves this network</Meta>
+              <Meta>{Math.round(captureProgress)} % · sent only to your desktop</Meta>
             </Card>
             <Button
               label="Cancel measure"
@@ -426,7 +426,7 @@ export function CalibrateScreen() {
               disabled={waiting}
             />
             <Meta style={{ textAlign: 'center' }}>
-              Hold still while the sweep runs. Nothing leaves this network.
+              Hold still while the sweep runs. The recording goes only to your desktop.
             </Meta>
             <Button label="Leave survey" variant="secondary" height={48} onPress={leaveSurvey} />
           </>
@@ -444,8 +444,7 @@ export function CalibrateScreen() {
         </View>
 
         <WarningCard title="Phone mics are not reference-grade">
-          Use a calibrated mic for correction you keep. This capture is for position and quick
-          checks.
+          Without a calibration file for this phone, the correction covers the bass, 20–350 Hz.
         </WarningCard>
       </Screen>
     )
@@ -510,8 +509,8 @@ export function CalibrateScreen() {
       </Body>
 
       <WarningCard title="Phone mics are not reference-grade">
-        Use a calibrated mic for correction you keep. Phone capture is best for position and quick
-        checks. You can stop at any time.
+        Without a calibration file for this phone, the correction covers the bass, 20–350 Hz. You
+        can stop at any time.
       </WarningCard>
 
       <Card style={{ gap: 6 }}>

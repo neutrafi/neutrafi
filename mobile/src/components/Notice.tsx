@@ -11,6 +11,11 @@ export function useAnnouncement(text: string | null): void {
   }, [text])
 }
 
+/** The spoken text of a message that a tap dismisses; not every message ends in a full stop. */
+export function dismissLabel(text: string): string {
+  return `${text.replace(/\.$/, '')}. Tap to dismiss.`
+}
+
 /** Opens this app's page in the system Settings, where access can be turned on (D23). */
 export function openAppSettings(): void {
   void Linking.openSettings().catch(() => undefined)
@@ -23,7 +28,7 @@ export function Notice({ text, onDismiss }: { text: string; onDismiss: () => voi
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${text}. Tap to dismiss.`}
+      accessibilityLabel={dismissLabel(text)}
       accessibilityLiveRegion="polite"
       onPress={onDismiss}
       style={[
