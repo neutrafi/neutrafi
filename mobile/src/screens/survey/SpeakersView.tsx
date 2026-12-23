@@ -1,5 +1,5 @@
 import React from 'react'
-import { Text, View } from 'react-native'
+import { StyleSheet, Text, View } from 'react-native'
 import Svg, {
   Circle,
   Defs,
@@ -49,6 +49,12 @@ function SpeakerArt({
       }
       style={[well(theme, 18), { height, overflow: 'hidden' }]}
     >
+      <View
+        style={[
+          StyleSheet.absoluteFill,
+          { backgroundColor: alpha(theme.color.shadow, dark ? 0.26 : 0.05) },
+        ]}
+      />
       <Svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`}>
         <Defs>
           <LinearGradient id="speaker-cabinet" x1="0" y1="0" x2="0" y2="1">
@@ -60,13 +66,6 @@ function SpeakerArt({
             <Stop offset="1" stopColor={phoneBottom} />
           </LinearGradient>
         </Defs>
-        <Rect
-          x={0}
-          y={0}
-          width={width}
-          height={height}
-          fill={alpha(theme.color.shadow, dark ? 0.26 : 0.05)}
-        />
         {(['left', 'right'] as const).map((side) => {
           const state = speakers.find((speaker) => speaker.side === side)?.state ?? 'waiting'
           const active = activeSide === side
