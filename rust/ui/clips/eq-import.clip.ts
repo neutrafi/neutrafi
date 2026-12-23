@@ -26,12 +26,18 @@ test('eq-import', async ({ page }) => {
     await page.getByTestId('eq-import-file').setInputFiles(fixture)
     await expect(confirm).toBeVisible()
     await page.waitForTimeout(900)
-    await zoomTo(page, confirm, { scale: 1.5, say: 'Check the preview, then import' })
+    await zoomTo(page, page.getByRole('dialog', { name: 'Import EQ' }), {
+      scale: 0.95,
+      say: 'Check the preview, then import',
+    })
     await clickLike(page, confirm)
     await expect(sheet).toHaveCount(0)
     await zoomOut(page)
 
-    await zoomTo(page, more, { scale: 1.6, say: 'The EQ is in the Library, ready to export' })
+    await zoomTo(page, more.locator('xpath=ancestor::li'), {
+      scale: 1.6,
+      say: 'The EQ is in the Library, ready to export',
+    })
     await clickLike(page, more)
     await expect(
       page.getByRole('menuitem', { name: 'Export as Equalizer APO config' }),

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { clickLike, glide, openApp, record, say, zoomOut, zoomTo } from './record'
+import { clickLike, glide, openApp, record, zoomOut, zoomTo } from './record'
 
 test('home-bypass', async ({ page }) => {
   await openApp(page)
@@ -21,7 +21,7 @@ test('home-bypass', async ({ page }) => {
     await expect(mainSwitch).toBeChecked()
     await expect(status).toContainText('On ·')
 
-    await say(page, 'Press and hold Hold to bypass')
+    await zoomTo(page, bypass, { scale: 1.75, say: 'Press and hold Hold to bypass' })
     await glide(page, bypass)
     await page.waitForTimeout(400)
     await page.mouse.down()
@@ -33,8 +33,8 @@ test('home-bypass', async ({ page }) => {
     // A hold of more than 600 ms keeps the bypass, and the button says so.
     await expect(bypass).toContainText('Bypassed · press to restore')
 
-    await say(page, 'Press once more to hear the Correction')
-    await page.waitForTimeout(1100)
+    await zoomTo(page, bypass, { scale: 1.75, say: 'Press once more to hear the Correction' })
+    await page.waitForTimeout(400)
     await clickLike(page, bypass)
     await expect(status).toContainText('On ·')
     await expect(mainSwitch).toBeChecked()

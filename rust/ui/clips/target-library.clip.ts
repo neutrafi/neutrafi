@@ -29,7 +29,10 @@ test('target-library', async ({ page }) => {
     await expect(legend).toContainText('Living-room warm')
     await page.waitForTimeout(150)
 
-    await zoomTo(page, bass, { scale: 1.8, say: 'Fine-tune Bass and Treble' })
+    await zoomTo(page, page.getByRole('region', { name: 'Fine-tune' }), {
+      scale: 1.8,
+      say: 'Fine-tune Bass and Treble',
+    })
     await glide(page, bass)
     const box = await bass.boundingBox()
     if (!box) throw new Error('Bass slider has no bounding box')

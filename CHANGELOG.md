@@ -106,7 +106,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The main switch is named Neutrafi in the window, the tray, the phone, the plugin and the command line (`neutrafi on`, `off` and `toggle`). Turning it off, or holding Bypass, plays the original sound: no correction, Target or EQ. Profiles no longer change it.
 - The filters of a room correction are fitted together, so it comes nearer to the target, mostly near the ends of its range. A saved room keeps its filters until you change its target, refine it or measure it again.
 - The documentation opens on the guide: a start page with five steps in order, instead of a page that asks you to choose. The install page has only the steps you need on your system, and the menu follows the order you need the pages in. The Check tab has its own page.
-- Every guide clip runs at a smooth 60 pictures a second. The camera moves to each control, a ring marks it and a numbered caption says what to do.
+- Every guide clip runs at a smooth 60 pictures a second. The camera moves to each control, the rest of the window goes dark and a numbered label at the control says what to do.
 - The website's first page moves in both directions: pieces come in from below as you scroll down and from above as you scroll up, the top drifts away behind the page and the last call to action grows in. The header no longer pushes the page when it shrinks.
 - The guide says each thing once. The phone, plugin, privacy and room pages repeated their steps under Details.
 - The README starts with what Neutrafi does for you and shows four clips.

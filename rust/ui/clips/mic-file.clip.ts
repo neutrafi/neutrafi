@@ -25,7 +25,10 @@ test('mic-file', async ({ page }) => {
     await expect(save).toBeVisible()
     await zoomOut(page)
 
-    await zoomTo(page, save, { scale: 1.6, say: 'Check it and press Save microphone' })
+    await zoomTo(page, save.locator('xpath=ancestor::*[contains(@class, "nf-card")][1]'), {
+      scale: 1.6,
+      say: 'Check it and press Save microphone',
+    })
     await clickLike(page, save)
     const saved = page.getByRole('listitem').filter({ hasText: 'Measurement mic' })
     await expect(saved).toBeVisible()

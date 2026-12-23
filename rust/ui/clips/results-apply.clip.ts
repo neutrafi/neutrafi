@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { clickLike, glide, openApp, record, say, zoomOut, zoomTo } from './record'
+import { clickLike, glide, openApp, record, zoomOut, zoomTo } from './record'
 import { captureSpots, continueTo, startSurvey } from './survey'
 
 test('results-apply', async ({ page }) => {
@@ -28,17 +28,16 @@ test('results-apply', async ({ page }) => {
     await page.waitForTimeout(100)
     await clickLike(page, primary, { settleMs: 30, postMs: 40 })
     await expect(page.getByRole('heading', { level: 1, name: 'Choose your target' })).toBeVisible()
-    await say(page, 'Choose your target', true)
-    await page.waitForTimeout(1000)
+    const target = page.getByRole('button', { name: /Living-room warm/ })
+    await zoomTo(page, target, { scale: 1.4, say: 'Choose your target' })
+    await clickLike(page, target)
+    await expect(target).toHaveAttribute('aria-pressed', 'true')
 
-    await clickLike(page, primary, { settleMs: 30, postMs: 40 })
+    await zoomTo(page, primary, { scale: 1.1 })
+    await clickLike(page, primary, { postMs: 40 })
     await expect(page.getByRole('heading', { level: 1, name: 'Correction strength' })).toBeVisible()
-
-    await say(page, 'Set the correction strength', true)
-    await clickLike(page, strength.getByRole('button', { name: 'Strong' }), {
-      settleMs: 30,
-      postMs: 40,
-    })
+    await zoomTo(page, strength, { scale: 1.2, say: 'Set the correction strength' })
+    await clickLike(page, strength.getByRole('button', { name: 'Strong' }))
     await expect(strength.getByRole('button', { name: 'Strong' })).toHaveAttribute(
       'aria-pressed',
       'true',
@@ -46,7 +45,8 @@ test('results-apply', async ({ page }) => {
 
     await expect(primary).toBeEnabled()
 
-    await clickLike(page, primary, { settleMs: 30, postMs: 40 })
+    await zoomTo(page, primary, { scale: 1.1 })
+    await clickLike(page, primary, { postMs: 40 })
     await expect(page.getByRole('heading', { level: 1, name: 'Listen' })).toBeVisible()
 
     await zoomTo(page, page.getByRole('group', { name: 'Compare', exact: true }), {

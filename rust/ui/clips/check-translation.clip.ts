@@ -20,7 +20,7 @@ test('check-translation', async ({ page }) => {
     await zoomOut(page)
 
     const phone = page.getByRole('button', { name: /^Phone/ })
-    await zoomTo(page, phone, { scale: 1.5, say: 'Choose up to 4 devices' })
+    await zoomTo(page, phone.locator('xpath=../..'), { scale: 1.5, say: 'Choose up to 4 devices' })
     await clickLike(page, phone)
     const car = page.getByRole('button', { name: /^Car/ })
     await zoomTo(page, car, { scale: 1.5 })

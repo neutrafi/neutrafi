@@ -18,7 +18,10 @@ test('volume-keys', async ({ page }) => {
     const steps = page.getByText(/control your whole Mac/)
     await expect(steps).toBeVisible()
     await page.waitForTimeout(500)
-    await zoomTo(page, steps, { scale: 1.45, say: 'Follow the steps in System Settings' })
+    await zoomTo(page, steps.locator('xpath=preceding-sibling::ol'), {
+      scale: 1.45,
+      say: 'Follow the steps in System Settings',
+    })
     await page.waitForTimeout(1800)
     await zoomOut(page)
     await page.waitForTimeout(400)

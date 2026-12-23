@@ -68,12 +68,19 @@ The phone pictures are exported from the landing design.
 smooth clip. Without a name it films all of them, and `--workers=4` films four
 at once.
 
-GitHub does not play video files in a README, so four clips are also animated
-pictures. After you film one of them again, convert it in `public/docs/clips/`:
+In the guide, everything but the control goes dark and a numbered label points at
+it. Four clips are also in the project's README, where they look like a short
+film with large words. `README_TITLES` in `rust/ui/clips/looks.ts` names them,
+and `--project=readme` films only these, into `rust/ui/test-results/readme/`.
+GitHub does not play video files in a README, so convert them to animated
+pictures in that folder. `img2webp` comes with libwebp. `-kmax` draws the whole
+picture again every two seconds; without it, faded words stay visible.
 
 ```sh
 for clip in calibrate-measure eq-graphic phone-pair tray-tabs; do
-  ffmpeg -y -i $clip.mp4 -vf fps=20,scale=800:-1:flags=lanczos \
-    -c:v libwebp_anim -q:v 65 -compression_level 6 -loop 0 ../../../../docs/assets/$clip.webp
+  mkdir -p $clip
+  ffmpeg -i $clip.mp4 -vf fps=20,scale=720:-1:flags=lanczos $clip/%04d.png
+  img2webp -loop 0 -kmin 20 -kmax 40 -lossy -q 60 -m 6 -d 50 $clip/*.png \
+    -o ../../../../docs/assets/$clip.webp
 done
 ```

@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { defineConfig, devices } from '@playwright/test'
+import { README_TITLES } from './looks'
 
 const uiDir = fileURLToPath(new URL('..', import.meta.url))
 
@@ -14,6 +15,7 @@ export default defineConfig({
   expect: { timeout: 60_000 },
   reporter: [['list']],
   use: {
+    ...devices['Desktop Chrome'],
     baseURL: 'http://127.0.0.1:4174',
     viewport: { width: 1200, height: 750 },
     deviceScaleFactor: 2,
@@ -28,15 +30,7 @@ export default defineConfig({
     cwd: uiDir,
   },
   projects: [
-    {
-      name: 'chromium',
-      use: {
-        ...devices['Desktop Chrome'],
-        viewport: { width: 1200, height: 750 },
-        deviceScaleFactor: 2,
-        colorScheme: 'dark',
-        reducedMotion: 'no-preference',
-      },
-    },
+    { name: 'guide' },
+    { name: 'readme', testMatch: Object.keys(README_TITLES).map((name) => `${name}.clip.ts`) },
   ],
 })

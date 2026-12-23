@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { clickLike, glide, openApp, record, typeLike, zoomOut, zoomTo } from './record'
+import { clickLike, openApp, pick, record, typeLike, zoomOut, zoomTo } from './record'
 
 test('route-new', async ({ page }) => {
   await openApp(page, 'Outputs')
@@ -24,13 +24,13 @@ test('route-new', async ({ page }) => {
     await zoomTo(page, name, { scale: 1.8, say: 'Give it a name' })
     await typeLike(name, 'Desk monitors')
     await page.waitForTimeout(400)
-    // The native lists open outside the page, so the clip shows only the choice.
-    await zoomTo(page, right, { scale: 1.8, say: 'Choose the channels for left and right' })
-    await glide(page, left)
-    await left.selectOption('7')
+    await zoomTo(page, left.locator('xpath=../..'), {
+      scale: 1.8,
+      say: 'Choose the channels for left and right',
+    })
+    await pick(page, left, '7')
     await page.waitForTimeout(500)
-    await glide(page, right)
-    await right.selectOption('8')
+    await pick(page, right, '8')
     await page.waitForTimeout(700)
     await zoomOut(page)
     await clickLike(page, editor.getByRole('button', { name: 'Save' }))

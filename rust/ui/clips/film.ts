@@ -16,7 +16,7 @@ type Draw = (eased: number) => Promise<unknown>
  */
 export class Film {
   frame = 0
-  private mouse = { x: 48, y: 48 }
+  private mouse = { x: 0, y: 0 }
   private stopped = false
   private failure: unknown = null
   private motion: { draw: Draw; frames: number; done: number } | null = null
@@ -35,12 +35,21 @@ export class Film {
     }
   }
 
-  static async start(page: Page, ffmpeg: string, output: string[]): Promise<Film> {
+  static async start(
+    page: Page,
+    ffmpeg: string,
+    output: string[],
+    mouse: { x: number; y: number },
+  ): Promise<Film> {
     const input = ['-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', String(FPS), '-i', '-']
     const encoder = spawn(ffmpeg, ['-y', '-loglevel', 'error', ...input, ...output], {
       stdio: ['pipe', 'inherit', 'inherit'],
     })
     const film = new Film(page, await page.context().newCDPSession(page), encoder)
+    film.mouse = mouse
+    // An animation that starts between two pictures must not move on by itself.
+    await film.cdp.send('Animation.enable')
+    await film.cdp.send('Animation.setPlaybackRate', { playbackRate: 0 })
     await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 100)
     await film.real.move(film.mouse.x, film.mouse.y)
     page.waitForTimeout = (ms) => film.wait(ms)
@@ -57,6 +66,7 @@ export class Film {
     await this.running
     this.page.waitForTimeout = this.real.wait
     this.page.mouse.move = this.real.move
+    await this.cdp.send('Animation.setPlaybackRate', { playbackRate: 1 })
     await this.page.clock.resume()
     const closed = once(this.encoder, 'close')
     this.encoder.stdin?.end()

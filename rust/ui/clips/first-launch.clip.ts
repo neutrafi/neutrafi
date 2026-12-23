@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { clickLike, glide, installCursor, record, say, zoomOut, zoomTo } from './record'
+import { clickLike, glide, installCursor, record, zoomOut, zoomTo } from './record'
 
 test('first-launch', async ({ page }) => {
   await installCursor(page)
@@ -39,7 +39,10 @@ test('first-launch', async ({ page }) => {
     await clickLike(page, page.getByTestId('wizard-volume-later'))
     await expect(page.getByTestId('wizard-step-correction')).toBeVisible()
 
-    await say(page, 'Choose how to correct your sound')
+    await zoomTo(page, wizard.getByRole('radiogroup', { name: 'How to correct your sound' }), {
+      scale: 1.5,
+      say: 'Choose how to correct your sound',
+    })
     await clickLike(page, wizard.getByRole('radio', { name: 'Measure my room' }))
     await zoomOut(page)
     await clickLike(page, page.getByTestId('wizard-next'))

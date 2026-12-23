@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { clickLike, glide, openApp, record, say, zoomOut, zoomTo } from './record'
+import { clickLike, glide, openApp, record, zoomOut, zoomTo } from './record'
 
 test('check-compare', async ({ page }) => {
   await openApp(page, 'Check')
@@ -21,7 +21,10 @@ test('check-compare', async ({ page }) => {
     await zoomTo(page, mono, { scale: 1.6, say: 'Switch on Mono' })
     await clickLike(page, mono)
     await expect(mono).toBeChecked()
-    await zoomTo(page, both, { scale: 1.6, say: 'Play one channel alone' })
+    await zoomTo(page, page.getByRole('group', { name: 'Solo channel' }), {
+      scale: 1.6,
+      say: 'Play one channel alone',
+    })
     await clickLike(page, left)
     await expect(page.getByText('This is not a balance change.')).toBeVisible()
     await page.waitForTimeout(500)
@@ -33,7 +36,7 @@ test('check-compare', async ({ page }) => {
     await page.waitForTimeout(1400)
     await page.mouse.up()
     await expect(bypass).toHaveText('Bypassed · press to restore')
-    await say(page, 'Press once more to restore')
+    await zoomTo(page, bypass, { scale: 1.6, say: 'Press once more to restore' })
     await page.waitForTimeout(700)
     await clickLike(page, bypass)
     await expect(bypass).toHaveText('Hold to bypass')

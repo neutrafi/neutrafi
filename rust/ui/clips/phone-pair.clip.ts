@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { clickLike, glide, openApp, record, say, zoomOut, zoomTo } from './record'
+import { clickLike, glide, openApp, record, zoomOut, zoomTo } from './record'
 
 test('phone-pair', async ({ page }) => {
   await openApp(page, 'Settings')
@@ -22,10 +22,10 @@ test('phone-pair', async ({ page }) => {
     await expect(page.getByText('Remote is on')).toBeVisible()
     await expect(enable).toBeChecked()
     await page.waitForTimeout(200)
-    await zoomOut(page)
 
-    await say(page, 'Press Pair a phone')
-    await clickLike(page, page.getByRole('button', { name: 'Pair a phone' }))
+    const pair = page.getByRole('button', { name: 'Pair a phone' })
+    await zoomTo(page, pair, { scale: 1, say: 'Press Pair a phone' })
+    await clickLike(page, pair)
     await expect(sheet).toBeVisible()
     await expect(code).toContainText('428')
     await expect(countdown).toContainText('Expires in')

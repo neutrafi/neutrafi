@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { clickLike, glide, openApp, record, say, zoomOut, zoomTo } from './record'
+import { clickLike, glide, openApp, record, zoomOut, zoomTo } from './record'
 
 test('eq-undo', async ({ page }) => {
   await openApp(page, 'EQ')
@@ -28,7 +28,7 @@ test('eq-undo', async ({ page }) => {
     await clickLike(page, undo)
     await expect(gain).toHaveValue('0')
     await page.waitForTimeout(700)
-    await say(page, 'Press Redo to bring it again')
+    await zoomTo(page, redo, { scale: 1.5, say: 'Press Redo to bring it again' })
     await clickLike(page, redo)
     await expect(gain).not.toHaveValue('0')
     await page.waitForTimeout(700)
