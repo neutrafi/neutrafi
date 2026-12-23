@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { addMic } from '@/lib/micLibrary'
-import { micFor } from '@/lib/roomApi'
+import { micCalibrationFromSummary, micFor } from '@/lib/roomApi'
 import { createDraft } from '@/lib/survey'
 
 const IMPORTED = {
@@ -12,6 +12,29 @@ const IMPORTED = {
   minHz: 20,
   maxHz: 20000,
 }
+
+describe('micCalibrationFromSummary', () => {
+  it('does not take a miniDSP Sens Factor for the sensitivity', () => {
+    const summary = {
+      model: null,
+      serial: '7012345',
+      orientation: '90',
+      sensFactorDb: -1.2,
+      sensitivityDbfsAt94Db: null,
+      minHz: 20,
+      maxHz: 20000,
+      pointCount: 0,
+      points: [],
+      correction: [],
+      polarity: 'response' as const,
+      sha256: '',
+    }
+    const read = (sensitivityDbfsAt94Db: number | null) =>
+      micCalibrationFromSummary({ ...summary, sensitivityDbfsAt94Db }, 'umik.txt', '').sensitivityDb
+    expect(read(null)).toBeNull()
+    expect(read(-38)).toBe(-38)
+  })
+})
 
 describe('micFor', () => {
   beforeEach(() => localStorage.clear())

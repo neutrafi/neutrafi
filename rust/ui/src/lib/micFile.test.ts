@@ -23,6 +23,13 @@ describe('parseMicCalibration', () => {
     expect(result.calibration.points[0]).toEqual({ hz: 20, db: -0.42 })
   })
 
+  it('reads the serial of a miniDSP file and leaves its Sens Factor out', () => {
+    const text = '"Sens Factor =-1.2dB, SERNO: 7000001"\n20 -0.5\n20000 -1'
+    const result = parseMicCalibration(text, '7000001_90deg.txt')
+    expect(result.ok && result.calibration.serial).toBe('7000001')
+    expect(result.ok && result.calibration.sensitivityDb).toBeNull()
+  })
+
   it('supports comma and tab columns and Windows newlines', () => {
     const result = parseMicCalibration('20,-0.5\r\n100\t0.2\r\n20000,-1.1', 'mic.csv')
     expect(result.ok).toBe(true)

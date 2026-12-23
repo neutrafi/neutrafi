@@ -47,7 +47,8 @@ export function micCalibrationFromSummary(
     model: summary.model ?? fileName.replace(/\.[^.]+$/, '') ?? 'Imported microphone',
     serial: summary.serial,
     orientation,
-    sensitivityDb: summary.sensitivityDbfsAt94Db ?? summary.sensFactorDb,
+    // Not `sensFactorDb`: miniDSP's value is no level at 94 dB SPL.
+    sensitivityDb: summary.sensitivityDbfsAt94Db,
     rangeLabel: `${summary.minHz} – ${summary.maxHz} Hz`,
     lowHz: summary.minHz,
     highHz: summary.maxHz,

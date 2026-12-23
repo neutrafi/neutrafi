@@ -209,11 +209,14 @@ export function parseMicCalibration(text: string, fileName = 'calibration.txt'):
 
   const header = headerLines.join('\n')
   const serial =
-    headerValue(headerLines, /serial(?:\s*(?:no\.?|number|#))?\s*[:=#]?\s*([A-Za-z0-9._-]+)/i) ??
-    null
+    headerValue(
+      headerLines,
+      /(?:serno|serial(?:\s*(?:no\.?|number|#))?)\s*[:=#]?\s*([A-Za-z0-9._-]+)/i,
+    ) ?? null
   const orientation = normaliseOrientation(
     headerValue(headerLines, /(\d{1,3})\s*(?:°|deg(?:rees)?)/i),
   )
+  // miniDSP's `Sens Factor` is not a level at 94 dB SPL, so it is not read as one.
   const sensitivityMatch = header.match(
     /(?:sensitivity|sens(?:itivity)?)\s*[:=]?\s*(-?\d+(?:\.\d+)?)\s*(?:db|dbfs)/i,
   )
