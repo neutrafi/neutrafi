@@ -23,6 +23,8 @@ import {
   type SurveyState,
 } from '@/lib/survey'
 import { CorrectionProvider } from '@/hooks/useCorrection'
+import type { RemoteViewSpec } from '@/lib/remoteView'
+import type { RemoteActionNotice } from '@/lib/remoteViewApi'
 
 vi.mock('@/lib/soundsApi', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/soundsApi')>()),
@@ -34,6 +36,16 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   profileActivate: vi.fn(),
   restoreProfileVersion: vi.fn(),
   startAudio: vi.fn(),
+}))
+
+let phoneSends: (action: RemoteActionNotice['action']) => void = () => {}
+const phoneShows = vi.fn<(view: RemoteViewSpec | null) => void>()
+vi.mock('@/hooks/useRemoteView', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/useRemoteView')>()),
+  usePublishRemoteView: (view: RemoteViewSpec | null) => phoneShows(view),
+  useRemoteActions: (handler: (notice: RemoteActionNotice) => void) => {
+    phoneSends = (action) => handler({ surveyId: 'srv_1', action })
+  },
 }))
 
 const savedProfile: SavedRoomProfile = {
@@ -88,6 +100,39 @@ describe('ApplyStep', () => {
     const engine = renderStep({ savedProfile })
     const accept = vi.spyOn(engine, 'acceptVerification')
     await user.click(screen.getByRole('button', { name: 'Finish without the check' }))
+    expect(accept).toHaveBeenCalledOnce()
+  })
+
+  it('lets the phone repeat a check that failed, or finish without it', () => {
+    const error = 'The sweep was too quiet to trust.'
+    const engine = renderStep({ savedProfile, error })
+    const verify = vi.spyOn(engine, 'verify').mockResolvedValue()
+    const accept = vi.spyOn(engine, 'acceptVerification')
+    expect(phoneShows).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        actions: ['retry', 'skip'],
+        data: expect.objectContaining({
+          body: `${error} The filter is saved and on. The check is still missing.`,
+        }) as unknown,
+      }),
+    )
+    phoneSends('retry')
+    expect(verify).toHaveBeenCalledOnce()
+    expect(accept).not.toHaveBeenCalled()
+    phoneSends('skip')
+    expect(accept).toHaveBeenCalledOnce()
+  })
+
+  it('lets the phone continue from a result, and not while the check runs', () => {
+    const running = renderStep({ savedProfile, busy: 'verify' })
+    const early = vi.spyOn(running, 'acceptVerification')
+    phoneSends('continue')
+    phoneSends('skip')
+    expect(early).not.toHaveBeenCalled()
+
+    const engine = renderStep({ savedProfile, verification: buildVerification('pass') })
+    const accept = vi.spyOn(engine, 'acceptVerification')
+    phoneSends('continue')
     expect(accept).toHaveBeenCalledOnce()
   })
 

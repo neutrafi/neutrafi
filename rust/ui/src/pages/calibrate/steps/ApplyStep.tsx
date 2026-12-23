@@ -148,13 +148,18 @@ export function ApplyStep({ state, engine, onRefine }: StepProps & { onRefine?: 
     chooseWorse('keep')
   })
 
-  // The paired phone follows the check; only the worse choice is asked there.
+  // The paired phone follows the check, answers the worse choice and moves on.
   const remoteOn = remoteFollows(state)
   usePublishRemoteView(applyRemoteView(state, phase, activePick, reminderMonths), remoteOn)
   useRemoteActions((notice) => {
-    if (phase !== 'worse' || state.accepted) return
+    if (!applyRemoteView(state, phase, activePick, reminderMonths).actions.includes(notice.action))
+      return
     if (notice.action === 'keep_previous') chooseWorse('keep')
     else if (notice.action === 'apply') chooseWorse('use')
+    else if (notice.action === 'retry') {
+      const neutrafiOn = () => turn(true)
+      void (state.savedProfile ? engine.verify(neutrafiOn) : engine.saveAndVerify(neutrafiOn))
+    } else engine.acceptVerification()
   }, remoteOn)
 
   if (state.accepted) {
@@ -273,6 +278,21 @@ export function applyRemoteView(
       },
     }
   }
+  if (isApplying(phase) && state.busy === null && (state.savedProfile || state.error)) {
+    // It stopped: the check gave no result, or nothing could be saved.
+    const saved = state.savedProfile
+      ? 'The filter is saved and on. The check is still missing.'
+      : 'Nothing was saved.'
+    return {
+      view: 'apply',
+      actions: state.savedProfile ? ['retry', 'skip'] : ['retry'],
+      data: {
+        title: 'Apply',
+        body: state.error ? `${state.error} ${saved}` : saved,
+        status: state.savedProfile ? 'verifying' : 'saving',
+      },
+    }
+  }
   if (isApplying(phase)) {
     return {
       view: 'apply',
@@ -288,7 +308,7 @@ export function applyRemoteView(
   const outcome = seatOutcome(phase, state.verification!)
   return {
     view: 'apply',
-    actions: phase === 'worse' ? ['keep_previous', 'apply'] : [],
+    actions: phase === 'worse' ? ['keep_previous', 'apply'] : ['continue'],
     data: {
       title: phase === 'verified' ? 'Verified' : outcome.title,
       body: phase === 'verified' ? `${outcome.title}.` : outcome.body,

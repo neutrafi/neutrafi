@@ -191,6 +191,17 @@ describe('remote survey screens', () => {
     expect(screen.labels).not.toContain('Retry')
   })
 
+  test('a check that failed says why and can be repeated or left out', () => {
+    const body = 'The sweep was too quiet to trust. The filter is saved and on.'
+    const screen = renderView(
+      viewOf('apply', { title: 'Apply', body, status: 'verifying' }, ['retry', 'skip']),
+    )
+    expect(screen.texts).toContain(body)
+    expect(screen.labels).toContain('Retry')
+    expect(screen.labels).toContain('Finish without the check')
+    expect(screen.labels).not.toContain('Skip spot')
+  })
+
   test('a good level offers Continue before another test', () => {
     const screen = renderView(
       viewOf(

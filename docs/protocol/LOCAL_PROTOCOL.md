@@ -604,10 +604,10 @@ Since v1.3; only when `remote_actions` is in the session's capabilities.
 | `confirm_setup` | — | Accept the detected devices |
 | `choose_area` | `{ "area": "seat" \| "sofa" }` | Where the mic is guided (before capture only) |
 | `start_capture` | — | Tap-to-capture when automatic capture is off |
-| `retry` | — | Repeat the current capture |
-| `skip` | — | Skip the current spot |
+| `retry` | — | Repeat the current capture, or the check on `apply` |
+| `skip` | — | Skip the current spot, or finish without the check on `apply` |
 | `stop_here` | — | End measuring with the spots taken |
-| `continue` | — | Move on from `speakers`, `levels`, `area`, `results`, `target` or `strength`, as Continue does on the desktop; offered only when the desktop would move on |
+| `continue` | — | Move on from `speakers`, `levels`, `area`, `results`, `target` or `strength`, or from the result on `apply`, as Continue does on the desktop; offered only when the desktop would move on |
 | `remove_spot` | `{ "pointId": string }` | Plain removal chosen by the user; the desktop never proposes it from a position (R2) |
 | `pick_target` | `{ "targetId": string }` | Choose a room target: a card id, or a saved target's `saved:<n>` id |
 | `fine_tune` | `{ "bassDb": number, "trebleDb": number }` | Target fine-tune |

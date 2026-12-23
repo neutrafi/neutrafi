@@ -126,7 +126,7 @@ function ActionButtons({
   if (offers('skip')) {
     buttons.push({
       key: 'skip',
-      label: 'Skip spot',
+      label: view.view === 'apply' ? 'Finish without the check' : 'Skip spot',
       variant: 'secondary',
       run: () => onAction(skipAction(ref)),
     })

@@ -99,6 +99,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Find your speakers has a Skip button while it listens.
 - The Calibrate page says when a phone is connected and how to measure with it.
 - The phone shows Continue in every survey step where the computer would move on, so you can stay at your seat. In a noisy room it keeps going, like the button on the computer.
+- When the check at the seat gives no result, the phone says why and offers Retry and Finish without the check. It also has Continue on the result.
 
 ### Changed
 
