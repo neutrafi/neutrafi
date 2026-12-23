@@ -20,7 +20,7 @@ import {
   normalizeCanonicalPath,
 } from '@/lib/site';
 
-export default async function Page(props: PageProps<'/docs/[[...slug]]'>) {
+export default async function Page(props: PageProps<'/docs/[...slug]'>) {
   const params = await props.params;
   const page = source.getPage(params.slug);
   if (!page) notFound();
@@ -30,7 +30,6 @@ export default async function Page(props: PageProps<'/docs/[[...slug]]'>) {
   const canonicalPath = normalizeCanonicalPath(page.url);
   const pageUrl = absoluteUrl(page.url);
 
-  const slugs = params.slug ?? [];
   const breadcrumbItems = [
     {
       '@type': 'ListItem',
@@ -42,10 +41,10 @@ export default async function Page(props: PageProps<'/docs/[[...slug]]'>) {
       '@type': 'ListItem',
       position: 2,
       name: 'Docs',
-      item: absoluteUrl('/docs/'),
+      item: absoluteUrl('/docs/guide/'),
     },
   ];
-  if (slugs.length > 0 && canonicalPath !== '/docs/') {
+  if (canonicalPath !== '/docs/guide/') {
     breadcrumbItems.push({
       '@type': 'ListItem',
       position: 3,
@@ -125,7 +124,7 @@ export async function generateStaticParams() {
   return source.generateParams();
 }
 
-export async function generateMetadata(props: PageProps<'/docs/[[...slug]]'>): Promise<Metadata> {
+export async function generateMetadata(props: PageProps<'/docs/[...slug]'>): Promise<Metadata> {
   const params = await props.params;
   const page = source.getPage(params.slug);
   if (!page) notFound();

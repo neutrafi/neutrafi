@@ -103,6 +103,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The documentation opens on the guide: a start page with five steps in order, instead of a page that asks you to choose. The install page has only the steps you need on your system, and the menu follows the order you need the pages in.
 - Refine starts from the target the room has now. Before, it went back to the target of the last measurement and undid a change made on the EQ page.
 - The filters of a room correction are fitted together, so it comes nearer to the target, mostly near the ends of its range. A saved room keeps its filters until you change its target, refine it or measure it again.
 - A survey runs the level check again when another microphone or another phone takes over, before it measures more spots.

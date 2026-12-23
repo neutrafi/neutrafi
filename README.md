@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="https://neutrafi.com/docs/">Docs</a> ·
+  <a href="https://neutrafi.com/docs/guide/">Docs</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="DEVICE_COMPATIBILITY.md">Status</a> ·
   <a href="https://github.com/neutrafi/neutrafi/discussions">Discussions</a> ·
@@ -43,7 +43,7 @@ On Windows, [build the installer](BUILDING.md#windows-installer): it sets up the
 
 ## Documentation
 
-[Website & Docs](https://neutrafi.com/docs/) · [Architecture](ARCHITECTURE.md) · [Realtime rules](REALTIME_AUDIO.md) · [Building](BUILDING.md) · [Hardware qualification](DEVICE_COMPATIBILITY.md) · [Contributing](CONTRIBUTING.md) · [Releasing](RELEASING.md) · [Security and privacy](SECURITY.md) · [Rust workspace](rust/README.md) · [Mobile companion](mobile/README.md)
+[Website & Docs](https://neutrafi.com/docs/guide/) · [Architecture](ARCHITECTURE.md) · [Realtime rules](REALTIME_AUDIO.md) · [Building](BUILDING.md) · [Hardware qualification](DEVICE_COMPATIBILITY.md) · [Contributing](CONTRIBUTING.md) · [Releasing](RELEASING.md) · [Security and privacy](SECURITY.md) · [Rust workspace](rust/README.md) · [Mobile companion](mobile/README.md)
 
 [Code of conduct](CODE_OF_CONDUCT.md) · [Support](SUPPORT.md) · [AI policy](AI_POLICY.md) · [Changelog](CHANGELOG.md)
 

@@ -22,9 +22,9 @@ const menuLinks = [
   { label: 'Status', href: '#status' },
   { label: 'Changelog', href: '#changelog' },
   { label: 'FAQ', href: '#faq' },
-  { label: 'Docs', href: '/docs' },
+  { label: 'Docs', href: '/docs/guide/' },
   { label: 'GitHub', href: 'https://github.com/neutrafi/neutrafi' },
-  { label: 'Get started', href: '/docs' },
+  { label: 'Get started', href: '/docs/guide/' },
 ];
 
 function GitHubIcon() {
@@ -145,7 +145,7 @@ export function Header() {
               {tab.label}
             </a>
           ))}
-          <Link href="/docs">Docs</Link>
+          <Link href="/docs/guide/">Docs</Link>
         </nav>
         <div className="actions">
           <a
@@ -172,7 +172,7 @@ export function Header() {
               <span className="i" aria-hidden="true" />
             )}
           </button>
-          <Link className="btn primary" href="/docs">
+          <Link className="btn primary" href="/docs/guide/">
             Get started
           </Link>
           <button

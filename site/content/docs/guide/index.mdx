@@ -1,44 +1,62 @@
 ---
 title: Get started
-description: Learn what Neutrafi does and how the desktop app, phone companion and DAW plugin fit together.
+description: "Set up Neutrafi in five steps: install it, open it, correct your speakers or headphones, hear the difference and shape your sound. For macOS, Windows and Linux."
 ---
 
-Neutrafi is an open-source, system-wide equalizer with room and headphone correction. The desktop app applies one Correction to everything you play.
+Neutrafi is an open-source, system-wide equalizer with room and headphone correction. It changes the sound of every app you play. Follow the steps in order.
 
-<SignalFlow />
+<Steps>
+
+<Step>
+
+**Install Neutrafi.** There is no download yet, so you build it from source with a few commands. [Install Neutrafi](/docs/guide/install) lists them for each system.
+
+</Step>
+
+<Step>
+
+**Open it.** A short setup wizard asks which output you listen on and explains each permission. [First launch](/docs/guide/first-launch) shows every step.
+
+</Step>
+
+<Step>
+
+**Correct your sound.** For speakers, [measure your room](/docs/guide/measure-your-room) with your phone or a measurement microphone. For headphones, [import a correction file](/docs/guide/headphones) for your model.
+
+</Step>
+
+<Step>
+
+**Hear the difference.** On Home, press and hold <Ui>Hold to bypass</Ui> to hear the original sound. Let go to hear the Correction again.
+
+</Step>
+
+<Step>
+
+**Shape it to your taste.** Choose a [Target](/docs/guide/profiles#choose-and-fine-tune-a-target), the sound that Neutrafi corrects toward, and add your own [EQ](/docs/guide/eq). Each output keeps its own sound, so your speakers and your headphones can differ.
+
+</Step>
+
+</Steps>
 
 <Clip name="home-bypass" caption="On Home, press and hold Hold to bypass to hear the original sound. The status shows Bypassed while Neutrafi stays on, then returns to On and the name of the Profile." />
 
 <Callout type="warn" title="Alpha software">
-Neutrafi is an alpha. Public-release qualification, multi-device hardware testing, signed builds and notarized builds are still required. Hardware compatibility, latency and audio quality are not verified.
+Neutrafi is an alpha. No audio device is qualified yet, and hardware compatibility, latency and audio quality are not verified. Start at a low volume.
 </Callout>
 
-## Main tasks
+## How your sound travels
 
-<Cards>
-  <Card title="Install" href="/docs/guide/install">Build Neutrafi from source on macOS, Windows or Linux.</Card>
-  <Card title="First launch" href="/docs/guide/first-launch">Go through the setup wizard the first time you open the app.</Card>
-  <Card title="Measure your room" href="/docs/guide/measure-your-room">Capture your room, choose a Target and Verify the result.</Card>
-  <Card title="Headphone correction" href="/docs/guide/headphones">Import a headphone correction file you supply.</Card>
-  <Card title="EQ" href="/docs/guide/eq">Use the graphic EQ, parametric bands and preamp.</Card>
-  <Card title="Profiles and Targets" href="/docs/guide/profiles">Save a Profile and choose a Target.</Card>
-  <Card title="Apps" href="/docs/guide/apps">Set a level or mute for each app, and exclude apps from Neutrafi.</Card>
-  <Card title="Outputs" href="/docs/guide/outputs">Choose the output, read the signal path and change its format.</Card>
-  <Card title="Tray window" href="/docs/guide/tray">Use the Sound, Apps and Device tabs from the menu bar or tray.</Card>
-  <Card title="Settings" href="/docs/guide/settings">What each Settings panel controls.</Card>
-  <Card title="Monitor Correction plugin" href="/docs/guide/plugin">Load the same Correction in a DAW.</Card>
-  <Card title="Phone companion" href="/docs/guide/phone">Pair your phone over the local network.</Card>
-  <Card title="Privacy" href="/docs/guide/privacy">Learn how Neutrafi handles audio and data.</Card>
-  <Card title="Hardware check" href="/docs/guide/hardware-check">Test your devices, read dropout counts and export the report.</Card>
-</Cards>
+Everything you play takes one path through Neutrafi:
 
-## Details
+<SignalFlow />
 
-Neutrafi has three ways to use the same Correction. The desktop app applies one Correction to everything you play. Your phone can act as the measurement microphone for room correction. The same Correction is also available inside a DAW as a plugin.
+- **Apps** send their sound into Neutrafi.
+- **Correction** evens out your speakers and room, or your headphones.
+- **EQ** adds the Target and your own EQ.
+- **Safety** adds headroom and limits peaks.
+- **Output** sends the result to your device.
 
-Neutrafi uses one signal path: Apps → Correction → EQ → Safety → Output.
+## Use the same Correction elsewhere
 
-- Apps send sound into the Correction stage.
-- The EQ stage adds the Target and your EQ.
-- The Safety stage adds headroom and limiting.
-- The Output sends the result to your device.
+Your phone can be the measurement microphone and a remote control: see [Phone companion](/docs/guide/phone). In a DAW, the [Monitor Correction plugin](/docs/guide/plugin) loads the same Correction.

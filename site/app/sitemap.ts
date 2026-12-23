@@ -20,10 +20,9 @@ export default function sitemap(): MetadataRoute.Sitemap {
   };
 
   add('/', 1.0);
-  add('/docs/', 0.9);
 
   for (const page of source.getPages()) {
-    add(page.url, page.url === '/docs' ? 0.9 : 0.7);
+    add(page.url, page.url === '/docs/guide' ? 0.9 : 0.7);
   }
 
   return entries;
