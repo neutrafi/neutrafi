@@ -105,9 +105,8 @@ export function SettingsScreen() {
           <BrandMark size={44} />
           <View style={{ flex: 1 }}>
             <SectionTitle>Neutrafi Remote</SectionTitle>
-            <Meta style={{ marginTop: 2 }}>{APP_VERSION} · separate companion client</Meta>
+            <Meta style={{ marginTop: 2 }}>Version {APP_VERSION}</Meta>
           </View>
-          <Meta>iOS · Android</Meta>
         </View>
         <Divider />
         <View style={{ gap: 6 }}>
@@ -123,9 +122,7 @@ export function SettingsScreen() {
               tone={connection === 'connected' ? 'live' : 'neutral'}
             />
           </View>
-          <Meta>
-            {snapshot?.output?.name ?? 'No output'} · local protocol v{PROTOCOL_VERSION}
-          </Meta>
+          <Meta>{snapshot?.output?.name ?? 'No output'}</Meta>
         </View>
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <Button
@@ -179,16 +176,26 @@ export function SettingsScreen() {
                 onPress={() => setAccent(name)}
                 style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
               >
+                {/* The gap keeps the ring visible around Graphite, which has the ring's colour. */}
                 <View
                   style={{
-                    width: 32,
-                    height: 32,
-                    borderRadius: 16,
-                    backgroundColor: color,
-                    borderWidth: selected ? 2 : 1,
-                    borderColor: selected ? theme.color.ink : theme.color.border,
+                    padding: 3,
+                    borderRadius: 20,
+                    borderWidth: 2,
+                    borderColor: selected ? theme.color.ink : 'transparent',
                   }}
-                />
+                >
+                  <View
+                    style={{
+                      width: 28,
+                      height: 28,
+                      borderRadius: 14,
+                      backgroundColor: color,
+                      borderWidth: 1,
+                      borderColor: theme.color.border,
+                    }}
+                  />
+                </View>
               </Pressable>
             )
           })}
