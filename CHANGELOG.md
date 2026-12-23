@@ -446,3 +446,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - In the blind test the phone asks for an answer only after X and Y were played, like the computer.
 - A warning on the phone or on All set goes away once the measurement moves to the next step.
 - Quitting on All set no longer leaves the phone with a measurement that is not finished.
+- The pairing sheet closes when the phone leads the measurement, so it no longer covers the step.

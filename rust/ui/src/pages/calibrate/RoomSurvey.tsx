@@ -135,10 +135,12 @@ export function RoomSurvey({
     surveyRemoteView(state, tracking, catalog, savedTargets),
     remoteOn && phoneSurveyOpen,
   )
-  useRemoteActions(
-    (notice) => void runRemoteAction(notice, state, engine, tracking, savedTargets),
-    remoteOn,
-  )
+  const [phoneOpen, setPhoneOpen] = useState(false)
+  useRemoteActions((notice) => {
+    // A phone that leads needs no pairing code, and the sheet would hide the step.
+    setPhoneOpen(false)
+    void runRemoteAction(notice, state, engine, tracking, savedTargets)
+  }, remoteOn)
   useClearRemoteViewOnExit(remoteOn)
   const startedRef = useRef(false)
   const headingRef = useRef<HTMLHeadingElement>(null)
@@ -162,7 +164,6 @@ export function RoomSurvey({
       engine.finish()
     } else leaveStep(() => setCancelOpen(true))
   }, [engine, leaveStep, verifyMode])
-  const [phoneOpen, setPhoneOpen] = useState(false)
   const [phoneNotice, setPhoneNotice] = useState<PhoneResumeNotice | null>(null)
   const phoneAutoRef = useRef(false)
   const resumeRef = useRef<Promise<unknown> | null>(null)
