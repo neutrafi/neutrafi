@@ -455,3 +455,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - When a desktop forgets the phone, the reason shows at the top of the Pair screen, and Forget explains itself in plain words.
 - Manage profiles shows the active profile's whole name.
 - In the website's docs, the page list scrolls when it is longer than the window, the Sponsor link stays on one line, and the menu on a phone shows Guide and Developers as two buttons.
+- On a phone in light mode, the website's first picture shows the app window alone, as in dark mode.
