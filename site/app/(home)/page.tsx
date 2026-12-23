@@ -487,7 +487,7 @@ export default function HomePage() {
             </div>
             <div className="glass rise">
               <b>No telemetry</b>
-              <span>No analytics and no crash uploader.</span>
+              <span>The app has no analytics and no crash uploader.</span>
             </div>
             <div className="glass rise">
               <b>Playback stays in memory</b>
