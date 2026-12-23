@@ -18,7 +18,7 @@ Still to set on GitHub:
 
 ## Desktop app
 
-Build with `npm run tauri:build` in `rust/ui`. A public macOS build must be signed with a Developer ID Application identity and notarized with Apple, then stapled. A development build is not Developer ID signed and is not notarized. Upload only the tested signed artifact and its SHA-256 checksum after reviewing the release report. Release automation is not yet in place and nothing here publishes a release.
+Build the macOS app with `npm run tauri:build -- --bundles app` in `rust/ui`, and the Windows installer with `rust/scripts/build-windows-installer.ps1`. A public macOS build must be signed with a Developer ID Application identity and notarized with Apple, then stapled. A development build is not Developer ID signed and is not notarized. Upload only the tested signed artifact and its SHA-256 checksum after reviewing the release report. Release automation is not yet in place and nothing here publishes a release.
 
 ## Plugin
 

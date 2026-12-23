@@ -15,7 +15,8 @@ cd ui
 npm ci
 npm run typecheck && npm run lint && npm test && npm run build
 npm run tauri:dev        # desktop app in development
-npm run tauri:build      # bundled desktop app
+npm run tauri:build      # release program, rust/target/release/neutrafi
+npm run tauri:build -- --bundles app   # macOS: Neutrafi.app in rust/target/release/bundle/macos
 ```
 
 `rust/scripts/test-all.sh` runs the full local gate: format, Rust tests, TypeScript, lint, component tests, Playwright E2E and a Tauri build. Install the browser once with `cd rust/ui && npx playwright install chromium`. `npm run dev` runs the UI in a browser against an in-memory mock, without Tauri.

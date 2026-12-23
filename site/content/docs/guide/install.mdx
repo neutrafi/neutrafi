@@ -1,77 +1,53 @@
 ---
-title: Install Neutrafi from source
-description: Build and run the Neutrafi desktop app from source on macOS 14.2+, Windows 11 or Linux with PipeWire, and allow System Audio Recording on macOS.
+title: Install Neutrafi
+description: Build and install the Neutrafi desktop app from source on macOS 14.2+, Windows 11 or Linux with PipeWire, then update or remove it.
 ---
 
-There are no signed or notarized builds yet. You must build Neutrafi from source.
+There is no download yet, because no build is signed or notarized. You build Neutrafi from source: get the code, run the commands for your system and open the app.
 
 <Callout type="warn" title="Alpha software">
-Neutrafi is an alpha. Public-release qualification and multi-device hardware testing are still required. This build is not verified on hardware.
+Neutrafi is an alpha, and no audio device is qualified yet. Set your amplifier or speaker level low first. The safety limits work only while Neutrafi is active, and they do not protect your hearing.
 </Callout>
 
 ## Before you start
 
-- A current stable Rust toolchain.
-- Node 22+ and npm.
-- The live system-audio path and the AU wrapper need macOS 14.2+ with Xcode or Command Line Tools. On Windows 11, you need the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/#windows). On Linux, Neutrafi needs PipeWire to change the sound and to measure a room.
-- If `~/.cargo` is not writable, set `CARGO_HOME` to a writable directory.
+Every system needs [Git](https://git-scm.com/downloads), a current stable [Rust toolchain](https://rustup.rs) and [Node.js](https://nodejs.org) 22 or newer. Each system needs a few more tools:
 
-These requirements come from [BUILDING.md](https://github.com/neutrafi/neutrafi/blob/main/BUILDING.md).
+- **macOS 14.2 or newer**: Xcode or its Command Line Tools (`xcode-select --install`).
+- **Windows 11**: the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/#windows).
+- **Linux**: PipeWire, the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/#linux), and the development files of PipeWire and Clang. On Debian and Ubuntu, these two are `libpipewire-0.3-dev` and `libclang-dev`.
 
-## Build Neutrafi
+Then get the code:
+
+```sh
+git clone https://github.com/neutrafi/neutrafi.git
+```
+
+## Install on macOS
 
 <Steps>
 
 <Step>
 
-**Open the repository root.** Run the build commands from the repository root.
-
-</Step>
-
-<Step>
-
-**Test and lint the Rust workspace.**
+**Build the app.** The first build takes a while, because it compiles everything.
 
 ```sh
-cd rust
-cargo test --workspace
-cargo clippy --workspace --all-targets -- -D warnings
-```
-
-</Step>
-
-<Step>
-
-**Build the desktop UI.** Stay in `rust` for the UI commands.
-
-```sh
-cd ui
+cd neutrafi/rust/ui
 npm ci
-npm run typecheck && npm run lint && npm test && npm run build
+npm run tauri:build -- --bundles app
 ```
 
 </Step>
 
 <Step>
 
-**Run or bundle the desktop app.** Use the first command for development. Use the second command for a bundled app.
-
-```sh
-npm run tauri:dev        # desktop app in development
-npm run tauri:build      # bundled desktop app
-```
+**Move it to Applications.** Drag `Neutrafi.app` from `rust/target/release/bundle/macos` to your Applications folder.
 
 </Step>
 
 <Step>
 
-**Run the full local gate.** `rust/scripts/test-all.sh` runs format, Rust tests, TypeScript, lint, component tests, Playwright E2E and a Tauri build. Install the browser once with `cd rust/ui && npx playwright install chromium`.
-
-</Step>
-
-<Step>
-
-**Try the browser UI.** `npm run dev` runs the UI in a browser against an in-memory mock, without Tauri.
+**Open Neutrafi.** The setup wizard starts. After it, macOS asks if Neutrafi may record system audio. Allow it: this is how the sound reaches the Correction.
 
 </Step>
 
@@ -79,15 +55,18 @@ npm run tauri:build      # bundled desktop app
 
 ## Install on Windows
 
-Neutrafi changes the sound on Windows through an effect on each output. The installer sets that effect up, so install Neutrafi instead of running the development app.
+Neutrafi changes the sound on Windows through an effect on each output. The installer sets that effect up, so do not run the app without it.
 
 <Steps>
 
 <Step>
 
-**Build the installer.** Run this at the repository root, after `npm ci` in `rust/ui`:
+**Build the installer.** Run this in PowerShell:
 
 ```powershell
+cd neutrafi\rust\ui
+npm ci
+cd ..\..
 powershell -ExecutionPolicy Bypass -File rust\scripts\build-windows-installer.ps1
 ```
 
@@ -107,33 +86,68 @@ powershell -ExecutionPolicy Bypass -File rust\scripts\build-windows-installer.ps
 
 </Steps>
 
-To remove Neutrafi, uninstall it in Windows Settings. The uninstaller takes the effect off every output and puts the maker's settings back.
-
-## Allow System Audio Recording
-
-This section is for macOS. On Windows and Linux, Neutrafi asks no permission for system audio or the microphone.
+## Install on Linux
 
 <Steps>
 
 <Step>
 
-**Finish the setup wizard.** Neutrafi then starts correcting, and macOS asks for System Audio Recording permission. If you skipped the wizard, press <Ui>Start</Ui> on Home.
+**Build the app.** The first build takes a while, because it compiles everything.
+
+```sh
+cd neutrafi/rust/ui
+npm ci
+npm run tauri:build
+```
 
 </Step>
 
 <Step>
 
-**Expect the prompt again after a rebuild.** A development build is not Developer ID signed and not notarized. macOS may ask again for permission after a rebuild.
+**Put it on your path.** The program is one file.
+
+```sh
+install -Dm755 ../target/release/neutrafi ~/.local/bin/neutrafi
+```
+
+</Step>
+
+<Step>
+
+**Open Neutrafi.** Run `neutrafi`. If the command is not found, add `~/.local/bin` to your `PATH`.
 
 </Step>
 
 </Steps>
 
-<Callout type="warn" title="Listening level">
-Set your physical amplifier level appropriately. Software attenuation and safety limits apply only while Neutrafi is active. Neutrafi is not a hardware hearing-protection system.
-</Callout>
+The setup wizard opens once on every system. [First launch](/docs/guide/first-launch) shows each step.
 
-## Details
+## Update
 
-- The app bundle's `Info.plist` is `rust/apps/desktop/Info.plist`.
-- For the plugin, phone companion and full build details, read [Building](/docs/developers/building).
+Quit Neutrafi, run `git pull` in the `neutrafi` folder and repeat the steps for your system. Your Profiles and settings stay. On macOS, the new build counts as a changed app, so macOS may ask for its permissions again.
+
+## Remove
+
+<Steps>
+
+<Step>
+
+**Quit Neutrafi.** Choose <Ui>Quit Neutrafi</Ui> in the tray menu. Your sound then plays without it.
+
+</Step>
+
+<Step>
+
+**Delete the app.** On macOS, move it to the Trash. On Windows, uninstall it in Windows Settings: the uninstaller takes the effect off every output and puts the maker's settings back. On Linux, delete `~/.local/bin/neutrafi`.
+
+</Step>
+
+<Step>
+
+**Delete your data, if you want.** Profiles and room measurements are in the folder `com.neutrafi.eq`: in `~/Library/Application Support` on macOS, `%APPDATA%` on Windows and `~/.local/share` on Linux. Your preferences are in the [config folder](/docs/guide/config-file#file-location).
+
+</Step>
+
+</Steps>
+
+To change the code, or to build the plugin and the phone app, read [Building](/docs/developers/building).
