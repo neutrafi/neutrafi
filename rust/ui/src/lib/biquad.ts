@@ -1,6 +1,6 @@
 import type { ParametricBand } from '../types'
 
-export interface Coeffs {
+interface Coeffs {
   b0: number
   b1: number
   b2: number
@@ -9,7 +9,7 @@ export interface Coeffs {
 }
 
 /** The filter a band plays: the same formulas as `BiquadCoeffs::new` in nf-eq. */
-export function biquadCoeffs(band: ParametricBand, sampleRate: number): Coeffs {
+function biquadCoeffs(band: ParametricBand, sampleRate: number): Coeffs {
   const frequency = Math.min(Math.max(band.frequencyHz, 1), Math.max(1, sampleRate * 0.5 - 1))
   const w0 = (2 * Math.PI * frequency) / sampleRate
   const cos = Math.cos(w0)
