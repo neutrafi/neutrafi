@@ -19,7 +19,7 @@ On Windows, Neutrafi records the microphone without noise suppression and gain c
 
 - Use a phone on the same local network or a wired microphone on your computer.
 - Turn off noise suppression, echo cancellation and automatic gain for a wired microphone. Neutrafi refuses a microphone that changes the sound itself.
-- You can upload a microphone calibration file, or continue uncalibrated.
+- If your microphone came with a calibration file, [add it first](#add-a-microphone-calibration-file). You can also continue without one.
 - You can calibrate a phone against a wired measurement mic in <Ui>Calibrate this phone</Ui>. No phone model is approved in this build.
 
 ## Measure your room
@@ -77,7 +77,7 @@ On Windows, Neutrafi records the microphone without noise suppression and gain c
 </Steps>
 
 <Callout type="warn" title="Listening level">
-Set your speakers to the level you usually use. With a calibrated microphone, the level check warns above 85 dB SPL at your seat. The test sound has a capped digital level.
+Set your speakers to the level you usually use. When the calibration file gives the microphone's sensitivity at 94 dB SPL, the level check warns above 85 dB SPL at your seat. A miniDSP file does not give it, so there is no such warning with one. The test sound has a capped digital level.
 </Callout>
 
 ## Choose a Target and apply
@@ -175,6 +175,40 @@ Set your speakers to the level you usually use. With a calibrated microphone, th
 <Step>
 
 **Read the status.** <Ui>On</Ui> with the name of your room means that you hear the Correction. <Ui>On</Ui> appears only while system audio runs through Neutrafi. The [glossary](/docs/guide/glossary#status-words) lists every status.
+
+</Step>
+
+</Steps>
+
+## Add a microphone calibration file
+
+A calibration file says how your measurement microphone differs from a perfect one, so Neutrafi can allow for it.
+
+<Clip name="mic-file" caption="On Calibrate, press Add calibration file, import the file, check what Neutrafi read and press Save microphone." />
+
+<Steps>
+
+<Step>
+
+**Open Microphones.** On <Ui>Calibrate</Ui>, press <Ui>Add calibration file</Ui>. After your first measurement the button is <Ui>Add file</Ui> in the <Ui>Microphone</Ui> row, and with a saved file it is <Ui>Change</Ui>.
+
+</Step>
+
+<Step>
+
+**Import the file.** Press <Ui>Import file</Ui>, or drop a TXT or CSV file on the page. It has two columns: the frequency in Hz and the microphone's response in dB.
+
+</Step>
+
+<Step>
+
+**Check and save it.** Look at the curve and the serial number, choose the <Ui>Orientation</Ui> the file was made for, and press <Ui>Save microphone</Ui>.
+
+</Step>
+
+<Step>
+
+**Choose the default.** With more than one file, press <Ui>Use by default</Ui> on the one that new measurements use. The bin button deletes a file. Rooms you measured keep their own copy.
 
 </Step>
 
