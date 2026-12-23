@@ -42,10 +42,13 @@ async function open(page: Page, answers: Answers) {
       const room = { version: 1, name: 'Room', points: 5, activePoints: 5, verifiedAt: Date.now() }
       localStorage.setItem('neutrafi.survey.rooms.v1', JSON.stringify([room]))
     }
+    const called: string[] = []
+    Object.assign(window, { called })
     let muted: boolean | undefined
     let nextId = 1
     const answer = async (command: string, args?: Record<string, unknown>) => {
       if (command.startsWith('plugin:')) return nextId++
+      called.push(command)
       const message = given.fail?.[command]
       if (message) throw { code: 'test', message }
       const { mockInvoke } = (await import(
@@ -306,6 +309,35 @@ for (const size of SIZES) {
       await select.selectOption(other)
       await expect(page.getByText(START_ERROR)).toBeVisible()
       expect(await problems(page)).toEqual([])
+    })
+
+    test('Device tab: change the format', async ({ page }) => {
+      await open(page, { audio: LIVE, outputName: LONG_OUTPUT })
+      await page.getByRole('tab', { name: 'Device' }).click()
+      const rate = page.getByRole('combobox', { name: 'Sample rate', exact: true })
+      await rate.selectOption('96000')
+      const dialog = page.getByTestId('sample-rate-dialog')
+      await expect(dialog.getByRole('button', { name: 'Change' })).toBeInViewport({ ratio: 1 })
+      // Outside its rounded panel the window is transparent, and the scrim keeps it so.
+      const atCorner = await dialog.evaluate((node) =>
+        node.contains(document.elementFromPoint(1, 1)),
+      )
+      expect(atCorner).toBe(false)
+      // Esc closes the dialog, not the window.
+      await page.keyboard.press('Escape')
+      await expect(dialog).toHaveCount(0)
+      const called = () => page.evaluate(() => (window as never as { called: string[] }).called)
+      expect(await called()).not.toContain('tray_popover_hide')
+      await expect(rate).toHaveValue('48000')
+
+      await rate.selectOption('96000')
+      await dialog.getByRole('button', { name: 'Change' }).click()
+      await expect(rate).toHaveValue('96000')
+      await expect(page.getByText('is now 96.0 kHz')).toBeVisible()
+      await page.getByRole('combobox', { name: 'Buffer' }).selectOption('1024')
+      expect(await problems(page)).toEqual([])
+      await page.keyboard.press('Escape')
+      expect(await called()).toContain('tray_popover_hide')
     })
 
     test('Device tab: no output', async ({ page }) => {

@@ -45,4 +45,13 @@ describe('useOutputFormat', () => {
     })
     expect(hook.result.current.format?.bitDepth).toBe(16)
   })
+
+  it('reads again when the window gets the focus', async () => {
+    vi.mocked(getOutputFormat).mockResolvedValueOnce(format(24))
+    const hook = renderHook(() => useOutputFormat('usb', 48_000))
+    await waitFor(() => expect(hook.result.current.format?.bitDepth).toBe(24))
+    vi.mocked(getOutputFormat).mockResolvedValueOnce(format(16))
+    window.dispatchEvent(new Event('focus'))
+    await waitFor(() => expect(hook.result.current.format?.bitDepth).toBe(16))
+  })
 })

@@ -2,7 +2,9 @@ import { X } from 'lucide-react'
 import { useId, useRef, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { useModalFocus } from '@/hooks/useModalFocus'
+import { isTauri } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { isPopoverRoute } from '@/popover/trayApi'
 
 interface AccessibleDialogProps {
   title: string
@@ -42,7 +44,12 @@ export function AccessibleDialog({
 
   return (
     <div
-      className="fixed inset-0 z-[var(--nf-z-dialog)] flex items-center justify-center p-4"
+      className={cn(
+        // No margin: a parent's space-y would push the scrim off the top edge.
+        'fixed inset-0 z-[var(--nf-z-dialog)] !m-0 flex items-center justify-center p-4',
+        // The tray window is transparent outside its rounded panel, so the scrim keeps to it.
+        isPopoverRoute() && isTauri && 'overflow-hidden rounded-popover',
+      )}
       data-testid={testId}
     >
       <div

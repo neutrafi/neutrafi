@@ -21,24 +21,30 @@ interface Read {
 
 /**
  * Reads the output format of one device and keeps it current. The read runs
- * again when the sample rate changes, since the format follows the rate. An
- * answer belongs to the device it was asked for and is never shown for another.
+ * again when the sample rate changes, since the format follows the rate, and when
+ * the window gets the focus, since the tray window or another app may have changed
+ * it. An answer belongs to the device it was asked for and is never shown for another.
  */
 export function useOutputFormat(deviceId: string, sampleRate: number): OutputFormatModel {
   const [read, setRead] = useState<Read>({ deviceId, format: null, error: null })
 
   useEffect(() => {
     let cancelled = false
-    getOutputFormat(deviceId).then(
-      (format) => {
-        if (!cancelled) setRead({ deviceId, format, error: null })
-      },
-      (caught: unknown) => {
-        if (!cancelled) setRead((last) => failed(last, deviceId, caught))
-      },
-    )
+    const load = () => {
+      getOutputFormat(deviceId).then(
+        (format) => {
+          if (!cancelled) setRead({ deviceId, format, error: null })
+        },
+        (caught: unknown) => {
+          if (!cancelled) setRead((last) => failed(last, deviceId, caught))
+        },
+      )
+    }
+    load()
+    window.addEventListener('focus', load)
     return () => {
       cancelled = true
+      window.removeEventListener('focus', load)
     }
   }, [deviceId, sampleRate])
 

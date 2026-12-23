@@ -114,8 +114,8 @@ danger. Status badges always include text.
 - `OnboardingHost`, `OnboardingWizard`, `HomeSetupChecklist` — first-run setup
   and the resumable Home checklist.
 - `/popover` (or `?view=popover`) renders the 360×520 tray console (360×560 on
-  Windows) with live output, profile, correction, safety, spectrum and
-  next-step state. `OsdView` renders the volume OSD.
+  Windows) with live output, output format, profile, correction, safety,
+  spectrum and next-step state. `OsdView` renders the volume OSD.
 
 **Persistence.** Appearance, the re-measure reminder, launch at login, output
 behavior, system-wide shortcuts, volume keys and app ducking and exclusions live

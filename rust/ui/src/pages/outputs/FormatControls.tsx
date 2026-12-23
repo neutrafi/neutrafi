@@ -21,9 +21,11 @@ import {
   supportsSampleRateChange,
   type Platform,
 } from '@/lib/platform'
+import { cn } from '@/lib/utils'
 import {
   bufferChoices,
   bufferMs,
+  bufferText,
   channelLabel,
   depthChoices,
   disabledNote,
@@ -38,17 +40,16 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-function ChoiceGroup({
-  label,
-  choices,
-  selected,
-  onPick,
-}: {
+interface ChoicesProps {
   label: string
   choices: Choice[]
   selected: number | null
+  /** The value in use in words, for one that is not among the choices. */
+  current: string
   onPick: (value: number) => void
-}) {
+}
+
+function ChoiceGroup({ label, choices, selected, onPick }: ChoicesProps) {
   const note = disabledNote(choices)
   return (
     <>
@@ -73,7 +74,47 @@ function ChoiceGroup({
   )
 }
 
-function Field({ label, meta, children }: { label: string; meta?: string; children: ReactNode }) {
+/** The choices as a list of only what can be chosen, for the narrow tray window. */
+function ChoiceSelect({ label, choices, selected, current, onPick }: ChoicesProps) {
+  const open = choices.filter((choice) => choice.disabledReason === null)
+  const value = selected ?? SYSTEM_DEFAULT
+  return (
+    <select
+      className="nf-select w-full tabular-nums"
+      aria-label={label}
+      value={value}
+      disabled={open.length === 0}
+      onChange={(event) => onPick(Number(event.target.value))}
+    >
+      {!open.some((choice) => choice.value === value) && <option value={value}>{current}</option>}
+      {open.map((choice) => (
+        <option key={choice.value} value={choice.value}>
+          {choice.label}
+        </option>
+      ))}
+    </select>
+  )
+}
+
+function Field({
+  label,
+  meta,
+  compact = false,
+  children,
+}: {
+  label: string
+  meta?: string
+  compact?: boolean
+  children: ReactNode
+}) {
+  if (compact) {
+    return (
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-[12px] font-semibold">{label}</span>
+        <div className="w-[190px] shrink-0">{children}</div>
+      </div>
+    )
+  }
   return (
     <div className="min-w-0">
       <div className="mb-1.5 flex items-baseline justify-between gap-2">
@@ -88,14 +129,15 @@ function Field({ label, meta, children }: { label: string; meta?: string; childr
 /**
  * The format controls of one output: sample rate, buffer size, bit depth and
  * channels. Used in the signal path card and in each other device's Format
- * disclosure. A control the platform or device does not allow is shown read
- * only, with the reason.
+ * disclosure, and as rows of lists (`compact`) in the tray window. A control the
+ * platform or device does not allow is shown read only, with the reason.
  */
 export function FormatControls({
   device,
   platform,
   surveyActive,
   model,
+  compact = false,
   onState,
   onNotice,
 }: {
@@ -103,6 +145,7 @@ export function FormatControls({
   platform: Platform
   surveyActive: boolean
   model: OutputFormatModel
+  compact?: boolean
   onState: (state: OutputsState) => void
   onNotice: (message: string) => void
 }) {
@@ -131,22 +174,40 @@ export function FormatControls({
   const rateList = withDefault(rates)
   const bufferWritable = format.bufferWritable
   const depthWritable = format.bitDepthWritable
-  const buffers = withDefault(bufferChoices(format, surveyActive))
+  const buffers = withDefault(
+    bufferChoices(format, surveyActive).map((choice) =>
+      compact ? { ...choice, label: bufferText(choice.value, device.sampleRate) } : choice,
+    ),
+  )
   const depths = withDefault(depthChoices(format, surveyActive))
   const unknown = linux ? 'Default' : 'Unknown'
-  const bufferLabel = format.bufferFrames === null ? unknown : `${format.bufferFrames} frames`
+  const bufferLabel =
+    format.bufferFrames === null
+      ? unknown
+      : compact
+        ? bufferText(format.bufferFrames, device.sampleRate)
+        : `${format.bufferFrames} frames`
+  const depthLabel = format.bitDepth === null ? 'Unknown' : `${format.bitDepth}-bit`
   const enabled = (choices: Choice[]) =>
     choices.filter((choice) => choice.disabledReason === null).map((choice) => choice.value)
+  const Choices = compact ? ChoiceSelect : ChoiceGroup
+  // A list leaves out what cannot be chosen, so only one with nothing left needs the reason.
+  const blocked = disabledNote(
+    [rateEditable ? rateList : [], bufferWritable ? buffers : [], depthWritable ? depths : []]
+      .filter((choices) => enabled(choices).length === 0)
+      .flat(),
+  )
 
   return (
-    <div data-testid="format-controls" className="space-y-3.5">
-      <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
-        <Field label="Sample rate" meta="kHz">
+    <div data-testid="format-controls" className={compact ? 'space-y-2' : 'space-y-3.5'}>
+      <div className={compact ? 'grid gap-2' : 'grid gap-x-6 gap-y-4 sm:grid-cols-2'}>
+        <Field label="Sample rate" meta="kHz" compact={compact}>
           {rateEditable ? (
-            <ChoiceGroup
+            <Choices
               label="Sample rate"
               choices={rateList}
               selected={currentRate}
+              current={kHz(device.sampleRate)}
               onPick={(rate) => {
                 if (rate !== currentRate) setDialog({ kind: 'rate', value: rate })
               }}
@@ -163,6 +224,7 @@ export function FormatControls({
 
         <Field
           label="Buffer"
+          compact={compact}
           meta={
             format.bufferFrames === null
               ? unknown
@@ -170,10 +232,11 @@ export function FormatControls({
           }
         >
           {bufferWritable ? (
-            <ChoiceGroup
+            <Choices
               label="Buffer"
               choices={buffers}
               selected={format.bufferFrames}
+              current={bufferLabel}
               onPick={(frames) => {
                 if (linux) setDialog({ kind: 'buffer', value: frames })
                 else void model.apply(setBufferFrames(device.id, frames))
@@ -189,19 +252,20 @@ export function FormatControls({
           )}
         </Field>
 
-        <Field label="Bit depth" meta="what the device receives">
+        <Field label="Bit depth" meta="what the device receives" compact={compact}>
           {depthWritable ? (
-            <ChoiceGroup
+            <Choices
               label="Bit depth"
               choices={depths}
               selected={format.bitDepth}
+              current={depthLabel}
               onPick={(bits) => {
                 if (bits !== format.bitDepth) setDialog({ kind: 'bitDepth', value: bits })
               }}
             />
           ) : (
             <p className="text-[13px] tabular-nums">
-              {format.bitDepth === null ? 'Unknown' : `${format.bitDepth}-bit`}
+              {depthLabel}
               <span className="nf-meta block leading-4">
                 {format.readOnlyReason ?? formatReadOnlyNote(platform, 'bitDepth')}
               </span>
@@ -209,10 +273,13 @@ export function FormatControls({
           )}
         </Field>
 
-        <Field label="Channels" meta="read-only">
-          <p className="text-[13px]">{channelLabel(format.channels)}</p>
-        </Field>
+        {!compact && (
+          <Field label="Channels" meta="read-only">
+            <p className="text-[13px]">{channelLabel(format.channels)}</p>
+          </Field>
+        )}
       </div>
+      {compact && blocked && <p className="nf-meta leading-4">{blocked}</p>}
 
       {error && (
         <p role="alert" className="nf-meta text-[var(--nf-color-feedback-danger)]">
@@ -333,27 +400,31 @@ export function FormatDisclosure({
   )
 }
 
-function FormatPanel({
+/** The format controls with their own format read, loaded for one device. */
+export function FormatPanel({
   device,
   platform,
   surveyActive,
+  compact = false,
   onState,
   onNotice,
 }: {
   device: AudioDevice
   platform: Platform
   surveyActive: boolean
+  compact?: boolean
   onState: (state: OutputsState) => void
   onNotice: (message: string) => void
 }) {
   const model = useOutputFormat(device.id, device.sampleRate)
   return (
-    <div className="nf-well mt-2.5 p-3.5">
+    <div className={cn(!compact && 'nf-well mt-2.5 p-3.5')}>
       <FormatControls
         device={device}
         platform={platform}
         surveyActive={surveyActive}
         model={model}
+        compact={compact}
         onState={onState}
         onNotice={onNotice}
       />

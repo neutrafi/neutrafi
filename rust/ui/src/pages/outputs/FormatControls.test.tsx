@@ -68,6 +68,7 @@ function renderControls(options: {
   format?: OutputFormat | null
   surveyActive?: boolean
   dev?: AudioDevice
+  compact?: boolean
 }) {
   const onState = vi.fn()
   const onNotice = vi.fn()
@@ -78,6 +79,7 @@ function renderControls(options: {
       platform={options.platform ?? 'mac'}
       surveyActive={options.surveyActive ?? false}
       model={state}
+      compact={options.compact}
       onState={onState}
       onNotice={onNotice}
     />,
@@ -320,6 +322,51 @@ describe('FormatControls on platforms that cannot set the format', () => {
     const { onNotice } = renderControls({ platform: 'win', format: unreported })
     fireEvent.click(screen.getByRole('button', { name: 'Open Sound settings' }))
     await waitFor(() => expect(onNotice).toHaveBeenCalledWith('the system opener exited'))
+  })
+})
+
+describe('FormatControls as lists', () => {
+  const options = (name: string) =>
+    within(screen.getByRole('combobox', { name }))
+      .getAllByRole('option')
+      .map((option) => option.textContent)
+
+  it('lists only what the device offers', () => {
+    renderControls({ compact: true, format: { ...macFormat, availableBitDepths: [24, 32] } })
+    expect(options('Sample rate')).toEqual([
+      '44.1 kHz',
+      '48.0 kHz',
+      '88.2 kHz',
+      '96.0 kHz',
+      '192.0 kHz',
+    ])
+    expect(options('Bit depth')).toEqual(['24-bit', '32-bit'])
+  })
+
+  it('names a value in use that is not among the choices', () => {
+    renderControls({
+      compact: true,
+      dev: { ...device, sampleRate: 16_000 },
+      format: { ...macFormat, bufferFrames: 471, bitDepth: null },
+    })
+    expect(screen.getByRole('combobox', { name: 'Sample rate' })).toHaveDisplayValue('16.0 kHz')
+    expect(screen.getByRole('combobox', { name: 'Buffer' })).toHaveDisplayValue(
+      '471 frames (29.4 ms)',
+    )
+    expect(screen.getByRole('combobox', { name: 'Bit depth' })).toHaveDisplayValue('Unknown')
+  })
+
+  it('shows Default on Linux when nothing is set, and asks before a change', async () => {
+    renderControls({
+      compact: true,
+      platform: 'linux',
+      format: { ...macFormat, bufferFrames: null },
+    })
+    const buffer = screen.getByRole('combobox', { name: 'Buffer' })
+    expect(buffer).toHaveDisplayValue('Default')
+    fireEvent.change(buffer, { target: { value: '512' } })
+    expect(await screen.findByTestId('buffer-dialog')).toBeVisible()
+    expect(setBufferFrames).not.toHaveBeenCalled()
   })
 })
 

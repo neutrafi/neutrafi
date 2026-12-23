@@ -5,7 +5,7 @@ description: Use the tray window on macOS and Windows for the Sound, Apps and De
 
 The tray window is the small panel that opens from the tray icon. On macOS it opens from the menu bar, and on Windows from the notification area. It shows the same Neutrafi switch, volume, apps and outputs as the main window. Use it for quick changes while you listen.
 
-<Clip name="tray-tabs" caption="The tray window has Sound, Apps and Device tabs. Sound holds the master volume and the Neutrafi switch, Apps holds a level and mute for each app, and Device picks the output." />
+<Clip name="tray-tabs" caption="The tray window has Sound, Apps and Device tabs. Sound holds the master volume and the Neutrafi switch, Apps holds a level and mute for each app, and Device picks the output and sets its format." />
 
 On Linux the tray icon opens a menu instead. The tray window is not available there.
 
@@ -43,13 +43,15 @@ When a control is paused, the tab says why under the master level. For example, 
 
 ## The Device tab
 
-The Device tab picks the output.
+The Device tab picks the output and, on macOS, changes its format.
 
 1. Open the <Ui>Output</Ui> list and choose an output. Only connected outputs can be chosen. Disconnected ones are listed as disconnected.
-2. Read the format line under the list. It shows the sample rate, bit depth and buffer, such as `48 kHz · 24-bit · buffer 256 frames`.
-3. Press <Ui>Format…</Ui> to open the Outputs page, where the format can be changed.
+2. Choose a value in <Ui>Sample rate</Ui>, <Ui>Buffer</Ui> or <Ui>Bit depth</Ui>. The lists hold only what the output offers. A new buffer applies at once.
+3. For the sample rate and the bit depth, press <Ui>Change</Ui> to confirm, because every app using the output is affected.
 
-Choosing an output here is the same as choosing it on the Outputs page.
+The lists are locked during a measurement. On Windows, and while a group plays, the tab shows the sample rate and the buffer instead. Press <Ui>Format…</Ui> there to open the Outputs page.
+
+A choice here is the same as one on the [Outputs page](/docs/guide/outputs).
 
 ## The tray menu
 

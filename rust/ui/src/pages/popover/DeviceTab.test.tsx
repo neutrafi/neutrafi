@@ -1,8 +1,8 @@
 import { resetOutputsMock } from '@/lib/mock'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as outputsApi from '@/lib/outputsApi'
-import { getOutputFormat, getOutputsState } from '@/lib/outputsApi'
+import { getOutputsState } from '@/lib/outputsApi'
 import { openMain } from '@/popover/trayApi'
 import type { AudioStatus } from '@/types'
 import { DeviceTab, formatLine } from './DeviceTab'
@@ -33,7 +33,7 @@ describe('Device tab', () => {
     await waitFor(async () => expect((await getOutputsState()).activeOutputId).toBe(other.id))
     await waitFor(() => expect(select).toHaveValue(other.id))
     // Nothing more: no engine fades when the output changes.
-    expect(screen.getByRole('status').textContent).toBe(`Default output is now ${other.name}.`)
+    expect(screen.getByText(`Default output is now ${other.name}.`)).toBeVisible()
   })
 
   it('shows a playing group, and any output can be picked instead', async () => {
@@ -57,10 +57,49 @@ describe('Device tab', () => {
     vi.restoreAllMocks()
   })
 
-  it('Format… opens the main window on the Outputs page', async () => {
+  it('changes the sample rate after asking, and shows the old one until then', async () => {
+    render(<DeviceTab audio={stopped} />)
+    const rate = await screen.findByRole('combobox', { name: 'Sample rate' })
+    expect(rate).toHaveValue('48000')
+    fireEvent.change(rate, { target: { value: '96000' } })
+    const dialog = await screen.findByTestId('sample-rate-dialog')
+    expect(rate).toHaveValue('48000')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Change' }))
+    await waitFor(() => expect(rate).toHaveValue('96000'))
+    expect(screen.queryByTestId('sample-rate-dialog')).toBeNull()
+    expect(screen.getByRole('status')).toHaveTextContent('Main Output is now 96.0 kHz.')
+  })
+
+  it('changes the buffer at once and the bit depth after asking', async () => {
+    render(<DeviceTab audio={stopped} />)
+    const buffer = await screen.findByRole('combobox', { name: 'Buffer' })
+    expect(buffer).toHaveDisplayValue('256 frames (5.3 ms)')
+    fireEvent.change(buffer, { target: { value: '512' } })
+    await waitFor(() => expect(buffer).toHaveDisplayValue('512 frames (10.7 ms)'))
+
+    const depth = screen.getByRole('combobox', { name: 'Bit depth' })
+    fireEvent.change(depth, { target: { value: '16' } })
+    const dialog = await screen.findByTestId('bit-depth-dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Change' }))
+    await waitFor(() => expect(depth).toHaveDisplayValue('16-bit'))
+  })
+
+  it('locks the format during a measurement and says why once', async () => {
+    resetOutputsMock('mac', 'survey')
+    render(<DeviceTab audio={stopped} />)
+    for (const name of ['Sample rate', 'Buffer', 'Bit depth']) {
+      expect(await screen.findByRole('combobox', { name })).toBeDisabled()
+    }
+    expect(screen.getByText('Finish or exit the measurement first.')).toBeVisible()
+  })
+
+  it('on Windows, Format… opens the main window on the Outputs page', async () => {
+    resetOutputsMock('win')
     render(<DeviceTab audio={stopped} />)
     fireEvent.click(await screen.findByRole('button', { name: 'Format…' }))
     expect(openMain).toHaveBeenCalledWith('outputs')
+    expect(screen.getByTestId('device-format')).toHaveTextContent('48 kHz')
+    expect(screen.queryByRole('combobox', { name: 'Sample rate' })).toBeNull()
   })
 
   it('names the rate and the buffer only while they are known', () => {
@@ -68,24 +107,5 @@ describe('Device tab', () => {
     expect(formatLine(44100, null, null)).toBe('44.1 kHz')
     expect(formatLine(null, 256, null)).toBe('buffer 256 frames')
     expect(formatLine(null, null, null)).toBe('Format not reported yet')
-  })
-
-  it('names the bit depth next to the rate, and leaves it out when unknown', () => {
-    expect(formatLine(48000, 256, 48000, 24)).toBe('48 kHz · 24-bit · buffer 256 frames (5.3 ms)')
-    expect(formatLine(48000, null, null, null)).toBe('48 kHz')
-    expect(formatLine(null, null, null, 16)).toBe('16-bit')
-  })
-
-  it('reads the bit depth of the active output', async () => {
-    render(<DeviceTab audio={stopped} />)
-    const state = await getOutputsState()
-    const format = await getOutputFormat(state.activeOutputId ?? '')
-    const expected = formatLine(
-      state.devices.find((device) => device.id === state.activeOutputId)?.sampleRate ?? null,
-      null,
-      null,
-      format.bitDepth,
-    )
-    await waitFor(() => expect(screen.getByTestId('device-format')).toHaveTextContent(expected))
   })
 })

@@ -30,6 +30,11 @@ export function bufferMs(frames: number, rate: number): string {
   return `${((frames / rate) * 1000).toFixed(1)} ms`
 }
 
+/** A buffer in words, e.g. "256 frames (5.3 ms)". */
+export function bufferText(frames: number, rate: number): string {
+  return `${frames} frames${rate > 0 ? ` (${bufferMs(frames, rate)})` : ''}`
+}
+
 export function channelLabel(channels: number): string {
   if (channels === 1) return 'Mono'
   if (channels === 2) return 'Stereo'

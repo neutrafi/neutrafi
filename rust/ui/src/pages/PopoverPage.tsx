@@ -57,10 +57,10 @@ export function PopoverPage() {
   }, [])
 
   useEffect(() => {
-    // HOM-18: Esc hides the popover unless it first closes an open menu.
+    // HOM-18: Esc hides the popover unless it first closes an open menu or dialog.
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.key !== 'Escape') return
-      if (document.querySelector('[aria-expanded="true"]')) return
+      if (document.querySelector('[aria-expanded="true"], [role="dialog"]')) return
       void hidePopover()
     }
     window.addEventListener('keydown', onKeyDown)
