@@ -2,6 +2,9 @@
 
 import { useEffect } from 'react';
 
+const STAGGER_MS = 60;
+const MAX_DELAY_MS = 300;
+
 /**
  * Adds `.in` to `.landing .rise` elements once they enter the viewport.
  * Elements stay visible when JS is off because hiding only applies under html.js.
@@ -16,31 +19,35 @@ export function LandingMotion() {
       return;
     }
 
-    // Reveal anything already visible or above the fold without waiting on observer callbacks.
+    // Read every position first, then reveal in one write pass.
     const vh = window.innerHeight;
+    const visible: HTMLElement[] = [];
     const pending: HTMLElement[] = [];
     for (const element of elements) {
-      if (element.getBoundingClientRect().top < vh * 0.94) {
-        element.classList.add('in');
-      } else {
-        pending.push(element);
-      }
+      if (element.getBoundingClientRect().top < vh * 0.94) visible.push(element);
+      else pending.push(element);
     }
+    for (const element of visible) element.classList.add('in');
     if (pending.length === 0) return;
 
     const observer = new IntersectionObserver(
       (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) {
-            entry.target.classList.add('in');
-            observer.unobserve(entry.target);
-          }
-        }
+        const entering = entries
+          .filter((entry) => entry.isIntersecting)
+          .map((entry) => entry.target as HTMLElement)
+          .sort((a, b) =>
+            a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
+          );
+        entering.forEach((element, index) => {
+          observer.unobserve(element);
+          element.style.setProperty('--d', `${Math.min(index * STAGGER_MS, MAX_DELAY_MS)}ms`);
+          element.classList.add('in');
+        });
       },
       { rootMargin: '0px 0px -4% 0px', threshold: 0.01 },
     );
 
-    pending.forEach((element) => observer.observe(element));
+    for (const element of pending) observer.observe(element);
     return () => observer.disconnect();
   }, []);
 

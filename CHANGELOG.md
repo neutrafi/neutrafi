@@ -107,6 +107,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The filters of a room correction are fitted together, so it comes nearer to the target, mostly near the ends of its range. A saved room keeps its filters until you change its target, refine it or measure it again.
 - The documentation opens on the guide: a start page with five steps in order, instead of a page that asks you to choose. The install page has only the steps you need on your system, and the menu follows the order you need the pages in. The Check tab has its own page.
 - The website loads less: phones get a smaller first picture, a guide page loads each clip and its picture when you reach it, and files that never change stay in the browser's cache.
+- The website's first page moves as you scroll: the app window straightens, cards and curves appear when you reach them. It stays still when your system asks for reduced motion.
 - Refine starts from the target the room has now. Before, it went back to the target of the last measurement and undid a change made on the EQ page.
 - A survey runs the level check again when another microphone or another phone takes over, before it measures more spots.
 - One narrow dip no longer stops the correction from lifting the frequencies around it. The dip itself is still not filled; the filters beside it may add up to 0.25 dB there.

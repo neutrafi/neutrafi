@@ -10,6 +10,7 @@ import { getChangelogEntries, CHANGELOG_URL } from '@/lib/changelog';
 import { GITHUB_URL, SITE_NAME, SPONSORS_URL, absoluteUrl } from '@/lib/site';
 import faqData from '@/content/faq.json';
 import './landing.css';
+import './motion.css';
 
 export const metadata: Metadata = {
   alternates: {
@@ -189,7 +190,7 @@ export default function HomePage() {
           />
         </div>
       <div className="wrap">
-        <div className="path glass" aria-label="Signal path">
+        <div className="path glass rise" aria-label="Signal path">
           <span>Apps</span>
           <i>›</i>
           <span>Correction</span>
@@ -202,20 +203,23 @@ export default function HomePage() {
         </div>
       </div>
 
-      <section className="sect wrap rise" id="features">
-        <div className="head">
+      <section className="sect wrap" id="features">
+        <div className="head rise">
           <p className="kicker mono">FEATURES</p>
           <h2>Everything on one signal path.</h2>
           <p>Every change to your sound happens on one of five stages, so you always know what you hear.</p>
         </div>
         <div className="bento">
           {featureCards.map((card) => (
-            <div key={card.title} className={card.className}>
+            <div key={card.title} className={`${card.className} rise`}>
               {card.viz === 'bars' ? (
                 <div className="viz">
                   <div className="bars">
-                    {bars.map((height) => (
-                      <b key={height} style={{ height }} />
+                    {bars.map((height, index) => (
+                      <b
+                        key={height}
+                        style={{ height, '--i': index } as React.CSSProperties}
+                      />
                     ))}
                   </div>
                 </div>
@@ -235,17 +239,17 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section className="sect wrap rise" id="how">
-        <div className="head">
+      <section className="sect wrap" id="how">
+        <div className="head rise">
           <p className="kicker mono">HOW ROOM CORRECTION WORKS</p>
           <h2>Measure, correct, verify.</h2>
         </div>
         <div className="howA">
-          <div className="card glass">
+          <div className="card glass rise">
             <span className="n">01 · MEASURE</span>
             <svg viewBox="0 0 280 110" aria-hidden="true">
               <HowAxes />
-              <path className="chirp" d={illustrationPaths.chirp} />
+              <path className="chirp" pathLength={1} d={illustrationPaths.chirp} />
             </svg>
             <h3>Measure</h3>
             <p>
@@ -253,12 +257,12 @@ export default function HomePage() {
               spot is captured when you hold still.
             </p>
           </div>
-          <div className="card glass">
+          <div className="card glass rise">
             <span className="n">02 · CORRECT</span>
             <svg viewBox="0 0 280 110" aria-hidden="true">
               <HowAxes />
-              <path className="meas" d={illustrationPaths.measured} />
-              <path className="corr" d={illustrationPaths.correction} />
+              <path className="meas" pathLength={1} d={illustrationPaths.measured} />
+              <path className="corr" pathLength={1} d={illustrationPaths.correction} />
             </svg>
             <h3>Correct</h3>
             <p>
@@ -266,13 +270,13 @@ export default function HomePage() {
               within safe boost and cut limits.
             </p>
           </div>
-          <div className="card glass">
+          <div className="card glass rise">
             <span className="n">03 · VERIFY</span>
             <svg viewBox="0 0 280 110" aria-hidden="true">
               <HowAxes />
-              <path className="meas" d={illustrationPaths.measured} />
+              <path className="meas" pathLength={1} d={illustrationPaths.measured} />
               <path className="tgt" d={illustrationPaths.target} />
-              <path className="res" d={illustrationPaths.corrected} />
+              <path className="res" pathLength={1} d={illustrationPaths.corrected} />
             </svg>
             <h3>Verify</h3>
             <p>
@@ -283,8 +287,8 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section className="sect wrap rise" id="targets">
-        <div className="head">
+      <section className="sect wrap" id="targets">
+        <div className="head rise">
           <p className="kicker mono">TARGETS</p>
           <h2>Choose the sound you correct toward.</h2>
           <p>
@@ -296,14 +300,14 @@ export default function HomePage() {
           {targetCards.map((card) => (
             <div
               key={card.name}
-              className={`tcard glass${card.selected ? ' on' : ''}${card.own ? ' own' : ''}`}
+              className={`tcard glass rise${card.selected ? ' on' : ''}${card.own ? ' own' : ''}`}
             >
               <svg className="g" viewBox="0 0 240 90" aria-hidden="true">
                 {targetAxis.x.map((x) => (
                   <line key={x} className="gl" x1={x} y1="0" x2={x} y2="90" />
                 ))}
                 <line className="gl z" x1="0" y1={targetAxis.y} x2="240" y2={targetAxis.y} />
-                <path className="c" d={card.path} />
+                <path className="c" pathLength={1} d={card.path} />
               </svg>
               <h3>{card.name}</h3>
               <p>{card.description}</p>
@@ -311,7 +315,7 @@ export default function HomePage() {
             </div>
           ))}
         </div>
-        <div className="also">
+        <div className="also rise">
           <span className="l">Also</span>
           {alsoTargets.map((target) => (
             <span key={target} className="pillchip glass">
@@ -321,13 +325,13 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section className="sect wrap rise" id="plugin">
-        <div className="head">
+      <section className="sect wrap" id="plugin">
+        <div className="head rise">
           <p className="kicker mono">PLUGIN + PHONE</p>
           <h2>Your Profile goes where you work.</h2>
         </div>
         <div className="duo">
-          <div className="panel glass">
+          <div className="panel glass rise">
             <p className="kicker mono">MONITOR CORRECTION</p>
             <h3>The same Correction inside your DAW.</h3>
             <p className="d">
@@ -347,7 +351,7 @@ export default function HomePage() {
               loading="lazy"
             />
           </div>
-          <div className="panel glass">
+          <div className="panel glass rise">
             <p className="kicker mono">PHONE COMPANION</p>
             <h3>Your phone is the mic and the remote.</h3>
             <p className="d">
@@ -374,13 +378,13 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section className="sect wrap rise" id="privacy">
-        <div className="head">
+      <section className="sect wrap" id="privacy">
+        <div className="head rise">
           <p className="kicker mono">PRIVACY</p>
           <h2>Local by design.</h2>
         </div>
         <div className="privA">
-          <div className="dia glass">
+          <div className="dia glass rise">
             <svg
               viewBox="0 0 640 300"
               role="img"
@@ -414,21 +418,32 @@ export default function HomePage() {
               <text className="s" x="345" y="184">
                 mic + remote
               </text>
-              <line x1="210" y1="165" x2="290" y2="165" stroke="#30D158" strokeWidth="2.5" />
-              <circle
-                cx="250"
-                cy="165"
-                r="15"
-                className="lkc"
+              <line
+                x1="210"
+                y1="165"
+                x2="290"
+                y2="165"
+                className="tls"
+                pathLength={1}
                 stroke="#30D158"
-                strokeWidth="2"
+                strokeWidth="2.5"
               />
-              <path
-                d="M245 165v-3a5 5 0 0 1 10 0v3m-12 0h14v9h-14z"
-                fill="none"
-                stroke="#30D158"
-                strokeWidth="1.6"
-              />
+              <g className="lock">
+                <circle
+                  cx="250"
+                  cy="165"
+                  r="15"
+                  className="lkc"
+                  stroke="#30D158"
+                  strokeWidth="2"
+                />
+                <path
+                  d="M245 165v-3a5 5 0 0 1 10 0v3m-12 0h14v9h-14z"
+                  fill="none"
+                  stroke="#30D158"
+                  strokeWidth="1.6"
+                />
+              </g>
               <text className="s" x="250" y="250">
                 pinned TLS
               </text>
@@ -457,6 +472,7 @@ export default function HomePage() {
                 strokeDasharray="3 5"
               />
               <path
+                className="x"
                 d="M458 156l14 18m0-18-14 18"
                 stroke="#FF6961"
                 strokeWidth="2.5"
@@ -465,15 +481,15 @@ export default function HomePage() {
             </svg>
           </div>
           <div className="st">
-            <div className="glass">
+            <div className="glass rise">
               <b>No account</b>
               <span>Nothing to sign up for.</span>
             </div>
-            <div className="glass">
+            <div className="glass rise">
               <b>No telemetry</b>
               <span>No analytics and no crash uploader.</span>
             </div>
-            <div className="glass">
+            <div className="glass rise">
               <b>Playback stays in memory</b>
               <span>Processed on your computer, never uploaded. Measurements stay local until cleared.</span>
             </div>
@@ -481,13 +497,13 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section className="sect wrap rise" id="status">
-        <div className="head">
+      <section className="sect wrap" id="status">
+        <div className="head rise">
           <p className="kicker mono">STATUS + OPEN SOURCE</p>
           <h2>An honest alpha, built in the open.</h2>
         </div>
         <div className="statA">
-          <div className="glass">
+          <div className="glass rise">
             <h3>
               <span className="state ok">Built</span>
               <em>4</em>
@@ -505,7 +521,7 @@ export default function HomePage() {
               Room measurement and Verify<span>phone or wired mic</span>
             </div>
           </div>
-          <div className="glass">
+          <div className="glass rise">
             <h3>
               <span className="state wait">Being verified</span>
               <em>3</em>
@@ -520,7 +536,7 @@ export default function HomePage() {
               Phone mics<span>not verified on real phones</span>
             </div>
           </div>
-          <div className="glass">
+          <div className="glass rise">
             <h3>
               <span className="state no">Not yet</span>
               <em>1</em>
@@ -530,7 +546,7 @@ export default function HomePage() {
             </div>
           </div>
         </div>
-        <div className="licbar glass">
+        <div className="licbar glass rise">
           <span className="mono">AGPL-3.0-only</span>
           <small>desktop app, engine, plugin</small>
           <span className="mono">MIT OR Apache-2.0</span>
@@ -544,7 +560,7 @@ export default function HomePage() {
             </a>
           </div>
         </div>
-        <div className="sustain glass">
+        <div className="sustain glass rise">
           <div>
             <p className="kicker mono">OPEN SOURCE SUSTAINABILITY</p>
             <h3>Help keep Neutrafi independent.</h3>
@@ -559,14 +575,14 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section className="sect wrap rise" id="changelog">
-        <div className="head">
+      <section className="sect wrap" id="changelog">
+        <div className="head rise">
           <p className="kicker mono">WHAT’S NEW</p>
           <h2>Changelog</h2>
         </div>
         <div className="clA">
           <span className="node" />
-          <div className="rel">
+          <div className="rel rise">
             <h3>Unreleased</h3>
             <span className="badge glass mono" style={{ color: 'var(--text2)' }}>
               alpha
@@ -574,7 +590,7 @@ export default function HomePage() {
             <a href={CHANGELOG_URL}>Full changelog ↗</a>
           </div>
           {changelogEntries.map((entry, index) => (
-            <div className="ent glass" key={`${entry.kind}-${index}`}>
+            <div className="ent glass rise" key={`${entry.kind}-${index}`}>
               <span
                 className={`badge ${entry.kind === 'ADDED' ? 'add' : entry.kind === 'CHANGED' ? 'chg' : 'fix'}`}
               >
@@ -586,9 +602,9 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section className="sect wrap rise" id="faq">
+      <section className="sect wrap" id="faq">
         <div className="faqA">
-          <div className="lh">
+          <div className="lh rise">
             <p className="kicker mono">FAQ</p>
             <h2>Questions, answered.</h2>
             <p>The short version. The docs have the details.</p>
@@ -601,7 +617,7 @@ export default function HomePage() {
           </div>
           <div className="faq">
             {faq.map((item, index) => (
-              <details key={item.q} className="glass" open={index === 0}>
+              <details key={item.q} className="glass rise" open={index === 0}>
                 <summary>{item.q}</summary>
                 <p>{item.a}</p>
               </details>

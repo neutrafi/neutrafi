@@ -293,25 +293,11 @@ html.light .landing header.scrolled .bar {
   z-index: -1;
   pointer-events: none;
   background: radial-gradient(closest-side, rgba(119, 119, 119, 0.22), transparent);
-  will-change: transform, opacity;
-  animation: landing-glow-breathe 9s ease-in-out infinite;
   transform-origin: center;
 }
 
 html.light .landing .hero::before {
   background: radial-gradient(closest-side, rgba(255, 255, 255, 0.9), transparent);
-}
-
-@keyframes landing-glow-breathe {
-  0%,
-  100% {
-    opacity: 0.68;
-    transform: scale(0.97);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1.04);
-  }
 }
 
 .landing .chip {
@@ -1291,36 +1277,10 @@ html.light .landing .faqA .help a {
   gap: 24px;
 }
 
-/* Motion (fade and rise): only hide after the inline script sets <html class="js">. */
-.js .landing .rise {
-  opacity: 0;
-  transform: translate3d(0, 16px, 0);
-  will-change: opacity, transform;
-  transition:
-    opacity 0.48s cubic-bezier(0.22, 1, 0.36, 1),
-    transform 0.48s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.js .landing .rise.in {
-  opacity: 1;
-  transform: none;
-  will-change: auto;
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .js .landing .rise {
-    opacity: 1;
-    transform: none;
-    transition: none;
-  }
-
   .landing header,
   .landing header .bar {
     transition: none;
-  }
-
-  .landing .hero::before {
-    animation: none;
   }
 
   .landing .faq summary::after {
