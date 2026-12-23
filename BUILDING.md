@@ -1,6 +1,6 @@
 # Building Neutrafi
 
-Everything lives under `rust/` (workspace, Tauri desktop app, React UI, plugin) and `mobile/` (phone companion). Requirements: a current stable Rust toolchain, Node 22+ and npm. On macOS, the live system-audio path and the AU wrapper need macOS 14.2+ with Xcode or Command Line Tools. On Windows 11, you need the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/#windows), and the live system-audio path needs the effect that the [installer](#windows-installer) sets up. On Linux, the live system-audio path and room measurement need PipeWire. If `~/.cargo` is not writable, set `CARGO_HOME` to a writable directory.
+Everything lives under `rust/` (workspace, Tauri desktop app, React UI, plugin) and `mobile/` (phone companion). Requirements: a current stable Rust toolchain, Node 22+ and npm. On macOS, you need Xcode or Command Line Tools, and the live system-audio path needs macOS 14.2+. On Windows 11, you need the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/#windows), and the live system-audio path needs the effect that the [installer](#windows-installer) sets up. On Linux, the live system-audio path and room measurement need PipeWire. If `~/.cargo` is not writable, set `CARGO_HOME` to a writable directory.
 
 ## Rust workspace and desktop app
 
