@@ -380,6 +380,13 @@ describe('mock survey engine', () => {
       const design = engine.designCorrection()
       await vi.advanceTimersByTimeAsync(40)
       await design
+      const first = engine.getState().design
+      expect(first).not.toBeNull()
+      // A change, also one from the phone, drops the filter and designs the next.
+      engine.setCorrection({ amount: 0.5 })
+      expect(engine.getState()).toMatchObject({ design: null, busy: 'design' })
+      await vi.advanceTimersByTimeAsync(40)
+      expect(engine.getState().design).not.toBeNull()
       engine.next()
       engine.next()
       expect(engine.getState().stepIndex).toBe(STEP_INDEX.apply)

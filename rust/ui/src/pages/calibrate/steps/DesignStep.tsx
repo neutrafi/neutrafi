@@ -35,11 +35,6 @@ export function DesignStep({ state, engine }: StepProps) {
   if (state.design && state.design !== lastDesign) setLastDesign(state.design)
   const design = state.design ?? (busy ? lastDesign : null)
   const correction = state.draft.correction
-  const setCorrection = (patch: Partial<typeof correction>) => {
-    engine.setCorrection(patch)
-    // A design under way starts over by itself when a setting changes.
-    if (engine.getState().busy === null) void engine.designCorrection()
-  }
   // The step opens on a filter, not on an empty chart.
   const openedRef = useRef(false)
   useEffect(() => {
@@ -83,7 +78,7 @@ export function DesignStep({ state, engine }: StepProps) {
     setRangeEdit({ key: rangeKey, from: rangeFrom, to: rangeTo, error })
     if (error !== null || (next.minHz === range.minHz && next.maxHz === range.maxHz)) return
     const isAutomatic = next.minHz === automatic.minHz && next.maxHz === automatic.maxHz
-    setCorrection({ rangeHz: isAutomatic ? null : next })
+    engine.setCorrection({ rangeHz: isAutomatic ? null : next })
   }
 
   const resetRange = () => {
@@ -93,7 +88,7 @@ export function DesignStep({ state, engine }: StepProps) {
       to: String(automatic.maxHz),
       error: null,
     })
-    setCorrection({ rangeHz: null })
+    engine.setCorrection({ rangeHz: null })
   }
   const mic = micName(state)
   const micValue = mic ? `${mic} · ${state.draft.importedMic ? 'calibrated' : 'uncalibrated'}` : '—'
@@ -110,7 +105,7 @@ export function DesignStep({ state, engine }: StepProps) {
               aria-label={values.label}
               aria-pressed={pressed}
               data-testid={`strength-choice-${preset}`}
-              onClick={() => setCorrection(strengthCorrection(preset))}
+              onClick={() => engine.setCorrection(strengthCorrection(preset))}
               className="nf-tile flex flex-col !rounded-card p-4 text-left"
             >
               <span className="flex items-center gap-2">
@@ -220,7 +215,7 @@ export function DesignStep({ state, engine }: StepProps) {
               const keepRange =
                 correction.rangeHz != null &&
                 validateCorrectionRange(correction.rangeHz, nextAutomatic) === null
-              setCorrection(keepRange ? { fullRange } : { fullRange, rangeHz: null })
+              engine.setCorrection(keepRange ? { fullRange } : { fullRange, rangeHz: null })
             }}
           />
           <Details summary="Advanced" testId="strength-advanced">
@@ -233,7 +228,7 @@ export function DesignStep({ state, engine }: StepProps) {
                   max: strong.maxBoostDb,
                   // The designer has one boost limit for the whole range.
                   value: Math.min(correction.boostLfDb, correction.boostHfDb),
-                  set: (db: number) => setCorrection({ boostLfDb: db, boostHfDb: db }),
+                  set: (db: number) => engine.setCorrection({ boostLfDb: db, boostHfDb: db }),
                 },
                 {
                   id: 'design-cut',
@@ -241,7 +236,7 @@ export function DesignStep({ state, engine }: StepProps) {
                   min: -strong.maxCutDb,
                   max: 0,
                   value: correction.cutDb,
-                  set: (db: number) => setCorrection({ cutDb: db }),
+                  set: (db: number) => engine.setCorrection({ cutDb: db }),
                 },
               ].map(({ id, label, min, max, value, set }) => (
                 <div key={id}>
@@ -277,7 +272,7 @@ export function DesignStep({ state, engine }: StepProps) {
                 max={100}
                 step={5}
                 value={[amount]}
-                onValueChange={([value]) => setCorrection({ amount: value })}
+                onValueChange={([value]) => engine.setCorrection({ amount: value })}
                 thumbLabel="Correction amount"
               />
               <p className="mt-1 font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
@@ -288,7 +283,9 @@ export function DesignStep({ state, engine }: StepProps) {
               <Checkbox
                 id="design-match-level"
                 checked={correction.matchLevel}
-                onCheckedChange={(checked) => setCorrection({ matchLevel: checked === true })}
+                onCheckedChange={(checked) =>
+                  engine.setCorrection({ matchLevel: checked === true })
+                }
               />
               <div>
                 <label htmlFor="design-match-level" className="text-[11px] font-medium">
@@ -304,7 +301,9 @@ export function DesignStep({ state, engine }: StepProps) {
                 id="design-align-arrival"
                 checked={alignmentOn}
                 disabled={!canAlign}
-                onCheckedChange={(checked) => setCorrection({ alignArrival: checked === true })}
+                onCheckedChange={(checked) =>
+                  engine.setCorrection({ alignArrival: checked === true })
+                }
               />
               <div>
                 <label htmlFor="design-align-arrival" className="text-[11px] font-medium">

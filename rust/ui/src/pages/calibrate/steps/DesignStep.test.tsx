@@ -30,15 +30,12 @@ function renderStep(
 }
 
 describe('DesignStep', () => {
-  it('designs by itself when it opens and when a setting changes', async () => {
-    const user = userEvent.setup()
+  it('designs by itself when it opens', () => {
     const engine = createMockSurveyEngine({ persist: false })
     const designCorrection = vi.fn().mockResolvedValue(undefined)
     engine.designCorrection = designCorrection
     renderStep(engine)
     expect(designCorrection).toHaveBeenCalledTimes(1)
-    await user.click(screen.getByRole('button', { name: 'Gentle' }))
-    expect(designCorrection).toHaveBeenCalledTimes(2)
   })
 
   it('offers the three strengths and applies the chosen preset', async () => {
@@ -168,8 +165,7 @@ describe('DesignStep range', () => {
   it('commits a valid custom range, validates errors and resets to automatic', async () => {
     const user = userEvent.setup()
     const engine = createMockSurveyEngine({ persist: false })
-    const designCorrection = vi.fn().mockResolvedValue(undefined)
-    engine.designCorrection = designCorrection
+    const setCorrection = vi.spyOn(engine, 'setCorrection')
     const state: SurveyState = {
       ...engine.getState(),
       stepIndex: STEP_INDEX.strength,
@@ -197,11 +193,11 @@ describe('DesignStep range', () => {
     expect(to).toHaveValue(10000)
 
     fireEvent.change(to, { target: { value: '100' } })
-    expect(designCorrection).not.toHaveBeenCalled()
+    expect(setCorrection).not.toHaveBeenCalled()
     fireEvent.change(to, { target: { value: '1000' } })
     fireEvent.blur(to)
     expect(engine.getState().draft.correction.rangeHz).toEqual({ minHz: 20, maxHz: 1000 })
-    expect(designCorrection).toHaveBeenCalledTimes(1)
+    expect(setCorrection).toHaveBeenCalledTimes(1)
     view.rerender(
       <AppearanceProvider>
         <DesignStep state={{ ...state, draft: engine.getState().draft }} engine={engine} />

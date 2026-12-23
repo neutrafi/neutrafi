@@ -230,6 +230,36 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
       },
     )
   }
+  /** Design the filter from the measured spots and the current settings. */
+  const designTask = (): Promise<void> => {
+    if (!providers?.design) {
+      return run('design')
+    }
+    const design = (): Promise<void> => {
+      const draft = state.draft
+      const analysis = state.analysis
+      if (!analysis) {
+        commit({ type: 'error', message: 'Analyse the spots before designing the correction.' })
+        return Promise.resolve()
+      }
+      return runProvider(
+        'design',
+        () => providers.design!(draft, analysis),
+        (result) => {
+          // Settings changed while this filter was designed: it no longer matches them.
+          if (
+            state.draft.correction !== draft.correction ||
+            state.draft.roomTarget !== draft.roomTarget
+          ) {
+            void design()
+            return
+          }
+          commit({ type: 'designDone', design: result })
+        },
+      )
+    }
+    return design()
+  }
   /** Restore only recordings that actually survived on disk. */
   const restoreCaptures = createRestoreCaptures({
     providers,
@@ -566,36 +596,10 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
     },
     setCorrection(patch) {
       commit({ type: 'setCorrection', patch })
+      // The change dropped the filter. A design under way starts over by itself.
+      if (state.analysis && state.busy === null) void designTask()
     },
-    designCorrection() {
-      if (!providers?.design) {
-        return run('design')
-      }
-      const design = (): Promise<void> => {
-        const draft = state.draft
-        const analysis = state.analysis
-        if (!analysis) {
-          commit({ type: 'error', message: 'Analyse the spots before designing the correction.' })
-          return Promise.resolve()
-        }
-        return runProvider(
-          'design',
-          () => providers.design!(draft, analysis),
-          (result) => {
-            // Settings changed while this filter was designed: it no longer matches them.
-            if (
-              state.draft.correction !== draft.correction ||
-              state.draft.roomTarget !== draft.roomTarget
-            ) {
-              void design()
-              return
-            }
-            commit({ type: 'designDone', design: result })
-          },
-        )
-      }
-      return design()
-    },
+    designCorrection: designTask,
     togglePreview(active = true) {
       commit({
         type: 'error',

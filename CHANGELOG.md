@@ -441,3 +441,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The phone no longer shows "Spot 1 of 15" for a measurement that is finished or discarded. For a kept draft it says to open it on the computer first.
 - The phone's Settings show which accent is selected for Graphite too, and leave out technical details.
 - The phone's speaker picture is shaded up to its edges in light mode.
+- Choosing the strength on the phone designs the correction again. Before, the measurement could not go on, on the phone or on the computer.
