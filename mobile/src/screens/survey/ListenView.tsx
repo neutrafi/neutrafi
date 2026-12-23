@@ -27,8 +27,7 @@ export function ListenView({
         key={value}
         accessibilityRole="button"
         accessibilityLabel={label}
-        accessibilityState={{ selected: current, disabled: !canCompare }}
-        disabled={!canCompare}
+        accessibilityState={{ selected: current }}
         onPress={() =>
           onAction(abSelect({ surveyId: view.surveyId, revision: view.revision }, value))
         }
@@ -58,15 +57,17 @@ export function ListenView({
   return (
     <>
       {trialId ? <Meta>{`Round ${trial} of ${trials}`}</Meta> : null}
-      <View
-        style={[
-          glass(theme.glass.control, 999),
-          { flexDirection: 'row', padding: 4, alignSelf: 'center', minWidth: 200 },
-        ]}
-      >
-        {segment('a', labels.a ?? 'A')}
-        {segment('b', labels.b ?? 'B')}
-      </View>
+      {canCompare ? (
+        <View
+          style={[
+            glass(theme.glass.control, 999),
+            { flexDirection: 'row', padding: 4, alignSelf: 'center', minWidth: 200 },
+          ]}
+        >
+          {segment('a', labels.a ?? 'A')}
+          {segment('b', labels.b ?? 'B')}
+        </View>
+      ) : null}
     </>
   )
 }

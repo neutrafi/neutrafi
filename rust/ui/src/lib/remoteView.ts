@@ -519,7 +519,14 @@ function measureView(state: SurveyState, tracking: LiveTracking | null): RemoteV
 export function listenRemoteView(input: {
   side: 'before' | 'after'
   offsetDb: number | null
-  trial: { trialId: string; trial: number; trials: number; playing: 'x' | 'y' } | null
+  trial: {
+    trialId: string
+    trial: number
+    trials: number
+    playing: 'x' | 'y'
+    /** An answer counts only after both were played. */
+    heardBoth: boolean
+  } | null
   blindActive: boolean
   blindBody?: string
   hasRoom: boolean
@@ -527,10 +534,10 @@ export function listenRemoteView(input: {
   if (input.trial) {
     return {
       view: 'listen',
-      actions: ['ab_select', 'blind_answer'],
+      actions: input.trial.heardBoth ? ['ab_select', 'blind_answer'] : ['ab_select'],
       data: {
         title: 'Blind test',
-        body: 'Which do you prefer?',
+        body: input.trial.heardBoth ? 'Which do you prefer?' : 'Play X and Y first.',
         side: input.trial.playing === 'y' ? 'b' : 'a',
         labels: { a: 'X', b: 'Y' },
         blind: {

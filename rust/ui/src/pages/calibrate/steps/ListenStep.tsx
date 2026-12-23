@@ -239,6 +239,7 @@ export function ListenStep({ state, engine }: StepProps) {
             trial: blind.index + 1,
             trials: blind.trials.length,
             playing: blind.playing === 'y' ? 'y' : 'x',
+            heardBoth: blind.playedX && blind.playedY,
           }
         : null,
     blindActive: blind !== null,

@@ -442,3 +442,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The phone's Settings show which accent is selected for Graphite too, and leave out technical details.
 - The phone's speaker picture is shaded up to its edges in light mode.
 - Choosing the strength on the phone designs the correction again. Before, the measurement could not go on, on the phone or on the computer.
+- In the blind test the phone asks for an answer only after X and Y were played, like the computer.

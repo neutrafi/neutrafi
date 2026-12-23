@@ -85,7 +85,7 @@ describe('desktop remote views through the phone parser', () => {
       listenRemoteView({
         side: 'after',
         offsetDb: null,
-        trial: { trialId: 'trial_2', trial: 2, trials: 5, playing: 'x' },
+        trial: { trialId: 'trial_2', trial: 2, trials: 5, playing: 'x', heardBoth: true },
         blindActive: true,
         hasRoom: true,
       }),
@@ -113,5 +113,21 @@ describe('desktop remote views through the phone parser', () => {
       expect(spec).not.toBeNull()
       roundTrip(spec as RemoteViewSpec, `m-${index + 1}`)
     })
+  })
+
+  it('takes a blind answer only after both were played', () => {
+    const view = (heardBoth: boolean) =>
+      listenRemoteView({
+        side: 'after',
+        offsetDb: null,
+        trial: { trialId: 'trial_1', trial: 1, trials: 5, playing: 'x', heardBoth },
+        blindActive: true,
+        hasRoom: true,
+      })
+    expect(view(false)).toMatchObject({
+      actions: ['ab_select'],
+      data: { body: 'Play X and Y first.' },
+    })
+    expect(view(true).actions).toEqual(['ab_select', 'blind_answer'])
   })
 })
