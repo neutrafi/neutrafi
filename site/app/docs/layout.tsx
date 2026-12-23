@@ -3,6 +3,7 @@ import { source } from '@/lib/source';
 import { DocsLayout } from 'fumadocs-ui/layouts/docs';
 import { baseOptions } from '@/lib/layout.shared';
 import { DocsTabs } from '@/components/docs/docs-tabs';
+import StaticSearchDialog from '@/components/docs/search-dialog';
 import { SPONSORS_URL } from '@/lib/site';
 
 const layoutStyle = {
@@ -13,14 +14,13 @@ const layoutStyle = {
 export default function Layout({ children }: LayoutProps<'/docs'>) {
   return (
     <RootProvider
-      // shortcut: `type: 'static'` is deprecated in fumadocs-ui 16; replace it with a custom
-      // dialog on useDocsSearch({ type: 'static' }) when an upgrade removes the option.
-      search={{ options: { type: 'static' } }}
+      search={{ SearchDialog: StaticSearchDialog }}
       theme={{ attribute: 'class', defaultTheme: 'system' }}
     >
       <DocsLayout
         tree={source.getPageTree()}
         {...baseOptions()}
+        tabs={false}
         sidebar={{
           collapsible: false,
           banner: <DocsTabs />,

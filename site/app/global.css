@@ -220,10 +220,6 @@ html.light #nd-docs-layout {
   height: auto;
 }
 
-#nd-sidebar > div:first-child > button[aria-haspopup='dialog'] {
-  display: none !important;
-}
-
 #nd-sidebar .docs-brand {
   display: flex;
   align-items: center;
@@ -333,14 +329,13 @@ html.light #nd-docs-layout {
 }
 
 /* Page tree */
-#nd-sidebar [data-radix-scroll-area-viewport] {
+#nd-sidebar [data-id$='-viewport'] {
   padding: 0 !important;
   -webkit-mask-image: none !important;
   mask-image: none !important;
-  overflow: visible !important;
 }
 
-#nd-sidebar [data-radix-scroll-area-viewport] > div {
+#nd-sidebar [data-id$='-viewport'] > div {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -348,7 +343,7 @@ html.light #nd-docs-layout {
   width: 100%;
 }
 
-#nd-sidebar [data-radix-scroll-area-viewport] a {
+#nd-sidebar [data-id$='-viewport'] a {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -366,12 +361,12 @@ html.light #nd-docs-layout {
   margin-bottom: 0;
 }
 
-#nd-sidebar [data-radix-scroll-area-viewport] a:hover {
+#nd-sidebar [data-id$='-viewport'] a:hover {
   color: var(--text);
   background: transparent;
 }
 
-#nd-sidebar [data-radix-scroll-area-viewport] a::before {
+#nd-sidebar [data-id$='-viewport'] a::before {
   content: '';
   display: block;
   width: 6px;
@@ -384,14 +379,14 @@ html.light #nd-docs-layout {
   inset: auto;
 }
 
-#nd-sidebar [data-radix-scroll-area-viewport] a[data-active='true'] {
+#nd-sidebar [data-id$='-viewport'] a[data-active='true'] {
   background: var(--glass);
   border: 1px solid var(--rim);
   color: var(--text);
   font-weight: 600;
 }
 
-#nd-sidebar [data-radix-scroll-area-viewport] a[data-active='true']::before {
+#nd-sidebar [data-id$='-viewport'] a[data-active='true']::before {
   content: '';
   display: block;
   position: static;
@@ -405,24 +400,15 @@ html.light #nd-docs-layout {
 }
 
 /* Root folders render as a heading row in the tree; keep only their children. */
-#nd-sidebar [data-radix-scroll-area-viewport] button {
+#nd-sidebar [data-id$='-viewport'] button {
   display: none !important;
 }
 
-#nd-sidebar [data-radix-scroll-area-viewport] [data-state] > div {
-  padding-top: 0 !important;
-  gap: 2px;
-}
-
-#nd-sidebar [data-radix-scroll-area-viewport] [data-state]> div > div {
-  gap: 2px;
-}
-
-#nd-sidebar [data-radix-scroll-area-viewport] .before\:content-\[\'\'\]::before {
+#nd-sidebar [data-id$='-viewport'] .before\:content-\[\'\'\]::before {
   display: none;
 }
 
-#nd-sidebar [data-radix-scroll-area-viewport] p {
+#nd-sidebar [data-id$='-viewport'] p {
   font-family: var(--font-jetbrains-mono), ui-monospace, monospace;
   font-size: 11.5px;
   letter-spacing: 0.08em;
