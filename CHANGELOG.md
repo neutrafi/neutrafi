@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Each output has its own Correction, Target and EQ. Choose another output in the window, in the tray, on the phone or with a shortcut, or let a fallback do it: it plays with its own sound. A new output starts flat.
+- On Windows, Neutrafi changes the sound live through its audio effect. Every output that has the effect plays its own Correction, Target, EQ and route, also when an app plays on one that is not the default output. Home, the tray, the CLI and Remote show what the effect of the default output is doing.
+- On Linux with PipeWire, Neutrafi changes the sound live. It adds a Neutrafi output, makes it the default, moves playing apps into it and passes the sound on to the output you chose. Quitting or stopping puts the default output and the apps back; after a crash, the next start does.
 - Switch between the two routes of the Compare pair with a shortcut (Settings › Shortcuts), in the tray menu or with `neutrafi output switch-pair`.
 - The level check has Stop test. Leaving the survey stops its sound at once too, with a wired microphone and with the phone.
 - The first spot of each microphone plays every sweep twice, and the measurement is refused when the two differ, so noise suppression or automatic gain shows in a normal survey. The step says why this spot takes longer.
@@ -15,7 +18,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Apply measures your seat through the filter in use before it saves the new one, so "worse than your previous filter" compares two measurements of the same seat.
 - The phone can measure a spot again after a restart, also when every spot of the survey was measured.
 - With the main switch on, audio starts by itself when Neutrafi opens. On macOS this begins after setup has explained the system audio permission.
-- On Windows, Neutrafi changes the sound live through its audio effect. Every output that has the effect plays its own Correction, Target, EQ and route, also when an app plays on one that is not the default output. Home, the tray, the CLI and Remote show what the effect of the default output is doing.
 - Room measurement works on Windows. A sweep pauses Neutrafi, and Verify keeps the Correction on.
 - Set up the Windows effect on an output from Home, Outputs, the tray or `neutrafi effect setup --output`. The app explains the administrator prompt first.
 - On Windows, Neutrafi says when sound plays but Windows has not loaded the effect, and names the output's audio enhancements as a possible reason if they are off. `neutrafi effect remove` and the uninstaller keep that setting if it existed before setup, and turn the enhancements on again if not.
@@ -24,7 +26,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - On Windows, the tray and the app show Clipping.
 - On Windows, room measurement records the microphone without its noise suppression and gain control, and says when it cannot.
 - On Windows, outputs show whether they are built in or connected by USB or Bluetooth.
-- Each output has its own Correction, Target and EQ. Choose another output in the window, in the tray, on the phone or with a shortcut, or let a fallback do it: it plays with its own sound. A new output starts flat.
 - The menu in the top bar lists your outputs. Choose one to see and edit its sound while another one plays; a notice names both and leads back. Listen here moves the sound.
 - The Outputs page shows the Correction, Target and EQ of each output, with Edit sound and Copy from… to take the Target and EQ of another output.
 - The routes on the Outputs page are heard, on macOS, Linux and Windows. A route plays on the channels you choose and applies its mode, trim and balance, also with Neutrafi switched off, during a bypass and in a comparison. Compare fades between two routes of one output. An output comes back with its last used route. When a device loses the channels of its route, a notice names what plays now. The signal path card shows what the route in use does, and a route that changes something keeps Neutrafi in the audio path when Bit-perfect when Neutrafi is off is on.
@@ -33,7 +34,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Undo and Redo on the EQ page, with buttons and with Ctrl+Z and Ctrl+Shift+Z (⌘Z and ⇧⌘Z on macOS). Each output has its own steps, and a drag is one step.
 - `neutrafi status` names the output that plays.
 - Verify measures the saved Correction at your seat: a Setup step, then a Check step with the measured before and after numbers and curves. It refuses while another output plays and offers to switch to the measured one, and says when the measured output is not connected.
-- On Linux with PipeWire, Neutrafi changes the sound live. It adds a Neutrafi output, makes it the default, moves playing apps into it and passes the sound on to the output you chose. Quitting or stopping puts the default output and the apps back; after a crash, the next start does.
 - On Linux, the system volume and mute, and the Neutrafi output's own slider, set the volume of the real output. The sound is never scaled twice.
 - Room measurement works on Linux with PipeWire.
 - Settings › Diagnostics shows underruns and panics on Linux. PipeWire reports no overloads, so that count is left out instead of showing 0.
@@ -103,13 +103,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The main switch is named Neutrafi in the window, the tray, the phone, the plugin and the command line (`neutrafi on`, `off` and `toggle`). Turning it off, or holding Bypass, plays the original sound: no correction, Target or EQ. Profiles no longer change it.
+- The filters of a room correction are fitted together, so it comes nearer to the target, mostly near the ends of its range. A saved room keeps its filters until you change its target, refine it or measure it again.
 - The documentation opens on the guide: a start page with five steps in order, instead of a page that asks you to choose. The install page has only the steps you need on your system, and the menu follows the order you need the pages in.
 - Refine starts from the target the room has now. Before, it went back to the target of the last measurement and undid a change made on the EQ page.
-- The filters of a room correction are fitted together, so it comes nearer to the target, mostly near the ends of its range. A saved room keeps its filters until you change its target, refine it or measure it again.
 - A survey runs the level check again when another microphone or another phone takes over, before it measures more spots.
 - One narrow dip no longer stops the correction from lifting the frequencies around it. The dip itself is still not filled; the filters beside it may add up to 0.25 dB there.
 - Refine asks before it adds spots on another output than the room was measured on, and names both. Before, it took the new output at once.
-- The main switch is named Neutrafi in the window, the tray, the phone, the plugin and the command line (`neutrafi on`, `off` and `toggle`). Turning it off, or holding Bypass, plays the original sound: no correction, Target or EQ. Profiles no longer change it.
 - The EQ page says why you hear no change, with one button to put it right.
 - You hear the Target of an output with every Profile, also with a headphone Profile or none. A room Correction already holds its own Target and does not get it twice.
 - Auto preamp uses the real peak of Correction, Target and EQ together, not the highest slider.
@@ -181,11 +181,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The Boost and Cut limits of a room correction hold at every frequency. Before, filters could add up between the measured points, in one test room to 7.5 dB with a Boost limit of 6 dB.
 - In a list, the tick no longer covers the first letter of the chosen entry.
 - Add app no longer says that identifiers are case-sensitive. They never were.
 - With the keyboard, a control on the Target view or in a survey no longer gets the focus while it is hidden behind the bar at the bottom.
 - A room correction adds at most 0.25 dB outside its range, from 5 Hz up. Before, it could boost up to 6 dB just below or above the range, also below 20 Hz, where that only makes the woofer work.
-- The Boost and Cut limits of a room correction hold at every frequency. Before, filters could add up between the measured points, in one test room to 7.5 dB with a Boost limit of 6 dB.
 - Deleting a room profile also deletes its measured room from the disk: the impulse responses, the microphone calibration file and the target data. The versions for "Keep previous filter" go too.
 - A duplicated room profile has its own copy of the room. Before, a new target, a refine or "Keep previous filter" on one could change the other, and "Keep previous filter" never worked on a copy.
 - On macOS, every way to quit asks before it ends a running survey. Logging out never waits.

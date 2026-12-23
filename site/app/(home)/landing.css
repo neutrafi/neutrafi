@@ -260,6 +260,7 @@ html.light .landing header.scrolled .bar {
   border-radius: 999px;
   font-weight: 600;
   font-size: 15px;
+  white-space: nowrap;
 }
 
 .landing .btn.primary {
@@ -1105,6 +1106,7 @@ html.light .landing .clA .node {
 
 .landing .clA .rel {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   align-items: center;
 }
@@ -1118,6 +1120,7 @@ html.light .landing .clA .node {
   margin-left: auto;
   color: var(--text2);
   font-size: 15px;
+  white-space: nowrap;
 }
 
 .landing .clA .ent {

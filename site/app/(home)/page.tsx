@@ -66,6 +66,27 @@ const featureCards = [
     title: 'Phone as mic',
     text: 'The iOS and Android companion pairs over your local network with pinned TLS.',
   },
+  {
+    className: 'card glass w2',
+    viz: null,
+    icon: 'speaker' as const,
+    title: 'A sound for each output',
+    text: 'Speakers and headphones keep their own Correction, Target and EQ, and switch with the output.',
+  },
+  {
+    className: 'card glass w2',
+    viz: null,
+    icon: 'eq-graphic' as const,
+    title: 'App volumes',
+    text: 'Set a level or a mute for each app, on macOS, Windows and Linux.',
+  },
+  {
+    className: 'card glass w2',
+    viz: null,
+    icon: 'shortcut' as const,
+    title: 'Always in reach',
+    text: 'Change the output, volume or Profile from the tray, with a system-wide shortcut or with the neutrafi command.',
+  },
 ];
 
 function HowAxes() {
@@ -139,7 +160,7 @@ export default function HomePage() {
             every app and in your DAW.
           </p>
           <div className="ctas">
-            <Link className="btn primary" href="/docs/">
+            <Link className="btn primary" href="/docs/guide/">
               Get started
             </Link>
             <a className="btn glass" href={GITHUB_URL}>
@@ -185,7 +206,7 @@ export default function HomePage() {
         <div className="head">
           <p className="kicker mono">FEATURES</p>
           <h2>Everything on one signal path.</h2>
-          <p>Each feature lives on exactly one stage, so you always know what changes your sound.</p>
+          <p>Every change to your sound happens on one of five stages, so you always know what you hear.</p>
         </div>
         <div className="bento">
           {featureCards.map((card) => (
@@ -363,7 +384,7 @@ export default function HomePage() {
             <svg
               viewBox="0 0 640 300"
               role="img"
-              aria-label="Network diagram: Mac and Phone connect with pinned TLS on your local network. Cloud is not used."
+              aria-label="Network diagram: computer and phone connect with pinned TLS on your local network. Cloud is not used."
             >
               <rect
                 x="20"
@@ -381,7 +402,7 @@ export default function HomePage() {
               </text>
               <rect x="60" y="110" width="150" height="110" rx="22" className="nd" />
               <text x="135" y="160">
-                Mac
+                Computer
               </text>
               <text className="s" x="135" y="184">
                 desktop app
@@ -454,7 +475,7 @@ export default function HomePage() {
             </div>
             <div className="glass">
               <b>Playback stays in memory</b>
-              <span>Processed on your Mac, never uploaded. Measurements stay local until cleared.</span>
+              <span>Processed on your computer, never uploaded. Measurements stay local until cleared.</span>
             </div>
           </div>
         </div>
@@ -593,7 +614,7 @@ export default function HomePage() {
         <h2>Try the alpha.</h2>
         <p>Build it from source on macOS, Windows or Linux.</p>
         <div className="ctas">
-          <Link className="btn primary" href="/docs/">
+          <Link className="btn primary" href="/docs/guide/">
             Get started
           </Link>
           <a className="btn glass" href={GITHUB_URL}>
@@ -610,7 +631,7 @@ export default function HomePage() {
             <span className="mono">nf-remote-proto</span> are MIT OR Apache-2.0.
           </p>
           <nav aria-label="Footer">
-            <Link href="/docs/">Docs</Link>
+            <Link href="/docs/guide/">Docs</Link>
             <a href={GITHUB_URL}>GitHub</a>
             <a href={SPONSORS_URL} target="_blank" rel="noreferrer noopener">
               Sponsor
