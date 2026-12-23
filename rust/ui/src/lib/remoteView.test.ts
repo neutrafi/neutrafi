@@ -365,6 +365,14 @@ describe('runRemoteAction', () => {
     const levels = (level: SurveyState['level']) => stateAt(STEP_INDEX.levels, { level })
     expect(act(levels(LEVEL_READINGS['too-quiet']), 'continue').taken).toBe(false)
     expect(act(levels(LEVEL_READINGS.good), 'continue').engine.setLevelState).not.toHaveBeenCalled()
+    // Accepted without a test on the computer; an older reading is gone.
+    const unchecked = surveyRemoteView(
+      stateAt(STEP_INDEX.levels, { level: null, levelAccepted: true }),
+      null,
+      null,
+    )
+    expect(unchecked?.actions).toEqual(['retry', 'continue'])
+    expect(unchecked?.data).toMatchObject({ prompt: 'No level check' })
     // Keep going, as the card on the computer offers it.
     const noisy = act(levels(LEVEL_READINGS.noisy), 'continue').engine
     expect(noisy.setLevelState).toHaveBeenCalledWith('good')

@@ -182,6 +182,11 @@ export function LevelStep({ state, engine }: StepProps) {
   useRemoteActions((notice) => {
     if (notice.action === 'retry') void startTest()
   }, remoteFollows(state))
+  /** Moves on with a noisy room or without a test, like Continue on the phone. */
+  const goOn = () => {
+    engine.setLevelState('good')
+    engine.next()
+  }
   const advance = () => {
     const nextPrompt = prompts[prompts.indexOf(prompt as LevelPromptId) + 1]
     if (!nextPrompt) return
@@ -242,7 +247,7 @@ export function LevelStep({ state, engine }: StepProps) {
                   <Button
                     variant="secondary"
                     size="sm"
-                    onClick={() => engine.setLevelState('good')}
+                    onClick={goOn}
                     disabled={busy}
                     data-testid="level-keep-going"
                   >
@@ -322,7 +327,7 @@ export function LevelStep({ state, engine }: StepProps) {
                     <Button
                       variant="secondary"
                       size="sm"
-                      onClick={() => engine.setLevelState('good')}
+                      onClick={goOn}
                       data-testid="level-skip-phone"
                     >
                       Continue without a level check

@@ -243,6 +243,30 @@ describe('live measurement wizard flow', () => {
     engine.dispose()
   })
 
+  it('goes on after a failed level test without the older reading', async () => {
+    let fails = false
+    const engine = createMockSurveyEngine({
+      persist: false,
+      providers: {
+        levelCheck: async () => {
+          if (fails) throw new Error('no stream')
+          return QUIET_LEVEL
+        },
+      },
+    })
+    engine.startSurvey()
+    engine.next()
+    engine.next()
+    await engine.checkLevel()
+    fails = true
+    await engine.checkLevel()
+    expect(engine.getState().error).not.toBeNull()
+    engine.setLevelState('good')
+    expect(engine.getState()).toMatchObject({ level: null, error: null })
+    expect(canContinue(engine.getState())).toBe(true)
+    engine.dispose()
+  })
+
   it('plays the test quieter after a fixed-gain mic clips, down to a floor', async () => {
     const levels: number[] = []
     const providers: SurveyProviders = {

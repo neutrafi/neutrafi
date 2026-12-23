@@ -75,10 +75,7 @@ test('accepts a noisy room only through Keep going', async ({ page }) => {
   await expect(page.getByTestId('survey-primary')).toBeDisabled()
 
   await page.getByTestId('level-keep-going').click()
-  // The card stays; accepting is what unblocks Continue.
-  await expect(page.getByTestId('level-result')).toContainText('The room is noisy')
-  await expect(page.getByTestId('survey-primary')).toBeEnabled()
-  await continueTo(page, 'Where do you listen?')
+  await expect(page.getByRole('heading', { name: 'Where do you listen?' })).toBeVisible()
 })
 
 test('lowers the test level for a clipping fixed-gain mic, then asks to move it', async ({

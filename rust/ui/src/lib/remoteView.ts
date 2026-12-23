@@ -248,7 +248,7 @@ export function surveyRemoteView(
       if (level === null || state.busy === 'level' || state.error || starting) {
         return {
           view: 'levels',
-          actions: state.busy === 'level' || starting ? [] : ['retry'],
+          actions: state.busy === 'level' || starting ? [] : ['retry', ...continueAction(state)],
           data: {
             title: 'Set your levels',
             ...(state.busy === 'level'
@@ -258,7 +258,7 @@ export function surveyRemoteView(
                 : state.error
                   ? { prompt: 'The test could not run', body: state.error }
                   : {
-                      prompt: 'Not checked yet',
+                      prompt: state.levelAccepted ? 'No level check' : 'Not checked yet',
                       body: 'Set your speakers to your usual volume and sit at your main seat. Then test the level.',
                     }),
             ...(state.levelLive !== null

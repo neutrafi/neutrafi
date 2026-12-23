@@ -121,6 +121,7 @@ function harness({
     setLevelState: vi.fn((level: LevelState) => {
       live.level = LEVEL_READINGS[level]
     }),
+    next: vi.fn(),
   } as unknown as SurveyEngine
   render(<LevelStep state={props} engine={engine} />)
   return { engine, finishCheck: finish }
@@ -281,6 +282,7 @@ describe('LevelStep prompts', () => {
       subscribe: () => () => {},
       checkLevel: vi.fn().mockResolvedValue(undefined),
       setLevelState: vi.fn(),
+      next: vi.fn(),
     } as unknown as SurveyEngine
     render(<LevelStep state={state} engine={engine} />)
 
@@ -293,6 +295,7 @@ describe('LevelStep prompts', () => {
 
     await user.click(screen.getByTestId('level-skip-phone'))
     expect(engine.setLevelState).toHaveBeenCalledWith('good')
+    expect(engine.next).toHaveBeenCalled()
   })
 })
 
@@ -438,9 +441,7 @@ describe('LevelStep result cards', () => {
 
     await user.click(screen.getByTestId('level-keep-going'))
     expect(engine.setLevelState).toHaveBeenCalledWith('good')
-    // The card stays put; Continue is what accepts the level.
-    expect(screen.getByTestId('level-result')).toHaveAttribute('data-case', 'noisy')
-    expect(screen.getByText('The room is noisy')).toBeInTheDocument()
+    expect(engine.next).toHaveBeenCalled()
   })
 
   it('offers no way past a microphone that changes the sound', async () => {

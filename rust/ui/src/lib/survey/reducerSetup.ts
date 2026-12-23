@@ -66,7 +66,14 @@ function setSpeakerCheck(state: SurveyState, action: ActionOf<'setSpeakerCheck'>
 }
 
 function setLevel(state: SurveyState, action: ActionOf<'setLevel'>): SurveyState {
-  return { ...state, levelAccepted: action.level === 'good', levelLive: null, error: null }
+  return {
+    ...state,
+    // Going on after a failed test: an older reading says nothing about now.
+    level: state.error ? null : state.level,
+    levelAccepted: action.level === 'good',
+    levelLive: null,
+    error: null,
+  }
 }
 
 function levelReading(state: SurveyState, action: ActionOf<'levelReading'>): SurveyState {

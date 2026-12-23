@@ -436,3 +436,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The question when you quit during a measurement says that the draft and its measured spots are kept, and it shows only once at a time.
 - A failed level test says so instead of still showing Playing a test sound, and testing again starts the phone's microphone when it had stopped.
 - The phone puts a warning such as "The microphone stopped" away once you go on, says what an uncalibrated phone corrects, and shows a speaker that is still waiting in grey.
+- Keep going and Continue without a level check move on to the next step. The phone no longer shows an older level after a test that could not run.
