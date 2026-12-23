@@ -1005,6 +1005,11 @@ html {
   .nf-titlebar .nf-switch-badge {
     max-width: 160px;
   }
+
+  /* Our own window buttons take room from the tabs. */
+  :root[data-frame] .nf-titlebar .nf-tab {
+    padding: 0 12px;
+  }
 }
 
 /* Narrow windows (min 960): tighter tabs and an icon-only brand keep every
