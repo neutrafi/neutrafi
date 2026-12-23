@@ -336,6 +336,39 @@ pub(super) fn own_writes_are_not_reported_as_outside_edits() {
     );
 }
 
+// Linux reports each opened file, so a read could cause the next read without end.
+#[cfg(target_os = "linux")]
+#[test]
+pub(super) fn reading_the_settings_does_not_cause_the_next_read() {
+    let temp = TempDir::new();
+    let path = temp.path.join("config.toml");
+    let manager = ConfigManager::open(path.clone());
+    let (sender, receiver) = mpsc::channel();
+    manager
+        .watch(move |snapshot| {
+            let _ = sender.send(snapshot);
+        })
+        .expect("watch");
+    fs::write(&path, "[general]\nreminder_months = 0\n").unwrap();
+    wait_for_reminder(&receiver, 0);
+
+    let reads = Arc::new(AtomicU64::new(0));
+    let counter = Arc::clone(&reads);
+    let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+        if event.is_ok_and(|event| event.kind.is_access()) {
+            counter.fetch_add(1, Ordering::Relaxed);
+        }
+    })
+    .expect("watcher");
+    watcher
+        .watch(&temp.path, RecursiveMode::NonRecursive)
+        .expect("watch");
+    std::thread::sleep(Duration::from_secs(1));
+    // The write above can be reported in two parts, so one more read is fine.
+    let reads = reads.load(Ordering::Relaxed);
+    assert!(reads <= 1, "{reads} reads in one second without a change");
+}
+
 #[test]
 pub(super) fn removing_a_shortcut_in_the_app_removes_only_that_entry() {
     let temp = TempDir::new();

@@ -198,6 +198,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A duplicated room profile has its own copy of the room. Before, a new target, a refine or "Keep previous filter" on one could change the other, and "Keep previous filter" never worked on a copy.
 - On macOS, every way to quit asks before it ends a running survey. Logging out never waits.
 - On Linux, opening the settings file or a link no longer freezes the app on desktops without an opener service.
+- On Linux, Neutrafi reads the settings file only when it changes. After the first change it read the file about 8 times a second for as long as it ran.
 - The header shows the sample rate audio really runs at, and none while it is stopped.
 - Shortcuts record the letter your keyboard types on Windows and Linux, and show the key names of your system.
 - Duplicating a profile never replaces another profile that was made while the list was open.

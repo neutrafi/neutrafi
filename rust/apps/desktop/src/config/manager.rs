@@ -213,10 +213,14 @@ impl ConfigManager {
         let manager = self.clone();
         let callback = Arc::new(on_change);
         let (sender, receiver) = std::sync::mpsc::channel();
-        let mut watcher = notify::recommended_watcher(move |event| {
-            let _ = sender.send(event);
-        })
-        .map_err(|error| watch_error(format!("Could not watch config folder: {error}")))?;
+        let mut watcher =
+            notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+                // On Linux each read of the file is an event too, and would cause the next read.
+                if !event.is_ok_and(|event| event.kind.is_access()) {
+                    let _ = sender.send(());
+                }
+            })
+            .map_err(|error| watch_error(format!("Could not watch config folder: {error}")))?;
         watcher
             .watch(&folder, RecursiveMode::NonRecursive)
             .map_err(|error| {
