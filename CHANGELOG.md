@@ -181,6 +181,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - In a list, the tick no longer covers the first letter of the chosen entry.
+- Add app no longer says that identifiers are case-sensitive. They never were.
 - With the keyboard, a control on the Target view or in a survey no longer gets the focus while it is hidden behind the bar at the bottom.
 - A room correction adds at most 0.25 dB outside its range, from 5 Hz up. Before, it could boost up to 6 dB just below or above the range, also below 20 Hz, where that only makes the woofer work.
 - The Boost and Cut limits of a room correction hold at every frequency. Before, filters could add up between the measured points, in one test room to 7.5 dB with a Boost limit of 6 dB.

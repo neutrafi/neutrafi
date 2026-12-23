@@ -88,7 +88,7 @@ export function AddAppDialog({
   return (
     <AccessibleDialog
       title="Add an application"
-      description="Pick a running app, or enter an identifier. Identifiers are case-sensitive."
+      description="Pick a running app, or enter an identifier. Capital letters do not matter."
       eyebrow="Apps"
       onClose={onClose}
       testId="add-app-dialog"
