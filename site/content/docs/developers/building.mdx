@@ -53,7 +53,15 @@ npm run typecheck && npm test
 npx expo start
 ```
 
-A development build is needed for the real pinned-TLS transport. See [the mobile README](https://github.com/neutrafi/neutrafi/blob/main/mobile/README.md).
+Expo Go can only show the demo desktop, because it lacks the native module `neutrafi-pinned-ws`. To pair with a real desktop, make a development build:
+
+```sh
+npx expo prebuild --clean                  # generates ios/ and android/ once
+npx expo run:ios
+npx expo run:android
+```
+
+A development or release build uses the real pinned-TLS transport by default. `EXPO_PUBLIC_NEUTRAFI_TRANSPORT=mock` forces the demo-only mode for tests and scripts. Scanning the QR code needs a camera, so use a physical device or type the code. See [the mobile README](https://github.com/neutrafi/neutrafi/blob/main/mobile/README.md).
 
 ## Offline audio fixture helper
 

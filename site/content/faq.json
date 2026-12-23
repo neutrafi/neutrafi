@@ -6,7 +6,7 @@
   },
   {
     "q": "Which platforms does it run on today?",
-    "a": "The desktop app runs on macOS 14.2 or later, Windows 11 and Linux with PipeWire. The phone companion runs on iOS and Android. The plugin is a CLAP on all three systems, and its VST3 and AUv2 wrappers are macOS-only in this build.",
+    "a": "The desktop app runs on macOS 14.2 or later, Windows 11 and Linux with PipeWire. The phone companion runs on iOS and Android. The plugin is a CLAP on all three systems, and its VST3 and AUv2 wrappers are for macOS only.",
     "source": "README.md, BUILDING.md, ARCHITECTURE.md, rust/README.md, rust/crates/nf-plugin/README.md, mobile/README.md, site/content/docs/guide/phone.mdx"
   },
   {
@@ -26,12 +26,12 @@
   },
   {
     "q": "Why are no headphone correction files included?",
-    "a": "Headphone correction in Neutrafi v1 is import-only, and the user supplies the file. Neutrafi bundles no headphone correction files because most third-party measurement results have no clean licence for redistribution.",
+    "a": "You import the correction file for your headphones yourself. Neutrafi bundles no headphone correction files because most third-party measurement results have no clean licence for redistribution.",
     "source": "README.md, rust/README.md, rust/crates/nf-headphone/src/lib.rs"
   },
   {
     "q": "Does it work inside my DAW?",
-    "a": "Yes. Neutrafi Monitor Correction is a stereo CLAP plugin with VST3 and AUv2 wrappers, and it loads the desktop Profile to apply the same Correction inside a DAW. AAX, AUv3 and standalone versions are out of scope for v1, and the plugin is not verified on hardware.",
+    "a": "Yes. Neutrafi Monitor Correction is a stereo CLAP plugin with VST3 and AUv2 wrappers, and it loads the desktop Profile to apply the same Correction inside a DAW. There is no AAX, AUv3 or standalone version, and the plugin is not verified on hardware.",
     "source": "README.md, rust/crates/nf-plugin/README.md, site/content/docs/guide/plugin.mdx"
   },
   {

@@ -26,7 +26,7 @@ Neutrafi is an alpha. The plugin is built and validated with local tools, but it
 
 ```sh
 cd rust
-cargo xtask bundle nf-plugin --release     # CLAP
+cargo xtask bundle nf-plugin --release
 ```
 
 </Step>
@@ -36,7 +36,7 @@ cargo xtask bundle nf-plugin --release     # CLAP
 **Build the wrappers.** Stay in `rust`. This step also builds VST3 and AUv2 and needs CMake 3.21+ and network.
 
 ```sh
-scripts/build-plugin.sh                    # also VST3 and AUv2 (needs CMake 3.21+ and network)
+scripts/build-plugin.sh
 ```
 
 </Step>
@@ -46,21 +46,21 @@ scripts/build-plugin.sh                    # also VST3 and AUv2 (needs CMake 3.2
 **Install the bundles.** Stay in `rust`. This command copies the bundles into `~/Library/Audio/Plug-Ins`.
 
 ```sh
-scripts/build-plugin.sh --install          # copy into ~/Library/Audio/Plug-Ins
+scripts/build-plugin.sh --install
 ```
 
 </Step>
 
 <Step>
 
-**Check the outputs.** Outputs land in `rust/target/bundled` and `rust/target/plugin-wrapper/bundled`. The CLAP builds to `rust/target/bundled/Neutrafi Monitor Correction.clap`. The wrappers build to `rust/target/plugin-wrapper/bundled/Neutrafi Monitor Correction.vst3` and `Neutrafi Monitor Correction.component`.
+**Check the outputs.** The CLAP builds to `rust/target/bundled/Neutrafi Monitor Correction.clap`. The wrappers build to `rust/target/plugin-wrapper/bundled/Neutrafi Monitor Correction.vst3` and `Neutrafi Monitor Correction.component`.
 
 </Step>
 
 </Steps>
 
 <Callout type="warn" title="macOS wrappers">
-The VST3 and AUv2 wrappers are macOS-only in this build. The build script signs the bundles ad-hoc, which macOS needs before `auval` or a DAW loads them. Release builds still need Developer ID signing and notarization.
+The VST3 and AUv2 wrappers are for macOS only. The build script signs the bundles ad-hoc, which macOS needs before `auval` or a DAW loads them. Release builds still need Developer ID signing and notarization.
 </Callout>
 
 ## Load your desktop Profile
@@ -129,17 +129,10 @@ Invalid, missing or oversized Profiles leave the last good correction in place. 
 
 ## Details
 
-### What it loads
+### When there is no Profile
 
-- The plugin reads desktop profiles from `<app data>/profiles/<id>.json` and `active.json`: `~/Library/Application Support/com.neutrafi.eq/profiles/` on macOS, `%APPDATA%\com.neutrafi.eq\profiles\` on Windows, and `$XDG_DATA_HOME/com.neutrafi.eq/profiles/` or `~/.local/share/com.neutrafi.eq/profiles/` on Linux. A relative `XDG_DATA_HOME` is ignored. Set `NEUTRAFI_PROFILE_DIR` to override it for tests or local development.
-- A new plugin instance starts in <Ui>Stored correction</Ui>. Choose <Ui>Follow desktop active</Ui> or a named Profile in the editor's profile picker to load a desktop Profile; the choice is saved in plugin state.
-- A background worker reads and validates the Profile. It splits it into a dedicated Correction stage and an EQ stage.
-- Invalid, missing or oversized Profiles leave the last good correction in place. The plugin never silently switches to flat.
 - When the desktop app has saved no Profiles on this computer, or none is active, the editor shows the <Ui>No desktop profile</Ui> notice with <Ui>Open Neutrafi to use its profiles.</Ui>. The footer reads <Ui>No desktop profile</Ui> as well.
 - The picker reads the Profiles from disk, so it also lists them while the desktop app is closed. When it finds none and the app is closed, it shows <Ui>Neutrafi not connected</Ui>. With <Ui>Follow desktop active</Ui>, the header shows the same words until a Profile loads.
-- In follow and fixed modes, the worker re-reads the Profile every 300 ms. It publishes a new filter bank only when the Correction changed. You can also keep the stored correction JSON in the plugin state instead.
-- A Profile records the sample rate it was designed for. The plugin recomputes coefficients at the host rate and reports the mismatch in the editor. It does not reject the Profile.
-- Choose <Ui>Load file…</Ui> in the editor's profile picker under the profiles to load a hand-edited `neutrafi.correction` document or a bare `nf-eq::GlobalEq` JSON file. The background worker reads it and applies the same validation as a stored correction. On success the plugin switches to <Ui>Stored correction</Ui> and the header shows the file's name, saved in plugin state (`correction-file`) beside the portable correction (`correction-json`). Invalid files keep the last good correction and show the parser's reason with its line and column. Profile modes read the desktop profile files instead. The plugin bundles no headphone correction files.
 
 ### Editor controls
 
@@ -172,28 +165,5 @@ These parameters are exposed to the host and can be automated; their IDs are sta
 | `preamp` | Preamp / auto-headroom | <Ui>HEADROOM</Ui> and <Ui>Auto</Ui> |
 | `mono` | Mono check | No editor control |
 | `solo` | Solo | No editor control |
-
-### Double correction warning
-
-- Do not run the desktop app's correction and the plugin on the same Output without checking.
-- Through its local control endpoint, the running desktop app reports whether its correction plays. The plugin shows a warning banner with a <Ui>Disable systemwide</Ui> action while it changes the sound too. The desktop never writes a `systemwide` flag into `active.json`, which stores only the active profile id; the plugin still parses an optional `systemwide` field from older or hand-written pointers. The plugin stays on unless you bypass it.
-- While connected, the action turns Neutrafi off in the desktop app. Without the app or endpoint, the action opens the <Ui>Disable systemwide correction</Ui> help window with instructions.
-
-### Build and install
-
-From the repository root:
-
-```sh
-cd rust
-cargo xtask bundle nf-plugin --release     # CLAP
-scripts/build-plugin.sh                    # also VST3 and AUv2 (needs CMake 3.21+ and network)
-scripts/build-plugin.sh --install          # copy into ~/Library/Audio/Plug-Ins
-```
-
-Outputs land in `rust/target/bundled` and `rust/target/plugin-wrapper/bundled`.
-
-The VST3 and AUv2 wrappers are macOS-only in this build. They need Xcode or Command Line Tools, CMake 3.21+ and network access for pinned SDK downloads. The build script signs the bundles ad-hoc, which macOS needs before `auval` or a DAW loads them. Release builds still need Developer ID signing and notarization.
-
-The CLAP builds to `rust/target/bundled/Neutrafi Monitor Correction.clap`. The wrappers build to `rust/target/plugin-wrapper/bundled/Neutrafi Monitor Correction.vst3` and `Neutrafi Monitor Correction.component`.
 
 For full build details, read [Building](/docs/developers/building) and the [plugin README](https://github.com/neutrafi/neutrafi/blob/main/rust/crates/nf-plugin/README.md).

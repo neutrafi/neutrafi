@@ -3,7 +3,7 @@ title: Headphone correction
 description: Import AutoEQ-style or CSV headphone correction files you supply into Neutrafi to apply system-wide EQ correction with preamp headroom and Target tuning.
 ---
 
-Headphone correction in Neutrafi v1 is import-only. Neutrafi bundles no headphone correction files, so you supply the file.
+Import a correction file for your headphones, and Neutrafi applies it to everything you play. Neutrafi bundles no headphone correction files, so you supply the file.
 
 <Clip name="headphone-import" caption="On Headphones, name the model, import a ParametricEQ file, preview its two parametric bands and save it as a Profile. The Profiles menu then lists the new headphone Profile beside Studio room." />
 
@@ -61,12 +61,7 @@ The import rejects duplicate or non-monotonic frequencies, NaN or non-finite val
 
 ## Online search
 
-The Import EQ sheet has a <Ui>Search online</Ui> part. It can search for headphone EQ files from sources that allow it. It is off and stays disabled in this build: no source has given written permission to share its measurements, so no source is listed.
-
-- The section says so and points to Settings › Privacy. The switch there is <Ui>Online headphone search</Ui>. It stays disabled until a source gives permission.
-- File import works as before. In the Import EQ sheet, press <Ui>Choose file…</Ui> or <Ui>Paste text</Ui>, as described above.
-
-There is no clip for online search, because the search cannot run in this build.
+The Import EQ sheet has a <Ui>Search online</Ui> part. It is off, because no source has given written permission to share its measurements yet. The switch <Ui>Online headphone search</Ui> in <Ui>Settings</Ui> › <Ui>Privacy</Ui> stays disabled until one does.
 
 ## Details
 
@@ -81,9 +76,7 @@ Neutrafi reads these files:
 ### Import rules
 
 - The import stores the file name and exact SHA-256.
-- The import rejects duplicate or non-monotonic frequencies, NaN or non-finite values, and values outside the Correction caps.
 - An error in a line names its line number.
-- The import never extrapolates outside the file's frequency range.
 - Unsupported AutoEQ keys such as Convolution and Include are rejected.
 - Headphone import caps are ±20 dB: up to +20 dB boost and −20 dB cut. Room correction keeps its own caps, +6 dB boost and −12 dB cut.
 
