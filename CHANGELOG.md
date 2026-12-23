@@ -342,6 +342,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - On Linux a global shortcut the desktop refused is tried again when you change it.
 - On Windows, Settings › Permissions no longer opens the microphone page for system audio.
 - On Windows, choosing another route on the output in use no longer counts as choosing that output again. Windows could then stop switching to headphones by itself.
+- On Windows, Neutrafi no longer misses the first report of its audio effect when that comes while live audio starts. It could show Ready while the sound was already processed.
 - A microphone or output that disappears during a survey pauses it, names the old and new device and waits until you confirm the replacement, a revoked microphone permission returns to Setup with Open System Settings, and a draft that could not be saved says Draft not saved.
 - The plugin shows a neutral note instead of Profile load failed when Neutrafi is closed or has no active profile, and it shows a failed profile choice or file load.
 - The phone explains pairing errors in plain words and keeps the typed code unless the desktop refused it, shows notices and Leave survey during a desktop-led survey, offers Reconnect on Home and Open Settings when camera or microphone access is refused, and has screen reader labels, announcements and touch targets of at least 44 pt. Android no longer asks for overlay or storage permissions.

@@ -471,6 +471,7 @@ impl StateWatcher {
         let wake_thread = wake.clone();
         let stop_thread = Arc::clone(&stop);
         let event_tx = wake.clone();
+        let first_read = wake.clone();
         let join = thread::Builder::new()
             .name("neutrafi-windows-state".to_string())
             .spawn(move || {
@@ -487,6 +488,8 @@ impl StateWatcher {
                 }
                 // Keep the watcher alive for the whole thread.
                 let _keep = watcher;
+                // A state written before the watch began sends no event.
+                let _ = first_read.send(());
                 let _ = ready_tx.send(());
                 loop {
                     if stop_thread.load(Ordering::Acquire) {
