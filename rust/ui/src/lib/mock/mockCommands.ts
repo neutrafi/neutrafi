@@ -477,9 +477,12 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
         mockError('eq.import.unrecognized', 'This does not look like an EQ file.')
       }
       const eq = parseMockApo(text)
+      // As in the app, only numbered filters make an AutoEQ file.
+      const autoEq = !/^\s*(?!Preamp:|Filter\s+\d+:|#)\S/im.test(text)
+      const stem = String(args?.fileName ?? '').replace(/\.[^.]*$/, '')
       const preview: EqImport = {
-        format: 'apo',
-        formatLabel: 'Equalizer APO config',
+        format: autoEq ? 'autoEq' : 'apo',
+        formatLabel: autoEq ? 'AutoEQ ParametricEQ' : 'Equalizer APO config',
         sha256: fakeSha256(text),
         eq,
         filterCount: eq.parametric.bands.length,
@@ -487,8 +490,8 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
         maxFilters: 16,
         overBudget: eq.parametric.bands.length > 16,
         skipped: [],
-        correction: null,
-        correctionError: 'Only headphone files can be a correction.',
+        correction: parseHeadphoneCorrection(text, stem || 'Imported EQ'),
+        correctionError: null,
       }
       return clone(preview) as T
     }

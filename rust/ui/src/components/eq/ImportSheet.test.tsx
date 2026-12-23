@@ -50,7 +50,7 @@ function previewWith(overrides: Partial<EqImport>): EqImport {
     overBudget: false,
     skipped: [{ line: 3, command: 'Include', reason: 'other files are not read' }],
     correction: null,
-    correctionError: 'Only headphone files can be a correction.',
+    correctionError: 'gain 24 dB is outside the headphone correction range -20..+20 dB',
     ...overrides,
   }
 }
