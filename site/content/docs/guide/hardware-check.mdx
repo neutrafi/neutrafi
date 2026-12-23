@@ -1,6 +1,6 @@
 ---
 title: Hardware check
-description: Run the hardware check in Settings › Diagnostics, read the dropout counts and the report, and find the Check tab.
+description: Run the hardware check in Settings › Diagnostics, read the dropout counts and save the report.
 ---
 
 The hardware check tests what automated tests cannot reach: your devices, your speakers, your microphone and your phone. It lives in <Ui>Settings</Ui> › <Ui>Diagnostics</Ui>. Audio plays only when you press a <Ui>Run</Ui> or <Ui>Play</Ui> button. The sound starts quiet and never goes near full scale.
@@ -35,13 +35,13 @@ Each check has a short hint that says what it does. Run them in this order.
 
 <Step>
 
-**Run Devices.** Press <Ui>Run</Ui> on the <Ui>Devices</Ui> card. It lists the inputs and outputs found. Tick <Ui>Include a small volume change (restored)</Ui> first to test the volume control too: Neutrafi moves the volume by one point, or by a few on an output with coarse steps, and puts it back.
+**Run Devices.** Press <Ui>Run</Ui> on the <Ui>Devices</Ui> card. It lists the inputs and outputs found. <Ui>Include a small volume change (restored)</Ui> is ticked, so the check tests the volume control too: Neutrafi moves the volume by one point, or by a few on an output with coarse steps, and puts it back. Untick it to leave the volume alone.
 
 </Step>
 
 <Step>
 
-**Play each channel.** On <Ui>Sweep playback</Ui>, press the Play button for the channel you want: left, right or both. Answer <Ui>I heard it</Ui> or <Ui>Didn't hear it</Ui> after each sweep. The result states which channels you heard.
+**Play each channel.** On <Ui>Sweep playback</Ui>, press the Play button for the channel you want: left, right or both. <Ui>Check level</Ui> sets how loud the sweep and the loopback play, from −60 to −12 dBFS. It starts at −30. Answer <Ui>I heard it</Ui> or <Ui>Didn't hear it</Ui> after each sweep. The result states which channels you heard.
 
 </Step>
 
@@ -53,7 +53,7 @@ Each check has a short hint that says what it does. Run them in this order.
 
 <Step>
 
-**Check the rest.** <Ui>Correction stage</Ui> switches a test correction and bypass with no audio. <Ui>App exclusions</Ui> needs system audio running. <Ui>Measurement persistence</Ui> saves a synthetic recording, reloads it, checks its SHA-256 and deletes it. <Ui>Remote</Ui> reports the listener, the pinned certificate and whether a phone is connected. It never shows secrets.
+**Check the rest.** <Ui>Correction stage</Ui> switches a test correction and bypass with no audio. <Ui>App exclusions</Ui> needs macOS 14.4 or newer and system audio running; elsewhere it is skipped. <Ui>Measurement persistence</Ui> saves a synthetic recording, reloads it, checks its SHA-256 and deletes it. <Ui>Remote</Ui> reports the listener, the pinned certificate and whether a phone is connected. It never shows secrets.
 
 </Step>
 
@@ -74,13 +74,4 @@ Each card shows one of four results:
 
 ## Export the report
 
-The report is the zip you attach to a problem report. Press <Ui>Export report…</Ui> at the bottom of the page and save the zip. It holds the check results and the recent logs, and it is redacted. Then follow [Report a problem](/docs/guide/troubleshooting#report-a-problem). Nothing leaves your computer until you attach the zip to an issue.
-
-## The Check tab
-
-The <Ui>Check</Ui> tab is different from the hardware check. It lets you listen to your mix through other playback systems and compare settings. Checks are temporary and never change a saved Profile.
-
-- **Translation Check** plays your mix through up to four playback systems, such as a laptop, phone, earbuds, car, club or TV. Levels are matched without boosting past +6 dB.
-- **Compare** sets a reference level, plays mono or one channel alone, and switches the correction in and out with the gain matched. Everything reverts when you leave the screen.
-
-The <Ui>Note</Ui> on the Compare screen stays on this computer when you leave, and it comes back the next time you open Compare. Clear the field to empty it. The note is never sent or saved in a Profile. A check that is playing is said so by the status line on its screen.
+The report is the zip you attach to a problem report. Press <Ui>Export report…</Ui> at the bottom of the page and save the zip. It holds the check results and the recent logs, and it is redacted, but device names are kept. Then follow [Report a problem](/docs/guide/troubleshooting#report-a-problem). Nothing leaves your computer until you attach the zip to an issue.
