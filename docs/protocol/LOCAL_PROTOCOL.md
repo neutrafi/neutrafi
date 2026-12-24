@@ -819,9 +819,11 @@ renderer. Every `data` object carries `title` (string) and may carry `body`
 phone's schematic room map, which is 6 × 4 m with the left speaker at
 (1.1, 0.7) and the right at (4.9, 0.7); `position_update` uses the same map.
 The map is a schematic, not to scale: across, the real speakers match the
-map's speakers; in depth, a listener one speaker spacing in front of them
-lands on the map's seat at (3.0, 2.9). Rings and the dot use the same
-placement.
+map's speakers; in depth, a listener `mapDepthM` in front of them lands on the
+map's seat at (3.0, 2.9). The desktop takes one speaker spacing, or more when
+the measured seat is farther away or a spot behind it would leave the map.
+Rings and the dot use the same placement, and stay on the map's edge when
+their place is outside it.
 
 | View | Extra `data` fields |
 |---|---|
@@ -829,7 +831,7 @@ placement.
 | `speakers` | `speakers`: array of `{ side: "left" \| "right", state: "waiting" \| "listening" \| "found" \| "failed" }`; `spacingM?` number |
 | `levels` | `prompt` string; `meter?` `{ levelDb: number, tone: "good" \| "warn" \| "bad" }` |
 | `area` | `choices`: array of `{ area: "seat" \| "sofa", label, description }`; `selected?` area |
-| `measure` | `status` string; `spots` `{ captured, min, max }` (integers); `settled` boolean; `rings`: array of `{ xM, yM, radiusM, state: "next" \| "todo" \| "done" }` |
+| `measure` | `status` string; `spots` `{ captured, min, max }` (integers); `settled` boolean; `rings`: array of `{ xM, yM, radiusM, state: "next" \| "todo" \| "done" }`; `mapDepthM` number, real metres, which the phone does not need |
 | `results` | `lines`: array of strings; `spots`: array of `{ pointId, label, excluded }` |
 | `target` | `cards`: array of `{ id, name, description, selected }`; `fineTune` `{ bassDb, trebleDb }`; `addons` `{ night, dialogue }` (booleans); `saved`: array of `{ id, name, selected }`, the room's saved targets, empty when it has none |
 | `strength` | `choices`: array of `{ strength: "gentle" \| "normal" \| "strong", label, description }`; `selected` strength; `rangeNote?` string |
@@ -1277,3 +1279,4 @@ remote support.
 | 1.7 | 2026-12-22 | Additive: optional `state.processing`, whether audio runs through the desktop, and optional `state.effectState` and `state.effectMessage`, the state of the Windows live correction and its text (§7.1). `state.survey` also names the live survey a phone may join before it joins, and a `state` follows every desktop-side change of the main switch, a bypass, the profile and the audio (§7.2). No wire-major change; older peers ignore the fields. |
 | 1.8 | 2026-12-22 | The main switch is named Neutrafi: `state.correctionEnabled` is now `state.neutrafiEnabled` and `set_correction` is now `set_neutrafi`. Nothing used the old names outside this repository, so there is no alias. New: required `state.plays`, the words for what is in the sound now (§7.1, §7.2). |
 | 1.8 | 2026-12-24 | Behaviour only, no field change: a phone that signs in again replaces its older connection (§6), `capture_request` and `mic_stream_request` go to the phone that joined last (§7.2), and a double tap runs a `remote_action` once (§7.1). |
+| 1.8 | 2026-12-24 | Additive: `mapDepthM` in the data of the `measure` view, so that the rings and the live dot stay on the map when the seat is far from the speakers (§7.2). Phones need no change. |

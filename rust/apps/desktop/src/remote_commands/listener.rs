@@ -95,6 +95,11 @@ impl ListenerSlot {
         Ok(())
     }
 
+    /// `mapDepthM` of the survey step for the phone, when it has rings.
+    pub(super) fn map_depth(&self) -> Option<f64> {
+        lock(&self.view).as_ref()?.data["mapDepthM"].as_f64()
+    }
+
     /// The status line for a failed start. Only a missing local network keeps
     /// Remote on, because `watch_network` tries that again.
     pub(super) fn failed(&self, error: &RemoteError) -> String {

@@ -442,7 +442,10 @@ pub(super) fn tracking_sink(
             TrackingNotice::Resumed { .. } => {}
             TrackingNotice::Position(position) => {
                 let update = spacing.and_then(|spacing| {
-                    live_tracking::phone_position(&survey_id, spacing, position)
+                    // As deep as the rings of the step on the phone, or one spacing without rings.
+                    let shown = manager(&app).ok()?.listener.map_depth();
+                    let depth = shown.unwrap_or(spacing);
+                    live_tracking::phone_position(&survey_id, spacing, depth, position)
                 });
                 if let (Some(update), Some(server)) = (update, server.upgrade()) {
                     let _ = server.publish_position(update);

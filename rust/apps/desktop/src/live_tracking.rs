@@ -336,17 +336,19 @@ fn notice(event: TrackingEvent) -> TrackingNotice {
 /// The phone's `position_update` for `position`, placed on the survey map by
 /// matching the measured speakers, `spacing_m` apart, to the map's speakers.
 /// The map is a schematic with wide-set speakers, so depth has its own scale:
-/// a listener one speaker spacing in front lands on the map's seat, where one
-/// scale for both axes would push every seat off the map. `None` without a dot.
+/// a listener `depth_m` in front of the speakers is as deep as the map's seat,
+/// where one scale for both axes would push every seat off the map. `None`
+/// without a dot.
 pub fn phone_position(
     survey_id: &str,
     spacing_m: f64,
+    depth_m: f64,
     position: &TrackingPosition,
 ) -> Option<PositionUpdate> {
     let dot = position.dot?;
     let [left, right] = MAP_SPEAKERS_M;
     let scale = (right[0] - left[0]).hypot(right[1] - left[1]) / spacing_m;
-    let depth_scale = (MAP_SEAT_M[1] - left[1]) / spacing_m;
+    let depth_scale = (MAP_SEAT_M[1] - left[1]) / depth_m;
     if !scale.is_finite() || scale <= 0.0 || !depth_scale.is_finite() {
         return None;
     }

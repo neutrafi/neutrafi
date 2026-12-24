@@ -127,3 +127,22 @@ async fn a_listener_that_starts_anew_gets_the_survey_step_shown_now() {
     slot.switch_off();
     let _ = fs::remove_dir_all(root);
 }
+
+#[test]
+fn the_dot_takes_its_depth_from_the_rings_on_the_phone() {
+    let slot = ListenerSlot::default();
+    assert_eq!(slot.map_depth(), None);
+    let view = |data| RemoteView {
+        survey_id: "srv_test".to_string(),
+        revision: 1,
+        view: RemoteViewId::Measure,
+        actions: Vec::new(),
+        data,
+    };
+    slot.show(Some(view(serde_json::json!({ "mapDepthM": 3.0 }))))
+        .unwrap();
+    assert_eq!(slot.map_depth(), Some(3.0));
+    slot.show(Some(view(serde_json::json!({ "title": "Levels" }))))
+        .unwrap();
+    assert_eq!(slot.map_depth(), None);
+}

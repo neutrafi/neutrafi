@@ -117,6 +117,7 @@ pub(super) fn a_session_turns_the_phone_stream_into_grille_and_positions() {
     let update = phone_position(
         "srv_1",
         spacing_m,
+        spacing_m,
         &TrackingPosition {
             ranges_m: [None, None],
             dot: Some(*last),
@@ -384,24 +385,30 @@ pub(super) fn phone_positions_follow_the_map_speakers() {
     };
     let [left, right] = MAP_SPEAKERS_M;
     let spacing = 2.0;
-    let on_left = phone_position("srv_1", spacing, &at(0.0, 0.0)).expect("left");
+    let on_left = phone_position("srv_1", spacing, spacing, &at(0.0, 0.0)).expect("left");
     assert_eq!((on_left.x_m, on_left.y_m), (left[0], left[1]));
-    let on_right = phone_position("srv_1", spacing, &at(spacing, 0.0)).expect("right");
+    let on_right = phone_position("srv_1", spacing, spacing, &at(spacing, 0.0)).expect("right");
     assert!((on_right.x_m - right[0]).abs() < 1e-9);
     let scale = (right[0] - left[0]) / spacing;
     assert!((on_right.uncertainty_m - 0.05 * scale).abs() < 1e-9);
     // One spacing in front of the speakers' midpoint is the map's seat.
-    let seat = phone_position("srv_1", spacing, &at(spacing / 2.0, spacing)).expect("seat");
+    let seat =
+        phone_position("srv_1", spacing, spacing, &at(spacing / 2.0, spacing)).expect("seat");
     assert!((seat.x_m - MAP_SEAT_M[0]).abs() < 1e-9);
     assert!((seat.y_m - MAP_SEAT_M[1]).abs() < 1e-9);
     assert_eq!(on_right.tracking, Tracking::Searching);
+    // Speakers 1.8 m apart and the seat 3 m away: the depth of the seat puts it there too.
+    let deep = phone_position("srv_1", 1.8, 3.0, &at(0.9, 3.0)).expect("deep");
+    assert!((deep.x_m - MAP_SEAT_M[0]).abs() < 1e-9);
+    assert!((deep.y_m - MAP_SEAT_M[1]).abs() < 1e-9);
     // Positions off the map are kept on its edge.
-    let far = phone_position("srv_1", spacing, &at(-5.0, 9.0)).expect("far");
+    let far = phone_position("srv_1", spacing, spacing, &at(-5.0, 9.0)).expect("far");
     assert_eq!((far.x_m, far.y_m), (0.0, MAP_SIZE_M[1]));
     let no_dot = TrackingPosition {
         dot: None,
         ..at(0.0, 0.0)
     };
-    assert!(phone_position("srv_1", spacing, &no_dot).is_none());
-    assert!(phone_position("srv_1", 0.0, &at(0.0, 0.0)).is_none());
+    assert!(phone_position("srv_1", spacing, spacing, &no_dot).is_none());
+    assert!(phone_position("srv_1", 0.0, spacing, &at(0.0, 0.0)).is_none());
+    assert!(phone_position("srv_1", spacing, 0.0, &at(0.0, 0.0)).is_none());
 }

@@ -104,9 +104,8 @@ export function wiredMic(state: SurveyState): WiredMic | null {
   }
 }
 
-/** The layout's seat spot (SPOT_LAYOUTS) and the phone map's (LOCAL_PROTOCOL §7). */
-const LAYOUT_SEAT = { x: 3.0, y: 2.76 }
-const MAP_SEAT = { x: 3.0, y: 2.9 }
+/** The phone's map (LOCAL_PROTOCOL §7). */
+const MAP_SIZE = { x: 6, y: 4 }
 const MAP_LEFT = { x: 1.1, y: 0.7 }
 const MAP_SPACING_M = 3.8
 const MAP_SEAT_DEPTH_M = 2.2
@@ -115,31 +114,18 @@ const DEFAULT_SPACING_M = 2.7
 
 const round = (value: number) => Math.round(value * 1000) / 1000
 
-/**
- * A survey spot on the phone map, placed around the map's seat. Layout
- * offsets from the seat are real metres; they scale as the desktop scales
- * the live dot: across by the speakers, in depth so one speaker spacing in
- * front is the map's seat.
- */
-export function phoneMapPoint(
-  x: number,
-  y: number,
-  spacingM: number = DEFAULT_SPACING_M,
-): { xM: number; yM: number } {
-  return {
-    xM: round(MAP_SEAT.x + ((x - LAYOUT_SEAT.x) * MAP_SPACING_M) / spacingM),
-    yM: round(MAP_SEAT.y + ((y - LAYOUT_SEAT.y) * MAP_SEAT_DEPTH_M) / spacingM),
-  }
-}
+/** `value` on the map, kept on its edge when it lies outside. */
+const onMap = (value: number, size: number) => round(Math.min(size, Math.max(0, value)))
 
 /**
  * A grille-pair point (left speaker at 0,0, y toward the listener) on the
- * phone map, placed exactly as the desktop places the live dot.
+ * phone map, placed exactly as the desktop places the live dot. `mapDepthM`
+ * in front of the speakers is as deep as the map's seat.
  */
-export function phoneMapFromPair(xM: number, yM: number, spacingM: number) {
+export function phoneMapFromPair(xM: number, yM: number, spacingM: number, mapDepthM: number) {
   return {
-    xM: round(MAP_LEFT.x + (xM * MAP_SPACING_M) / spacingM),
-    yM: round(MAP_LEFT.y + (yM * MAP_SEAT_DEPTH_M) / spacingM),
+    xM: onMap(MAP_LEFT.x + (xM * MAP_SPACING_M) / spacingM, MAP_SIZE.x),
+    yM: onMap(MAP_LEFT.y + (yM * MAP_SEAT_DEPTH_M) / mapDepthM, MAP_SIZE.y),
   }
 }
 
@@ -452,23 +438,25 @@ function measureView(state: SurveyState, tracking: LiveTracking | null): RemoteV
   const dot = tracking?.position?.dot ?? null
   const spacingM = tracking?.grille?.spacingM ?? DEFAULT_SPACING_M
   // Once the seat is measured with locating on, rings sit around the real seat
-  // in the dot's own frame, so the phone's dot and rings agree.
-  const anchored = tracking?.grille
-    ? ringCentres(state.draft.points, state.seatAnchor ?? null)
-    : null
-  const centres = new Map(anchored?.map((centre) => [centre.id, centre]))
-  const rings = state.draft.points
-    .filter((point) => !point.skipped)
-    .map((point) => {
-      const centre = centres.get(point.id)
-      return {
-        ...(centre
-          ? phoneMapFromPair(centre.xM, centre.yM, spacingM)
-          : phoneMapPoint(point.x, point.y, spacingM)),
-        radiusM: round((RING_RADIUS_M * MAP_SPACING_M) / spacingM),
-        state: point.captured ? 'done' : point.id === next?.id ? 'next' : 'todo',
-      }
-    })
+  // in the dot's own frame, so the phone's dot and rings agree. Until then the
+  // seat is taken as one speaker spacing in front of the speakers.
+  const seat = (tracking?.grille && state.seatAnchor) || { xM: spacingM / 2, yM: spacingM }
+  const centres = ringCentres(state.draft.points, seat) ?? []
+  // The seat and the spots behind it have to fit on the map.
+  const depthPerSeat = (MAP_SIZE.y - MAP_LEFT.y) / MAP_SEAT_DEPTH_M
+  const deepestM = Math.max(...centres.map((centre) => centre.yM))
+  const mapDepthM = round(Math.max(spacingM, seat.yM, deepestM / depthPerSeat))
+  const rings = state.draft.points.flatMap((point, index) =>
+    point.skipped
+      ? []
+      : [
+          {
+            ...phoneMapFromPair(centres[index].xM, centres[index].yM, spacingM, mapDepthM),
+            radiusM: round((RING_RADIUS_M * MAP_SPACING_M) / spacingM),
+            state: point.captured ? 'done' : point.id === next?.id ? 'next' : 'todo',
+          },
+        ],
+  )
   const room = state.analysis?.room as RoomAnalysis | undefined
   const settle = state.convergence ?? room?.convergence ?? null
   const retry = state.retry && state.retry.pointId === next?.id ? state.retry : null
@@ -514,6 +502,7 @@ function measureView(state: SurveyState, tracking: LiveTracking | null): RemoteV
       spots: { captured: progress.captured, min: MIN_SPOTS, max: MAX_SPOTS },
       settled: stop.settled,
       rings,
+      mapDepthM,
     },
   }
 }

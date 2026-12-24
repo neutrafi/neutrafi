@@ -7,16 +7,11 @@ import {
   type SurveyState,
 } from '@/lib/survey'
 import { LEVEL_READINGS } from '@/lib/mock'
+import { makePoints } from '@/lib/survey/draft'
 import type { RoomCurveInfo } from '@/lib/roomApi'
 import type { SavedRoomTarget } from '@/lib/roomTargets'
 import type { RemoteActionNotice } from '@/lib/remoteViewApi'
-import {
-  NOT_LOCATING,
-  phoneMapFromPair,
-  phoneMapPoint,
-  runRemoteAction,
-  surveyRemoteView,
-} from './remoteView'
+import { NOT_LOCATING, phoneMapFromPair, runRemoteAction, surveyRemoteView } from './remoteView'
 
 function stateAt(step: number, patch: Partial<SurveyState> = {}): SurveyState {
   return { ...createInitialState(createDraft()), status: 'active', stepIndex: step, ...patch }
@@ -59,22 +54,15 @@ function act(state: SurveyState, action: string, value?: unknown, saved: SavedRo
 const card = (id: string, name: string, group: RoomCurveInfo['group'], pro = false) =>
   ({ id, name, group, description: `${name} card`, pro }) as RoomCurveInfo
 
-describe('phoneMapPoint', () => {
-  it('puts the seat on the map seat and scales offsets like the live dot', () => {
-    expect(phoneMapPoint(3.0, 2.76)).toEqual({ xM: 3, yM: 2.9 })
-    // 40 cm left with speakers 2 m apart: 3.8 map metres per 2 m across.
-    expect(phoneMapPoint(2.6, 2.76, 2).xM).toBeCloseTo(3.0 - 0.4 * 1.9)
-    // 30 cm forward: 2.2 map metres per 2 m in depth.
-    expect(phoneMapPoint(3.0, 2.46, 2).yM).toBeCloseTo(2.9 - 0.3 * 1.1)
-  })
-})
-
 describe('phoneMapFromPair', () => {
   it('places pair-frame points like the desktop places the dot', () => {
     // Speakers 2 m apart: the left speaker is the map's left speaker, and one
     // spacing in front of the middle is the map's seat.
-    expect(phoneMapFromPair(0, 0, 2)).toEqual({ xM: 1.1, yM: 0.7 })
-    expect(phoneMapFromPair(1, 2, 2)).toEqual({ xM: 3, yM: 2.9 })
+    expect(phoneMapFromPair(0, 0, 2, 2)).toEqual({ xM: 1.1, yM: 0.7 })
+    expect(phoneMapFromPair(1, 2, 2, 2)).toEqual({ xM: 3, yM: 2.9 })
+    // The same numbers as in the desktop's test `phone_positions_follow_the_map_speakers`.
+    expect(phoneMapFromPair(0.9, 3, 1.8, 3)).toEqual({ xM: 3, yM: 2.9 })
+    expect(phoneMapFromPair(-9, 9, 1.8, 3)).toEqual({ xM: 0, yM: 4 })
   })
 })
 
@@ -162,9 +150,45 @@ describe('surveyRemoteView', () => {
       xM: number
       yM: number
     }>
-    // The seat ring sits on the anchor, the next one 40 cm to its left.
+    // The seat ring sits on the anchor, the next one 40 cm to its left. The fourth is
+    // 30 cm in front: 2.2 map metres per 2 m in depth.
     expect(rings[0]).toMatchObject({ xM: 3, yM: 2.9 })
     expect(rings[1].xM).toBeCloseTo(3 - 0.4 * 1.9)
+    expect(rings[3].yM).toBeCloseTo(2.9 - 0.3 * 1.1)
+  })
+
+  it('keeps the rings on the phone map when the seat is far from the speakers', () => {
+    const ringsFor = (area: 'seat' | 'sofa', spacingM: number, seatM: number | null) => {
+      const state = stateAt(STEP_INDEX.measure, {
+        seatAnchor: seatM === null ? null : { xM: spacingM / 2, yM: seatM },
+      })
+      const draft = { ...state.draft, area, points: makePoints(area) }
+      const tracking = {
+        running: true,
+        grille: { spacingM, swapped: false },
+        position: null,
+      } as unknown as Parameters<typeof surveyRemoteView>[1]
+      const data = surveyRemoteView({ ...state, draft }, tracking, null)?.data
+      return {
+        rings: data?.rings as Array<{ xM: number; yM: number }>,
+        mapDepthM: data?.mapDepthM,
+      }
+    }
+    // Speakers 1.8 m apart, the seat 3 m away: the seat is the map's seat.
+    const far = ringsFor('seat', 1.8, 3)
+    expect(far.mapDepthM).toBe(3)
+    expect(far.rings[0]).toMatchObject({ xM: 3, yM: 2.9 })
+    expect(far.rings[4].yM).toBeCloseTo(0.7 + (3.3 * 2.2) / 3)
+    for (const area of ['seat', 'sofa'] as const) {
+      for (const spacingM of [1.2, 1.8, 2.7, 4]) {
+        for (const seatM of [null, 0.7, 1.5, 3, 6]) {
+          for (const { xM, yM } of ringsFor(area, spacingM, seatM).rings) {
+            expect(Math.abs(xM - 3)).toBeLessThanOrEqual(3)
+            expect(Math.abs(yM - 2)).toBeLessThanOrEqual(2)
+          }
+        }
+      }
+    }
   })
 
   it('asks to hold still while a spot is measured', () => {
