@@ -78,6 +78,20 @@ describe('PairingQuestion', () => {
     expect(answer.mock.calls).toEqual([[expect.any(Number), true]])
   })
 
+  it('leaves the pairing sheet with the phone connected after Allow', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await user.click(await screen.findByRole('tab', { name: 'Settings' }))
+    await user.click(await screen.findByRole('button', { name: 'Remote devices' }))
+    await user.click(await screen.findByRole('button', { name: 'Pair a phone' }))
+    const question = await phoneSendsCode()
+    await user.click(within(question).getByRole('button', { name: 'Allow' }))
+    await gone()
+    await waitFor(() =>
+      expect(screen.getByTestId('phone-handoff-connection')).toHaveTextContent('Phone connected'),
+    )
+  })
+
   it('goes away when the status has no question any more', async () => {
     render(<App />)
     await phoneSendsCode()

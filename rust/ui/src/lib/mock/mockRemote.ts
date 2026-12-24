@@ -207,11 +207,21 @@ export function simulateRemotePhoneCode(): void {
   emitMockRemoteStatus()
 }
 
-/** The phone in the preview always shows the same number and joins at once. */
+/** The phone in the preview always shows the same number. It connects, and joins a survey, at once. */
 export function answerRemotePairing(id: number, allow: boolean): void {
   if (mockState.remoteQuestion?.id !== id) return
   mockState.remoteQuestion = null
   if (allow && mockState.remoteSurvey) mockState.remoteSurvey.phoneJoined = true
+  else if (allow) {
+    const now = new Date().toISOString()
+    mockState.remoteDevices.push({
+      id: `dev_${id}`,
+      label: 'Pixel 8',
+      pairedAt: now,
+      lastSeenAt: now,
+      connected: true,
+    })
+  }
   emitMockRemoteStatus()
 }
 
@@ -229,11 +239,12 @@ function currentRemotePairing(): RemotePairing | null {
 }
 
 /** Paired devices holding an open connection. The preview phone is "connected"
- *  while the simulated survey join is active. */
+ *  while the simulated survey join is active, a phone that was allowed always. */
 export function liveDeviceIds(): string[] {
-  return mockState.remoteOn && mockState.remoteSurvey?.phoneJoined
-    ? mockState.remoteDevices.map((device) => device.id)
-    : []
+  if (!mockState.remoteOn) return []
+  return mockState.remoteDevices
+    .filter((device) => device.connected || mockState.remoteSurvey?.phoneJoined)
+    .map((device) => device.id)
 }
 
 export function remoteDeviceRows(): RemoteDevice[] {
