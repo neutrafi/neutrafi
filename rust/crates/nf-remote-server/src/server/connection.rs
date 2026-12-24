@@ -28,8 +28,14 @@ impl RemoteServer {
         let mut pairing_check = tokio::time::interval(Duration::from_secs(1));
         pairing_check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
+            // Made before the flag is read, so a shutdown between the two
+            // still wakes it.
+            let stopped = self.inner.shutdown_notify.notified();
+            if self.inner.shutdown.load(Ordering::SeqCst) {
+                break;
+            }
             tokio::select! {
-                _ = self.inner.shutdown_notify.notified() => break,
+                () = stopped => break,
                 _ = pairing_check.tick() => {
                     self.pairing_status();
                 }

@@ -46,14 +46,29 @@ async fn a_listener_that_finishes_starting_after_remote_went_off_is_shut_down() 
     slot.switch_off();
     slot.keep(server);
     assert!(slot.current().is_none());
+    // Do not connect to look: a connection would close the listener too.
     let closed = async {
-        while tokio::net::TcpStream::connect(address).await.is_ok() {
+        while std::net::TcpListener::bind(address).is_err() {
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
     };
     tokio::time::timeout(std::time::Duration::from_secs(5), closed)
         .await
         .expect("the listener closes");
+    let _ = fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn a_new_start_waits_until_the_old_listener_gave_its_port_back() {
+    let (root, _) = temp_store();
+    let slot = ListenerSlot::default();
+    slot.switch_on();
+    let server = loopback_server(&root).await;
+    let address = server.local_addr();
+    slot.keep(server);
+    slot.switch_off();
+    slot.port_free().await;
+    std::net::TcpListener::bind(address).expect("the port is free at once");
     let _ = fs::remove_dir_all(root);
 }
 

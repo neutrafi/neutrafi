@@ -118,6 +118,7 @@ impl RemoteServer {
         }
 
         let (state_tx, _) = broadcast::channel(64);
+        let (accepting_tx, accepting_rx) = watch::channel(());
         let status_backend = Arc::clone(&backend);
         let live = Arc::new(LiveConnections::new(Some(Arc::new(move || {
             status_backend.status_changed();
@@ -145,6 +146,7 @@ impl RemoteServer {
             next_stream_no: AtomicU32::new(0),
             shutdown: AtomicBool::new(false),
             shutdown_notify: Notify::new(),
+            accepting: accepting_rx,
             auth_windows: Mutex::new(HashMap::new()),
             hello_windows: Mutex::new(HashMap::new()),
             sessions: Mutex::new(HashMap::new()),
@@ -159,6 +161,7 @@ impl RemoteServer {
         let accept_server = server.clone();
         tokio::spawn(async move {
             accept_server.accept_loop(listeners).await;
+            drop(accepting_tx);
         });
         Ok(server)
     }
@@ -296,6 +299,12 @@ impl RemoteServer {
         if let Ok(mut advertisement) = self.inner.advertisement.lock() {
             *advertisement = None;
         }
+    }
+
+    /// Wait until a server that was shut down has given its port back.
+    pub async fn closed(&self) {
+        let mut accepting = self.inner.accepting.clone();
+        while accepting.changed().await.is_ok() {}
     }
 }
 

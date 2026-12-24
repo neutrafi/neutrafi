@@ -68,6 +68,8 @@ pub(crate) struct Inner {
     next_stream_no: AtomicU32,
     shutdown: AtomicBool,
     shutdown_notify: Notify,
+    /// Its sender is gone once the listeners are closed.
+    accepting: watch::Receiver<()>,
     auth_windows: Mutex<HashMap<IpAddr, SlidingWindow>>,
     hello_windows: Mutex<HashMap<IpAddr, SlidingWindow>>,
     sessions: Mutex<HashMap<String, SessionToken>>,

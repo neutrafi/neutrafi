@@ -25,6 +25,8 @@ pub(super) struct ListenerSlot {
     on: AtomicU64,
     last_id: AtomicU64,
     server: Mutex<Option<Arc<RemoteServer>>>,
+    /// The last listener that was shut down; the next one needs its port.
+    stopped: Mutex<Option<Arc<RemoteServer>>>,
     /// The survey step for the phone. The survey screen sends each step once,
     /// so a listener that starts later gets it from here.
     view: Mutex<Option<RemoteView>>,
@@ -66,7 +68,7 @@ impl ListenerSlot {
             }
             *slot = Some(server);
         } else {
-            server.shutdown();
+            self.stop(server);
         }
     }
 
@@ -93,7 +95,20 @@ impl ListenerSlot {
 
     fn shut_down(&self) {
         if let Some(server) = self.slot().take() {
-            server.shutdown();
+            self.stop(server);
+        }
+    }
+
+    fn stop(&self, server: Arc<RemoteServer>) {
+        server.shutdown();
+        *lock(&self.stopped) = Some(server);
+    }
+
+    /// Wait until the last listener has closed, so a new one can have its port.
+    pub(super) async fn port_free(&self) {
+        let stopped = lock(&self.stopped).take();
+        if let Some(server) = stopped {
+            server.closed().await;
         }
     }
 
@@ -267,6 +282,7 @@ async fn start_listener(app: &AppHandle, manager: &Arc<RemoteManager>) -> Result
         app.package_info().version.to_string(),
     )
     .ok_or_else(|| RemoteError::new("remote.config", "Remote is off."))?;
+    manager.listener.port_free().await;
     match start_server(app, manager, config, store, correction).await {
         Ok(server) => {
             manager.listener.keep(server);
