@@ -1195,9 +1195,10 @@ come back; `hello`, `auth` and the open connections (§11.1) are limited.
   and the QR.
 * The phone computes SHA-256 over the **DER-encoded leaf certificate** and
   compares in constant time to the pinned hex.
-* Certificate validity dates are checked, but a self-signed CA chain is
-  trusted only through the pin. Hostname verification still applies to
-  `host`; IP SANs are included for the advertised addresses.
+* The phone trusts the certificate through the pin alone. It checks neither
+  the chain, the validity dates nor the host name: a certificate with the
+  pinned hash is the desktop's own, at any address. IP SANs are included for
+  the advertised addresses.
 * TLS 1.2 is the floor; TLS 1.3 is preferred. Weak ciphers are disabled.
 * The certificate is rotated only with an explicit **Re-pair** flow on the
   desktop. When the pin does not match, the phone sends no token, stops trying
