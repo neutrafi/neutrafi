@@ -86,8 +86,8 @@ impl LiveTapHook for DesktopLiveTapHook {
         #[cfg(target_os = "windows")]
         crate::windows_audio::set_measurement_suspended(false);
         let stopped = self.stopped.swap(false, Ordering::AcqRel);
-        let switch_on = crate::audio_commands::switch_is_on(&state);
-        if crate::audio_start::test_sound_ended(stopped, switch_on) {
+        let needed = crate::audio_commands::needs_audio(&self.app);
+        if crate::audio_start::test_sound_ended(stopped, needed) {
             crate::audio_commands::start_after_a_sound(&self.app);
             crate::tray::audio_changed(&self.app);
         }
@@ -131,8 +131,8 @@ impl DesktopLiveTapHook {
         let stopped = crate::audio_start::test_sound_begins(|| self.stop_live(true));
         let moved = change_rate(backend.as_ref(), &output, rate);
         let state = self.app.state::<AppState>();
-        let switch_on = crate::audio_commands::switch_is_on(&state);
-        if crate::audio_start::test_sound_ended(stopped, switch_on) {
+        let needed = crate::audio_commands::needs_audio(&self.app);
+        if crate::audio_start::test_sound_ended(stopped, needed) {
             crate::audio_commands::start_after_a_sound(&self.app);
         }
         drop(self.take_muted());

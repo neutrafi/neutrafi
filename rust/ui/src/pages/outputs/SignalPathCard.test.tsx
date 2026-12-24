@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { audioStatus, getCorrection, subscribe } from '@/lib/api'
 import type { AudioDevice, OutputFormat, OutputRoute } from '@/lib/outputsApi'
 import { getOutputFormat, setBitPerfectWhenOff } from '@/lib/outputsApi'
-import { getVolume, subscribeVolumeChanges } from '@/lib/volumeApi'
+import { getVolume, subscribeVolumeChanges, type VolumeChange } from '@/lib/volumeApi'
 import type { CorrectionSnapshot } from '@/types'
 import { SignalPathCard } from './SignalPathCard'
 
@@ -70,10 +70,18 @@ function snapshot(enabled: boolean): CorrectionSnapshot {
 
 function renderCard(
   switchOn: boolean | null,
-  volumeKnown = true,
+  volume: VolumeChange | null = {
+    level: 0.68,
+    muted: false,
+    path: 'hardware',
+    deviceName: 'Main Output',
+    deviceId: 'out-main',
+    adjustable: true,
+  },
   platform: 'mac' | 'linux' | 'win' = 'mac',
   running = true,
   route: OutputRoute | null = null,
+  output = device,
 ) {
   vi.mocked(audioStatus).mockResolvedValue({
     running,
@@ -87,21 +95,10 @@ function renderCard(
   vi.mocked(getOutputFormat).mockResolvedValue(format)
   vi.mocked(subscribe).mockResolvedValue(() => {})
   vi.mocked(subscribeVolumeChanges).mockResolvedValue(() => {})
-  vi.mocked(getVolume).mockResolvedValue(
-    volumeKnown
-      ? {
-          level: 0.68,
-          muted: false,
-          path: 'hardware',
-          deviceName: 'Main Output',
-          deviceId: 'out-main',
-          adjustable: true,
-        }
-      : null,
-  )
+  vi.mocked(getVolume).mockResolvedValue(volume)
   return render(
     <SignalPathCard
-      device={device}
+      device={output}
       route={route}
       platform={platform}
       surveyActive={false}
@@ -132,7 +129,7 @@ describe('SignalPathCard', () => {
   })
 
   it('does not claim to correct while system audio is not running', async () => {
-    renderCard(true, true, 'mac', false)
+    renderCard(true, undefined, 'mac', false)
     expect(await screen.findAllByText('Not running')).toHaveLength(2)
     expect(step('neutrafi')).toHaveAttribute('data-changes', 'false')
     expect(screen.queryByText('On · Studio room')).not.toBeInTheDocument()
@@ -161,7 +158,7 @@ describe('SignalPathCard', () => {
   it('shows Direct to device on Linux too, when bit-perfect takes Neutrafi out of the path', async () => {
     await setBitPerfectWhenOff(true)
     try {
-      renderCard(false, true, 'linux')
+      renderCard(false, undefined, 'linux')
       expect(await screen.findByText('Direct to device')).toBeInTheDocument()
     } finally {
       await setBitPerfectWhenOff(false)
@@ -171,7 +168,7 @@ describe('SignalPathCard', () => {
   it('says why Neutrafi stays in the path when the route changes the sound', async () => {
     await setBitPerfectWhenOff(true)
     try {
-      renderCard(false, true, 'mac', true, {
+      renderCard(false, undefined, 'mac', true, {
         id: 'route-desk',
         name: 'Desk Speakers',
         deviceId: 'out-main',
@@ -194,6 +191,41 @@ describe('SignalPathCard', () => {
     }
   })
 
+  it('says that Neutrafi stays in the path while only it applies the volume or the mute', async () => {
+    const reason =
+      'Only Neutrafi can turn down or mute this output, so it stays in the audio path until the volume is at 100% and not muted.'
+    const plain: AudioDevice = {
+      ...device,
+      capabilities: { volume: false, mute: false, sampleRate: true, defaultOutput: true },
+    }
+    const software = { path: 'software', deviceName: null, deviceId: 'out-main', adjustable: true }
+    await setBitPerfectWhenOff(true)
+    try {
+      for (const { output, level, muted, path, stays } of [
+        { output: plain, level: 0.4, muted: false, path: 'software', stays: true },
+        { output: plain, level: 1, muted: true, path: 'software', stays: true },
+        { output: plain, level: 1, muted: false, path: 'software', stays: false },
+        { output: device, level: 0.4, muted: true, path: 'hardware', stays: false },
+      ]) {
+        const { unmount } = renderCard(
+          false,
+          { ...software, level, muted, path },
+          'mac',
+          true,
+          null,
+          output,
+        )
+        expect(
+          await screen.findByText(stays ? 'Off · Original sound' : 'Direct to device'),
+        ).toBeInTheDocument()
+        expect(screen.queryByText(reason) !== null).toBe(stays)
+        unmount()
+      }
+    } finally {
+      await setBitPerfectWhenOff(false)
+    }
+  })
+
   it('shows the device volume and output format it has read', async () => {
     renderCard(true)
     expect(await within(step('volume')).findByText('68%')).toBeInTheDocument()
@@ -203,7 +235,7 @@ describe('SignalPathCard', () => {
   })
 
   it('marks every fact it cannot read as Unknown and never guesses the source rate', async () => {
-    renderCard(null, false)
+    renderCard(null, null)
     expect(await screen.findByText('Status unknown')).toBeInTheDocument()
     expect(within(step('source')).getByText('Unknown')).toBeInTheDocument()
     expect(within(step('neutrafi')).getByText('Unknown')).toBeInTheDocument()

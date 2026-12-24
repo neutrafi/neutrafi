@@ -38,9 +38,10 @@ pub const NO_VOLUME_WHILE_ASIDE: &str = "This output has no volume control while
 /// The same refusal for mute.
 pub const NO_MUTE_WHILE_ASIDE: &str = "This output has no mute control while Neutrafi is out of the audio path. Mute the app or your amplifier.";
 
-/// Whether Neutrafi's engine or a playing group can apply the software level or mute.
+/// Whether Neutrafi's engine or a playing group can apply the software level or
+/// mute. Out of the audio path it can too: the change brings it back.
 pub(crate) fn volume_active_in(state: &AppState) -> bool {
-    crate::live_tap_running(state)
+    crate::live_tap_running(state) || crate::bit_perfect::comes_back()
 }
 
 pub(crate) fn volume_active(app: &AppHandle) -> bool {
@@ -435,6 +436,7 @@ fn emit(app: &AppHandle, change: &VolumeChange) {
     if let Err(error) = app.emit(VOLUME_EVENT, change) {
         tracing::warn!("volume event emit failed: {error}");
     }
+    crate::bit_perfect::volume_changed(app);
     // Connected phones mirror changes made on the Mac (keys, tray, windows).
     crate::remote_commands::publish_state();
 }

@@ -7,10 +7,10 @@ import { BIT_PERFECT_UNAVAILABLE } from '@/lib/hostApi'
 import { setBitPerfectWhenOff } from '@/lib/outputsApi'
 
 const HELP =
-  'With Neutrafi off, apps play straight to the device. It leaves the audio path, and app controls pause.'
+  'With Neutrafi off, apps play straight to the device, and app controls pause. Neutrafi stays in the audio path while a group, the route or its own volume needs it.'
 /** Linux keeps app levels and mute working while Neutrafi steps aside. */
 const HELP_LINUX =
-  'With Neutrafi off, apps play straight to the device. It leaves the audio path. App levels and mute still work.'
+  'With Neutrafi off, apps play straight to the device. App levels and mute still work. Neutrafi stays in the audio path while a group, the route or its own volume needs it.'
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)

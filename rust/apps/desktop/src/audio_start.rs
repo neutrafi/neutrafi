@@ -139,7 +139,7 @@ impl TestSounds {
     }
 
     /// Whether live audio must run now, after the last sound.
-    fn end(&mut self, ran_before: bool, switch_on: bool) -> bool {
+    fn end(&mut self, ran_before: bool, needed: bool) -> bool {
         self.playing = self.playing.saturating_sub(1);
         let asked = if self.playing == 0 {
             self.asked.take()
@@ -148,7 +148,7 @@ impl TestSounds {
         };
         match asked {
             None => ran_before,
-            Some(true) => ran_before || switch_on,
+            Some(true) => ran_before || needed,
             Some(false) => false,
         }
     }
@@ -180,9 +180,9 @@ pub(crate) fn test_sound_begins<T>(stop: impl FnOnce() -> T) -> T {
 }
 
 /// Whether live audio must start now: it ran before the sound, or a start was
-/// refused meanwhile and the main switch is on.
-pub(crate) fn test_sound_ended(ran_before: bool, switch_on: bool) -> bool {
-    GATE.sounds().end(ran_before, switch_on)
+/// refused meanwhile and the sound still needs Neutrafi.
+pub(crate) fn test_sound_ended(ran_before: bool, needed: bool) -> bool {
+    GATE.sounds().end(ran_before, needed)
 }
 
 /// Whether a measurement plays now.

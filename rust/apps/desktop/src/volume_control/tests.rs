@@ -209,7 +209,7 @@ fn a_volume_change_names_the_active_output_and_a_group_has_none() {
 #[test]
 fn refusal_table_covers_hardware_engine_aside_and_group() {
     // (has volume, has mute, engine on, group playing, stepped aside)
-    // Stepping aside stops the engine, so it behaves like engine off.
+    // Out of the audio path the engine is off too, but the change brings it back.
     let cases = [
         (true, true, false, false, false),
         (true, true, false, false, true),
@@ -227,7 +227,7 @@ fn refusal_table_covers_hardware_engine_aside_and_group() {
         (true, false, false, false, true),
     ];
     for (has_volume, has_mute, engine, group, aside) in cases {
-        let processing = engine || group;
+        let processing = engine || group || aside;
         let want_volume_refuse = !has_volume && !processing;
         let want_mute_refuse = !has_mute && !processing;
         let label = format!(

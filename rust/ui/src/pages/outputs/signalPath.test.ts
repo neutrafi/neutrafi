@@ -215,6 +215,17 @@ describe('signal path steps', () => {
     })
     expect(step(software, 'volume').value).toBe('Muted')
     expect(step(software, 'volume').changesSamples).toBe(true)
+    const full = signalSteps({
+      device,
+      format,
+      correction: null,
+      volume: { level: 1, muted: false, path: 'software', adjustable: true } as VolumeChange,
+    })
+    expect(step(full, 'volume')).toMatchObject({
+      value: '100%',
+      line: "Neutrafi's own gain. Samples are not changed.",
+      changesSamples: false,
+    })
     const system = signalSteps({
       device,
       format,

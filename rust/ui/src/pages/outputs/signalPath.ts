@@ -127,16 +127,17 @@ export function signalSteps({
   } else {
     const software = volume.path === 'software'
     const system = volume.path === 'system'
+    const lowers = volume.level < 1 || volume.muted
     volumeStep = {
       id: 'volume',
       label: 'Volume',
       value: volume.muted ? 'Muted' : `${Math.round(volume.level * 100)}%`,
       line: software
-        ? "Neutrafi's own gain. Changes the samples."
+        ? `Neutrafi's own gain. ${lowers ? 'Changes the samples.' : 'Samples are not changed.'}`
         : system
           ? 'Set by the system mixer, which has no device control here. Changes the samples.'
           : 'Set on the device. Samples are not changed.',
-      changesSamples: software || system,
+      changesSamples: (software && lowers) || system,
     }
   }
 

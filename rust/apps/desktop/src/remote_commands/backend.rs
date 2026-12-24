@@ -8,6 +8,7 @@ use super::{
 };
 use crate::CommandError;
 use std::sync::PoisonError;
+use tauri::Manager;
 
 /// Sink used to forward a live Correction snapshot to the desktop UI.
 pub(super) type CorrectionEventSink = Arc<dyn Fn(&CorrectionSnapshot) + Send + Sync>;
@@ -92,9 +93,15 @@ impl DesktopRemoteBackend {
         self
     }
 
-    /// Whether the software level and mute reach the output.
-    fn processing(&self) -> bool {
+    /// Whether the software level and mute reach the output, or will.
+    fn volume_active(&self) -> bool {
         self.app.as_ref().is_some_and(volume_control::volume_active)
+    }
+
+    fn processing(&self) -> bool {
+        self.app
+            .as_ref()
+            .is_some_and(|app| crate::live_tap_running(&app.state()))
     }
 
     fn wait_for_devices(&self) -> Result<(), BackendError> {
@@ -105,7 +112,7 @@ impl DesktopRemoteBackend {
     /// answer. None when they never did.
     fn heard(&self) -> Option<Heard> {
         let now = (self.devices_ready)().is_ok().then(|| Heard {
-            volume: volume_control::current(self.devices, &self.correction, self.processing()),
+            volume: volume_control::current(self.devices, &self.correction, self.volume_active()),
             output: self.output(),
             outputs: self.outputs(),
         });
@@ -261,10 +268,7 @@ impl RemoteBackend for DesktopRemoteBackend {
         let (effect_state, effect_message) = self
             .app
             .as_ref()
-            .and_then(|app| {
-                use tauri::Manager;
-                crate::audio_status_for(&app.state::<crate::AppState>()).ok()
-            })
+            .and_then(|app| crate::audio_status_for(&app.state()).ok())
             .map(|audio| match audio.effect_state {
                 Some(state) => (Some(state), effect_message(audio.message)),
                 None => (None, None),
@@ -320,7 +324,7 @@ impl RemoteBackend for DesktopRemoteBackend {
             &self.correction,
             level,
             None,
-            self.processing(),
+            self.volume_active(),
         ))
     }
 
@@ -330,7 +334,7 @@ impl RemoteBackend for DesktopRemoteBackend {
             self.devices,
             &self.correction,
             mute,
-            self.processing(),
+            self.volume_active(),
         ))
     }
 

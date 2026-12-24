@@ -51,10 +51,20 @@ export function SignalPathCard({
     route,
   })
   const bitPerfect = useBitPerfectSetting()
-  // The same rule as the desktop's step-aside: macOS and Linux, setting on, Neutrafi off
-  // and a route that changes nothing.
+  // The same rule as the desktop's step-aside: macOS and Linux, setting on, Neutrafi off,
+  // a route that changes nothing, and no volume or mute that only Neutrafi can apply.
   const wantsAside = correction?.settings.enabled === false && bitPerfect && platform !== 'win'
-  const keptBy = wantsAside && route && !isPlainRoute(route) ? route : null
+  const volumeLowers =
+    volume !== null &&
+    ((volume.path === 'software' && volume.level < 1) ||
+      (volume.muted && !device.capabilities?.mute))
+  const keptBy = !wantsAside
+    ? null
+    : route && !isPlainRoute(route)
+      ? `${route.name} changes the channels or the level, so Neutrafi stays in the audio path.`
+      : volumeLowers
+        ? 'Only Neutrafi can turn down or mute this output, so it stays in the audio path until the volume is at 100% and not muted.'
+        : null
   const steppedAside = wantsAside && !keptBy
   const status = correction
     ? switchStatus({
@@ -115,11 +125,7 @@ export function SignalPathCard({
 
       <div data-testid="signal-path-bit-perfect-slot" className="mt-3">
         <BitPerfectToggle />
-        {keptBy && (
-          <p className="nf-meta">
-            {keptBy.name} changes the channels or the level, so Neutrafi stays in the audio path.
-          </p>
-        )}
+        {keptBy && <p className="nf-meta">{keptBy}</p>}
       </div>
 
       <div className="mt-4 border-t border-[var(--nf-ink-line)] pt-4">

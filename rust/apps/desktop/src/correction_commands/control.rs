@@ -206,7 +206,6 @@ impl CorrectionControl {
 
     /// Whether the software volume or mute lowers the sound now. It cannot while
     /// the output has a control of its own for it.
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
     pub fn software_volume_lowers(&self) -> bool {
         nf_live::SoftwareVolume::new(
             Arc::clone(&self.software_volume),

@@ -108,9 +108,11 @@ pub(crate) fn switch_is_on(state: &AppState) -> bool {
 }
 
 /// Whether the sound needs Neutrafi: the main switch is on, or an output is
-/// used with a route that only Neutrafi can play. Blocking.
-fn needs_audio(app: &AppHandle) -> bool {
-    switch_is_on(&app.state::<AppState>()) || crate::correction_commands::route_needs_audio(app)
+/// used with a route or a volume that only Neutrafi can play. Blocking.
+pub(crate) fn needs_audio(app: &AppHandle) -> bool {
+    switch_is_on(&app.state::<AppState>())
+        || crate::correction_commands::route_needs_audio(app)
+        || crate::bit_perfect::volume_needs_audio(app)
 }
 
 fn starts_by_itself(explained: bool, needed: bool, running: bool) -> bool {
