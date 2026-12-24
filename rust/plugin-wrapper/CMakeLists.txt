@@ -72,8 +72,7 @@ include(FetchContent)
 FetchContent_Declare(
     clap_wrapper
     GIT_REPOSITORY https://github.com/free-audio/clap-wrapper.git
-    GIT_TAG v0.17.0
-    GIT_SHALLOW TRUE
+    GIT_TAG 806bba0a5f792e3966b99c1561ab9952d3316d7c # v0.17.0; a tag can be moved
     EXCLUDE_FROM_ALL
 )
 FetchContent_MakeAvailable(clap_wrapper)

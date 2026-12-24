@@ -360,7 +360,7 @@ rust/target/plugin-wrapper/bundled/Neutrafi Monitor Correction.vst3
 rust/target/plugin-wrapper/bundled/Neutrafi Monitor Correction.component
 ```
 
-`clap-wrapper` is fetched with `FetchContent` at the pinned tag `v0.17.0`. Its
+`clap-wrapper` is fetched with `FetchContent` at the pinned commit of `v0.17.0`. Its
 `CLAP_WRAPPER_DOWNLOAD_DEPENDENCIES` path pins VST3 SDK
 `v3.8.0_build_66` and AudioUnitSDK `AudioUnitSDK-1.1.0`. For an offline build,
 set `CLAP_WRAPPER_DOWNLOAD_DEPENDENCIES=OFF` and point `VST3_SDK_ROOT` /
