@@ -21,6 +21,10 @@
       "type": "string",
       "pattern": "^[0-9a-f]{64}$"
     },
+    "nonceHex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
     "base64Pcm": {
       "type": "string",
       "minLength": 4,
@@ -644,6 +648,48 @@
           }
         }
       ]
+    },
+    "pairingCommitment": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "commitment": {
+          "$ref": "#/$defs/sha256Hex"
+        }
+      },
+      "required": [
+        "commitment"
+      ]
+    },
+    "pairingNonce": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "nonce": {
+          "$ref": "#/$defs/nonceHex"
+        }
+      },
+      "required": [
+        "nonce"
+      ]
+    },
+    "pairingReveal": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "nonce": {
+          "$ref": "#/$defs/nonceHex"
+        }
+      },
+      "required": [
+        "nonce"
+      ]
+    },
+    "pairingConfirm": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {},
+      "required": []
     },
     "authOk": {
       "type": "object",
@@ -1536,6 +1582,118 @@
         }
       }
     },
+    "message_pairing_commitment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "version",
+        "id",
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "protocol": {
+          "const": "neutrafi.remote"
+        },
+        "version": {
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/messageId"
+        },
+        "type": {
+          "const": "pairing_commitment"
+        },
+        "payload": {
+          "$ref": "#/$defs/pairingCommitment"
+        }
+      }
+    },
+    "message_pairing_nonce": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "version",
+        "id",
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "protocol": {
+          "const": "neutrafi.remote"
+        },
+        "version": {
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/messageId"
+        },
+        "type": {
+          "const": "pairing_nonce"
+        },
+        "payload": {
+          "$ref": "#/$defs/pairingNonce"
+        }
+      }
+    },
+    "message_pairing_reveal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "version",
+        "id",
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "protocol": {
+          "const": "neutrafi.remote"
+        },
+        "version": {
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/messageId"
+        },
+        "type": {
+          "const": "pairing_reveal"
+        },
+        "payload": {
+          "$ref": "#/$defs/pairingReveal"
+        }
+      }
+    },
+    "message_pairing_confirm": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "version",
+        "id",
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "protocol": {
+          "const": "neutrafi.remote"
+        },
+        "version": {
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/messageId"
+        },
+        "type": {
+          "const": "pairing_confirm"
+        },
+        "payload": {
+          "$ref": "#/$defs/pairingConfirm"
+        }
+      }
+    },
     "message_auth_ok": {
       "type": "object",
       "additionalProperties": false,
@@ -2337,6 +2495,18 @@
     },
     {
       "$ref": "#/$defs/message_auth"
+    },
+    {
+      "$ref": "#/$defs/message_pairing_commitment"
+    },
+    {
+      "$ref": "#/$defs/message_pairing_nonce"
+    },
+    {
+      "$ref": "#/$defs/message_pairing_reveal"
+    },
+    {
+      "$ref": "#/$defs/message_pairing_confirm"
     },
     {
       "$ref": "#/$defs/message_auth_ok"

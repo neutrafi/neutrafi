@@ -15,6 +15,11 @@ puts `value`, a repeated text (`repeat`) or a repeated list entry (`items`) at
 Rust and the phone both run every case, and AJV runs those without
 `beyondSchema`. Text limits count characters, not bytes.
 
+`pairing_number.jsonl` holds one worked example of the pairing check number per
+line: `pin`, `phoneNonce` and `desktopNonce` go in, `commitment` and `number`
+come out. Rust and the phone both compute every line, so the two programs cannot
+show different numbers for the same connection.
+
 Files (one per message type):
 
 | File | Direction | Purpose |
@@ -22,6 +27,10 @@ Files (one per message type):
 | `hello.json` | phone → desktop | client identity and capabilities |
 | `hello_ack.json` | desktop → phone | auth methods and server capabilities |
 | `auth.json` | phone → desktop | pairing code (QR/token variants use `token`) |
+| `pairing_commitment.json` | desktop → phone | answer to a right code: SHA-256 that fixes the desktop nonce (v1.9) |
+| `pairing_nonce.json` | phone → desktop | the phone's 32 random bytes (v1.9) |
+| `pairing_reveal.json` | desktop → phone | the desktop nonce the commitment fixed (v1.9) |
+| `pairing_confirm.json` | phone → desktop | the person at the phone saw the same number (v1.9) |
 | `auth_ok.json` | desktop → phone | session token + one-time pairing token |
 | `state.json` | desktop → phone | authoritative volume/mute/main switch/state snapshot |
 | `set_volume.json` | phone → desktop | volume 0–100 |

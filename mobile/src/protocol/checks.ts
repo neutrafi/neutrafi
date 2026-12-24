@@ -55,6 +55,13 @@ export function token(value: unknown, path: string): string {
   return checked
 }
 
+/** 32 bytes as lowercase hex: a SHA-256 or a pairing nonce. */
+export function hex32(value: unknown, path: string): string {
+  const checked = text(value, path, 64)
+  if (!/^[0-9a-f]{64}$/.test(checked)) fail(path, 'expected 64 lowercase hex characters')
+  return checked
+}
+
 export function number(value: unknown, path: string, min: number, max: number): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) fail(path, 'expected a finite number')
   if (value < min || value > max) fail(path, `expected ${min} to ${max}`)

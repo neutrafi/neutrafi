@@ -65,6 +65,18 @@ export interface Auth {
   deviceName?: string
 }
 
+/** The desktop's promise of its nonce, sent before it has seen the phone's (protocol §6.1). */
+interface PairingCommitment {
+  /** SHA-256, 64 lowercase hex characters. */
+  commitment: string
+}
+/** `pairing_nonce` and `pairing_reveal`: 32 random bytes of one side. */
+interface PairingNonce {
+  /** 64 lowercase hex characters. */
+  nonce: string
+}
+type PairingConfirm = Record<string, never>
+
 interface DesktopInfo {
   name: string
   appVersion: string
@@ -536,6 +548,10 @@ interface Envelope<T extends string, P> {
 type HelloMessage = Envelope<'hello', Hello>
 type HelloAckMessage = Envelope<'hello_ack', HelloAck>
 type AuthMessage = Envelope<'auth', Auth>
+type PairingCommitmentMessage = Envelope<'pairing_commitment', PairingCommitment>
+type PairingNonceMessage = Envelope<'pairing_nonce', PairingNonce>
+type PairingRevealMessage = Envelope<'pairing_reveal', PairingNonce>
+type PairingConfirmMessage = Envelope<'pairing_confirm', PairingConfirm>
 type AuthOkMessage = Envelope<'auth_ok', AuthOk>
 export type AckMessage = Envelope<'ack', Ack>
 export type ErrorMessage = Envelope<'error', ErrorPayload>
@@ -568,6 +584,10 @@ export type Message =
   | HelloMessage
   | HelloAckMessage
   | AuthMessage
+  | PairingCommitmentMessage
+  | PairingNonceMessage
+  | PairingRevealMessage
+  | PairingConfirmMessage
   | AuthOkMessage
   | AckMessage
   | ErrorMessage
@@ -604,6 +624,8 @@ export type ClientMessage = Extract<
     type:
       | 'hello'
       | 'auth'
+      | 'pairing_nonce'
+      | 'pairing_confirm'
       | 'set_volume'
       | 'set_mute'
       | 'set_neutrafi'
@@ -628,6 +650,8 @@ export type ServerEvent = Extract<
   {
     type:
       | 'hello_ack'
+      | 'pairing_commitment'
+      | 'pairing_reveal'
       | 'auth_ok'
       | 'ack'
       | 'error'

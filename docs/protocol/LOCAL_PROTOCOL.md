@@ -124,8 +124,10 @@ TXT values are UTF-8 strings. A value longer than 255 bytes is invalid. The
 3. Manual entry (host or IP + port + 6-digit code) is required when mDNS is
    blocked, and must be reachable from the Pair screen.
 
-mDNS is convenience discovery, not authentication. The pin and pairing token
-provide the security properties.
+mDNS is convenience discovery, not authentication: any device on the network can
+answer with its own address and pin. The pin from the QR code is trustworthy,
+because the user took it from the desktop's screen. A pin from mDNS is not, so
+pairing with the typed code also needs the check number of §6.1.
 
 ---
 
@@ -192,12 +194,16 @@ code in `auth` with method `pairing_code`. Rules:
 * at most **5 failed attempts** per source address per minute, then HTTP-like
   backoff and the pairing session must be re-armed on the desktop;
 * after 5 wrong codes against one session, invalidate that session;
-* a successful use burns the code and the QR token;
+* a right code burns the code and the QR token, and starts the check of §6.1. It
+  gives no token by itself: a device between the two can also learn the code;
+* the desktop asks its user to allow the phone, and both screens show the same
+  check number;
 * the desktop MUST show which phone paired and offer **Forget**.
 
 ### 4.4 Tokens and storage
 
-On success the server returns:
+On success, which for a typed code means after both users agreed (§6.1), the
+server returns:
 
 * `sessionToken` — short-lived (default 600 s), used to resume after a
   transient disconnect;
@@ -319,6 +325,7 @@ Phone                                          Desktop
   │ ── hello ─────────────────────────────────▶ │
   │ ◀──────────────────────────── hello_ack ── │
   │ ── auth (pairing token / code / session) ─▶ │
+  │            (a code: the steps of §6.1)      │
   │ ◀─────────────────────────────── auth_ok ── │
   │ ◀───────────────────────────────── state ── │
   │ ── set_volume ────────────────────────────▶ │
@@ -334,20 +341,23 @@ Phone                                          Desktop
    capabilities you need are present.
 4. Send `auth`:
    * first pairing: `method: "pairing_token"` with the QR `token`, or
-     `method: "pairing_code"` with the 6-digit code;
+     `method: "pairing_code"` with the 6-digit code, which `auth_ok` answers
+     only after the check of §6.1;
    * reconnect: `method: "session_token"` with the last `sessionToken`, or
      `method: "pairing_token"` with the stored long-lived token.
 5. On `auth_ok`, store the returned tokens as §4.4 requires. If `pairingToken`
    is present, this was a first pairing.
 6. The server sends a `state` snapshot immediately after `auth_ok`.
-7. Timeouts: **10 s** to `hello_ack`, **10 s** to `auth_ok`. The desktop
-   sends a WebSocket Ping every 10 s on a quiet connection and closes the
-   connection after 30 s with no inbound frame of any kind. Any received
-   frame counts as life, including capture uploads and mic-stream frames, so a
-   long transfer is not cut off. The phone answers pings and closes the socket
-   if its own ping fails or no pong arrives for 30 s (Android uses OkHttp's
-   10 s ping interval; iOS sends a ping every 10 s). Either side MAY close with
-   `1001`/`408` semantics when the handshake stalls.
+7. Timeouts: **10 s** to `hello_ack`, **10 s** to `auth_ok`, or to each
+   desktop message of §6.1 until the check number shows. From then on the
+   question has its own limit of 60 s. The desktop sends a WebSocket Ping every
+   10 s on a quiet connection and closes the connection after 30 s with no
+   inbound frame of any kind. Any received frame counts as life, including
+   capture uploads and mic-stream frames, so a long transfer is not cut off. The
+   phone answers pings and closes the socket if its own ping fails or no pong
+   arrives for 30 s (Android uses OkHttp's 10 s ping interval; iOS sends a ping
+   every 10 s). Either side MAY close with `1001`/`408` semantics when the
+   handshake stalls.
 8. Reconnect: when the connection drops, the phone stops recording and leaves
    the survey locally, discards the partial point, clears a held bypass, keeps
    the last state visible with controls disabled and shows "Desktop
@@ -367,6 +377,72 @@ Phone                                          Desktop
 
 `hello_ack` deliberately does not reveal whether a guessed pairing token
 exists beyond the `auth` result.
+
+### 6.1 Check number for a typed code
+
+The phone may have the pin from mDNS, so it can be connected to another device
+that passes the code on to the real desktop. Both sides therefore show a number
+that depends on the certificate each of them sees, and both users confirm that
+it is the same.
+
+```text
+Phone                                          Desktop
+  │ ── auth (pairing_code) ───────────────────▶ │  burns the code
+  │ ◀──────────────────── pairing_commitment ── │  fixes nonceD
+  │ ── pairing_nonce ─────────────────────────▶ │  nonceP
+  │ ◀──────────────────────── pairing_reveal ── │  nonceD
+  │   both show the number and ask their user   │
+  │ ── pairing_confirm ───────────────────────▶ │  "Yes" on the phone
+  │ ◀─────────────────────────────── auth_ok ── │  after "Allow" as well
+```
+
+1. After a right code, the desktop makes 32 random bytes `nonceD` and sends
+   `pairing_commitment`: SHA-256 of the text
+   `neutrafi.remote pairing commitment v1` followed by `nonceD`.
+2. The phone makes 32 random bytes `nonceP` from a cryptographic source and
+   sends `pairing_nonce`. It MUST NOT send them before it has the commitment.
+3. Only then does the desktop send `nonceD` in `pairing_reveal`. The desktop
+   accepts one `pairing_nonce` per code.
+4. The phone checks `nonceD` against the commitment. When they do not match, it
+   MUST close the connection, store nothing and tell its user.
+5. Both compute the check number: SHA-256 of the text
+   `neutrafi.remote pairing number v1` followed by the pin, `nonceP` and
+   `nonceD`; the first 8 bytes as a big-endian unsigned integer, modulo
+   1 000 000; six decimal digits with leading zeros, shown as `123 456`. The
+   desktop uses the hash of its own certificate, the phone the hash of the
+   certificate its TLS connection really has.
+6. The desktop shows the phone's name and the number and asks its user to allow
+   the phone. The phone shows the number and asks whether the desktop shows the
+   same one.
+7. "Yes" on the phone sends `pairing_confirm`. The desktop makes the tokens,
+   stores the phone and sends `auth_ok` only after both "Allow" and
+   `pairing_confirm`, in either order.
+8. "Don't allow" ends the pairing with `permission_denied`. "No" on the phone
+   closes the connection. A connection that ends takes the question away on the
+   desktop. Either way, the phone needs a new code.
+
+The texts are ASCII without a terminator. The pin and both nonces are 32 raw
+bytes each, not hexadecimal text, so the input has one length and one reading.
+[`examples/pairing_number.jsonl`](https://github.com/neutrafi/neutrafi/blob/main/docs/protocol/examples/pairing_number.jsonl)
+has worked examples.
+
+The order of steps 1 to 3 is what makes six digits enough. The desktop is bound
+to `nonceD` before it sees `nonceP`, and the phone chooses `nonceP` before it
+sees `nonceD`, so a device in between cannot search for nonces that give both
+sides the same number: it has one chance in a million for each code. An
+implementation MUST keep this order.
+
+Until `auth_ok`, the connection is not signed in: the desktop answers every
+other command with `not_authenticated`. Until its user has said "Yes" and
+`auth_ok` has come, the phone stores nothing, shows no state of the desktop,
+sends no command and opens no microphone. An `auth_ok` that comes before the
+"Yes" has no effect until then.
+
+The question ends by itself after 60 s with `pairing_expired`. There is one at a
+time: while it is open, the desktop refuses the code of another phone with
+`not_available` and does not use that code up. An `error` that ends the pairing
+carries the `id` of the `auth` in `replyTo`, and the desktop closes the
+connection after it.
 
 ---
 
@@ -393,7 +469,27 @@ exists beyond the `auth` result.
 | `deviceName` | string | no | Label shown on the desktop for a new pairing. |
 
 An `auth` with an invalid combination is `invalid_argument`. Wrong or expired
-credentials are `pairing_invalid` / `pairing_expired` with `retryable: false`.
+credentials are `pairing_invalid` / `pairing_expired` with `retryable: false`. A
+right `code` is answered with `pairing_commitment`, not `auth_ok` (§6.1).
+
+#### `pairing_nonce`
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `nonce` | string | yes | `nonceP`: 32 random bytes, 64 lowercase hex characters. |
+
+Answered with `pairing_reveal`. Valid once, after `pairing_commitment` (§6.1);
+otherwise it is refused with `not_authenticated` or `invalid_argument`.
+
+#### `pairing_confirm`
+
+```json
+{}
+```
+
+The user of the phone saw the same number on the desktop (§6.1). Valid once,
+after `pairing_reveal`. The desktop answers with `auth_ok` when its user has
+allowed the phone too.
 
 #### `set_volume`
 
@@ -657,6 +753,18 @@ advertises the capability in `hello` nor sends `motion_state`.
 | `protocolVersion` | integer | yes | Exactly `1`. |
 | `authMethods` | array of auth method names | yes | Advertised methods. |
 | `capabilities` | array of capabilities | yes | Server-side support. Includes `switch_output` from v1.5 and `phone_log` from v1.6. |
+
+#### `pairing_commitment`
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `commitment` | string | yes | SHA-256 that fixes `nonceD`, 64 lowercase hex characters (§6.1). |
+
+#### `pairing_reveal`
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `nonce` | string | yes | `nonceD`: 32 random bytes, 64 lowercase hex characters (§6.1). |
 
 #### `auth_ok`
 
@@ -1086,11 +1194,11 @@ Error codes:
 | `unsupported_version` | no | Protocol major mismatch. |
 | `not_authenticated` | no* | `auth` required or session expired. Re-handshake once with the pairing token. |
 | `pairing_invalid` | no | Wrong code/token, burned, or forgotten. |
-| `pairing_expired` | no | Pairing window ended; regenerate on desktop. |
+| `pairing_expired` | no | Pairing window ended, or nobody answered the question of §6.1 in time; regenerate on desktop. |
 | `rate_limited` | yes | Back off; honor `details.retryAfterMs` if present. |
 | `unknown_message` | no | Unknown `type`. |
 | `invalid_argument` | no | Bad field/range/enum or malformed payload. |
-| `not_available` | yes | Valid request the desktop cannot satisfy now (no output, hold active, survey busy). |
+| `not_available` | yes | Valid request the desktop cannot satisfy now (no output, hold active, survey busy, another phone waiting to be allowed). |
 | `permission_denied` | no | Desktop denied the capability/user action. |
 | `survey_not_active` | yes | No survey to join or it ended. |
 | `capture_rejected` | yes | Desktop refused the capture; see `message`. |
@@ -1158,10 +1266,12 @@ come back; `hello`, `auth` and the open connections (§11.1) are limited.
 | Step | Timeout |
 |---|---|
 | TLS handshake and WebSocket request together | 10 s |
-| Signing in after that | 10 s, or the desktop closes the connection |
+| Signing in after that | 10 s, or the desktop closes the connection. For a typed code, up to `pairing_nonce` |
 | Sending one frame to a phone that does not read | 30 s, then the desktop closes the connection |
 | `hello_ack` | 10 s |
 | `auth_ok` | 10 s |
+| `pairing_commitment` and `pairing_reveal` | 10 s each |
+| Question whether to allow a phone (§6.1) | 60 s from `pairing_nonce`, then the desktop ends it with `pairing_expired` and closes the connection |
 | Idle keepalive (WebSocket ping) | 10 s interval; close after 30 s with no inbound frame (either direction for client ping/pong) |
 | Automatic reconnect delays | 1, 2, 5, 10 s, then every 20 s; immediate on foreground or Reconnect |
 | Capture, from `capture_request` to its last chunk | 60 s, then the desktop cancels it with `capture_rejected` |
@@ -1180,8 +1290,10 @@ come back; `hello`, `auth` and the open connections (§11.1) are limited.
 |---|---|
 | Someone on the LAN scans for the service | mDNS only while Remote is on; pairing required; auth attempts limited. |
 | Passive Wi-Fi eavesdropper | TLS 1.2+ (TLS 1.3 preferred), no plaintext mode. |
-| Active MITM with a different cert | SHA-256 pin from the QR/mDNS; mismatch is fatal. |
-| Guessing the 6-digit code | 20-bit code + 120 s window + 5 attempts + per-source rate limit + session invalidation. |
+| Active MITM while pairing with the QR code | The pin in the code comes from the desktop's screen; a different certificate is fatal. |
+| Active MITM while pairing with the typed code | mDNS can hold the pin of the attacker, so the pin alone does not help. Both screens show the check number of §6.1, which differs when the certificates differ; the pairing needs a yes on both sides. |
+| Active MITM after pairing | The saved pin; a different certificate is fatal. |
+| Guessing the 6-digit code | 20-bit code + 120 s window + 5 attempts + per-source rate limit + session invalidation; a right guess only raises the question on the desktop. |
 | Replay of a QR token | One-time token, burned on success, short window. |
 | Stolen phone | Tokens in Keychain/Keystore; desktop can Forget; session tokens expire. |
 | Malicious client sends huge/odd JSON | Size limits, schema validation, unknown-field tolerance, rate limits. |
@@ -1194,13 +1306,14 @@ come back; `hello`, `auth` and the open connections (§11.1) are limited.
 * The desktop generates a self-signed ECDSA P-256 (or RSA-3072) key pair on
   first run, stores the private key in its data folder in a file only the user
   can read, and exposes only the SHA-256 of the DER leaf certificate in `fp`
-  and the QR.
+  and the QR. Only the QR proves that the hash is the desktop's; `fp` in mDNS
+  is a claim that the check number confirms (§6.1).
 * The phone computes SHA-256 over the **DER-encoded leaf certificate** and
   compares in constant time to the pinned hex.
-* The phone trusts the certificate through the pin alone. It checks neither
-  the chain, the validity dates nor the host name: a certificate with the
-  pinned hash is the desktop's own, at any address. IP SANs are included for
-  the advertised addresses.
+* After pairing, the phone trusts the certificate through the pin alone. It
+  checks neither the chain, the validity dates nor the host name: a certificate
+  with the pinned hash is the desktop's own, at any address. IP SANs are
+  included for the advertised addresses.
 * TLS 1.2 is the floor; TLS 1.3 is preferred. Weak ciphers are disabled.
 * The certificate is rotated only with an explicit **Re-pair** flow on the
   desktop. When the pin does not match, the phone sends no token, stops trying
@@ -1209,16 +1322,23 @@ come back; `hello`, `auth` and the open connections (§11.1) are limited.
 
 ### 12.3 No connection without a pin
 
-QR and mDNS carry the pin. If a user cannot scan and the network's mDNS is
-blocked, they type the fingerprint that the desktop shows next to the address.
-A phone never trusts a certificate on first use, and a different certificate
-later is a hard failure with a **Re-pair** action.
+The phone always has a pin before it connects: from the QR code, from mDNS, or
+typed from the desktop's screen, which shows the fingerprint next to the address
+for a user who cannot scan on a network that blocks mDNS. A pin from mDNS only
+says which certificate to expect. The phone stores it after the check number
+showed that it is the desktop's (§6.1). A different certificate later is a hard
+failure with a **Re-pair** action.
 
 ### 12.4 Pairing-code handling
 
 Codes are displayed only on the desktop, never logged, and entered only on the
 phone. Compare them in constant time; erase them when the window closes. The
 desktop invalidates a code after one success, five failures, or 120 s.
+
+A right code does not pair a phone. It raises one question on the desktop, and
+only "Allow" there and "Yes" on the phone give a token (§6.1). The check depends
+on the two users: whoever presses "Allow" without comparing the numbers may
+allow a device in between. The check number and the nonces are never logged.
 
 ### 12.5 Privacy
 
@@ -1280,3 +1400,4 @@ remote support.
 | 1.8 | 2026-12-22 | The main switch is named Neutrafi: `state.correctionEnabled` is now `state.neutrafiEnabled` and `set_correction` is now `set_neutrafi`. Nothing used the old names outside this repository, so there is no alias. New: required `state.plays`, the words for what is in the sound now (§7.1, §7.2). |
 | 1.8 | 2026-12-24 | Behaviour only, no field change: a phone that signs in again replaces its older connection (§6), `capture_request` and `mic_stream_request` go to the phone that joined last (§7.2), and a double tap runs a `remote_action` once (§7.1). |
 | 1.8 | 2026-12-24 | Additive: `mapDepthM` in the data of the `measure` view, so that the rings and the live dot stay on the map when the seat is far from the speakers (§7.2). Phones need no change. |
+| 1.9 | 2026-12-24 | Pairing with the typed code shows a check number on both screens and needs a yes on both. New messages `pairing_commitment`, `pairing_nonce`, `pairing_reveal` and `pairing_confirm`; a right code is no longer answered with `auth_ok` (§6.1). §3.3, §4.3 and §12 no longer say that the pin from mDNS stops a device in the middle. Nothing is released, so there is no way back to the old flow. |

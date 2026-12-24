@@ -1,6 +1,7 @@
 import {
   boolean,
   fail,
+  hex32,
   id,
   integer,
   list,
@@ -262,6 +263,15 @@ export function validatePayload(type: MessageType, p: JsonObject): void {
       }
       optional(p, 'deviceName', path, upTo(64))
       return
+    case 'pairing_commitment':
+      hex32(p.commitment, `${path}.commitment`)
+      return
+    case 'pairing_nonce':
+    case 'pairing_reveal':
+      hex32(p.nonce, `${path}.nonce`)
+      return
+    case 'pairing_confirm':
+      return
     case 'auth_ok': {
       token(p.sessionToken, `${path}.sessionToken`)
       optional(p, 'pairingToken', path, token)
@@ -387,8 +397,7 @@ export function validatePayload(type: MessageType, p: JsonObject): void {
       integer(p.sequence, `${path}.sequence`, 0, 1_000_000)
       integer(p.sampleCount, `${path}.sampleCount`, 1, 32_768)
       text(p.pcmBase64, `${path}.pcmBase64`, 200_000)
-      if (!/^[0-9a-f]{64}$/.test(text(p.sha256, `${path}.sha256`, 64)))
-        fail(`${path}.sha256`, 'expected 64 lowercase hex characters')
+      hex32(p.sha256, `${path}.sha256`)
       boolean(p.final, `${path}.final`)
       optional(p, 'capturedAtMs', path, unixMs)
       return

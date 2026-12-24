@@ -72,6 +72,8 @@ export function makeMessage<T extends MessageType>(
 const CLIENT_TYPES: readonly ClientMessage['type'][] = [
   'hello',
   'auth',
+  'pairing_nonce',
+  'pairing_confirm',
   'set_volume',
   'set_mute',
   'set_neutrafi',

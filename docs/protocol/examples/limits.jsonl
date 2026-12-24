@@ -417,3 +417,18 @@
 {"file":"motion_state.json","path":["payload","surveyId"],"repeat":["a",65],"ok":false}
 {"file":"motion_state.json","path":["payload","surveyId"],"value":"no spaces","ok":false}
 {"file":"motion_state.json","path":["payload","surveyId"],"value":"é","ok":false}
+{"file":"pairing_commitment.json","path":["payload","commitment"],"repeat":["0f",32],"ok":true}
+{"file":"pairing_commitment.json","path":["payload","commitment"],"repeat":["0f",31],"ok":false}
+{"file":"pairing_commitment.json","path":["payload","commitment"],"repeat":["0f",33],"ok":false}
+{"file":"pairing_commitment.json","path":["payload","commitment"],"repeat":["0F",32],"ok":false}
+{"file":"pairing_commitment.json","path":["payload","commitment"],"repeat":["0g",32],"ok":false}
+{"file":"pairing_nonce.json","path":["payload","nonce"],"repeat":["0f",32],"ok":true}
+{"file":"pairing_nonce.json","path":["payload","nonce"],"repeat":["0f",31],"ok":false}
+{"file":"pairing_nonce.json","path":["payload","nonce"],"repeat":["0f",33],"ok":false}
+{"file":"pairing_nonce.json","path":["payload","nonce"],"repeat":["0F",32],"ok":false}
+{"file":"pairing_nonce.json","path":["payload","nonce"],"repeat":["0g",32],"ok":false}
+{"file":"pairing_reveal.json","path":["payload","nonce"],"repeat":["0f",32],"ok":true}
+{"file":"pairing_reveal.json","path":["payload","nonce"],"repeat":["0f",31],"ok":false}
+{"file":"pairing_reveal.json","path":["payload","nonce"],"repeat":["0f",33],"ok":false}
+{"file":"pairing_reveal.json","path":["payload","nonce"],"repeat":["0F",32],"ok":false}
+{"file":"pairing_reveal.json","path":["payload","nonce"],"repeat":["0g",32],"ok":false}

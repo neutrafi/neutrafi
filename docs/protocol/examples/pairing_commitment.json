@@ -1,0 +1,9 @@
+{
+  "protocol": "neutrafi.remote",
+  "version": 1,
+  "id": "s-002",
+  "type": "pairing_commitment",
+  "payload": {
+    "commitment": "c1e8ef9130e37dda3ac2138ff256a8b183d9bef91799a4ef12857c85cbd3f0bb"
+  }
+}

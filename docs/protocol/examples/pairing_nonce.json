@@ -1,0 +1,9 @@
+{
+  "protocol": "neutrafi.remote",
+  "version": 1,
+  "id": "c-003",
+  "type": "pairing_nonce",
+  "payload": {
+    "nonce": "f9cdd1627580740ffd146363e2ff27eda36254f60d9049b7d807733988ed2031"
+  }
+}

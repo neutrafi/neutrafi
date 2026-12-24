@@ -1,5 +1,5 @@
 use super::{
-    invalid, validate_finite, validate_message_id, validate_sha256, validate_text, ProtocolError,
+    invalid, validate_finite, validate_hex_32, validate_message_id, validate_text, ProtocolError,
     SampleEncoding, CAPTURE_CHANNELS, CAPTURE_SAMPLE_RATE_HZ, MAX_CAPTURE_CHUNK_BYTES,
     MAX_CAPTURE_CHUNK_SAMPLES,
 };
@@ -124,7 +124,7 @@ impl CaptureUpload {
         if self.pcm_base64.is_empty() || self.pcm_base64.len() > 200_000 {
             return Err(invalid("pcmBase64", "must be 1..=200000 characters"));
         }
-        validate_sha256(&self.sha256)?;
+        validate_hex_32("sha256", &self.sha256)?;
         if let Some(ms) = self.captured_at_ms {
             if ms < 0 {
                 return Err(invalid("capturedAtMs", "must be non-negative"));

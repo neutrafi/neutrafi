@@ -1,6 +1,7 @@
 use super::{
-    invalid, known_capabilities, validate_message_id, validate_progress, validate_text,
-    validate_token, AuthMethod, Capability, ErrorCode, Platform, ProtocolError, PROTOCOL_VERSION,
+    invalid, known_capabilities, validate_hex_32, validate_message_id, validate_progress,
+    validate_text, validate_token, AuthMethod, Capability, ErrorCode, Platform, ProtocolError,
+    PROTOCOL_VERSION,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -102,6 +103,57 @@ impl Auth {
         Ok(())
     }
 }
+
+/// Server response to a right pairing code: the promise of its nonce, sent
+/// before it has seen the phone's (protocol §6.1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PairingCommitment {
+    /// SHA-256 of a fixed text and the desktop nonce, lowercase hexadecimal.
+    pub commitment: String,
+}
+
+impl PairingCommitment {
+    pub(crate) fn validate(&self) -> Result<(), ProtocolError> {
+        validate_hex_32("commitment", &self.commitment)
+    }
+}
+
+/// `pairing_nonce`: the phone's 32 random bytes, sent only after it has the
+/// commitment.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PairingNonce {
+    /// 32 random bytes, lowercase hexadecimal.
+    pub nonce: String,
+}
+
+impl PairingNonce {
+    pub(crate) fn validate(&self) -> Result<(), ProtocolError> {
+        validate_hex_32("nonce", &self.nonce)
+    }
+}
+
+/// `pairing_reveal`: the desktop's 32 random bytes, sent only after it has the
+/// phone's. The phone checks them against the commitment.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PairingReveal {
+    /// 32 random bytes, lowercase hexadecimal.
+    pub nonce: String,
+}
+
+impl PairingReveal {
+    pub(crate) fn validate(&self) -> Result<(), ProtocolError> {
+        validate_hex_32("nonce", &self.nonce)
+    }
+}
+
+/// `pairing_confirm`. The person at the phone saw the same check number on the
+/// computer. Empty payload.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PairingConfirm {}
 
 /// Server response to [`Auth`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -64,14 +64,15 @@ pub(crate) fn validate_token(field: &str, token: &str) -> Result<(), ProtocolErr
     Ok(())
 }
 
-pub(crate) fn validate_sha256(value: &str) -> Result<(), ProtocolError> {
+/// 32 bytes as lowercase hexadecimal: a SHA-256 or a pairing nonce.
+pub(crate) fn validate_hex_32(field: &str, value: &str) -> Result<(), ProtocolError> {
     if value.len() != 64
         || !value
             .bytes()
             .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
     {
         return Err(invalid(
-            "sha256",
+            field,
             "must be 64 lowercase hexadecimal characters",
         ));
     }

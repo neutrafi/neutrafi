@@ -9,6 +9,8 @@ pub(crate) fn is_client_body(body: &MessageBody) -> bool {
         body,
         MessageBody::Hello(_)
             | MessageBody::Auth(_)
+            | MessageBody::PairingNonce(_)
+            | MessageBody::PairingConfirm(_)
             | MessageBody::SetVolume(_)
             | MessageBody::SetMute(_)
             | MessageBody::SetNeutrafi(_)
@@ -52,6 +54,10 @@ pub(crate) fn is_known_type(value: &str) -> bool {
         "hello"
             | "hello_ack"
             | "auth"
+            | "pairing_commitment"
+            | "pairing_nonce"
+            | "pairing_reveal"
+            | "pairing_confirm"
             | "auth_ok"
             | "ack"
             | "error"

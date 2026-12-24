@@ -24,7 +24,7 @@ cargo test -p nf-remote-proto
 
 The tests read every fixture under `docs/protocol/examples/`, parse it through
 the typed model, check the v1 value ranges and assert that serialising produces
-the identical JSON value. The fixture set must cover all 29 message types.
+the identical JSON value. The fixture set must cover all 34 message types.
 
 ## API tour
 
@@ -50,6 +50,7 @@ Key types:
 |---|---|---|
 | `Hello`, `HelloAck` | `hello`, `hello_ack` | client identity, auth methods, capabilities |
 | `Auth`, `AuthOk` | `auth`, `auth_ok` | pairing token/code/session token; one-time pairing token |
+| `PairingCommitment`, `PairingNonce`, `PairingReveal`, `PairingConfirm` | `pairing_commitment`, `pairing_nonce`, `pairing_reveal`, `pairing_confirm` | check number for a typed code; 32 random bytes per side |
 | `Ack`, `ErrorPayload` | `ack`, `error` | `replyTo` correlation and stable `ErrorCode` |
 | `State` | `state` | volume 0–100, mute, main switch, bypass, what plays, profiles, output, outputs (up to 32), headroom, survey |
 | `SetVolume`, `SetMute`, `SetNeutrafi`, `BypassHold`, `BypassRelease`, `SwitchProfile`, `SwitchOutput` | control | exact command semantics in §9 |
