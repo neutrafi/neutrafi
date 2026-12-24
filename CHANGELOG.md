@@ -39,7 +39,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Settings › Diagnostics shows underruns and panics on Linux. PipeWire reports no overloads, so that count is left out instead of showing 0.
 - The tray window has Sound, Apps and Device tabs. Apps is a small mixer with the master volume and a level and mute for each app; Device picks the output and, on macOS, changes its sample rate, buffer and bit depth; on Windows it shows the rate and buffer.
 - Outputs shows the signal path of the output in use, from the app to the device, with Format controls for sample rate, buffer size and bit depth in that card and in each other output's Format section. They change the device on macOS and Linux, except that the buffer on macOS is the one Neutrafi itself plays with; Windows shows them read-only and opens its Sound settings. A bit-depth change asks first. On Linux every Format change asks first, because Neutrafi saves it as a WirePlumber rule and restarts the sound server; Default removes Neutrafi's setting, and an output that is not an ALSA device (such as Bluetooth) shows them read-only with the reason.
-- On macOS and Linux, Bit-perfect when Neutrafi is off (in the signal path card, or `bit_perfect_when_off` under `[outputs]`) takes the app out of the audio path while Neutrafi is switched off. The status reads Direct to device. On macOS app controls pause then, and on an output without hardware volume the volume keys change nothing and say why.
+- On macOS and Linux, Bit-perfect when Neutrafi is off (in the signal path card, or `bit_perfect_when_off` under `[outputs]`) takes the app out of the audio path while Neutrafi is switched off. The status reads Direct to device. On macOS app controls pause then. On an output without its own volume or mute, Neutrafi stays in the audio path while the volume is below 100 % or muted, and says so.
 - Online headphone search in the EQ import sheet, off by default. The switch in Settings › Privacy stays disabled until a source gives written permission to share its measurements.
 - The phone lists desktops found on the network when pairing, and finds a paired desktop that changed address by its certificate pin.
 - The phone reaches the desktop over Tailscale. Enter the computer's Tailscale address by hand when you pair; the code, the certificate pin and encryption are the same as on the local network. The phone and the pairing sheet say Direct connection instead of Local network only.
@@ -51,7 +51,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A volume key or shortcut that fails shows its message in the volume display while the volume display is on.
 - Survey charts have a short text summary for screen readers.
 - The plugin editor's Hold to bypass works with Space or Enter, and after 600 ms it stays on until the next press. Arrow keys change the output trim.
-- The phone keeps its screen awake while it measures. If the app goes to the background, the measurement stops and the phone says why.
+- The phone keeps its screen awake while it is in a survey, until the survey is done. If the app goes to the background, the measurement stops and the phone says why.
 - The phone's Hold to bypass stays on after 600 ms, and a screen reader can turn it on and off.
 - The phone app keeps a redacted event log for seven days: pairing, connection, survey steps, microphone permission and errors, one line each, at most 1 MB. Settings › Phone log shares it as a text file through the system share sheet, or sends it to the desktop, which saves it next to the app log as `phone.log.<day>`. IP addresses, pairing codes, tokens, keys and audio are never written.
 - Local protocol 1.6 adds the `phone_log` message and capability. The desktop accepts it only from a paired, authenticated phone, redacts it again and refuses text over 128 KiB.
@@ -100,6 +100,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The Calibrate page says when a phone is connected and how to measure with it.
 - The phone shows Continue in every survey step where the computer would move on, so you can stay at your seat. In a noisy room it keeps going, like the button on the computer.
 - When the check at the seat gives no result, the phone says why and offers Retry and Finish without the check. It also has Continue on the result.
+- Delete a saved room target: choose it and press Delete….
 
 ### Changed
 
@@ -184,7 +185,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Calibrate and Listen no longer show a filter latency, which was always empty.
 - The survey says "Both together" instead of "Summed", says why the correction stops at 10 kHz, and says "None found" when a room has no modes to correct.
 - The tray menu has one switch, Turn Neutrafi on or off. "Processing" is gone; Start system audio appears only when that audio stopped while Neutrafi is on. "Bypass (latched)" is now Bypass.
-- Neutrafi Remote pairs with a typed code alone when one desktop has pairing open, and notices by itself when a desktop opens pairing.
+- Neutrafi Remote needs no address or pin with a typed code when one desktop has pairing open, and notices by itself when a desktop opens pairing.
+- The volume field sends the number on Enter or when you leave the field.
+- The EQ Library lists the simple targets only when no room profile is in use.
+- The arrow keys, Home and End move through the export, profile and app menus.
+- A new measurement asks before it deletes a draft with measured spots.
+- The measurement channels stay fixed once a spot is measured.
+- Refine is disabled, with the reason, when the recordings of the room were deleted.
+- With two phones in one measurement, the one that joined last is the microphone. The other stays a remote.
+- The Pair screen keeps looking for desktops, so the list also shows when a desktop closes pairing or a second one opens it.
+- Pairing a phone with the 6-digit code now shows a number on both screens. Compare the two, tap Yes, same number on the phone and press Allow on the desktop. The QR code still pairs at once.
+- While Neutrafi is off or bypassed, the limiter uses its default ceiling of -0.3 dB, not the ceiling of the profile.
+- A `GraphicEQ` import holds the level of its first and last point beyond them, as Equalizer APO does.
+- The plugin's Strength means the same for every Profile: 0 % is the uncorrected sound, at the level of 100 %. A saved project with Strength below 100 % sounds less corrected now.
+- With Follow desktop active, the plugin also plays the Target set in the app for the output that plays.
+- The plugin offers no Target for a room Profile, because the room Profile holds its own.
+- An imported headphone correction stores no Target of its own.
+- Crash reports on macOS and Linux name the functions that ran. On Windows they still have no names.
+- With "Bit-perfect when Neutrafi is off" on, Neutrafi stays in the audio path while the volume is below 100 % or muted on an output without its own control for it. Turning such an output down brings Neutrafi back.
 
 ### Fixed
 
@@ -465,3 +483,124 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Manage profiles shows the active profile's whole name.
 - In the website's docs, the page list scrolls when it is longer than the window, the Sponsor link stays on one line, and the menu on a phone shows Guide and Developers as two buttons.
 - On a phone in light mode, the website's first picture shows the app window alone, as in dark mode.
+- Dropping an EQ file on the window works.
+- Typing or holding a digit on the volume knob no longer jumps to full volume, and Ctrl or Cmd with a digit no longer sets the volume.
+- A volume drag ends when another output takes over.
+- The setup wizard no longer comes back after a choice in the tray.
+- The target curve on screen matches the one that plays.
+- The last EQ graph edit is kept when you leave the page.
+- Bands outside the graph no longer jump when touched, and Alt no longer makes a band jump.
+- After a refused edit, the editor shows the EQ that plays.
+- An unsaved custom target stays when you open another tab.
+- A route whose device is not connected says why it cannot be saved, and a refused route shows a notice.
+- The EQ page no longer offers Start during a measurement.
+- Errors of the target and of the storage size go away when they no longer apply.
+- The hex field follows the chosen accent.
+- Only the main mouse button starts the bypass.
+- EQ, Correction and Target changes reach the sound after audio is restarted or stopped, or a group starts, while audio is still starting.
+- A playing group no longer restarts again and again after an earlier failed start.
+- On macOS, audio starts with the sound of the output it plays on, also when the output changes during the start.
+- Going back from a group to system audio no longer makes the app stop responding.
+- A damaged `sound.json` is kept as `sound.json.bad`, and one that cannot be read is not written over.
+- A new order of the priority list keeps each output's id.
+- Device settings are saved safely, so a power cut during a save does not empty the file.
+- Two Outputs preferences changed at the same time are both kept.
+- A `config.toml` link that is pointed at another file is followed while the app runs.
+- The tray status changes at once when the EQ begins or ends.
+- A Profile with the id `active` is refused with a reason.
+- Sample rate, buffer and bit depth cannot be changed during a measurement.
+- Choosing an output on the phone while a group plays works.
+- Room correction no longer boosts narrow dips that EQ cannot fill.
+- An imported finished correction no longer offers a Target, which used to invert it, and a file for one speaker stays on that speaker.
+- The left and right level match no longer counts extra treble from one speaker as loudness.
+- The import page reads 32-bit float WAV files with an extensible header, such as Neutrafi's own export.
+- A loopback input without a cable no longer gives a random arrival difference.
+- Measuring several rooms in one run no longer ends with "the capture store is full".
+- A REW text export imports faster and gets the same bass correction as a WAV of the room.
+- Setup says when a microphone's sample rate is too low to measure.
+- An output that plays more than a second late is named as the cause.
+- Stop also works while a sweep is being prepared.
+- An unticked spot no longer counts in the average.
+- Phone sweeps, the test sound and the locating clicks play on the output of the survey, never above the checked level. If that output is gone, the survey pauses and names the old and the new one.
+- Setup works on a computer without a microphone.
+- A phone survey no longer pauses when a computer microphone goes away.
+- A new output starts without the old channel swap and asks for the speaker check again.
+- Stop also works between two sweeps.
+- The demo room no longer replaces a kept draft.
+- Leaving during Apply plays nothing more, and a saved room keeps its recordings.
+- All spots of a survey use one sample rate. A phone is refused when the measured spots are not at 48 kHz.
+- Live locating no longer stops when the phone reconnects or a second phone joins.
+- Bypass pressed again after the phone reconnected no longer ends by itself.
+- A double tap on the phone runs a measurement step once.
+- Measuring with a paired phone no longer fails after ten starts in an hour.
+- Pairing and phone measurements say that Remote waits for a network, instead of asking you to turn Remote on.
+- Remote starts again after it is switched off and on quickly, or when Tailscale comes or goes.
+- The window no longer freezes while a phone recording is computed.
+- The log says why phones must pair again when the certificate or its key was lost, and a restored key file is private again.
+- The phone's volume dial starts a drag at the level on screen.
+- An iPhone recording has the exact length the desktop asked for. A late timer could make it too long, and the desktop refuses such a recording.
+- The phone keeps its pairing when its secure store cannot be read for a moment.
+- The phone reconnects when the link drops while it saves the pairing. It said "Connected" over a dead link.
+- When the desktop has another certificate, the phone says so and offers Pair again.
+- The phone says at once why it cannot join a survey.
+- The rings on the phone's map stay in the picture when the seat is far from the speakers.
+- On Android 10 and later, a call during a spot or live locating stops the measurement with a reason. The phone sent silence before.
+- The phone leaves the survey with a reason when a capture starts in the background or without microphone access.
+- Scrolling over the Bass or Treble slider on the phone no longer changes the target.
+- An iPhone without a ready microphone shows a message instead of closing the app.
+- A screen reader can use the volume dial, and hears once that the desktop is offline.
+- After a start, a paired phone is no longer asked to pair while it connects.
+- Another device on the network can no longer pass on a typed pairing code and get into Neutrafi unnoticed: the numbers on the two screens are then not the same.
+- The phone opens its microphone only for a survey that you joined on the phone.
+- Check: a file with very strong filters no longer plays past the +6 dB cap.
+- Check: the sound no longer gets louder for a moment when an emulation starts or stops.
+- The Headphones page says that ten bands play a `GraphicEQ` file or table.
+- A headphone curve that starts at 31.25, 31.5 or 32 Hz now sets the 31 Hz band.
+- Gain tables with decimal commas import with every row.
+- Apply APO, the check file and the command line read `LSC` and `HSC` shelves.
+- A `GraphicEQ` line with a missing semicolon is refused, not read with a lost point.
+- A headphone correction with a preamp below -24 dB is refused, and an EQ import says when it limits the preamp.
+- The command line imports files that start with a byte order mark.
+- The plugin no longer plays room and headphone Profiles quieter than the app.
+- A Target sounds the same in the plugin as in the app.
+- A Custom target in the plugin with every slider at 0 is flat.
+- The plugin's graph and its Auto headroom button no longer add the left and right bands together.
+- An automated Target of the plugin applies from the next block in an offline export.
+- A damaged stored correction in the plugin no longer shifts the filters after a sample-rate change.
+- Removing a plugin instance no longer holds up the DAW.
+- Closing the plugin window during Hold to bypass ends the bypass.
+- On macOS, apps no longer play at full level for a moment when Neutrafi restarts its audio or a measurement begins.
+- On macOS, after an internal error, the software volume and mute keep working.
+- On macOS, a group uses the buffer size chosen for its first output.
+- On macOS, a group that falls silent after a format change starts again, or stops and says why.
+- On macOS, a changed sample rate no longer leaves Neutrafi playing with filters made for the old one.
+- Night no longer plays at full strength on outputs that do not report their volume.
+- On macOS, an input with many sample rates can no longer corrupt memory.
+- On macOS, a cancelled check no longer plays the rest of its sweep.
+- On Windows, removing the effect no longer deletes or writes anything in a `Neutrafi` folder in ProgramData that another user made or linked. Setup moves such a folder aside.
+- On Windows, setup of the effect works when an output has no effect settings of its own yet.
+- On Windows, one damaged backup no longer stops the setup of every output. Setup replaces it and shows a warning.
+- On Windows, a fault no longer stays on screen after another program held the effect's report for a moment.
+- On Windows, a measurement stops with a message when Neutrafi cannot take itself out of the sound, instead of saving a wrong result.
+- On Windows, a virus scanner that holds a new settings or backup file for a moment no longer makes the write fail.
+- On Linux, the sound returns to its output after WirePlumber restarts or a Bluetooth headset changes its profile. It used to stay on another output.
+- On Linux, a room can be measured on a Bluetooth output and on any output whose PipeWire name ends in a number.
+- On Linux, a volume once set on a measurement in the system mixer no longer changes later measurements.
+- On Linux, the sound goes on when WirePlumber drops Neutrafi's output stream, as Ubuntu 24.04 does after a Bluetooth output leaves.
+- On Linux, Neutrafi no longer plays into an output with nothing plugged in, such as an HDMI port without a monitor.
+- On Linux, an app that you gave its own output keeps it, also when you close the app before Neutrafi.
+- On Linux, the start after a crash no longer moves an app that you have moved since.
+- On Linux, a sample rate, bit depth or buffer change that fails no longer takes effect at the next login.
+- On Linux, an output that shares its device with others says so instead of "not an ALSA device".
+- On Linux, a sound server that hangs no longer keeps Neutrafi from opening or quitting.
+- On Linux, the sound no longer clicks when an app switches PipeWire to another sample rate.
+- On Linux, the software volume and mute still work after a fault in the audio processing.
+- On Linux with Wayland, shortcuts are set up again after the desktop portal failed or restarted.
+- A click in the tray menu while the menu changes no longer freezes the app.
+- The volume display hides again after a volume change during its fade.
+- On Linux, a logout, a shutdown, `kill` or Ctrl+C gives the output and the apps back, as Quit does.
+- The tray window and Home say when the outputs could not be loaded, and why.
+- The hardware check report no longer names other apps that were playing, or holds the certificate pin of Remote.
+- The log keeps the errors of the last step of quit.
+- `neutrafi effect status --json` prints a failure as JSON.
+- Export report no longer blocks the windows, and names a log it could not read instead of failing.
