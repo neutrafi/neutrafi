@@ -46,12 +46,22 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+/** What is typed and drawn in the editor and not saved yet. */
+export interface CustomTargetDraft {
+  points: CurvePoint[]
+  name: string
+  smoothing: number
+}
+
 export interface CustomTargetEditorProps {
   /** The target to start from: its card is the base; a custom curve on it is edited. */
   base: RoomTarget
   /** The base card's name, for "Based on …" and "Reset to …". */
   baseName: string
   initialName?: string
+  /** A draft to go on with, and where to keep it while the editor is closed. */
+  draft?: CustomTargetDraft
+  onDraft?: (draft: CustomTargetDraft) => void
   /** Save the target under a name. Rejects with a message to show. */
   onSave: (name: string, target: RoomTarget) => Promise<void>
   onCancel: () => void
@@ -66,16 +76,18 @@ export function CustomTargetEditor({
   base,
   baseName,
   initialName = '',
+  draft,
+  onDraft,
   onSave,
   onCancel,
 }: CustomTargetEditorProps) {
   const ids = useId()
   const cardCurve = useRoomTargetCurve(buildRoomTarget(base.preset))
-  const [points, setPoints] = useState<CurvePoint[] | null>(() =>
-    base.custom ? fitToEditor(base.custom.points) : null,
+  const [points, setPoints] = useState<CurvePoint[] | null>(
+    () => draft?.points ?? (base.custom ? fitToEditor(base.custom.points) : null),
   )
-  const [name, setName] = useState(initialName)
-  const [smoothing, setSmoothing] = useState(DEFAULT_SMOOTHING_INDEX)
+  const [name, setName] = useState(draft?.name ?? initialName)
+  const [smoothing, setSmoothing] = useState(draft?.smoothing ?? DEFAULT_SMOOTHING_INDEX)
   const [active, setActive] = useState<number | null>(null)
   const [dragging, setDragging] = useState<number | null>(null)
   const [importError, setImportError] = useState<string | null>(null)
@@ -89,6 +101,10 @@ export function CustomTargetEditor({
 
   // A new curve starts from the card once its curve has loaded.
   if (points === null && cardCurve.length > 0) setPoints(curveFromCard(cardCurve))
+
+  useEffect(() => {
+    if (points) onDraft?.({ points, name, smoothing })
+  }, [points, name, smoothing, onDraft])
 
   useEffect(() => {
     const el = overlayRef.current

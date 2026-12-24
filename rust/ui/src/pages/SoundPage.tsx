@@ -116,7 +116,7 @@ export function SoundPage({
           {...workspace}
         />
       ) : roomProfile && onRoomProfile ? (
-        <RoomTargetSection profile={roomProfile} onProfile={onRoomProfile} />
+        <RoomTargetSection key={roomProfile.id} profile={roomProfile} onProfile={onRoomProfile} />
       ) : (
         <div key={shown?.id} className="mt-5 flex flex-col gap-4">
           {targetError && (

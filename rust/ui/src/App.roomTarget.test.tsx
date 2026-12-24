@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
@@ -63,5 +63,33 @@ describe('App room target apply', () => {
     await user.click(chip)
     await user.click(await screen.findByRole('menuitemradio', { name: /^Flat/ }))
     expect(await screen.findByRole('region', { name: 'Targets' })).toBeInTheDocument()
+  })
+
+  it('keeps an unsaved custom target while another tab is open', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await waitFor(() => expect(screen.getByTestId('profile-chip')).toHaveTextContent('Studio room'))
+    const openEditor = async () => {
+      await user.click(screen.getByRole('tab', { name: 'EQ' }))
+      await user.click(await screen.findByRole('button', { name: 'Target' }))
+      return screen.findByTestId('room-target-section')
+    }
+    await openEditor()
+    await user.click(await screen.findByRole('button', { name: 'Custom target' }))
+    const points = await screen.findAllByTestId('custom-target-point')
+    fireEvent.keyDown(points[2], { key: 'ArrowUp' })
+    const drawn = screen.getAllByTestId('custom-target-point')[2].getAttribute('aria-label')
+    await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Mine')
+
+    await user.click(screen.getByRole('tab', { name: 'Home' }))
+    await openEditor()
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Mine')
+    expect(screen.getAllByTestId('custom-target-point')[2]).toHaveAttribute('aria-label', drawn)
+
+    // Cancel is the way to drop it.
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    await user.click(screen.getByRole('tab', { name: 'Home' }))
+    await openEditor()
+    expect(screen.queryByTestId('custom-target-editor')).not.toBeInTheDocument()
   })
 })

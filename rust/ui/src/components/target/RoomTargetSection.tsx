@@ -10,13 +10,19 @@ import {
 } from '@/lib/roomTargets'
 import type { Profile, RoomTarget } from '@/types'
 import { cn } from '@/lib/utils'
-import { CustomTargetEditor } from './CustomTargetEditor'
+import { CustomTargetEditor, type CustomTargetDraft } from './CustomTargetEditor'
 import { TargetLibrary } from './TargetLibrary'
 import { useRoomTargetCatalog } from './useRoomTargetCatalog'
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
+
+/**
+ * Custom targets that are not saved yet, by profile: another tab closes this
+ * page. Only Save and Cancel end one.
+ */
+const drafts = new Map<string, CustomTargetDraft & { base: RoomTarget }>()
 
 /**
  * Sound › Target for a room profile: pick a card, preview the re-design from
@@ -38,12 +44,12 @@ export function RoomTargetSection({
   )
   const savedTargets = useMemo(() => correction?.savedTargets ?? [], [correction?.savedTargets])
   const { catalog, error: catalogError } = useRoomTargetCatalog()
-  const [target, setTarget] = useState<RoomTarget>(stored)
+  const [target, setTarget] = useState<RoomTarget>(() => drafts.get(profile.id)?.base ?? stored)
   const [preview, setPreview] = useState<RoomDesignResult | null>(null)
   const [previewError, setPreviewError] = useState<string | null>(null)
   const [applyState, setApplyState] = useState<'idle' | 'applying' | 'applied' | 'error'>('idle')
   const [applyError, setApplyError] = useState('')
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditing] = useState(() => drafts.has(profile.id))
   const dirty = !sameRoomTarget(target, stored)
 
   // A new profile, or one saved elsewhere, resets the choice to what it stores.
@@ -100,6 +106,11 @@ export function RoomTargetSection({
   const saveCustom = async (name: string, custom: RoomTarget) => {
     await saveAs(name, custom)
     setTarget(custom)
+    closeEditor()
+  }
+
+  const closeEditor = () => {
+    drafts.delete(profile.id)
     setEditing(false)
   }
 
@@ -117,8 +128,10 @@ export function RoomTargetSection({
           base={target}
           baseName={cardName(target.preset)}
           initialName={savedTargets.find((saved) => sameRoomTarget(saved.target, target))?.name}
+          draft={drafts.get(profile.id)}
+          onDraft={(draft) => drafts.set(profile.id, { ...draft, base: target })}
           onSave={saveCustom}
-          onCancel={() => setEditing(false)}
+          onCancel={closeEditor}
         />
       </div>
     )
