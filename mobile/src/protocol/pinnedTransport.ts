@@ -66,11 +66,10 @@ export class PinnedWebSocketTransport implements ClientTransport {
   }
 
   close(): void {
-    if (!this.closed) {
-      stopPinnedMicStream(this.id)
-      this.closed = true
-      closePinnedSocket(this.id)
-    }
+    if (!this.closed) stopPinnedMicStream(this.id)
+    this.closed = true
+    // Also after the socket ended by itself: the native side keeps it until it is closed.
+    closePinnedSocket(this.id)
     for (const unsubscribe of this.unsubscribers.splice(0)) unsubscribe()
   }
 
