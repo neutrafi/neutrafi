@@ -60,6 +60,11 @@ pub struct ApoReport {
     /// The parsed EQ. `parametric.bands` may exceed [`MAX_PARAMETRIC_BANDS`];
     /// callers check [`ApoReport::over_budget`] before using it.
     pub eq: GlobalEq,
+    /// What the Preamp lines add up to. `eq.preamp_db` is this, held in the
+    /// range of the engine.
+    pub preamp_db: f32,
+    /// Line number of the first Preamp line that counts (1 when there is none).
+    pub preamp_line: usize,
     /// Line number of each parametric filter, in order.
     pub filter_lines: Vec<usize>,
     /// Points on the GraphicEQ lines (0 when there is none).
@@ -158,9 +163,10 @@ pub fn parse_report(input: &str) -> Result<ApoReport, ApoError> {
     let mut eq = GlobalEq::default();
     eq.graphic.bands_db = vec![0.0; GRAPHIC_BAND_COUNT];
     eq.parametric.bands.clear();
-    eq.preamp_db = 0.0;
     eq.enabled = true;
 
+    let mut preamp_db = 0.0;
+    let mut preamp_line = None;
     let mut current_channel = Channel::Both;
     let mut filter_lines = Vec::new();
     let mut graphic_points = 0;
@@ -201,7 +207,8 @@ pub fn parse_report(input: &str) -> Result<ApoReport, ApoError> {
             let value = parse_leading_number(rest).map_err(|message| {
                 ApoError::line(line_number, format!("invalid Preamp: {message}"))
             })?;
-            eq.preamp_db = (eq.preamp_db + value).clamp(MIN_PREAMP_DB, MAX_PREAMP_DB);
+            preamp_db += value;
+            preamp_line.get_or_insert(line_number);
         } else if normalized == "graphiceq" {
             let points = parse_graphic_points(rest, line_number)?;
             graphic_points += points.len();
@@ -246,8 +253,11 @@ pub fn parse_report(input: &str) -> Result<ApoReport, ApoError> {
         }
     }
 
+    eq.preamp_db = preamp_db.clamp(MIN_PREAMP_DB, MAX_PREAMP_DB);
     Ok(ApoReport {
         eq,
+        preamp_db,
+        preamp_line: preamp_line.unwrap_or(1),
         filter_lines,
         graphic_points,
         skipped,

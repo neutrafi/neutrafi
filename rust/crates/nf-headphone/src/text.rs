@@ -9,8 +9,8 @@ pub(crate) fn validate_preamp(preamp_db: f64, line: usize) -> Result<(), ImportE
         return Err(ImportError::line(
             line,
             format!(
-                "preamp {preamp_db} dB is outside \
-                 {MIN_CORRECTION_PREAMP_DB}..{MAX_CORRECTION_PREAMP_DB} dB"
+                "preamp {} dB is outside {MIN_CORRECTION_PREAMP_DB}..{MAX_CORRECTION_PREAMP_DB} dB",
+                nf_apo::format_number(preamp_db as f32)
             ),
         ));
     }

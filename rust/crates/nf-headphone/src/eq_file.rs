@@ -196,15 +196,25 @@ pub fn import_eq_text(text: &str, source: &str) -> Result<EqImport, ImportError>
         let correction = if format == EqFileFormat::GraphicEq {
             import_text(text, model_name, source, &sha256)
         } else {
-            parametric_correction(&report, text, model_name, source, &sha256).and_then(
-                |correction| {
-                    correction
-                        .validate()
-                        .map(|()| correction)
-                        .map_err(Into::into)
-                },
-            )
+            parametric_correction(&report, model_name, source, &sha256).and_then(|correction| {
+                correction
+                    .validate()
+                    .map(|()| correction)
+                    .map_err(Into::into)
+            })
         };
+        if report.preamp_db != report.eq.preamp_db {
+            report.skipped.push(SkippedLine {
+                line: report.preamp_line,
+                command: "Preamp".to_string(),
+                reason: format!(
+                    "{} dB is out of range; {} dB is used",
+                    format_number(report.preamp_db),
+                    format_number(report.eq.preamp_db)
+                ),
+            });
+            report.skipped.sort_by_key(|skip| skip.line);
+        }
         // A correction is a list of filters; an EQ has graphic bands as well.
         graphic_filters = report.restore_graphic_bands();
         (

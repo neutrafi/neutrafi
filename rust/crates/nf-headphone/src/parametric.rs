@@ -1,7 +1,6 @@
-use super::{strip_comment, ImportError};
+use super::{validate_preamp, ImportError};
 use nf_profile::{
     CorrectionGainCap, HeadphoneCorrection, HeadphoneCorrectionKind, MAX_CORRECTION_BANDS,
-    MAX_CORRECTION_PREAMP_DB, MIN_CORRECTION_PREAMP_DB,
 };
 
 pub(crate) fn parse_parametric(
@@ -17,14 +16,13 @@ pub(crate) fn parse_parametric(
             format!("unsupported command `{}`", skip.command),
         ));
     }
-    parametric_correction(&report, text, model_name, source, sha256)
+    parametric_correction(&report, model_name, source, sha256)
 }
 
 /// A parametric correction from parsed filters, with the correction caps
 /// checked against each filter's line.
 pub(crate) fn parametric_correction(
     report: &nf_apo::ApoReport,
-    text: &str,
     model_name: &str,
     source: &str,
     sha256: &str,
@@ -64,26 +62,8 @@ pub(crate) fn parametric_correction(
         }
     }
 
-    let preamp_line = text
-        .lines()
-        .position(|raw| {
-            strip_comment(raw)
-                .split_once(':')
-                .is_some_and(|(command, _)| command.trim().eq_ignore_ascii_case("preamp"))
-        })
-        .map_or(1, |index| index + 1);
-    if !eq.preamp_db.is_finite()
-        || eq.preamp_db < MIN_CORRECTION_PREAMP_DB
-        || eq.preamp_db > MAX_CORRECTION_PREAMP_DB
-    {
-        return Err(ImportError::line(
-            preamp_line,
-            format!(
-                "preamp {} dB is outside {MIN_CORRECTION_PREAMP_DB}..{MAX_CORRECTION_PREAMP_DB} dB",
-                eq.preamp_db
-            ),
-        ));
-    }
+    // The sum of the file, not the value the EQ engine would hold it at.
+    validate_preamp(f64::from(report.preamp_db), report.preamp_line)?;
 
     Ok(HeadphoneCorrection {
         model_name: model_name.to_string(),

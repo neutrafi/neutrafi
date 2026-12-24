@@ -211,6 +211,6 @@ Channel: L | R | L R | all
 
 Neutrafi exports each graphic band as a `Filter` line of its own, under the comment `# Graphic bands`. Equalizer APO then plays the same curve as Neutrafi. When you import such a file into Neutrafi, these lines set the ten faders again.
 
-`Channel` applies to the `Filter` lines after it. Neutrafi has one preamp and one graphic EQ for both channels, so a `Preamp` or `GraphicEQ` line for one channel only is skipped. The import lists each skipped line with the reason.
+`Channel` applies to the `Filter` lines after it. Neutrafi has one preamp and one graphic EQ for both channels, so a `Preamp` or `GraphicEQ` line for one channel only is skipped. The import lists each skipped line with the reason. It also says when a preamp is past ±24 dB and is held there.
 
 Neutrafi does not support Convolution, VST, Delay, Copy, Include, Device, Stage and LoudnessCorrection lines. <Ui>Apply APO</Ui> refuses text that has one and names the line. When you import a file, these lines are skipped and listed with the reason.

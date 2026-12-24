@@ -96,6 +96,34 @@ fn parametric_import_rejects_commands_the_engine_skips() {
 }
 
 #[test]
+fn a_preamp_below_the_range_is_refused_for_a_correction_and_named_for_an_eq() {
+    let filters = "Filter 1: ON PK Fc 100 Hz Gain 20 dB Q 1\n";
+    for (text, bad_line) in [
+        (format!("Preamp: -30 dB\n{filters}"), 1),
+        (format!("{filters}Preamp: -14 dB\nPreamp: -16 dB\n"), 2),
+        ("GraphicEQ: 31 0; 16000 0\nPreamp: -30 dB\n".to_string(), 2),
+    ] {
+        let (line, message) = line_error(import(&text));
+        assert_eq!(line, bad_line, "{text}");
+        assert_eq!(message, "preamp -30 dB is outside -24..0 dB", "{text}");
+
+        let eq = import_eq_text(&text, "loud.txt").expect("an EQ holds it at -24 dB");
+        assert_eq!(eq.eq.preamp_db, -24.0);
+        assert!(eq.correction.is_none());
+        let notes: Vec<_> = eq
+            .skipped
+            .iter()
+            .map(|skip| (skip.line, skip.command.as_str(), skip.reason.as_str()))
+            .collect();
+        let reason = "-30 dB is out of range; -24 dB is used";
+        assert_eq!(notes, [(bad_line, "Preamp", reason)], "{text}");
+    }
+    // In range, nothing is noted.
+    let eq = import_eq_text(&format!("Preamp: -24 dB\n{filters}"), "a.txt").expect("eq");
+    assert!(eq.skipped.is_empty() && eq.correction.is_some());
+}
+
+#[test]
 fn table_rows_must_have_exactly_two_columns() {
     let (line, message) = line_error(import("20,0\n100,1,2\n"));
     assert_eq!(line, 2);

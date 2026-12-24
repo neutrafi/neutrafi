@@ -106,6 +106,9 @@ fn preamp_lines_accumulate_and_clamp_to_the_engine_range() {
     assert_eq!(report.eq.preamp_db, 24.0);
     let report = parse_report("Preamp: -30\n").expect("report");
     assert_eq!(report.eq.preamp_db, -24.0);
+    // Only the sum of the lines is held in range, not each step on the way.
+    let report = parse_report("Preamp: -20\nPreamp: -20\nPreamp: 30\n").expect("report");
+    assert_eq!(report.eq.preamp_db, -10.0);
 }
 
 #[test]
