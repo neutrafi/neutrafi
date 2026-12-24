@@ -175,7 +175,7 @@ the user supplies:
 
 - AutoEQ-style `ParametricEQ.txt` (`Preamp:` plus `Filter N: ON PK|LSC|HSC …`);
   `LSC`/`HSC` map to the engine's `LS`/`HS` vocabulary.
-- AutoEQ-style `GraphicEQ.txt`, kept as a response table.
+- AutoEQ-style `GraphicEQ.txt`, kept as a response table that ten bands play.
 - Two-column `frequency,gain` or `frequency,raw` CSV/text. Raw tables are
   normalised to 0 dB at 1 kHz and must cover 1 kHz.
 

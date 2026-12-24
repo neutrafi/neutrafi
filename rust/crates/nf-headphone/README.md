@@ -7,9 +7,11 @@ obtained themselves, and this crate turns it into an
 Supported inputs:
 
 - AutoEQ `ParametricEQ.txt`. Parsing is delegated to `nf-apo`.
-- AutoEQ `GraphicEQ.txt`. Points are kept as a response table, not fitted to
-  bands, so the imported curve is preserved exactly.
+- AutoEQ `GraphicEQ.txt`. The correction keeps every point.
 - Two-column `frequency,gain` or `frequency,raw` CSV or text.
+
+The Correction stage plays a `GraphicEQ` or table curve with ten bands. They
+are exact at their own frequencies and approximate between them.
 
 Parse errors carry a line number where one exists. The crate stores the SHA-256
 of the original bytes and keeps no copy of the file. It bundles no headphone

@@ -70,8 +70,10 @@ The Import EQ sheet has a <Ui>Search online</Ui> part. It is off, because no sou
 Neutrafi reads these files:
 
 - AutoEQ-style `ParametricEQ.txt` with `Preamp:` and `Filter N: ON PK|LSC|HSC` lines. `LSC` and `HSC` map to the engine's `LS` and `HS` vocabulary.
-- AutoEQ-style `GraphicEQ.txt`, kept as a response table.
+- AutoEQ-style `GraphicEQ.txt`.
 - Two-column `frequency,gain` or `frequency,raw` CSV or text files. Raw tables are normalised to 0 dB at 1 kHz and must cover 1 kHz.
+
+`GraphicEQ` files and tables are curves. Neutrafi keeps every point, and ten bands play the curve: 31, 62, 125, 250, 500, 1k, 2k, 4k, 8k and 16k Hz. It is exact at these frequencies. Between them the sound can differ from the curve in the preview. A `ParametricEQ` file plays its own filters.
 
 ### Import rules
 

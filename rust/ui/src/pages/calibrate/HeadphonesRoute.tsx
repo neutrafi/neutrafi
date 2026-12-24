@@ -251,6 +251,12 @@ export function HeadphonesRoute({
                   ariaLabel="Imported headphone correction"
                 />
               </div>
+              {correction.kind !== 'parametric' && (
+                <p className="mt-2 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
+                  {correction.points.length} points of a curve. Ten bands play it, exact at their
+                  own frequencies, up to ±20 dB.
+                </p>
+              )}
 
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <Button type="button" onClick={() => void saveProfile()} disabled={busy}>
@@ -337,10 +343,10 @@ export function HeadphonesRoute({
                   (peak), LSC (low shelf) or HSC (high shelf) filters.
                 </li>
                 <li>
-                  GraphicEQ is a list of gains at set frequencies, kept as a response table; nothing
-                  is fitted or extrapolated.
+                  GraphicEQ files and tables are curves. Neutrafi keeps every point, and ten bands
+                  play the curve, exact at their own frequencies.
                 </li>
-                <li>Plain tables are normalised to 0 dB at 1 kHz.</li>
+                <li>A gain table is used as it is. A raw table is moved to 0 dB at 1 kHz.</li>
                 <li>Duplicate or out-of-order frequencies are rejected.</li>
               </ul>
               <p className="mt-3 border-t border-[var(--nf-color-border-subtle)] pt-3 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
