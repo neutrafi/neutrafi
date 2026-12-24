@@ -127,14 +127,19 @@ final class PinnedAudioRecorder {
         self.holdsSession = true
         self.lock.unlock()
         let engine = AVAudioEngine()
-        self.engine = engine
         let input = engine.inputNode
         let inputFormat = input.outputFormat(forBus: 0)
-        if let target = self.targetFormat {
-          self.converter = AVAudioConverter(from: inputFormat, to: target)
-        }
-        input.installTap(onBus: 0, bufferSize: 4_096, format: inputFormat) { [weak self] buffer, _ in
-          self?.append(buffer, onFinish: onFinish)
+        // Without a microphone the rate is 0, and a tap on such an input ends the app.
+        guard inputFormat.sampleRate > 0,
+              let target = self.targetFormat,
+              let converter = AVAudioConverter(from: inputFormat, to: target) else {
+          self.stopEngine()
+          self.reject(
+            code: "capture_failed",
+            message: "Cannot convert the microphone to 48 kHz mono float32."
+          )
+          onFinish()
+          return
         }
         let watch = MicWatch(engine: engine) { [weak self] in
           self?.stopEngine()
@@ -142,8 +147,13 @@ final class PinnedAudioRecorder {
           onFinish()
         }
         self.lock.lock()
+        self.engine = engine
         self.watch = watch
+        self.converter = converter
         self.lock.unlock()
+        input.installTap(onBus: 0, bufferSize: 4_096, format: inputFormat) { [weak self] buffer, _ in
+          self?.append(buffer, onFinish: onFinish)
+        }
         engine.prepare()
         try engine.start()
         if self.isFinished {
@@ -180,6 +190,9 @@ final class PinnedAudioRecorder {
   }
 
   private func append(_ buffer: AVAudioPCMBuffer, onFinish: @escaping () -> Void) {
+    lock.lock()
+    let converter = self.converter
+    lock.unlock()
     guard let target = targetFormat, let converter else { return }
     let ratio = target.sampleRate / buffer.format.sampleRate
     let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio + 1_024)
@@ -240,17 +253,18 @@ final class PinnedAudioRecorder {
   }
 
   private func stopEngine() {
+    lock.lock()
+    let engine = self.engine
+    self.engine = nil
+    self.watch = nil
+    self.converter = nil
+    let held = holdsSession
+    holdsSession = false
+    lock.unlock()
     if let engine {
       engine.inputNode.removeTap(onBus: 0)
       engine.stop()
     }
-    engine = nil
-    converter = nil
-    lock.lock()
-    watch = nil
-    let held = holdsSession
-    holdsSession = false
-    lock.unlock()
     if held {
       MicSession.end()
     }
@@ -326,7 +340,9 @@ final class MicStreamer {
         let engine = AVAudioEngine()
         let input = engine.inputNode
         let inputFormat = input.outputFormat(forBus: 0)
-        guard let target = self.targetFormat,
+        // Without a microphone the rate is 0, and a tap on such an input ends the app.
+        guard inputFormat.sampleRate > 0,
+              let target = self.targetFormat,
               let converter = AVAudioConverter(from: inputFormat, to: target) else {
           self.stopEngine()
           promise.reject("capture_failed", "Cannot convert the microphone to 48 kHz mono float32.")
