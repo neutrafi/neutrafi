@@ -98,8 +98,19 @@ impl BankSet {
 /// channel it plays on.
 pub(super) fn played_peak(correction: &CorrectionCoreBank, eq: &EqBank) -> (f32, f32) {
     composite_peak(eq.sample_rate, |channel, frequency_hz| {
-        correction.preamp_db()
-            + correction.channel_filter_response_db(channel, frequency_hz)
-            + eq.channel_response_db(channel, frequency_hz)
+        played_response_db(correction, eq, channel, frequency_hz)
     })
+}
+
+/// What one channel plays at one frequency, in dB, before automatic headroom.
+/// Control thread only.
+pub fn played_response_db(
+    correction: &CorrectionCoreBank,
+    eq: &EqBank,
+    channel: usize,
+    frequency_hz: f32,
+) -> f32 {
+    correction.preamp_db()
+        + correction.channel_filter_response_db(channel, frequency_hz)
+        + eq.channel_response_db(channel, frequency_hz)
 }

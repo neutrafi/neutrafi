@@ -54,6 +54,9 @@ pub(super) struct CurvePreview {
     pub(super) target_db: Vec<f32>,
     pub(super) result_db: Vec<f32>,
     pub(super) max_boost_db: f32,
+    /// The speakers play different filters. The lines show the louder one, so
+    /// they can be flat while the other one is turned down.
+    pub(super) speakers_differ: bool,
 }
 
 impl CurvePreview {
@@ -65,15 +68,20 @@ impl CurvePreview {
         headroom_db: f32,
     ) -> Self {
         let frequencies = graph_frequencies();
-        // Correction view: the profile correction without the target. Result view: the complete correction + EQ chain, plus the
-        // automatic headroom the active branch plays.
+        // One line stands for both speakers: the louder one at each frequency,
+        // which is also the one the headroom is measured on.
+        let speakers_db = |eq: &EqBank, frequency_hz: f32| {
+            [0, 1].map(|channel| played_response_db(correction_bank, eq, channel, frequency_hz))
+        };
+        let louder_speaker_db = |eq: &EqBank, frequency_hz: f32| {
+            let [left, right] = speakers_db(eq, frequency_hz);
+            left.max(right)
+        };
+        // Correction view: the profile correction without the target. Result
+        // view: the complete chain, with the automatic headroom it plays.
         let correction_db: Vec<f32> = frequencies
             .iter()
-            .map(|frequency| {
-                (correction_bank.response_db(*frequency)
-                    + eq_without_target.response_db(*frequency))
-                .clamp(-120.0, 48.0)
-            })
+            .map(|frequency| louder_speaker_db(eq_without_target, *frequency).clamp(-120.0, 48.0))
             .collect();
         let target_db: Vec<f32> = frequencies
             .iter()
@@ -87,20 +95,22 @@ impl CurvePreview {
         let result_db: Vec<f32> = frequencies
             .iter()
             .map(|frequency| {
-                (correction_bank.response_db(*frequency)
-                    + eq_bank.response_db(*frequency)
-                    + headroom_db)
-                    .clamp(-120.0, 48.0)
+                (louder_speaker_db(eq_bank, *frequency) + headroom_db).clamp(-120.0, 48.0)
             })
             .collect();
         // What Auto still has to cut: the result already carries the automatic
         // headroom.
         let max_boost_db = result_db.iter().copied().fold(0.0_f32, f32::max);
+        let speakers_differ = frequencies.iter().any(|frequency| {
+            let [left, right] = speakers_db(eq_bank, *frequency);
+            (left - right).abs() >= 0.1
+        });
         Self {
             correction_db,
             target_db,
             result_db,
             max_boost_db,
+            speakers_differ,
         }
     }
 
@@ -111,6 +121,7 @@ impl CurvePreview {
             target_db: zeros.clone(),
             result_db: zeros,
             max_boost_db: 0.0,
+            speakers_differ: false,
         }
     }
 }

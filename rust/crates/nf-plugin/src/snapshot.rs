@@ -50,7 +50,8 @@ pub struct EditorSnapshot {
     /// Log-spaced graph frequencies, mirrored from [`graph_frequencies`].
     pub frequencies: Vec<f32>,
     /// Correction-only magnitude response (profile correction and
-    /// safety preamp; no target).
+    /// safety preamp; no target). Every curve is the louder speaker at each
+    /// frequency.
     pub correction_db: Vec<f32>,
     /// Selected target magnitude response.
     pub target_db: Vec<f32>,
@@ -59,6 +60,8 @@ pub struct EditorSnapshot {
     pub result_db: Vec<f32>,
     /// Largest positive correction boost, for the Auto headroom action.
     pub max_boost_db: f32,
+    /// The speakers play different filters, which the curves cannot show.
+    pub speakers_differ: bool,
     /// A room, headphone or stored correction plays, not only a target.
     pub corrects: bool,
     /// A room correction plays. It holds its own target, so no other applies.
@@ -82,6 +85,7 @@ impl Default for EditorSnapshot {
             target_db: zeros.clone(),
             result_db: zeros,
             max_boost_db: 0.0,
+            speakers_differ: false,
             corrects: false,
             room: false,
         }
@@ -105,7 +109,9 @@ impl EditorSnapshot {
 
     /// Whether the banks that play change the sound at all.
     pub fn changes_the_sound(&self) -> bool {
-        self.latency_samples > 0 || self.result_db.iter().any(|gain| gain.abs() >= 0.1)
+        self.latency_samples > 0
+            || self.speakers_differ
+            || self.result_db.iter().any(|gain| gain.abs() >= 0.1)
     }
 }
 

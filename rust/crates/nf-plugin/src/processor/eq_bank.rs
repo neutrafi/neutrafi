@@ -207,13 +207,9 @@ impl EqBank {
                 .all(|c| *c == BiquadCoeffs::identity())
     }
 
-    /// Active response in dB at one frequency: the summed graphic stage, the
-    /// target, the parametric bands and the EQ preamp. The correction stage's own
-    /// response is separate, see `CorrectionBank::response_db`.
-    ///
-    /// A channel-specific stage is counted once: the graph shows the response
-    /// of either channel, not the sum of both. This is a control/GUI-thread
-    /// operation; `process()` never calls it.
+    /// Every stage of the bank and its preamp in dB, for banks without a stage
+    /// for one channel only: such a stage counts here as if both played it.
+    #[cfg(test)]
     pub fn response_db(&self, frequency_hz: f32) -> f32 {
         let mut total = if self.preamp_linear > 0.0 {
             (20.0 * self.preamp_linear.log10()) as f32
@@ -230,9 +226,9 @@ impl EqBank {
         total
     }
 
-    /// Response in dB for one channel, for the automatic headroom search: the
-    /// EQ preamp, the graphic stage and the stages that apply to that channel.
-    /// Control-thread only.
+    /// Response in dB for one channel, for the automatic headroom search and the
+    /// graph: the EQ preamp, the graphic stage and the stages that apply to that
+    /// channel. Control-thread only.
     pub(super) fn channel_response_db(&self, channel: usize, frequency_hz: f32) -> f32 {
         let sample_rate = self.sample_rate as f32;
         let graphic_db: f32 = self

@@ -87,11 +87,16 @@ impl ProfileRuntime {
         snapshot.target_db = self.preview.target_db.clone();
         snapshot.result_db = self.preview.result_db.clone();
         snapshot.max_boost_db = self.preview.max_boost_db;
+        snapshot.speakers_differ = self.preview.speakers_differ;
         snapshot.latency_samples = self.latency_samples;
         snapshot.corrects = match &self.last_good {
             Some(profile) => profile.correction.source != CorrectionSource::None,
-            // The stored document alone, without the selected target.
-            None => snapshot.correction_db.iter().any(|gain| gain.abs() >= 0.1),
+            // The stored document alone, without the selected target, which is
+            // the same on both speakers.
+            None => {
+                snapshot.speakers_differ
+                    || snapshot.correction_db.iter().any(|gain| gain.abs() >= 0.1)
+            }
         };
         snapshot.room = self
             .last_good
