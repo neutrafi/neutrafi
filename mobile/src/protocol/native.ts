@@ -61,6 +61,16 @@ export function closePinnedSocket(id: string): void {
   nativeModule?.close(id)
 }
 
+/** 32 random bytes from the cryptographic source of the platform, as 64 lowercase hex characters. */
+export function randomNonce(): string {
+  const nonce: unknown = nativeModule?.randomNonce?.()
+  // No weaker source instead: the check number is worth nothing when this can be guessed.
+  if (typeof nonce !== 'string' || !/^[0-9a-f]{64}$/.test(nonce)) {
+    throw new Error('This build cannot pair with a code. Update the app, or scan the QR code.')
+  }
+  return nonce
+}
+
 /** Record 48 kHz mono float32; the module returns base64 of little-endian f32. */
 export function recordPcmBase64(id: string, durationMs: number): Promise<string> {
   if (!nativeModule) {

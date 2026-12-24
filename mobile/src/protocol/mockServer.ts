@@ -6,7 +6,9 @@
  * runs a nine-point survey and returns `position_guidance`, `capture_request`
  * and `capture_result` events. It never touches a network or a microphone.
  */
+import { checkNumber, PairingStoppedError } from './codePairing'
 import { parseMessage } from './messages'
+import type { PairOptions } from './session'
 import type {
   CaptureRequest,
   CaptureResult,
@@ -43,6 +45,9 @@ const GUIDANCE_BY_DIRECTION = ['forward', 'right', 'back', 'left']
 export const MOCK_DESKTOP_NAME = 'Demo desktop'
 export const MOCK_SESSION_TOKEN = 'st_mock_session_token_0000000000000000'
 export const MOCK_PAIRING_TOKEN = 'pt_mock_pairing_token_0000000000000000'
+
+/** The demo has no certificate and no secret, so its check number is always the same. */
+const DEMO_NUMBER = checkNumber(`sha256:${'d0'.repeat(32)}`, 'a1'.repeat(32), 'b2'.repeat(32))
 
 /** The profile of an output that has no correction. */
 const FLAT_ID = 'flat'
@@ -126,10 +131,8 @@ export class MockServer {
     }
   }
 
-  /** Simulate the pairing + auth handshake. */
-  async connect(
-    _options: { host?: string; code?: string; token?: string; demo?: boolean } = {},
-  ): Promise<void> {
+  /** Simulate the pairing + auth handshake. A code asks for the check number first (§6.1). */
+  async connect(options: Pick<PairOptions, 'demo' | 'code' | 'confirmNumber'> = {}): Promise<void> {
     await Promise.resolve()
     this.emit(
       this.event('hello_ack', {
@@ -140,6 +143,9 @@ export class MockServer {
         capabilities: ['control', 'survey_mic', 'switch_output'],
       }),
     )
+    if (options.code && !(await options.confirmNumber?.(DEMO_NUMBER))) {
+      throw new PairingStoppedError('numbers_differ')
+    }
     this.emit(
       this.event('auth_ok', {
         sessionToken: MOCK_SESSION_TOKEN,

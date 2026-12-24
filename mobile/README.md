@@ -73,7 +73,9 @@ The module is linked automatically from `modules/`
   WebSocket handshake can complete. A mismatch rejects with `pin_mismatch`; the
   app must be re-paired. Manual six-digit entry also needs the long code under
   **Settings > Remote devices > Details** on the desktop (copy it, or scan the
-  QR).
+  QR). A pin from mDNS may be another device's, so pairing with the code also
+  compares a check number on both screens (`src/protocol/codePairing.ts`). The
+  module gives it random bytes from the platform.
 - **48 kHz mono float32 capture.** `AudioRecord`/`AVAudioEngine` records the
   requested `capture_request.durationMs`, returns little-endian f32 base64, and
   `src/protocol/capture.ts` splits it into protocol chunks with a SHA-256 per
@@ -112,6 +114,7 @@ Jest covers:
 - SHA-256, base64 and f32le PCM chunk helpers;
 - pairing URI parsing;
 - the mock/network session seam, token selection and pin requirement;
+- the check number, against the examples that the desktop's tests read too;
 - native f32 base64 decoding, protocol chunk splitting and WSS URL building;
 - mock control semantics (a bypass never turns Neutrafi off), output switching and the survey flow.
 

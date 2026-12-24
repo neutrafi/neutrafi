@@ -117,6 +117,16 @@ public class PinnedWebSocketModule: Module {
       DesktopBrowser().browse(timeoutMs: min(max(timeoutMs, 500), 10_000), promise: promise)
     }
 
+    // 32 random bytes as hex for the check number of a pairing (protocol §6.1). The app
+    // refuses any other length, so a random source that fails ends the pairing.
+    Function("randomNonce") { () -> String in
+      var bytes = [UInt8](repeating: 0, count: 32)
+      guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
+        return ""
+      }
+      return bytes.map { String(format: "%02x", $0) }.joined()
+    }
+
     // Keeps the screen awake while a survey locates or measures (D22). UIKit is main-thread only.
     Function("keepAwake") { (on: Bool) in
       DispatchQueue.main.async {

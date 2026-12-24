@@ -87,7 +87,7 @@ describe('ProtocolClient', () => {
 
     const authOk = await client.connect(
       { clientName: 'Ada', clientVersion: '1.0.0', platform: 'ios', capabilities: ['control'] },
-      { method: 'pairing_code', code: '428137' },
+      { method: 'pairing_token', token: 'pt_mock_pairing_token_0000000000000000' },
     )
     expect(transport.opened).toBe(true)
     expect(authOk.desktop.name).toBe('Studio Mac')

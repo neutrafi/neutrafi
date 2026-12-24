@@ -7,12 +7,17 @@ import * as audio from '../../protocol/audio'
 import { encodeMessage, makeMessage, parseMessage } from '../../protocol/messages'
 import { NetworkSession } from '../../protocol/session'
 import type { ErrorCode, Message } from '../../protocol/types'
+import { codeStep, PHONE_NONCE } from '../../protocol/__tests__/codeDesktop'
 import { AppStateProvider, useApp } from '../AppState'
 
 export interface Behavior {
   failOpen: boolean
   deferOpen: boolean
   authError: { code: string; message: string } | null
+  /** Another commitment than the one that belongs to the desktop's nonce. */
+  commitment?: string
+  /** The computer has not allowed the phone yet; `signIn` does. */
+  waitsForAllow?: boolean
 }
 
 export class FakeTransport implements ClientTransport {
@@ -49,7 +54,12 @@ export class FakeTransport implements ClientTransport {
     if (this.closed) throw new Error('The local socket is not open.')
     const message = parseMessage(text)
     this.sent.push(message)
-    if (message.type === 'hello') {
+    const step = this.behavior.authError ? null : codeStep(message, this.behavior.commitment)
+    if (step) {
+      this.deliver(step)
+    } else if (message.type === 'pairing_confirm') {
+      if (!this.behavior.waitsForAllow) this.signIn()
+    } else if (message.type === 'hello') {
       this.deliver(
         makeMessage('s-1', 'hello_ack', {
           serverName: 'Studio Mac',
@@ -70,26 +80,7 @@ export class FakeTransport implements ClientTransport {
           }),
         )
       } else {
-        this.deliver(
-          makeMessage('s-2', 'auth_ok', {
-            sessionToken: 'st_mock_session_token_0000000000000000',
-            expiresInSec: 600,
-            desktop: { name: 'Studio Mac', appVersion: '2.4.0' },
-            capabilities: ['control', 'survey_mic', 'remote_actions'],
-          }),
-        )
-        this.deliver(
-          makeMessage('s-3', 'state', {
-            seq: 1,
-            volume: 68,
-            mute: false,
-            neutrafiEnabled: true,
-            bypassed: true,
-            plays: 'Original sound',
-            profiles: [],
-            headroomDb: 4.5,
-          }),
-        )
+        this.signIn()
       }
     } else if (message.type === 'forget_device') {
       this.deliver(
@@ -100,6 +91,29 @@ export class FakeTransport implements ClientTransport {
         }),
       )
     }
+  }
+
+  signIn(): void {
+    this.deliver(
+      makeMessage('s-2', 'auth_ok', {
+        sessionToken: 'st_mock_session_token_0000000000000000',
+        expiresInSec: 600,
+        desktop: { name: 'Studio Mac', appVersion: '2.4.0' },
+        capabilities: ['control', 'survey_mic', 'remote_actions'],
+      }),
+    )
+    this.deliver(
+      makeMessage('s-3', 'state', {
+        seq: 1,
+        volume: 68,
+        mute: false,
+        neutrafiEnabled: true,
+        bypassed: true,
+        plays: 'Original sound',
+        profiles: [],
+        headroomDb: 4.5,
+      }),
+    )
   }
 
   close(): void {
@@ -168,23 +182,27 @@ export async function triggerForeground(): Promise<void> {
   await settle()
 }
 
-export async function mountConnected(): Promise<{
+/** The app with `stored` in the secure store: connected, or on the Pair screen without a pairing. */
+export async function mountConnected(stored = STORED): Promise<{
   harness: Harness
   transports: FakeTransport[]
   behavior: Behavior
 }> {
   const secure = SecureStore as unknown as { __data: Map<string, string> }
   secure.__data.clear()
-  for (const [key, value] of Object.entries(STORED)) secure.__data.set(key, value)
+  for (const [key, value] of Object.entries(stored)) secure.__data.set(key, value)
 
   ;(audio.ensureMicPermission as jest.Mock).mockResolvedValue(true)
   const behavior: Behavior = { failOpen: false, deferOpen: false, authError: null }
   const transports: FakeTransport[] = []
-  const session = new NetworkSession(() => {
-    const transport = new FakeTransport(behavior)
-    transports.push(transport)
-    return transport
-  })
+  const session = new NetworkSession(
+    () => {
+      const transport = new FakeTransport(behavior)
+      transports.push(transport)
+      return transport
+    },
+    () => PHONE_NONCE,
+  )
 
   let app: ReturnType<typeof useApp> | null = null
   function Probe() {

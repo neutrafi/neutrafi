@@ -1,4 +1,5 @@
 import { RemoteProtocolError, RequestTimeoutError } from '../client'
+import { PairingStoppedError } from '../codePairing'
 import { plainErrorText } from '../errorText'
 
 describe('plainErrorText', () => {
@@ -23,6 +24,12 @@ describe('plainErrorText', () => {
   test('a native pin mismatch is explained without the code', () => {
     const native = Object.assign(new Error('pin_mismatch'), { code: 'pin_mismatch' })
     expect(plainErrorText(native)).toMatch(/Pair this phone again/)
+  })
+
+  test('No on this phone says what it can mean and what to do', () => {
+    expect(plainErrorText(new PairingStoppedError('numbers_differ'))).toBe(
+      'Pairing stopped. The numbers were not the same, so this may be another computer. Get a new code and try again.',
+    )
   })
 
   test('a plain error passes through and an empty one falls back', () => {

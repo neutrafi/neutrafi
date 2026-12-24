@@ -11,6 +11,7 @@ import * as SecureStore from 'expo-secure-store'
 import { Platform } from 'react-native'
 import type { CaptureBackend } from '../protocol/capture'
 import { isPairingRefused, isPairingRefusedCode } from '../protocol/client'
+import { PairingStoppedError } from '../protocol/codePairing'
 import { codeOf, plainErrorText } from '../protocol/errorText'
 import { makeMessage } from '../protocol/messages'
 import { findMovedDesktop } from '../protocol/discovery'
@@ -19,6 +20,7 @@ import { phoneName } from '../protocol/deviceName'
 import { resumeNotice, shouldRecordPoint } from '../protocol/resume'
 import type { PairOptions, RemoteSession, SessionInfo } from '../protocol/session'
 import { createSession } from '../protocol/session'
+import { useCheckNumber } from './useCheckNumber'
 import { useSurveyCapture } from './useSurveyCapture'
 import { eventLogTailForSend, logError, logEvent, startEventLog } from '../log/eventLog'
 import { onAppForeground } from './foreground'
@@ -92,6 +94,7 @@ export function AppStateProvider({
   const [pairing, setPairing] = useState(false)
   const [pairingError, setPairingError] = useState<string | null>(null)
   const [pairAgain, setPairAgain] = useState(false)
+  const { checkQuestion, confirmNumber, answerCheck, endCheck } = useCheckNumber()
   const [notice, setNotice] = useState<string | null>(null)
 
   const [surveyView, setSurveyView] = useState<SurveyView>('idle')
@@ -173,6 +176,7 @@ export function AppStateProvider({
       setCapabilitiesState([])
       setShowPair(false)
       setPairing(false)
+      endCheck()
       setPhase('pair')
       setPairingError(null)
       setNotice(reason)
@@ -180,7 +184,7 @@ export function AppStateProvider({
       setResume(null)
       await forgetStoredPairing()
     },
-    [markOnline, reconnector, resetSurvey, session, setResume],
+    [endCheck, markOnline, reconnector, resetSurvey, session, setResume],
   )
 
   const handleDisconnect = useCallback(() => {
@@ -429,8 +433,18 @@ export function AppStateProvider({
       const wasPaired = pairedRef.current
       session.disconnect()
       markOnline(false)
+      // The desktop asks for the number only after it has accepted the code.
+      let codeUsed = false
       try {
-        const info = await session.connect({ ...options, code, deviceName: phoneName() })
+        const info = await session.connect({
+          ...options,
+          code,
+          confirmNumber: (number) => {
+            codeUsed = true
+            return confirmNumber(number)
+          },
+          deviceName: phoneName(),
+        })
         if (generation !== pairingGenerationRef.current) {
           session.disconnect()
           return 'failed'
@@ -452,12 +466,16 @@ export function AppStateProvider({
         if (wasPaired) reconnector.start()
         void logError('pair.failed', error)
         setPairingError(plainErrorText(error))
-        return isPairingRefused(error) ? 'refused' : 'failed'
+        const stopped = codeUsed || error instanceof PairingStoppedError
+        return stopped || isPairingRefused(error) ? 'refused' : 'failed'
       } finally {
-        if (generation === pairingGenerationRef.current) setPairing(false)
+        if (generation === pairingGenerationRef.current) {
+          setPairing(false)
+          endCheck()
+        }
       }
     },
-    [markOnline, reconnector, session],
+    [confirmNumber, endCheck, markOnline, reconnector, session],
   )
 
   const forget = useCallback(async () => {
@@ -625,6 +643,8 @@ export function AppStateProvider({
     pairingError,
     pair,
     pairAgain,
+    checkQuestion,
+    answerCheck,
     forget,
     reconnect,
     surveyView,

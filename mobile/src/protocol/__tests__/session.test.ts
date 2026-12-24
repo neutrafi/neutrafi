@@ -3,6 +3,7 @@ import type { ClientTransport } from '../client'
 import { isPairingRefused, RemoteProtocolError } from '../client'
 import { captureReadyMessage, encodeMessage, makeMessage, parseMessage } from '../messages'
 import type { Message } from '../types'
+import { codeStep, PHONE_NONCE } from './codeDesktop'
 
 class FakeTransport implements ClientTransport {
   sent: Message[] = []
@@ -20,7 +21,10 @@ class FakeTransport implements ClientTransport {
   send(text: string): void {
     const message = parseMessage(text)
     this.sent.push(message)
-    if (message.type === 'hello') {
+    const step = this.authError ? null : codeStep(message)
+    if (step) {
+      this.deliver(step)
+    } else if (message.type === 'hello') {
       this.deliver(
         makeMessage('s-1', 'hello_ack', {
           serverName: 'Studio Mac',
@@ -30,7 +34,7 @@ class FakeTransport implements ClientTransport {
           capabilities: ['control', 'survey_mic'],
         }),
       )
-    } else if (message.type === 'auth') {
+    } else if (message.type === 'auth' || message.type === 'pairing_confirm') {
       if (this.authError) {
         this.deliver(
           makeMessage('s-2', 'error', {
@@ -146,6 +150,19 @@ function streamRequest(id: string, streamNo: number): Message {
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 const VALID_PIN = `sha256:${'a'.repeat(64)}`
+/** The phone was paired before. */
+const paired = {
+  token: 'pt_mock_pairing_token_0000000000000000',
+  host: '192.168.1.24',
+  fingerprint: VALID_PIN,
+}
+/** The phone pairs with the typed code, and its person sees the same number. */
+const withCode = {
+  code: '428137',
+  host: '192.168.1.24',
+  fingerprint: VALID_PIN,
+  confirmNumber: async () => true,
+}
 
 describe('NetworkSession', () => {
   test('requires a certificate pin before opening a socket', async () => {
@@ -157,18 +174,22 @@ describe('NetworkSession', () => {
 
   test('authenticates with a pairing code and forwards events', async () => {
     const transport = new FakeTransport()
-    const session = new NetworkSession(() => transport)
+    const session = new NetworkSession(
+      () => transport,
+      () => PHONE_NONCE,
+    )
     const events: string[] = []
     session.onMessage((event) => events.push(event.type))
 
-    const info = await session.connect({
-      code: '428137',
-      host: '192.168.1.24',
-      fingerprint: VALID_PIN,
-    })
+    const info = await session.connect(withCode)
     expect(info.desktopName).toBe('Studio Mac')
     expect(info.pairingToken).toBe('pt_mock_pairing_token_0000000000000000')
-    expect(transport.sent.map((message) => message.type)).toEqual(['hello', 'auth'])
+    expect(transport.sent.map((message) => message.type)).toEqual([
+      'hello',
+      'auth',
+      'pairing_nonce',
+      'pairing_confirm',
+    ])
     expect(transport.sent[1]).toMatchObject({
       payload: { method: 'pairing_code', code: '428137' },
     })
@@ -207,11 +228,7 @@ describe('NetworkSession', () => {
   test('sends capture_ready through the transport before upload', async () => {
     const transport = new FakeTransport()
     const session = new NetworkSession(() => transport)
-    await session.connect({
-      code: '428137',
-      host: '192.168.1.24',
-      fingerprint: VALID_PIN,
-    })
+    await session.connect(paired)
     session.send(captureReadyMessage('m-1', { surveyId: 'srv_room01', pointId: 'pt_003' }))
     const sent = transport.sent.at(-1)
     expect(sent).toMatchObject({
@@ -241,10 +258,11 @@ describe('NetworkSession', () => {
   test('an explicit refusal of the token is a pairing refusal, a network error is not', async () => {
     const transport = new FakeTransport()
     transport.authError = { code: 'pairing_invalid', message: 'This phone is forgotten.' }
-    const session = new NetworkSession(() => transport)
-    const error = await session
-      .connect({ code: '428137', host: '192.168.1.24', fingerprint: VALID_PIN })
-      .catch((value: unknown) => value)
+    const session = new NetworkSession(
+      () => transport,
+      () => PHONE_NONCE,
+    )
+    const error = await session.connect(withCode).catch((value: unknown) => value)
     expect(error).toBeInstanceOf(RemoteProtocolError)
     expect((error as RemoteProtocolError).code).toBe('pairing_invalid')
     expect(isPairingRefused(error)).toBe(true)
@@ -254,7 +272,7 @@ describe('NetworkSession', () => {
   test('forget asks a connected desktop to remove this phone', async () => {
     const transport = new FakeTransport()
     const session = new NetworkSession(() => transport)
-    await session.connect({ code: '428137', host: '192.168.1.24', fingerprint: VALID_PIN })
+    await session.connect(paired)
     await session.forget()
     expect(transport.sent.at(-1)).toMatchObject({ type: 'forget_device', payload: {} })
     session.disconnect()
@@ -263,7 +281,7 @@ describe('NetworkSession', () => {
   test('leaves the survey on the desktop without closing the control socket', async () => {
     const transport = new FakeTransport()
     const session = new NetworkSession(() => transport)
-    await session.connect({ code: '428137', host: '192.168.1.24', fingerprint: VALID_PIN })
+    await session.connect(paired)
     session.endSurvey('desktop_ended')
     expect(transport.sent.at(-1)).toMatchObject({ type: 'survey_leave', payload: {} })
     expect(transport.closed).toBe(false)
@@ -274,7 +292,7 @@ describe('NetworkSession', () => {
     const transport = new FakeTransport()
     transport.forgetError = { code: 'unknown_message', message: 'Unknown message.' }
     const session = new NetworkSession(() => transport)
-    await session.connect({ code: '428137', host: '192.168.1.24', fingerprint: VALID_PIN })
+    await session.connect(paired)
     await expect(session.forget()).resolves.toBeUndefined()
     expect(transport.sent.at(-1)).toMatchObject({ type: 'forget_device' })
     session.disconnect()
@@ -282,17 +300,18 @@ describe('NetworkSession', () => {
 })
 
 describe('NetworkSession stored tokens', () => {
-  const pair = { code: '428137', host: '192.168.1.24', fingerprint: VALID_PIN }
-
   test('a typed code is used even when an earlier desktop gave this phone a token', async () => {
     const transports: FakeTransport[] = []
-    const session = new NetworkSession(() => {
-      const transport = new FakeTransport()
-      transports.push(transport)
-      return transport
-    })
-    await session.connect(pair)
-    await session.connect({ ...pair, code: '901234', host: '192.168.1.60' })
+    const session = new NetworkSession(
+      () => {
+        const transport = new FakeTransport()
+        transports.push(transport)
+        return transport
+      },
+      () => PHONE_NONCE,
+    )
+    await session.connect(withCode)
+    await session.connect({ ...withCode, code: '901234', host: '192.168.1.60' })
     expect(transports[1].sent[1]).toMatchObject({
       payload: { method: 'pairing_code', code: '901234' },
     })
@@ -301,7 +320,7 @@ describe('NetworkSession stored tokens', () => {
 
   test('forget drops the tokens this phone held for the desktop', async () => {
     const session = new NetworkSession(() => new FakeTransport())
-    await session.connect(pair)
+    await session.connect(paired)
     await session.forget()
     await expect(session.connect({ host: '192.168.1.24', fingerprint: VALID_PIN })).rejects.toThrow(
       /six-digit pairing code/,
@@ -312,7 +331,10 @@ describe('NetworkSession stored tokens', () => {
 describe('SwitchableSession', () => {
   test('shows the demo and leaves it for a real desktop or Forget', async () => {
     const transport = new FakeTransport()
-    const network = new NetworkSession(() => transport)
+    const network = new NetworkSession(
+      () => transport,
+      () => PHONE_NONCE,
+    )
     const session = new SwitchableSession(true, network)
     const events: string[] = []
     session.onMessage((event) => events.push(event.type))
@@ -323,14 +345,10 @@ describe('SwitchableSession', () => {
     expect(events).toContain('state')
     expect(transport.opened).toBe(false)
 
-    await session.connect({
-      code: '428137',
-      host: '192.168.1.24',
-      fingerprint: VALID_PIN,
-    })
+    await session.connect(withCode)
     expect(session.mode).toBe('network')
     expect(transport.opened).toBe(true)
-    expect(transport.sent.map((message) => message.type)).toEqual(['hello', 'auth'])
+    expect(transport.sent.at(-1)?.type).toBe('pairing_confirm')
 
     session.disconnect()
   })
@@ -356,12 +374,10 @@ describe('SwitchableSession', () => {
 })
 
 describe('NetworkSession mic stream', () => {
-  const pair = { code: '428137', host: '192.168.1.24', fingerprint: VALID_PIN }
-
   test('offers mic_stream, starts on request, acks and stops when the desktop stops', async () => {
     const transport = new StreamingTransport()
     const session = new NetworkSession(() => transport)
-    await session.connect(pair)
+    await session.connect(paired)
     expect(transport.sent[0]).toMatchObject({
       type: 'hello',
       payload: {
@@ -396,7 +412,7 @@ describe('NetworkSession mic stream', () => {
     let started!: () => void
     transport.startMicStream = () => new Promise<void>((resolve) => (started = resolve))
     const session = new NetworkSession(() => transport)
-    await session.connect(pair)
+    await session.connect(paired)
     transport.deliver(streamRequest('s-20', 8))
     await flush()
     transport.deliver(
@@ -413,7 +429,7 @@ describe('NetworkSession mic stream', () => {
   test('closes the mic when this phone leaves the survey or the desktop ends it', async () => {
     const transport = new StreamingTransport()
     const session = new NetworkSession(() => transport)
-    await session.connect(pair)
+    await session.connect(paired)
     transport.deliver(streamRequest('s-30', 1))
     await flush()
     session.endSurvey('desktop_ended')
@@ -444,7 +460,7 @@ describe('NetworkSession mic stream', () => {
     const transport = new StreamingTransport()
     transport.failStart = Object.assign(new Error('denied'), { code: 'permission_denied' })
     const session = new NetworkSession(() => transport)
-    await session.connect(pair)
+    await session.connect(paired)
     transport.deliver(streamRequest('s-12', 4))
     await flush()
     expect(transport.sent.at(-1)).toMatchObject({
@@ -457,7 +473,7 @@ describe('NetworkSession mic stream', () => {
   test('tells the desktop when the native stream fails, but not after the final frame', async () => {
     const transport = new StreamingTransport()
     const session = new NetworkSession(() => transport)
-    await session.connect(pair)
+    await session.connect(paired)
     transport.deliver(streamRequest('s-13', 5))
     await flush()
     const failed = jest.fn()
@@ -480,7 +496,7 @@ describe('NetworkSession mic stream', () => {
   test('ends an open stream as failed when the app cannot record any more', async () => {
     const transport = new StreamingTransport()
     const session = new NetworkSession(() => transport)
-    await session.connect(pair)
+    await session.connect(paired)
     expect(session.interruptMicStream()).toBe(false)
     transport.deliver(streamRequest('s-16', 8))
     await flush()
@@ -497,7 +513,7 @@ describe('NetworkSession mic stream', () => {
   test('a build without streaming neither offers it nor accepts a request', async () => {
     const transport = new FakeTransport()
     const session = new NetworkSession(() => transport)
-    await session.connect(pair)
+    await session.connect(paired)
     expect(transport.sent[0]).toMatchObject({
       type: 'hello',
       payload: {

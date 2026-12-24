@@ -1,7 +1,9 @@
 /**
- * Desktop discovery over mDNS (protocol §3). mDNS only finds the address; the
- * certificate pin and the pairing code stay the security. A service is listed
- * only when its TXT record is NFRP v1 with a valid pin and a local address.
+ * Desktop discovery over mDNS (protocol §3). Any device on the network can
+ * answer, so the address and the pin found here prove nothing: the check number
+ * does when this phone pairs with the code (§6.1), and the saved pin after that.
+ * A service is listed only when its TXT record is NFRP v1 with a valid pin and
+ * a local address.
  */
 import { browseDesktops, type FoundService } from './native'
 import { isLocalHost } from './pairing'

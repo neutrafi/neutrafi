@@ -13,6 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import Svg, { Path } from 'react-native-svg'
 
 import { BrandMark } from '../components/BrandMark'
+import { CheckNumber } from '../components/CheckNumber'
 import { CodeInput } from '../components/CodeInput'
 import { NearbyDesktops } from '../components/NearbyDesktops'
 import { Notice, useAnnouncement } from '../components/Notice'
@@ -64,6 +65,8 @@ export function PairScreen() {
     clearNotice,
     pair,
     pairAgain,
+    checkQuestion,
+    answerCheck,
     forget,
     closePair,
     desktopName,
@@ -209,7 +212,7 @@ export function PairScreen() {
                 Neutrafi Remote
               </Text>
             </View>
-            {showPair ? (
+            {showPair && !checkQuestion ? (
               <Text
                 accessibilityRole="button"
                 onPress={closePair}
@@ -228,7 +231,12 @@ export function PairScreen() {
             )}
           </View>
 
-          {paired ? (
+          {checkQuestion ? (
+            <>
+              <Title style={{ marginTop: 18 }}>Pair with your desktop</Title>
+              <CheckNumber question={checkQuestion} onAnswer={answerCheck} />
+            </>
+          ) : paired ? (
             <>
               <Title style={{ marginTop: 18 }}>You&apos;re paired</Title>
               <Body muted>This phone can now control {desktopLabel}.</Body>

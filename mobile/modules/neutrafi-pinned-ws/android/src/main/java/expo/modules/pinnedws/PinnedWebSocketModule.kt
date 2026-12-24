@@ -24,6 +24,7 @@ import okio.ByteString.Companion.toByteString
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
+import java.security.SecureRandom
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
 import java.util.concurrent.ConcurrentHashMap
@@ -163,6 +164,13 @@ class PinnedWebSocketModule : Module() {
 
     Function("stopMicStream") { id: String ->
       streamers.remove(id)?.stop()
+    }
+
+    // 32 random bytes as hex for the check number of a pairing (protocol §6.1).
+    Function("randomNonce") {
+      val bytes = ByteArray(32)
+      SecureRandom().nextBytes(bytes)
+      bytes.joinToString("") { "%02x".format(it) }
     }
 
     // Keeps the screen awake while a survey locates or measures (D22). Window flags are

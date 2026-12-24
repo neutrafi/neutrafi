@@ -1,9 +1,6 @@
 /**
- * Small dependency-free SHA-256 for mock capture hashes and tests.
- *
- * The protocol requires SHA-256 over the decoded PCM bytes. A real client can
- * use the platform crypto module; this pure implementation keeps the mock
- * server deterministic in Expo Go, Jest and any JS runtime.
+ * Small dependency-free SHA-256 for the capture hashes and the check number of
+ * a pairing. It gives the same result in Expo Go, Jest and any JS runtime.
  */
 
 const K = new Uint32Array([

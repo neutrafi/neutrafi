@@ -33,6 +33,22 @@ describe('MockServer', () => {
     expect(state.profiles.length).toBeGreaterThan(0)
   })
 
+  test('a typed code asks for the check number before it signs in', async () => {
+    const seen: Array<[string, string[]]> = []
+    const answer = (same: boolean) => (number: string) => {
+      seen.push([number, events.map((event) => event.type)])
+      return Promise.resolve(same)
+    }
+    await expect(
+      server.connect({ code: '428137', confirmNumber: answer(false) }),
+    ).rejects.toMatchObject({ code: 'numbers_differ' })
+    expect(seen).toEqual([[expect.stringMatching(/^[0-9]{6}$/), ['hello_ack']]])
+    expect(events.map((event) => event.type)).toEqual(['hello_ack'])
+
+    await server.connect({ code: '428137', confirmNumber: answer(true) })
+    expect(events.map((event) => event.type).slice(1)).toEqual(['hello_ack', 'auth_ok', 'state'])
+  })
+
   test('applies volume, mute and main switch commands', async () => {
     await server.connect({ demo: true })
     server.send(makeMessage('c-1', 'set_volume', { volume: 72.5 }))

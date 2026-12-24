@@ -12,11 +12,13 @@ import { APP_VERSION, REAL_TRANSPORT_AVAILABLE, websocketUrl } from '../config'
 import { ProtocolClient, type ClientTransport } from './client'
 import { makeMessage } from './messages'
 import { MOCK_DESKTOP_NAME, MOCK_PAIRING_TOKEN, MOCK_SESSION_TOKEN, MockServer } from './mockServer'
+import { randomNonce } from './native'
 import { PinnedWebSocketTransport } from './pinnedTransport'
 import { phoneName } from './deviceName'
 import { assertLocalHost } from './pairing'
 import type {
   AckMessage,
+  AuthOk,
   Capability,
   ClientMessage,
   ErrorMessage,
@@ -32,6 +34,8 @@ export interface PairOptions {
   host?: string
   port?: number
   code?: string
+  /** A code needs it: show the number, and say whether the computer shows the same one (§6.1). */
+  confirmNumber?: (number: string) => Promise<boolean>
   token?: string
   fingerprint?: string
   sessionToken?: string
@@ -166,6 +170,7 @@ export class NetworkSession implements RemoteSession {
   constructor(
     private readonly transportFactory: TransportFactory = (url, fingerprint) =>
       new PinnedWebSocketTransport(url, fingerprint),
+    private readonly makeNonce: () => string = randomNonce,
   ) {}
 
   onMessage(handler: (event: ServerEvent) => void): () => void {
@@ -194,14 +199,22 @@ export class NetworkSession implements RemoteSession {
     const token = options.token ?? (options.code ? undefined : this.pairingToken)
     const sessionToken = options.sessionToken ?? this.sessionToken
     const deviceName = (options.deviceName ?? phoneName()).slice(0, 64)
-    const auth = token
-      ? ({ method: 'pairing_token', token, deviceName } as const)
-      : options.code
-        ? ({ method: 'pairing_code', code: options.code, deviceName } as const)
-        : sessionToken
-          ? ({ method: 'session_token', token: sessionToken } as const)
+    const { code, confirmNumber } = options
+    const signIn: ((client: ProtocolClient, hello: Hello) => Promise<AuthOk>) | null = token
+      ? (client, hello) => client.connect(hello, { method: 'pairing_token', token, deviceName })
+      : code && confirmNumber
+        ? (client, hello) =>
+            // The native side let no other certificate through, so the pin is the connection's.
+            client.connectWithCode(hello, code, {
+              pin: fingerprint,
+              makeNonce: this.makeNonce,
+              confirmNumber,
+            })
+        : !code && sessionToken
+          ? (client, hello) =>
+              client.connect(hello, { method: 'session_token', token: sessionToken })
           : null
-    if (!auth) {
+    if (!signIn) {
       throw new Error('Enter the six-digit pairing code, or scan the pairing QR code.')
     }
 
@@ -239,7 +252,7 @@ export class NetworkSession implements RemoteSession {
     }
     let authOk
     try {
-      authOk = await client.connect(hello, auth)
+      authOk = await signIn(client, hello)
     } catch (error) {
       if (this.client === client) this.disconnect()
       throw error

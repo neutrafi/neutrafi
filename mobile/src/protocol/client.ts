@@ -6,6 +6,7 @@
  * transport for a real desktop must check the SHA-256 pin itself before it hands
  * over the socket. See docs/protocol/LOCAL_PROTOCOL.md §12.2.
  */
+import { checkNumber, commitmentOf, PairingStoppedError, type CodeCheck } from './codePairing'
 import { encodeMessage, isServerEvent, makeMessage, parseMessage } from './messages'
 import type {
   Ack,
@@ -72,6 +73,19 @@ export function isPairingRefused(error: unknown): boolean {
   return isPairingRefusedCode(code)
 }
 
+/** An `auth` that the desktop answers with `auth_ok` at once: all but the typed code. */
+export type TokenAuth = Auth & { method: 'pairing_token' | 'session_token' }
+
+/** The desktop ends its question after 60 s and says so (§6.1); this is for one that says nothing. */
+const QUESTION_MS = 65_000
+
+/** The message that answers a request, when it is not `ack`. */
+const REPLY_TYPES: Partial<Record<MessageType, MessageType>> = {
+  hello: 'hello_ack',
+  auth: 'auth_ok',
+  pairing_nonce: 'pairing_reveal',
+}
+
 interface Waiter<T> {
   type: MessageType
   requestId: string
@@ -87,6 +101,14 @@ export class ProtocolClient {
   private readonly pendingByType = new Map<MessageType, Waiter<unknown>>()
   private readonly pendingById = new Map<string, Waiter<unknown>>()
   private readonly unsubscribers: Array<() => void> = []
+  /** Why the connection is over; nothing can be asked any more. */
+  private ended: Error | null = null
+  /**
+   * Set while a typed code is not confirmed on both sides (§6.1). Until then the
+   * app sends no command and hears nothing from the desktop, whose last `auth_ok`
+   * and `state` wait here.
+   */
+  private unconfirmed: Map<MessageType, ServerEvent> | null = null
 
   constructor(
     private readonly transport: ClientTransport,
@@ -112,7 +134,50 @@ export class ProtocolClient {
   }
 
   /** `hello` → `hello_ack` → `auth` → `auth_ok`, with protocol version check. */
-  async connect(hello: Hello, auth: Auth): Promise<AuthOk> {
+  async connect(hello: Hello, auth: TokenAuth): Promise<AuthOk> {
+    await this.welcome(hello)
+    return this.request<AuthOk>('auth', auth)
+  }
+
+  /**
+   * Pair with the typed code (§6.1). The order is the protection: this phone
+   * sends its nonce only after the desktop is bound to its own, and before it
+   * knows that one. The result counts only after `auth_ok` and a yes here.
+   */
+  async connectWithCode(hello: Hello, code: string, check: CodeCheck): Promise<AuthOk> {
+    // First, so that a build without a random source does not use up the code.
+    const phoneNonce = check.makeNonce()
+    this.unconfirmed = new Map()
+    await this.welcome(hello)
+    const auth: Auth = { method: 'pairing_code', code, deviceName: hello.clientName }
+    const { commitment } = await this.request<{ commitment: string }>(
+      'auth',
+      auth,
+      this.timeoutMs,
+      'pairing_commitment',
+    )
+    const { nonce } = await this.request<{ nonce: string }>('pairing_nonce', { nonce: phoneNonce })
+    if (commitmentOf(nonce) !== commitment) throw new PairingStoppedError('commitment_mismatch')
+
+    // The desktop can refuse, or be gone, while the person still compares.
+    const signedIn = this.waitFor<AuthOk>('auth', this.newId(), QUESTION_MS, 'auth_ok')
+    const answer = check.confirmNumber(checkNumber(check.pin, phoneNonce, nonce))
+    const same = await Promise.race([answer, signedIn.then(() => answer)])
+    if (!same) throw new PairingStoppedError('numbers_differ')
+    if (this.ended) throw this.ended
+    this.post(makeMessage(this.newId(), 'pairing_confirm', {}))
+    const authOk = await signedIn
+
+    const early = this.unconfirmed
+    this.unconfirmed = null
+    for (const type of ['auth_ok', 'state'] as const) {
+      const event = early.get(type)
+      if (event) this.emit(event)
+    }
+    return authOk
+  }
+
+  private async welcome(hello: Hello): Promise<void> {
     await this.transport.open()
     const welcome = await this.request<HelloAck>('hello', hello)
     if (welcome.protocolVersion !== PROTOCOL_VERSION) {
@@ -120,7 +185,6 @@ export class ProtocolClient {
         `Desktop speaks protocol ${welcome.protocolVersion}; this app needs ${PROTOCOL_VERSION}.`,
       )
     }
-    return this.request<AuthOk>('auth', auth)
   }
 
   async sendCommand<K extends ClientMessage['type']>(
@@ -128,12 +192,13 @@ export class ProtocolClient {
     payload: Extract<ClientMessage, { type: K }>['payload'],
     timeoutMs?: number,
   ): Promise<Ack> {
+    if (this.unconfirmed) throw new Error('This phone is not paired yet.')
     return this.request<Ack>(type, payload, timeoutMs)
   }
 
   /** Send a pre-built client message without registering a reply waiter. */
   sendRaw(message: ClientMessage): void {
-    this.transport.send(encodeMessage(message as unknown as Message))
+    if (!this.unconfirmed) this.post(message)
   }
 
   /** Answer a desktop request, such as `mic_stream_request`, with `ack` or `error`. */
@@ -148,10 +213,41 @@ export class ProtocolClient {
     this.closeHandlers.clear()
   }
 
-  private request<T>(type: MessageType, payload: unknown, timeoutMs = this.timeoutMs): Promise<T> {
-    const id = `c-${(this.nextId += 1)}`
+  private post(message: ClientMessage): void {
+    this.transport.send(encodeMessage(message as unknown as Message))
+  }
+
+  private newId(): string {
+    return `c-${(this.nextId += 1)}`
+  }
+
+  private request<T>(
+    type: MessageType,
+    payload: unknown,
+    timeoutMs = this.timeoutMs,
+    replyType = REPLY_TYPES[type],
+  ): Promise<T> {
+    const id = this.newId()
+    return this.waitFor<T>(type, id, timeoutMs, replyType, () =>
+      this.transport.send(
+        encodeMessage(makeMessage(id, type as ClientMessage['type'], payload as never)),
+      ),
+    )
+  }
+
+  /** Wait for a message of `replyType`, or for the `ack` or `error` to message `id`. */
+  private waitFor<T>(
+    type: MessageType,
+    id: string,
+    timeoutMs: number,
+    replyType?: MessageType,
+    send?: () => void,
+  ): Promise<T> {
     return new Promise<T>((resolve, reject) => {
-      const responseType = type === 'hello' ? 'hello_ack' : type === 'auth' ? 'auth_ok' : type
+      if (this.ended) {
+        reject(this.ended)
+        return
+      }
       const waiter: Waiter<unknown> = {
         type,
         requestId: id,
@@ -163,12 +259,8 @@ export class ProtocolClient {
         }, timeoutMs),
       }
       this.pendingById.set(id, waiter)
-      if (type === 'hello' || type === 'auth') {
-        this.pendingByType.set(responseType, waiter)
-      }
-      this.transport.send(
-        encodeMessage(makeMessage(id, type as ClientMessage['type'], payload as never)),
-      )
+      if (replyType) this.pendingByType.set(replyType, waiter)
+      send?.()
     })
   }
 
@@ -187,12 +279,10 @@ export class ProtocolClient {
     } catch {
       return
     }
-    if (message.type === 'hello_ack' || message.type === 'auth_ok') {
-      const waiter = this.pendingByType.get(message.type)
-      if (waiter) {
-        this.clearWaiter(waiter)
-        waiter.resolve(message.payload)
-      }
+    const typeWaiter = this.pendingByType.get(message.type)
+    if (typeWaiter) {
+      this.clearWaiter(typeWaiter)
+      typeWaiter.resolve(message.payload)
       // Fall through: listeners read capabilities and the resume hint from auth_ok, as the demo sends it.
     }
     if (message.type === 'ack' || message.type === 'error') {
@@ -207,12 +297,21 @@ export class ProtocolClient {
         }
       }
     }
-    if (isServerEvent(message)) {
-      for (const handler of this.eventHandlers) handler(message)
-    }
+    if (!isServerEvent(message)) return
+    if (!this.unconfirmed) this.emit(message)
+    else if (message.type === 'auth_ok' || message.type === 'state')
+      this.unconfirmed.set(message.type, message)
+    // Every error of the desktop ends the pairing, whichever step it answers.
+    else if (message.type === 'error')
+      this.failAll(new RemoteProtocolError(message.payload.code, message.payload.message))
+  }
+
+  private emit(event: ServerEvent): void {
+    for (const handler of this.eventHandlers) handler(event)
   }
 
   private failAll(error: Error): void {
+    this.ended ??= error
     for (const waiter of [...this.pendingByType.values(), ...this.pendingById.values()]) {
       clearTimeout(waiter.timer)
       waiter.reject(error)

@@ -3,6 +3,7 @@ import { createRoot, type TestInstance } from 'test-renderer'
 import * as SecureStore from 'expo-secure-store'
 
 import { RemoteProtocolError } from '../../protocol/client'
+import { PairingStoppedError } from '../../protocol/codePairing'
 import type { RemoteSession } from '../../protocol/session'
 import { AppStateProvider } from '../../state/AppState'
 import { PairScreen } from '../PairScreen'
@@ -68,13 +69,17 @@ function pressNode(node: Exclude<TestInstance['children'][number], string>): voi
 }
 
 function sessionThatFails(error: Error): RemoteSession {
+  return sessionThat(async () => {
+    throw error
+  })
+}
+
+function sessionThat(connect: RemoteSession['connect']): RemoteSession {
   return {
     mode: 'network',
     onMessage: () => () => undefined,
     onClose: () => () => undefined,
-    connect: jest.fn(async () => {
-      throw error
-    }),
+    connect: jest.fn(connect),
     disconnect: () => undefined,
     forget: async () => undefined,
     send: () => undefined,
@@ -145,7 +150,28 @@ function mountPair(session: RemoteSession) {
   return { root, snapshot, input, inputValue, codeValue, typeCode, pressConnect }
 }
 
-describe('PairScreen failed pairing', () => {
+/** Type the code and the address of a desktop by hand, and connect. */
+async function typeCodeInto(session: RemoteSession) {
+  const screen = mountPair(session)
+  await settle()
+  pressNode(
+    screen
+      .snapshot()
+      .find(
+        (node) =>
+          typeof node.props.onPress === 'function' &&
+          node.props.children === 'Desktop not found? Enter it manually',
+      )!,
+  )
+  screen.input('192.168.1.24', '192.168.1.24')
+  screen.input('sha256:…', `sha256:${'a'.repeat(64)}`)
+  screen.typeCode('428137')
+  screen.pressConnect()
+  await settle()
+  return { root: screen.root, screen }
+}
+
+describe('PairScreen pairing with the code', () => {
   beforeEach(() => {
     ;(SecureStore as unknown as { __data: Map<string, string> }).__data.clear()
     jest.clearAllMocks()
@@ -183,23 +209,57 @@ describe('PairScreen failed pairing', () => {
   })
 
   test('clears the typed code when the desktop refuses it', async () => {
-    const session = sessionThatFails(new RemoteProtocolError('pairing_invalid', 'Wrong code.'))
-    const { root, snapshot, typeCode, codeValue, pressConnect, input } = mountPair(session)
-    await settle()
-    pressNode(
-      snapshot().find(
-        (node) =>
-          typeof node.props.onPress === 'function' &&
-          node.props.children === 'Desktop not found? Enter it manually',
-      )!,
+    const { root, screen } = await typeCodeInto(
+      sessionThatFails(new RemoteProtocolError('pairing_invalid', 'Wrong code.')),
     )
-    input('192.168.1.24', '192.168.1.24')
-    input('sha256:…', `sha256:${'a'.repeat(64)}`)
-    typeCode('428137')
-    pressConnect()
-    await settle()
+    expect(screen.codeValue()).toBe('')
+    act(() => root.unmount())
+  })
 
-    expect(codeValue()).toBe('')
+  test('asks whether the computer shows the same number, and waits for it after yes', async () => {
+    const { root, screen } = await typeCodeInto(
+      sessionThat(async (options) => {
+        await options.confirmNumber!('204871')
+        return new Promise(() => undefined)
+      }),
+    )
+    const button = (label: string) =>
+      screen.snapshot().find((node) => node.props.accessibilityLabel === label)
+    const shows = (text: string) => screen.snapshot().some((node) => node.props.children === text)
+    expect(shows('204 871')).toBe(true)
+    expect(shows('Does the computer show this number?')).toBe(true)
+    expect(button('No')).toBeDefined()
+
+    pressNode(button('Yes, same number')!)
+    await settle()
+    expect(shows('Now allow this phone on the computer.')).toBe(true)
+    expect(shows('204 871')).toBe(true)
+    expect(button('Yes, same number')).toBeUndefined()
+    expect(button('No')).toBeUndefined()
+    act(() => root.unmount())
+  })
+
+  test('No ends the pairing, says why and clears the used code', async () => {
+    const answers: boolean[] = []
+    const { root, screen } = await typeCodeInto(
+      sessionThat(async (options) => {
+        answers.push(await options.confirmNumber!('204871'))
+        throw new PairingStoppedError('numbers_differ')
+      }),
+    )
+    pressNode(screen.snapshot().find((node) => node.props.accessibilityLabel === 'No')!)
+    await settle()
+    expect(answers).toEqual([false])
+    expect(
+      screen
+        .snapshot()
+        .some(
+          (node) =>
+            node.props.children ===
+            'Pairing stopped. The numbers were not the same, so this may be another computer. Get a new code and try again.',
+        ),
+    ).toBe(true)
+    expect(screen.codeValue()).toBe('')
     act(() => root.unmount())
   })
 

@@ -87,6 +87,8 @@ describe('a reconnect that goes wrong', () => {
       })
     })
     await settle()
+    act(() => harness.app.answerCheck(true))
+    await settle()
     expect(transports).toHaveLength(2)
     dropCurrent(transports)
     await act(async () => saved())

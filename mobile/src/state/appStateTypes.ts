@@ -11,6 +11,7 @@ import type {
   State,
   SurveyResume,
 } from '../protocol/types'
+import type { CheckQuestion } from './useCheckNumber'
 
 export const TOKEN_KEY = 'neutrafi.remote.pairingToken'
 export const SESSION_KEY = 'neutrafi.remote.sessionToken'
@@ -24,7 +25,7 @@ export const FORGOTTEN_REASON =
   'This desktop no longer lists this phone. Pair it again to reconnect.'
 
 export type Phase = 'boot' | 'pair' | 'connecting' | 'ready'
-/** `refused`: the desktop rejected the code or token, so the typed code is stale. */
+/** `refused`: the code or token was rejected or is used up, so the typed code is stale. */
 export type PairResult = 'paired' | 'refused' | 'failed'
 export type Tab = 'home' | 'calibrate' | 'settings'
 export type SurveyView = 'idle' | 'position' | 'capturing' | 'result' | 'ended'
@@ -50,6 +51,9 @@ export interface AppContextValue {
   pair: (options: PairOptions) => Promise<PairResult>
   /** The desktop has another certificate, so this phone must pair again; the old pairing is kept. */
   pairAgain: boolean
+  /** The check number to compare with the computer, or null (protocol §6.1). */
+  checkQuestion: CheckQuestion | null
+  answerCheck: (same: boolean) => void
   forget: () => Promise<void>
   /** Reconnect with the saved pairing; fall back to pairing if none or refused. */
   reconnect: () => Promise<void>
