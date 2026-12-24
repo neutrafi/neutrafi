@@ -130,10 +130,7 @@ async fn save_outputs_pref(
     app: AppHandle,
     change: impl FnOnce(&mut crate::config::OutputsConfig),
 ) -> Result<OutputsState, CommandError> {
-    let manager = crate::config::manager(&app);
-    let mut outputs = manager.config().outputs;
-    change(&mut outputs);
-    crate::config::save_section(&app, "outputs", &outputs)?;
+    crate::config::change_outputs(&app, change)?;
     output_command(app, |_, _| Ok(())).await
 }
 

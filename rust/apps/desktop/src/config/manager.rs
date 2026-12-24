@@ -1,8 +1,8 @@
 use super::{
     apply_diff, config_path, fs, io_error, log_problem, parse_config, parse_config_json, read_disk,
     resolve_target, watch_error, write_atomic, AppHandle, Arc, CommandError, ConfigProblem,
-    ConfigSnapshot, DocumentMut, Duration, Emitter, Manager, Mutex, MutexGuard, Path, PathBuf,
-    RecursiveMode, Serialize, State, UserConfig, Watcher, CONFIG_EVENT, TEMPLATE,
+    ConfigSnapshot, DocumentMut, Duration, Emitter, Manager, Mutex, MutexGuard, OutputsConfig,
+    Path, PathBuf, RecursiveMode, Serialize, State, UserConfig, Watcher, CONFIG_EVENT, TEMPLATE,
 };
 
 #[derive(Clone)]
@@ -101,10 +101,29 @@ impl ConfigManager {
         section: &str,
         value: &T,
     ) -> Result<ConfigSnapshot, ConfigProblem> {
+        Self::save_in(&mut self.lock(), section, value)
+    }
+
+    /// Read, change and save the Outputs preferences in one step, so that two
+    /// changes at the same time are both kept.
+    pub fn change_outputs(
+        &self,
+        change: impl FnOnce(&mut OutputsConfig),
+    ) -> Result<ConfigSnapshot, ConfigProblem> {
+        let mut inner = self.lock();
+        let mut outputs = inner.config.outputs.clone();
+        change(&mut outputs);
+        Self::save_in(&mut inner, "outputs", &outputs)
+    }
+
+    fn save_in<T: Serialize>(
+        inner: &mut Inner,
+        section: &str,
+        value: &T,
+    ) -> Result<ConfigSnapshot, ConfigProblem> {
         let patch = serde_json::to_value(value)
             .map_err(|error| ConfigProblem::new("config.invalid", error.to_string()))?;
-        let mut inner = self.lock();
-        let (disk_text, mut document, disk_config) = read_disk(&inner)?;
+        let (disk_text, mut document, disk_config) = read_disk(inner)?;
         let mut merged = serde_json::to_value(&disk_config)
             .map_err(|error| ConfigProblem::new("config.invalid", error.to_string()))?;
         let known = serde_json::to_value(&inner.config)
@@ -152,7 +171,7 @@ impl ConfigManager {
         }
         let target = parse_config_json(merged)?;
         apply_diff(&mut document, &disk_config, &target)?;
-        Self::finish_save(&mut inner, document, disk_text.as_deref())
+        Self::finish_save(inner, document, disk_text.as_deref())
     }
     pub(super) fn reload_external(&self) -> Option<ConfigSnapshot> {
         let mut inner = self.lock();
@@ -305,6 +324,16 @@ pub fn save_section<T: Serialize>(
 ) -> Result<ConfigSnapshot, CommandError> {
     let snapshot = manager(app).set_section(section, value)?;
     publish_saved(app, section, &snapshot);
+    Ok(snapshot)
+}
+
+/// As [`save_section`], for a change of the Outputs preferences.
+pub fn change_outputs(
+    app: &AppHandle,
+    change: impl FnOnce(&mut OutputsConfig),
+) -> Result<ConfigSnapshot, CommandError> {
+    let snapshot = manager(app).change_outputs(change)?;
+    publish_saved(app, "outputs", &snapshot);
     Ok(snapshot)
 }
 

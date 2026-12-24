@@ -137,9 +137,7 @@ pub async fn outputs_set_bit_perfect_when_off(
     app: AppHandle,
     enabled: bool,
 ) -> Result<(), crate::CommandError> {
-    let mut outputs = crate::config::manager(&app).config().outputs;
-    outputs.bit_perfect_when_off = enabled;
-    crate::config::save_section(&app, "outputs", &outputs)?;
+    crate::config::change_outputs(&app, |outputs| outputs.bit_perfect_when_off = enabled)?;
     Ok(())
 }
 

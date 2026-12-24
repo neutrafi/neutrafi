@@ -266,6 +266,30 @@ pub(super) fn symlink_is_kept_and_target_is_written() {
 }
 
 #[test]
+pub(super) fn two_outputs_preferences_changed_together_are_both_kept() {
+    let temp = TempDir::new();
+    let manager = ConfigManager::open(temp.path.join("config.toml"));
+    for on in [false, true, false, true, false, true, false, true] {
+        let together = std::sync::Barrier::new(2);
+        std::thread::scope(|threads| {
+            threads.spawn(|| {
+                together.wait();
+                manager.change_outputs(|outputs| outputs.follow_system_output = on)
+            });
+            threads.spawn(|| {
+                together.wait();
+                manager.change_outputs(|outputs| outputs.return_when_reappears = on)
+            });
+        });
+        let outputs = manager.config().outputs;
+        assert_eq!(
+            [outputs.follow_system_output, outputs.return_when_reappears],
+            [on, on]
+        );
+    }
+}
+
+#[test]
 pub(super) fn an_empty_read_mid_save_keeps_the_current_settings() {
     let temp = TempDir::new();
     let path = temp.path.join("config.toml");
