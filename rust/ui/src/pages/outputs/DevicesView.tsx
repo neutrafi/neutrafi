@@ -1,8 +1,7 @@
 import { RefreshCw, Unplug } from 'lucide-react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { PlatformNote } from '@/components/apps/PlatformNote'
 import { DeviceRow } from '@/components/outputs/DeviceRow'
-import { DeviceLostDialog } from '@/components/outputs/OutputDialogs'
 import { PriorityList } from '@/components/outputs/PriorityList'
 import { FormatChangeDialog, rateOptions } from '@/components/outputs/FormatChangeDialog'
 import { SignalPathCard } from '@/pages/outputs/SignalPathCard'
@@ -69,9 +68,7 @@ export function DevicesView({
   onReload: () => Promise<boolean>
 }) {
   const [sampleRateDevice, setSampleRateDevice] = useState<AudioDevice | null>(null)
-  const [lostOpen, setLostOpen] = useState(false)
   const [scanning, setScanning] = useState(false)
-  const lostShown = useRef(false)
   const view = useOutputView()
   // Outputs that share a name are numbered, here as in the output menu.
   const devices = state.devices.map((device) => ({
@@ -82,19 +79,10 @@ export function DevicesView({
   const usedBefore = view.outputs.filter(
     ({ id, kind }) => kind === 'device' && !state.devices.some((device) => device.id === id),
   )
-  const disconnected = outputs.find((device) => !device.connected) ?? null
   const group = playingGroup(state)
   const active = group
     ? null
     : (outputs.find((device) => device.id === state.activeOutputId) ?? null)
-  const fallback = outputs.find((device) => device.connected) ?? null
-
-  useEffect(() => {
-    if (disconnected && !lostShown.current) {
-      lostShown.current = true
-      setLostOpen(true)
-    }
-  }, [disconnected])
 
   const run = async (action: () => Promise<OutputsState>, notice?: string): Promise<boolean> => {
     try {
@@ -176,23 +164,6 @@ export function DevicesView({
           </Button>
         </div>
       </div>
-
-      {disconnected && (
-        <div role="status" className="nf-note mt-3 flex-wrap items-center" data-tone="warning">
-          <Unplug aria-hidden="true" />
-          <div className="min-w-0 flex-1">
-            <p className="nf-note-title">{disconnected.name} is disconnected</p>
-            <p>
-              Playing through {(group ?? active)?.name ?? 'the system default'}, with its own sound.
-              The sound of {disconnected.name} and the Compare pair are kept; routes wait for a
-              rebind.
-            </p>
-          </div>
-          <Button type="button" variant="secondary" size="sm" onClick={() => setLostOpen(true)}>
-            Show recovery
-          </Button>
-        </div>
-      )}
 
       {outputs.length === 0 ? (
         <div className="mt-3">
@@ -349,24 +320,6 @@ export function DevicesView({
                 : `${sampleRateDevice.name} is now ${(rate / 1000).toFixed(1)} kHz. Every app using it changed.`,
             )
           }}
-        />
-      )}
-
-      {lostOpen && disconnected && (
-        <DeviceLostDialog
-          device={disconnected}
-          fallback={active}
-          onChooseAnother={() => {
-            if (fallback) {
-              void run(() => selectOutput(fallback.id), `Now playing through ${fallback.name}.`)
-            }
-            setLostOpen(false)
-          }}
-          onRetry={() => {
-            setLostOpen(false)
-            void scan()
-          }}
-          onKeepPlaying={() => setLostOpen(false)}
         />
       )}
     </div>

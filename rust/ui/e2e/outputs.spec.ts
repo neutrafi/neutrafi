@@ -44,15 +44,9 @@ test('sample-rate sheet warns on macOS and is disabled on Windows', async ({ pag
   await expect(page.getByText('Change this in the OS sound settings.').first()).toBeVisible()
 })
 
-test('device-lost state opens the recovery dialog and routes can be rebound', async ({ page }) => {
+test('a route whose output is not connected can be rebound', async ({ page }) => {
   await page.goto('/?outputs=missing')
   await page.getByRole('tab', { name: 'Outputs' }).click()
-
-  const lost = page.getByRole('dialog', { name: 'Main Output disconnected' })
-  await expect(lost).toBeVisible()
-  await expect(lost).toContainText('Playback moved to MacBook Pro Speakers')
-  await lost.getByRole('button', { name: 'Keep playing' }).click()
-  await expect(lost).toBeHidden()
 
   await page.getByRole('button', { name: 'Routes & Compare' }).click()
   await page.getByRole('button', { name: 'Rebind Main Monitors' }).click()

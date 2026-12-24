@@ -1,55 +1,7 @@
-import { ArrowRight, Unplug } from 'lucide-react'
+import { ArrowRight } from 'lucide-react'
 import { AccessibleDialog } from '@/components/apps/AccessibleDialog'
 import { Button } from '@/components/ui/button'
 import type { AudioDevice, OutputRoute } from '@/lib/outputsApi'
-
-export function DeviceLostDialog({
-  device,
-  fallback,
-  onChooseAnother,
-  onRetry,
-  onKeepPlaying,
-}: {
-  device: AudioDevice
-  fallback: AudioDevice | null
-  onChooseAnother: () => void
-  onRetry: () => void
-  onKeepPlaying: () => void
-}) {
-  return (
-    <AccessibleDialog
-      title={`${device.name} disconnected`}
-      description={`Playback moved to ${fallback?.name ?? 'the system default'}. The sound of ${device.name} is kept.`}
-      eyebrow="Output lost"
-      onClose={onKeepPlaying}
-      testId="device-lost-dialog"
-      closeLabel="Close output lost"
-      widthClass="max-w-[460px]"
-      footer={
-        <>
-          <Button type="button" variant="ghost" onClick={onChooseAnother}>
-            Choose another output
-          </Button>
-          <Button type="button" variant="secondary" onClick={onRetry}>
-            Retry connection
-          </Button>
-          <Button type="button" onClick={onKeepPlaying}>
-            Keep playing
-          </Button>
-        </>
-      }
-    >
-      <div className="nf-note" data-tone="warning">
-        <Unplug aria-hidden="true" />
-        <p>
-          Routes that referenced {device.name} are marked unavailable. Neutrafi never guesses
-          channel numbers; rebind a route when the device returns.
-        </p>
-      </div>
-      <p className="nf-meta mt-3">The Compare pair is kept.</p>
-    </AccessibleDialog>
-  )
-}
 
 export function RebindDialog({
   route,
