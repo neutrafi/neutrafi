@@ -34,10 +34,10 @@ fn the_status_says_why_the_last_start_failed_while_the_switch_is_on() {
 #[test]
 fn a_session_that_left_the_output_in_use_starts_again() {
     let output = || Some("airpods".to_string());
-    assert!(must_restart(Some(true), None, output));
-    assert!(!must_restart(Some(false), None, output));
+    assert!(must_restart(Some(true), false, None, output));
+    assert!(!must_restart(Some(false), false, None, output));
     assert!(
-        !must_restart(None, None, output),
+        !must_restart(None, false, None, output),
         "audio the user turned off stays off"
     );
 }
@@ -46,10 +46,14 @@ fn a_session_that_left_the_output_in_use_starts_again() {
 fn a_failed_restart_is_tried_again_only_on_another_output() {
     let headphones = || Some("headphones".to_string());
     let speakers = || Some("speakers".to_string());
-    assert!(!must_restart(None, Some(headphones()), headphones));
-    assert!(must_restart(None, Some(headphones()), speakers));
-    assert!(must_restart(None, Some(None), speakers));
-    assert!(!must_restart(None, Some(None), || None));
+    assert!(!must_restart(None, false, Some(headphones()), headphones));
+    assert!(must_restart(None, false, Some(headphones()), speakers));
+    assert!(must_restart(None, false, Some(None), speakers));
+    assert!(!must_restart(None, false, Some(None), || None));
+    assert!(
+        !must_restart(None, true, Some(headphones()), speakers),
+        "a group plays, so audio runs"
+    );
 }
 
 #[test]

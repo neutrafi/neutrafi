@@ -25,6 +25,7 @@ fn start_error() -> MutexGuard<'static, Option<String>> {
 /// `stale` is empty when no session exists.
 fn must_restart(
     stale: Option<bool>,
+    group_plays: bool,
     retry_after: Option<Option<String>>,
     output: impl FnOnce() -> Option<String>,
 ) -> bool {
@@ -32,7 +33,7 @@ fn must_restart(
         Some(stale) => stale,
         // A start that failed is tried again on another output only: each try
         // adds and removes a device, and that comes back as a device change.
-        None => retry_after.is_some_and(|failed_on| failed_on != output()),
+        None => !group_plays && retry_after.is_some_and(|failed_on| failed_on != output()),
     }
 }
 
@@ -64,8 +65,9 @@ pub(crate) fn follow_output(app: &AppHandle) {
     if stale.is_none() && !needs_audio(app) {
         return;
     }
+    let group_plays = crate::device_commands::running_group_id().is_some();
     let waiting = retry_after().clone();
-    if !must_restart(stale, waiting, default_output) {
+    if !must_restart(stale, group_plays, waiting, default_output) {
         return;
     }
     tracing::info!("The output in use changed. Starting system audio on it.");
