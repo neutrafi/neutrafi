@@ -48,13 +48,22 @@ pub struct Report {
     pub dropouts: DropoutStatus,
 }
 
-/// Keys that never reach a report: identifiers, pairing material and serials.
+/// Keys that never reach a report: identifiers, pairing material, serials, and
+/// the apps that played while one app was checked.
 pub(crate) fn is_private_key(key: &str) -> bool {
     let key = key.to_ascii_lowercase();
     key.contains("serial")
         || matches!(
             key.as_str(),
-            "uid" | "handle" | "token" | "secret" | "password" | "code" | "uri" | "pairing"
+            "uid"
+                | "handle"
+                | "token"
+                | "secret"
+                | "password"
+                | "code"
+                | "uri"
+                | "pairing"
+                | "candidates"
         )
 }
 

@@ -1,5 +1,4 @@
 import { mockState } from './mockState'
-import { MOCK_REMOTE_PIN } from './mockFixtures'
 import { liveDeviceIds } from './mockRemote'
 
 const MOCK_DEVICES = [
@@ -189,7 +188,7 @@ export function mockDiagnostics<T>(command: string, args?: Record<string, unknow
               running: true,
               port: 8443,
               mdns: true,
-              certificatePin: MOCK_REMOTE_PIN,
+              hasPin: true,
               pairedDevices: mockState.remoteDevices.length,
               connectedPhones: liveDeviceIds().length,
             }
@@ -200,7 +199,7 @@ export function mockDiagnostics<T>(command: string, args?: Record<string, unknow
               running: false,
               port: null,
               mdns: false,
-              certificatePin: null,
+              hasPin: false,
               pairedDevices: mockState.remoteDevices.length,
               connectedPhones: 0,
             }

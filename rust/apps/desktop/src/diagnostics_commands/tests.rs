@@ -455,6 +455,26 @@ fn exclusion_candidates_are_unique_running_outputs_sorted_by_name() {
 }
 
 #[test]
+fn a_report_names_only_the_app_that_was_checked() {
+    let processes = vec![
+        sample_process_with_object("com.example.player", "Player", 1, 42),
+        sample_process_with_object("com.example.private", "Private chat", 2, 43),
+    ];
+    let verdict = exclusion_verdict(Some("com.example.player"), &processes, true, true, true);
+    assert_eq!(verdict.candidates.len(), 2);
+    let mut exclusion = check("exclusion", "pass");
+    exclusion.details = serde_json::to_value(&verdict).expect("details");
+    let report = build_report(&[exclusion], app(), system(), &redactor(), "t".to_string());
+    let json = serde_json::to_string(&report).expect("json");
+    assert!(!json.contains("com.example.private"), "{json}");
+    assert!(!json.contains("Private chat"), "{json}");
+    assert_eq!(
+        report.checks[0].details["identifier"],
+        json!("com.example.player")
+    );
+}
+
+#[test]
 fn exclusion_status_reports_applied_only_when_the_live_tap_excludes_it() {
     let processes = vec![sample_process_with_object(
         "com.example.player",
@@ -529,7 +549,13 @@ fn phone_verdict_explains_each_remote_state_without_secrets() {
     };
     let verdict = phone_verdict(&on, 2);
     assert_eq!(verdict.status, "pass");
-    assert_eq!(verdict.certificate_pin.as_deref(), Some("sha256:abcd"));
+    assert!(verdict.has_pin);
+    let mut phone = check("phone", "pass");
+    phone.details = serde_json::to_value(&verdict).expect("details");
+    let report = build_report(&[phone], app(), system(), &redactor(), "t".to_string());
+    let json = serde_json::to_string(&report).expect("json");
+    assert!(!json.contains("sha256:abcd"), "the pin is in {json}");
+    assert_eq!(report.checks[0].details["hasPin"], json!(true));
     assert_eq!(verdict.connected_phones, 1);
     assert!(verdict.summary.contains("port 8443"));
     assert!(verdict.summary.contains("1 phone is connected"));

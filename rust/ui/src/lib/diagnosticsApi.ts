@@ -121,7 +121,7 @@ export interface PhoneLinkCheck {
   running: boolean
   port: number | null
   mdns: boolean
-  certificatePin: string | null
+  hasPin: boolean
   pairedDevices: number
   /** Authenticated phone connections open right now. */
   connectedPhones: number

@@ -12,8 +12,9 @@ pub struct PhoneLinkCheck {
     pub running: bool,
     pub port: Option<u16>,
     pub mdns: bool,
-    /// Certificate pin (`sha256:…`). A public fingerprint, not a secret.
-    pub certificate_pin: Option<String>,
+    /// Whether Remote has a certificate pin. Not the pin: the report holds this
+    /// check, and the pin identifies this computer on its network.
+    pub has_pin: bool,
     pub paired_devices: usize,
     /// Authenticated phone connections open right now.
     pub connected_phones: usize,
@@ -54,7 +55,7 @@ pub(crate) fn phone_verdict(status: &RemoteStatus, paired_devices: usize) -> Pho
         running: status.running,
         port: status.port,
         mdns: status.mdns,
-        certificate_pin: status.pin.clone(),
+        has_pin: status.pin.is_some(),
         paired_devices,
         connected_phones: connected,
     }
