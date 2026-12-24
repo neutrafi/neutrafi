@@ -22,7 +22,8 @@ pub struct EmulationFit {
     pub curve: GlobalEq,
     /// Automatic level match applied to the emulation, in dB.
     pub match_db: f32,
-    /// Gain in dB the Check gain adds for the match and the preamp change.
+    /// Make-up gain in dB after the filters: the match and the headroom
+    /// preamp given back.
     pub gain_db: f32,
 }
 
@@ -65,6 +66,7 @@ pub fn check_packet(
     rate: u32,
     matrix: [f32; 4],
     gain: f32,
+    make_up: f32,
 ) -> CheckPacket {
     let engine = curve.and_then(|curve| EqEngine::new(rate, 2, curve.clone()).ok().map(Box::new));
     CheckPacket {
@@ -72,5 +74,6 @@ pub fn check_packet(
         engine,
         matrix,
         gain,
+        make_up,
     }
 }

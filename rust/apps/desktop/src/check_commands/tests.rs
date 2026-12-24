@@ -25,6 +25,14 @@ pub(super) fn built_in_ids_match_the_ui_list() {
     );
 }
 
+/// Highest point of what the stage plays: the filters with their headroom, and
+/// the gain after them.
+fn net_peak_db(rate: u32, curve: GlobalEq, gain: f32) -> f32 {
+    let engine = EqEngine::new(rate, 2, curve).expect("engine");
+    let (peak_db, _) = composite_peak(rate, |channel, hz| engine.channel_response_db(channel, hz));
+    peak_db + 20.0 * gain.log10()
+}
+
 #[test]
 pub(super) fn every_built_in_compiles_with_a_bounded_match_at_common_rates() {
     for rate in [44_100, 48_000, 96_000] {
@@ -35,18 +43,14 @@ pub(super) fn every_built_in_compiles_with_a_bounded_match_at_common_rates() {
                 "{}",
                 device.id
             );
-            assert!(compiled.gain.is_finite() && compiled.gain > 0.0);
+            assert!(compiled.make_up.is_finite() && compiled.make_up > 0.0);
             let curve = compiled.curve.expect("curve");
             assert!(
                 curve.preamp_db <= 0.0,
                 "{}: preamp only attenuates",
                 device.id
             );
-            // Net response: filters (with their headroom) plus the gain after them.
-            let engine = EqEngine::new(rate, 2, curve).expect("engine");
-            let (peak_db, _) =
-                composite_peak(rate, |channel, hz| engine.channel_response_db(channel, hz));
-            let net_db = peak_db + 20.0 * compiled.gain.log10();
+            let net_db = net_peak_db(rate, curve, compiled.make_up);
             assert!(
                 net_db <= nf_live::MAX_BOOST_DB + 0.01,
                 "{}: {net_db} dB",

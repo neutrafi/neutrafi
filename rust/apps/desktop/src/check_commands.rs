@@ -220,7 +220,10 @@ struct Compiled {
     curve: Option<GlobalEq>,
     rate: u32,
     matrix: [f32; 4],
+    /// The user's level offset, linear.
     gain: f32,
+    /// Level match and headroom of the emulation, linear.
+    make_up: f32,
     match_db: f32,
 }
 
@@ -232,6 +235,7 @@ impl Default for Compiled {
             rate: 0,
             matrix: CheckPacket::IDENTITY,
             gain: 1.0,
+            make_up: 1.0,
             match_db: 0.0,
         }
     }
@@ -289,7 +293,7 @@ fn compile(settings: &CheckSettings, rate: u32) -> Result<Compiled, CommandError
         CheckMix::Right => [0.0, 0.0, 0.0, 1.0],
     };
     let source = curve.clone();
-    let mut gain_db = offset_db;
+    let mut make_up = 1.0;
     let mut match_db = 0.0;
     let curve = match curve {
         None => None,
@@ -297,7 +301,7 @@ fn compile(settings: &CheckSettings, rate: u32) -> Result<Compiled, CommandError
             let fit = fit_emulation(eq, rate)
                 .map_err(|error| CommandError::new("check.device", error.to_string()))?;
             match_db = fit.match_db;
-            gain_db += fit.gain_db;
+            make_up = db_to_gain(fit.gain_db);
             Some(fit.curve)
         }
     };
@@ -306,7 +310,8 @@ fn compile(settings: &CheckSettings, rate: u32) -> Result<Compiled, CommandError
         curve,
         rate,
         matrix,
-        gain: db_to_gain(gain_db),
+        gain: db_to_gain(offset_db),
+        make_up,
         match_db,
     })
 }
@@ -415,6 +420,7 @@ impl CheckControl {
             self.compiled.rate,
             self.compiled.matrix,
             self.compiled.gain,
+            self.compiled.make_up,
         )
     }
 

@@ -66,9 +66,11 @@ pub struct CheckPacket {
     pub engine: Option<Box<EqEngine>>,
     /// `out_l = m[0] l + m[1] r`, `out_r = m[2] l + m[3] r`.
     pub matrix: [f32; 4],
-    /// Linear gain after the filters: offset, level match and the engine's
-    /// own headroom given back.
+    /// The user's level, as a linear gain. The plain sound plays at it too.
     pub gain: f32,
+    /// Linear gain that belongs to `engine` alone, on top of `gain`: the level
+    /// match, and the engine's own headroom given back.
+    pub make_up: f32,
 }
 
 impl CheckPacket {
@@ -82,6 +84,7 @@ impl Default for CheckPacket {
             engine: None,
             matrix: Self::IDENTITY,
             gain: 1.0,
+            make_up: 1.0,
         }
     }
 }

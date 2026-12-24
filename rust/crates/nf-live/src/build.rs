@@ -53,24 +53,24 @@ pub fn applied_headroom(
     with_compare_offset(applied, compare_offset_db)
 }
 
-/// The Check stage at `rate`: the emulation fitted for it, the matrix and the
-/// linear gain. Fitting here, not on the producer, keeps the numbers the same
-/// at every rate the chain runs at.
-fn check_at_rate(
-    params: &LiveParams,
-    rate: u32,
-) -> Result<(Option<GlobalEq>, [f32; 4], f32), String> {
+/// The Check packet at `rate`, with the emulation fitted for it. Fitting here,
+/// not on the producer, keeps the numbers the same at every rate the chain
+/// runs at.
+fn check_at_rate(seq: u64, params: &LiveParams, rate: u32) -> Result<CheckPacket, String> {
     let Some(check) = &params.check else {
-        return Ok((None, CheckPacket::IDENTITY, 1.0));
+        return Ok(CheckPacket {
+            seq,
+            ..CheckPacket::default()
+        });
     };
-    match &check.curve {
-        None => Ok((None, check.matrix, db_to_gain(check.offset_db))),
-        Some(curve) => {
-            let fit = fit_emulation(curve.clone(), rate).map_err(|error| error.to_string())?;
-            let gain = db_to_gain(check.offset_db + fit.gain_db);
-            Ok((Some(fit.curve), check.matrix, gain))
-        }
-    }
+    let gain = db_to_gain(check.offset_db);
+    let Some(curve) = &check.curve else {
+        return Ok(check_packet(seq, None, rate, check.matrix, gain, 1.0));
+    };
+    let fit = fit_emulation(curve.clone(), rate).map_err(|error| error.to_string())?;
+    let make_up = db_to_gain(fit.gain_db);
+    let curve = Some(&fit.curve);
+    Ok(check_packet(seq, curve, rate, check.matrix, gain, make_up))
 }
 
 /// The device curve the params carry, before the level match.
@@ -135,15 +135,15 @@ impl LiveChainPublisher {
             params.auto_headroom,
             params.compare_offset_db,
         );
-        let (curve, matrix, gain) = check_at_rate(params, rate)?;
         // Only a new emulation bumps the sequence, so a gain change never
         // makes the audio thread fade the filters out and in.
         let source = check_source(params);
-        if self.check_curve.as_ref() != source {
-            self.check_seq += 1;
+        let changed = self.check_curve.as_ref() != source;
+        let check = check_at_rate(self.check_seq + u64::from(changed), params, rate)?;
+        if changed {
+            self.check_seq = check.seq;
             self.check_curve = source.cloned();
         }
-        let check = check_packet(self.check_seq, curve.as_ref(), rate, matrix, gain);
         self.eq_seq += 1;
         let eq = EqPacket {
             seq: self.eq_seq,
@@ -183,15 +183,14 @@ pub fn build_live_chain(
         params.auto_headroom,
         params.compare_offset_db,
     );
-    let (curve, matrix, gain) = check_at_rate(params, sample_rate)?;
+    let check = check_at_rate(0, params, sample_rate)?;
     let (bank_producer, bank_consumer) = triple_buffer(bank);
     let (eq_producer, eq_consumer) = triple_buffer(EqPacket {
         seq: 0,
         engine: None,
         headroom,
     });
-    let (check_producer, check_consumer) =
-        triple_buffer(check_packet(0, curve.as_ref(), sample_rate, matrix, gain));
+    let (check_producer, check_consumer) = triple_buffer(check);
     let bypassed = Arc::new(AtomicBool::new(params.bypassed));
     let compare = Arc::new(AtomicBool::new(params.compare));
     let limiter_ceiling_dbfs = Arc::new(AtomicU32::new(

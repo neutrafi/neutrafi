@@ -84,14 +84,19 @@ impl SoftwareVolume {
 /// Every change ramps over [`CheckStage::RAMP_MS`]: the matrix and gain glide
 /// to their new values, and a new emulation fades the old filters out, swaps
 /// the engine while it is silent in the mix, then fades the new one in. The
-/// swap moves pointers only; the retired engine goes back through the triple
-/// buffer and is dropped on the control thread. No allocation, lock or syscall.
+/// make-up gain of an emulation applies to its own share of the mix, so a fade
+/// is never louder than its two ends. The swap moves pointers only; the retired
+/// engine goes back through the triple buffer and is dropped on the control
+/// thread. No allocation, lock or syscall.
 pub struct CheckStage {
     pub(super) consumer: Consumer<CheckPacket>,
     pub(super) engine: Option<Box<EqEngine>>,
     pub(super) engine_seq: u64,
     pub(super) matrix: [f32; 4],
+    /// Gain of the plain sound.
     pub(super) gain: f32,
+    /// Gain of the emulated sound, with its make-up.
+    pub(super) wet_gain: f32,
     /// Share of the emulated signal in the output, 0..=1.
     pub(super) wet: f32,
     pub(super) step: f32,
@@ -118,6 +123,7 @@ impl CheckStage {
             engine_seq: 0,
             matrix: CheckPacket::IDENTITY,
             gain: 1.0,
+            wet_gain: 1.0,
             wet: 0.0,
             step: 1.0,
             rate: 0,
@@ -135,6 +141,7 @@ impl CheckStage {
         self.engine_seq = packet.seq;
         self.matrix = packet.matrix;
         self.gain = packet.gain;
+        self.wet_gain = packet.gain * packet.make_up;
         if let Some(engine) = self.engine.as_mut() {
             if engine.sample_rate() != rate as f32 {
                 match engine.at_rate(rate) {
@@ -169,12 +176,21 @@ impl CheckStage {
                 self.engine_seq = packet.seq;
             }
         }
-        let wet_target = if packet.seq == self.engine_seq && self.engine.is_some() {
-            1.0
-        } else {
-            0.0
-        };
+        let playing = packet.seq == self.engine_seq && self.engine.is_some();
+        let wet_target = if playing { 1.0 } else { 0.0 };
         let (matrix, gain) = (packet.matrix, packet.gain);
+        // The side that is silent takes its new gain at once, and the side
+        // that fades out keeps the gain it has.
+        if self.wet == 0.0 && playing {
+            self.wet_gain = gain * packet.make_up;
+        } else if self.wet == 1.0 {
+            self.gain = gain;
+        }
+        let (dry_gain, wet_gain) = if playing {
+            (self.gain, gain * packet.make_up)
+        } else {
+            (gain, self.wet_gain)
+        };
         let idle = |m: [f32; 4], g: f32| m == CheckPacket::IDENTITY && g == 1.0;
         if wet_target == 0.0
             && self.wet == 0.0
@@ -188,19 +204,18 @@ impl CheckStage {
             for (current, target) in self.matrix.iter_mut().zip(matrix) {
                 *current = approach(*current, target, self.step);
             }
-            self.gain = approach(self.gain, gain, self.step);
+            self.gain = approach(self.gain, dry_gain, self.step);
+            self.wet_gain = approach(self.wet_gain, wet_gain, self.step);
             let m = self.matrix;
             let (left, right) = (frame[0], frame[1]);
-            let mut out = [m[0] * left + m[1] * right, m[2] * left + m[3] * right];
+            let mut emulated = [m[0] * left + m[1] * right, m[2] * left + m[3] * right];
+            *frame = emulated.map(|sample| sample * self.gain);
             if let Some(engine) = self.engine.as_deref_mut() {
-                let mut emulated = out;
                 let _ = engine.process_interleaved_unclipped(&mut emulated);
-                for (dry, wet) in out.iter_mut().zip(emulated) {
-                    *dry += self.wet * (wet - *dry);
+                for (out, wet) in frame.iter_mut().zip(emulated) {
+                    *out += self.wet * (wet * self.wet_gain - *out);
                 }
             }
-            frame[0] = out[0] * self.gain;
-            frame[1] = out[1] * self.gain;
         }
     }
 }
