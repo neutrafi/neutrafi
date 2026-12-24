@@ -66,6 +66,21 @@ pub struct VolumeChange {
     /// processes audio. For the tray's Mute item only.
     #[serde(skip)]
     pub mutable: bool,
+    /// The output never said its level, and `level` is not one it holds.
+    #[serde(skip)]
+    pub level_unknown: bool,
+}
+
+impl VolumeChange {
+    /// The volume the listener hears, for Night. Full when nobody knows it:
+    /// Night adds nothing then, and at a guessed 0 it would add everything.
+    pub(crate) fn listening(&self) -> f32 {
+        if self.level_unknown {
+            1.0
+        } else {
+            self.level
+        }
+    }
 }
 
 /// The active (default) output and its controls, read once per action.
@@ -74,6 +89,8 @@ struct Active {
     uid: Option<String>,
     name: Option<String>,
     volume: Option<DeviceVolume>,
+    /// `volume` holds a level the device never confirmed.
+    level_unknown: bool,
     mute: Option<DeviceMute>,
     /// The live engine or a playing group applies the software level and mute.
     processing: bool,
@@ -98,13 +115,22 @@ impl Active {
             .ok()
             .and_then(|devices| devices.into_iter().find(|device| device.uid == uid))
             .map(|device| device.name);
+        let volume = backend.get_volume(&uid).ok().flatten();
         Self {
-            volume: backend.get_volume(&uid).ok().flatten(),
+            level_unknown: volume
+                .as_ref()
+                .is_some_and(|volume| !backend.volume_known(&uid, volume)),
+            volume,
             mute: backend.get_mute(&uid).ok().flatten(),
             uid: Some(uid),
             name,
             processing,
         }
+    }
+
+    fn set_volume(&mut self, taken: Option<DeviceVolume>) {
+        self.volume = taken;
+        self.level_unknown = false;
     }
 
     fn hardware_volume(&self) -> Option<&DeviceVolume> {
@@ -139,6 +165,7 @@ impl Active {
             device_id: self.uid.clone(),
             adjustable: !refuses_volume_change(self.hardware_volume().is_some(), self.processing),
             mutable: !refuses_mute_change(self.hardware_mute().is_some(), self.processing),
+            level_unknown: self.level_unknown && self.hardware_volume().is_some(),
         }
     }
 }
@@ -256,7 +283,7 @@ pub fn step(
                 applied = Some(taken);
                 Ok(level)
             })?;
-            active.volume = applied;
+            active.set_volume(applied);
         }
         _ => {
             let control = lock(software);
@@ -304,7 +331,7 @@ pub fn set_level(
     }
     refuse_volume(&active)?;
     match (&active.uid, active.hardware_volume()) {
-        (Some(uid), Some(_)) => active.volume = Some(backend.set_volume(uid, level)?),
+        (Some(uid), Some(_)) => active.set_volume(Some(backend.set_volume(uid, level)?)),
         _ => lock(software)
             .set_software_volume(level)
             .map_err(DeviceError::Invalid)?,
@@ -336,6 +363,7 @@ pub fn emit_current(app: &AppHandle, pending: Option<(&str, f32)>) {
     if let Some((uid, level)) = pending {
         if change.device_id.as_deref() == Some(uid) && change.path != "software" {
             change.level = level;
+            change.level_unknown = false;
         }
     }
     emit(app, &change);
@@ -398,7 +426,7 @@ fn emit(app: &AppHandle, change: &VolumeChange) {
         .ok()
         .and_then(|mut control| {
             control
-                .set_night_volume(change.level)
+                .set_night_volume(change.listening())
                 .then(|| control.snapshot())
         });
     if let Some(snapshot) = night {

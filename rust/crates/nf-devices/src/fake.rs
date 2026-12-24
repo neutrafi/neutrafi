@@ -6,7 +6,7 @@ use crate::types::{
     AudioDevice, AudioProcess, DeviceError, DeviceEvent, DeviceKind, DeviceMute, DeviceVolume,
     FrameRange, OutputFormat, Platform, ProcessAudioCapability, Transport,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 
@@ -18,6 +18,8 @@ struct FakeState {
     monitor_senders: Vec<(u64, Sender<DeviceEvent>)>,
     next_monitor_id: u64,
     formats: HashMap<String, OutputFormat>,
+    /// Devices whose level nobody wrote yet, see `volume_known`.
+    never_written: HashSet<String>,
 }
 
 /// The format a fake device reports until a test sets one: a 256-frame buffer
@@ -85,6 +87,16 @@ impl FakeBackend {
             .expect("fake state")
             .formats
             .insert(uid.to_string(), format);
+    }
+
+    /// Make one device take levels without telling the one it has.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the fake's state lock was poisoned by an earlier panic.
+    pub fn hide_level(&self, uid: &str) {
+        let mut state = self.state.lock().expect("fake state");
+        state.never_written.insert(uid.to_string());
     }
 
     /// # Panics
@@ -206,12 +218,21 @@ impl DeviceBackend for FakeBackend {
         Ok(self.find(uid)?.volume)
     }
 
+    fn volume_known(&self, uid: &str, _volume: &DeviceVolume) -> bool {
+        self.with_state(|state| !state.never_written.contains(uid))
+    }
+
     fn set_volume(&self, uid: &str, level: f32) -> Result<DeviceVolume, DeviceError> {
         if !(0.0..=1.0).contains(&level) || !level.is_finite() {
             return Err(DeviceError::Invalid(format!(
                 "volume must be between 0 and 1, got {level}"
             )));
         }
+        self.state
+            .lock()
+            .expect("fake state")
+            .never_written
+            .remove(uid);
         self.update(uid, |device| match device.volume.as_mut() {
             Some(volume) if volume.writable => {
                 volume.level = level;

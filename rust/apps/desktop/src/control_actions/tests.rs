@@ -143,6 +143,7 @@ fn a_status_without_the_outputs_still_says_the_rest() {
             device_id: None,
             adjustable: true,
             mutable: true,
+            level_unknown: false,
         },
     ));
     assert_eq!(read["output"], json!({"id": "dac", "name": "Desk DAC"}));

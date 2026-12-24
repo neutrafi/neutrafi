@@ -361,10 +361,12 @@ fn write_only_devices_start_silent_and_report_the_last_write() {
         assert!(session.writable());
         // Before any write: 0.0, never unity, and no transfer.
         assert_eq!(session.level(&mut transport).unwrap(), 0.0);
+        assert!(!session.knows_level(), "a guess, not the level it has");
         assert!(transport.requests.is_empty());
         // A first "volume up" step from the safe start is quiet.
         let held = session.set_level(&mut transport, 0.05).unwrap();
         assert!(level_to_db(held, -96.0) < -70.0);
+        assert!(session.knows_level());
         assert_eq!(session.level(&mut transport).unwrap(), held);
         let held = session.set_level(&mut transport, 0.7).unwrap();
         assert_eq!(session.level(&mut transport).unwrap(), held);

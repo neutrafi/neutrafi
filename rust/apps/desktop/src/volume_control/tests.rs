@@ -353,6 +353,19 @@ fn a_software_mute_shows_only_while_something_applies_it() {
 }
 
 #[test]
+fn night_adds_nothing_while_the_output_hides_its_level() {
+    let backend = output(hardware(0.0), None);
+    backend.hide_level("out");
+    let sw = software(1.0);
+    let unread = current(&backend, &sw, true);
+    assert_eq!(unread.level, 0.0, "the first step stays quiet");
+    assert_eq!(unread.listening(), 1.0);
+    let written = set_level(&backend, &sw, 0.2, None, true).unwrap();
+    assert_eq!(written.listening(), 0.2);
+    assert_eq!(current(&backend, &sw, true).listening(), 0.2);
+}
+
+#[test]
 fn the_watcher_sends_new_states_once_and_ends_on_the_newest() {
     use std::cell::{Cell, RefCell};
     let at = |level| VolumeChange {

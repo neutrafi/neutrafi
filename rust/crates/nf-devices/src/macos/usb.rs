@@ -106,6 +106,17 @@ pub fn volume(device: &AudioDevice) -> Result<Option<DeviceVolume>, DeviceError>
     })
 }
 
+/// Whether the level that [`volume`] read last is one the device holds. Sends
+/// nothing.
+pub fn knows_level(uid: &str) -> bool {
+    CACHE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .as_ref()
+        .and_then(|sessions| sessions.get(uid)?.as_ref())
+        .is_none_or(|entry| entry.session.knows_level())
+}
+
 /// Writes a level over USB. Returns the level now held, or `Ok(None)` when
 /// the device has no USB control. Errors are returned as-is; no other
 /// control is tried.

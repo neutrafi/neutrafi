@@ -398,6 +398,14 @@ impl DeviceBackend for MacOsBackend {
         Ok(midi::volume(&device)?.or(hal))
     }
 
+    fn volume_known(&self, uid: &str, volume: &DeviceVolume) -> bool {
+        match volume.path.as_str() {
+            "usb" => usb::knows_level(uid),
+            "midi" => midi::knows_level(uid),
+            _ => true,
+        }
+    }
+
     fn set_volume(&self, uid: &str, level: f32) -> Result<DeviceVolume, DeviceError> {
         let hal = self.hal_volume(uid)?;
         if !hal.as_ref().is_some_and(|volume| volume.writable) {

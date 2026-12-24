@@ -227,6 +227,12 @@ impl ControlSession {
         })
     }
 
+    /// Whether [`level`](Self::level) is one the device holds: it can be read, or
+    /// was written in this session.
+    pub fn knows_level(&self) -> bool {
+        self.control.readback() || self.last_level.is_some()
+    }
+
     /// Writes a level and returns the level now held. Readable controls must
     /// answer a read first and are verified by read-back. Any transfer error
     /// is returned; no other control is tried.

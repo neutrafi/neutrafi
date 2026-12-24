@@ -121,6 +121,11 @@ fn level(uid: &str) -> f32 {
         .unwrap_or(0.0)
 }
 
+/// Whether a level was written to this device, or reported by it.
+pub fn knows_level(uid: &str) -> bool {
+    LEVELS.lock().is_ok_and(|levels| levels.contains_key(uid))
+}
+
 fn store(uid: &str, level: f32) {
     if let Ok(mut levels) = LEVELS.lock() {
         levels.insert(uid.to_string(), level);
@@ -293,8 +298,10 @@ mod tests {
         let uid = "test:midi:never-written";
         assert_eq!(level(uid), 0.0);
         assert_eq!(reported(level(uid)).path, "midi");
+        assert!(!knows_level(uid));
         store(uid, 0.25);
         assert_eq!(level(uid), 0.25);
+        assert!(knows_level(uid));
     }
 
     #[test]

@@ -78,7 +78,7 @@ impl LiveTapHook for DesktopLiveTapHook {
         if self.check_rate.is_some() {
             #[cfg(target_os = "macos")]
             nf_audio_macos::play_sweeps_through_live(false);
-            let volume = crate::volume_control::current_in(&state).level;
+            let volume = crate::volume_control::current_in(&state).listening();
             set_extras(&state.correction, None, volume);
             return;
         }

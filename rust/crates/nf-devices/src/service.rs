@@ -50,6 +50,13 @@ pub trait DeviceBackend: Send + Sync {
 
     fn set_volume(&self, uid: &str, level: f32) -> Result<DeviceVolume, DeviceError>;
 
+    /// Whether the device holds the level that `volume`, read from `uid`, says.
+    /// One that takes a level but never tells it reads as 0.0 until the first
+    /// write.
+    fn volume_known(&self, _uid: &str, _volume: &DeviceVolume) -> bool {
+        true
+    }
+
     fn get_mute(&self, uid: &str) -> Result<Option<DeviceMute>, DeviceError>;
 
     fn set_mute(&self, uid: &str, muted: bool) -> Result<DeviceMute, DeviceError>;
