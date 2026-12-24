@@ -279,7 +279,7 @@ pub(super) fn apply_diff(
 pub(super) fn read_disk(
     inner: &Inner,
 ) -> Result<(Option<String>, DocumentMut, UserConfig), ConfigProblem> {
-    match fs::read_to_string(&inner.target) {
+    match fs::read_to_string(inner.target()) {
         Ok(text) => match parse_config(&text) {
             Ok((config, document, _)) => Ok((Some(text), document, config)),
             Err(error) => Err(invalid_file(&inner.path, &error)),

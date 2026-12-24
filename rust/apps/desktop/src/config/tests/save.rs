@@ -265,6 +265,43 @@ pub(super) fn symlink_is_kept_and_target_is_written() {
     assert_eq!(fs::read_link(&link).unwrap(), target);
 }
 
+#[cfg(unix)]
+#[test]
+pub(super) fn a_symlink_pointed_at_another_file_is_followed() {
+    use std::os::unix::fs::symlink;
+    let temp = TempDir::new();
+    let [first, second] = ["first", "second"].map(|folder| {
+        fs::create_dir(temp.path.join(folder)).unwrap();
+        temp.path.join(folder).join("dotfile.toml")
+    });
+    fs::write(&first, "[general]\nreminder_months = 0\n").unwrap();
+    fs::write(&second, "[general]\nreminder_months = 6\n").unwrap();
+    let link = temp.path.join("config.toml");
+    symlink(&first, &link).unwrap();
+    let manager = ConfigManager::open(link.clone());
+    let (sender, receiver) = mpsc::channel();
+    manager
+        .watch(move |snapshot| {
+            let _ = sender.send(snapshot);
+        })
+        .expect("watch");
+
+    let new_link = temp.path.join("new-link");
+    symlink(&second, &new_link).unwrap();
+    fs::rename(&new_link, &link).unwrap();
+    wait_for_reminder(&receiver, 6);
+
+    let mut general = manager.config().general;
+    general.reminder_months = 1;
+    manager.set_section("general", &general).expect("save");
+    let text = |path| fs::read_to_string(path).unwrap();
+    assert!(text(&second).contains("reminder_months = 1"));
+    assert!(text(&first).contains("reminder_months = 0"), "left alone");
+
+    fs::write(&second, "[general]\nreminder_months = 3\n").unwrap();
+    wait_for_reminder(&receiver, 3);
+}
+
 #[test]
 pub(super) fn two_outputs_preferences_changed_together_are_both_kept() {
     let temp = TempDir::new();

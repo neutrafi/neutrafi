@@ -12,7 +12,6 @@ pub struct ConfigManager {
 
 pub(crate) struct Inner {
     pub(super) path: PathBuf,
-    pub(super) target: PathBuf,
     pub(super) config: UserConfig,
     pub(super) error: Option<ConfigProblem>,
     pub(super) warnings: Vec<ConfigProblem>,
@@ -20,6 +19,12 @@ pub(crate) struct Inner {
 }
 
 impl Inner {
+    /// The file to read and write. Asked each time: a link can point at another
+    /// file while the app runs.
+    pub(super) fn target(&self) -> PathBuf {
+        resolve_target(&self.path)
+    }
+
     pub(super) fn snapshot(&self) -> ConfigSnapshot {
         ConfigSnapshot {
             config: self.config.clone(),
@@ -43,16 +48,14 @@ impl ConfigManager {
         self.lock().config.clone()
     }
     pub fn open(path: PathBuf) -> Self {
-        let target = resolve_target(&path);
         let mut inner = Inner {
             path,
-            target,
             config: UserConfig::default(),
             error: None,
             warnings: Vec::new(),
             last_content: None,
         };
-        match fs::read_to_string(&inner.target) {
+        match fs::read_to_string(inner.target()) {
             Ok(text) => {
                 inner.last_content = Some(text.clone());
                 match parse_config(&text) {
@@ -68,7 +71,7 @@ impl ConfigManager {
                     .unwrap_or_else(|_| (UserConfig::default(), DocumentMut::new(), Vec::new()));
                 inner.config = config;
                 inner.warnings = warnings;
-                match write_atomic(&inner.target, TEMPLATE) {
+                match write_atomic(&inner.target(), TEMPLATE) {
                     Ok(()) => inner.last_content = Some(TEMPLATE.to_string()),
                     Err(error) => inner.error = Some(io_error(&inner.path, "create", error)),
                 }
@@ -86,7 +89,7 @@ impl ConfigManager {
     ) -> Result<ConfigSnapshot, ConfigProblem> {
         let text = document.to_string();
         if disk_text != Some(text.as_str()) {
-            write_atomic(&inner.target, &text)
+            write_atomic(&inner.target(), &text)
                 .map_err(|error| io_error(&inner.path, "save", error))?;
         }
         let (config, _, warnings) = parse_config(&text)?;
@@ -175,7 +178,7 @@ impl ConfigManager {
     }
     pub(super) fn reload_external(&self) -> Option<ConfigSnapshot> {
         let mut inner = self.lock();
-        let text = match fs::read_to_string(&inner.target) {
+        let text = match fs::read_to_string(inner.target()) {
             Ok(text) => text,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 let config = UserConfig::default();
@@ -223,12 +226,7 @@ impl ConfigManager {
         &self,
         on_change: impl Fn(ConfigSnapshot) + Send + Sync + 'static,
     ) -> Result<(), ConfigProblem> {
-        let target = self.lock().target.clone();
-        let folder = target
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."))
-            .to_path_buf();
+        let path = self.lock().path.clone();
         let manager = self.clone();
         let callback = Arc::new(on_change);
         let (sender, receiver) = std::sync::mpsc::channel();
@@ -240,21 +238,18 @@ impl ConfigManager {
                 }
             })
             .map_err(|error| watch_error(format!("Could not watch config folder: {error}")))?;
-        watcher
-            .watch(&folder, RecursiveMode::NonRecursive)
-            .map_err(|error| {
-                watch_error(format!(
-                    "Could not watch config folder {}: {error}",
-                    folder.display()
-                ))
-            })?;
+        let mut watched = Vec::new();
+        watch_folders(&mut watcher, &mut watched, &path)?;
         std::thread::Builder::new()
             .name("neutrafi-config-watch".into())
             .spawn(move || {
-                let _watcher = watcher;
                 while receiver.recv().is_ok() {
                     std::thread::sleep(Duration::from_millis(120));
                     while receiver.try_recv().is_ok() {}
+                    // The link can point into another folder now.
+                    if let Err(error) = watch_folders(&mut watcher, &mut watched, &path) {
+                        tracing::warn!("{}", error.message);
+                    }
                     if let Some(snapshot) = manager.reload_external() {
                         callback(snapshot);
                     }
@@ -269,11 +264,39 @@ impl ConfigManager {
             .map(|meta| meta.is_file() || meta.file_type().is_symlink())
             .unwrap_or(false);
         if !exists {
-            write_atomic(&inner.target, TEMPLATE)
+            write_atomic(&inner.target(), TEMPLATE)
                 .map_err(|error| io_error(&inner.path, "create", error))?;
         }
         Ok(inner.path.clone())
     }
+}
+
+/// Watch the folder of `path` and the folder of the file it links to, unless
+/// `watched` has them.
+fn watch_folders(
+    watcher: &mut impl Watcher,
+    watched: &mut Vec<PathBuf>,
+    path: &Path,
+) -> Result<(), ConfigProblem> {
+    for file in [path.to_path_buf(), resolve_target(path)] {
+        let folder = file
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        if watched.iter().any(|known| known == folder) {
+            continue;
+        }
+        watcher
+            .watch(folder, RecursiveMode::NonRecursive)
+            .map_err(|error| {
+                watch_error(format!(
+                    "Could not watch config folder {}: {error}",
+                    folder.display()
+                ))
+            })?;
+        watched.push(folder.to_path_buf());
+    }
+    Ok(())
 }
 
 pub fn manager(app: &AppHandle) -> ConfigManager {
