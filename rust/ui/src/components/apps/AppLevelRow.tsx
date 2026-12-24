@@ -12,6 +12,7 @@ import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
 import { AppIcon } from '@/components/apps/AppIcon'
 import { Button } from '@/components/ui/button'
 import type { AppLevel } from '@/lib/appsApi'
+import { moveInMenu } from '@/lib/menuKeys'
 import { cn } from '@/lib/utils'
 import { useLevelDrag } from '@/hooks/useLevelDrag'
 
@@ -77,6 +78,7 @@ export function AppLevelRow({
     }
     document.addEventListener('pointerdown', onPointerDown)
     document.addEventListener('keydown', onKeyDown)
+    menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus()
     return () => {
       document.removeEventListener('pointerdown', onPointerDown)
       document.removeEventListener('keydown', onKeyDown)
@@ -209,6 +211,7 @@ export function AppLevelRow({
             id={menuId}
             role="menu"
             aria-label={`Actions for ${app.name}`}
+            onKeyDown={moveInMenu}
             className="nf-menu absolute right-3 top-14 z-20 w-60"
           >
             <button

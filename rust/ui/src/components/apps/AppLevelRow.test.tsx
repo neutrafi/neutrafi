@@ -78,4 +78,13 @@ describe('AppLevelRow level slider', () => {
     expect(onTogglePin).toHaveBeenCalled()
     expect(screen.queryByRole('menuitem', { name: 'Remove app level' })).not.toBeInTheDocument()
   })
+
+  it('opens the menu on its first item and moves with the arrow keys', () => {
+    render(row())
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Player' }))
+    const items = screen.getAllByRole('menuitem')
+    expect(items[0]).toHaveFocus()
+    fireEvent.keyDown(items[0], { key: 'ArrowUp' })
+    expect(items.at(-1)).toHaveFocus()
+  })
 })

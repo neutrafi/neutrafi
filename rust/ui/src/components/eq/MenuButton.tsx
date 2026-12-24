@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Button, type ButtonProps } from '@/components/ui/button'
+import { moveInMenu } from '@/lib/menuKeys'
 import { cn } from '@/lib/utils'
 
 interface MenuItem {
@@ -76,6 +77,7 @@ export function MenuButton({
           id={menuId}
           role="menu"
           aria-label={label}
+          onKeyDown={moveInMenu}
           className={cn(
             'nf-menu absolute top-full z-20 mt-1.5',
             align === 'right' ? 'right-0' : 'left-0',

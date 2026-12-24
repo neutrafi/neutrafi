@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as api from '@/lib/api'
 import type { Profile, ProfileSummary } from '@/types'
@@ -66,7 +66,7 @@ const headphoneProfile: Profile = {
   },
 }
 
-describe('ProfileChip age', () => {
+describe('ProfileChip', () => {
   beforeEach(() => {
     vi.mocked(api.profileGet).mockReset()
   })
@@ -84,5 +84,24 @@ describe('ProfileChip age', () => {
     await act(async () => {})
     expect(screen.queryByText(/Measured/)).toBeNull()
     expect(screen.getByText('Headphones · HD 650')).toBeInTheDocument()
+  })
+
+  it('opens the menu on its first item and moves with the arrow keys', async () => {
+    vi.mocked(api.profileGet).mockResolvedValue(headphoneProfile)
+    render(
+      <ProfileChip
+        activeId="hp-1"
+        profiles={[headphoneSummary, roomSummary]}
+        onSelect={() => {}}
+      />,
+    )
+    fireEvent.click(screen.getByTestId('profile-chip'))
+    const [first, second] = screen.getAllByRole('menuitemradio')
+    expect(first).toHaveFocus()
+    fireEvent.keyDown(first, { key: 'ArrowDown' })
+    expect(second).toHaveFocus()
+    fireEvent.keyDown(second, { key: 'End' })
+    expect(screen.getByRole('menuitem', { name: 'Manage profiles…' })).toHaveFocus()
+    await act(async () => {})
   })
 })

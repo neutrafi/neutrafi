@@ -5,6 +5,7 @@ import { ProfileManagerSheet } from '@/components/ProfileManagerSheet'
 import { useOutputView } from '@/hooks/useOutputView'
 import * as api from '@/lib/api'
 import { isTauri } from '@/lib/api'
+import { moveInMenu } from '@/lib/menuKeys'
 import { profileRequestFromPath, type ProfileRequest } from '@/lib/profileManage'
 import { FALLBACK_PROFILE_SUMMARIES, FLAT_PROFILE_ID } from '@/lib/profiles'
 import { measuredAtFromProfile, profileAgeLabel } from '@/lib/reminder'
@@ -113,6 +114,7 @@ export function ProfileChip({
     }
     window.addEventListener('pointerdown', handlePointer)
     window.addEventListener('keydown', handleKey)
+    rootRef.current?.querySelector<HTMLElement>('[role^="menuitem"]')?.focus()
     return () => {
       window.removeEventListener('pointerdown', handlePointer)
       window.removeEventListener('keydown', handleKey)
@@ -180,6 +182,7 @@ export function ProfileChip({
           id={menuId}
           role="menu"
           aria-label={output ? 'Outputs and corrections' : 'Profiles'}
+          onKeyDown={moveInMenu}
           className={cn(
             'nf-menu absolute right-0 z-50 mt-2 max-h-[calc(100dvh-72px)] animate-nf-rise-in overflow-y-auto [&>*]:shrink-0',
             outputs.length > 1 ? 'w-[340px]' : 'w-[286px]',
