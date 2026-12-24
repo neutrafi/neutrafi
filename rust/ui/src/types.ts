@@ -169,7 +169,7 @@ type Correction =
       bands?: ParametricBand[]
       preampDb?: number
       channelDelayMs?: { left: number; right: number }
-      /** Room target the bands were designed toward; absent for older profiles. */
+      /** Room target the bands were designed toward; absent for a finished correction. */
       target?: RoomTarget
       /** Targets saved by name for this room. */
       savedTargets?: { name: string; target: RoomTarget }[]

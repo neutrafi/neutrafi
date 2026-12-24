@@ -32,7 +32,6 @@ pub(super) fn design_from_input_with(
         fit_magnitude,
         channel_selection,
     } = options;
-    let channel_selection = channel_selection.as_deref();
     let DesignInput {
         analysis_id,
         sample_rate,
@@ -96,7 +95,8 @@ pub(super) fn design_from_input_with(
     target
         .validate()
         .map_err(|error| RoomCommandError::new("room.design.target", error.to_string()))?;
-    let room_target = match room_target {
+    // A finished correction is not designed toward a target.
+    let room_target = match room_target.filter(|_| !fit_magnitude) {
         Some(mut room_target) => {
             room_target
                 .validate()
@@ -140,7 +140,7 @@ pub(super) fn design_from_input_with(
         true => Some(Vec::new()),
         false => nulls.clone(),
     };
-    let selection = match channel_selection {
+    let selection = match channel_selection.as_deref() {
         Some("left") => Some("left"),
         Some("right") => Some("right"),
         _ => None,
@@ -201,6 +201,7 @@ pub(super) fn design_from_input_with(
                 room_target,
                 correct_level,
                 fit_max_error_db,
+                channel_selection: selection.map(str::to_string),
                 seat,
             });
         }
@@ -396,6 +397,7 @@ pub(super) fn design_from_input_with(
             room_target,
             correct_level,
             fit_max_error_db,
+            channel_selection: selection.map(str::to_string),
             seat,
         });
     }
@@ -449,6 +451,7 @@ pub(super) fn design_from_input_with(
         room_target,
         correct_level,
         fit_max_error_db,
+        channel_selection: selection.map(str::to_string),
         seat,
     })
 }

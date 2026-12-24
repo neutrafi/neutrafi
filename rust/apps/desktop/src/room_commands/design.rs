@@ -115,28 +115,6 @@ pub(super) fn design_blocking_with(
     )
 }
 
-pub(super) fn design_from_input(
-    input: DesignInput,
-    target: TargetParams,
-    caps: Option<RoomCapsInput>,
-    correct_level: bool,
-    align_arrival: Option<bool>,
-    room_target: Option<RoomTargetSpec>,
-) -> Result<RoomDesignResult, RoomCommandError> {
-    design_from_input_with(
-        input,
-        DesignOptions {
-            target,
-            caps,
-            correct_level,
-            align_arrival,
-            room_target,
-            fit_magnitude: false,
-            channel_selection: None,
-        },
-    )
-}
-
 /// Arguments of `room_design`, sent by the UI as one `request` object.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]

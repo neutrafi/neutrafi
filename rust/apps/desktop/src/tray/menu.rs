@@ -271,9 +271,15 @@ pub(crate) async fn saved_targets(
     let profile = tauri::async_runtime::spawn_blocking(move || store.get(&active?).ok())
         .await
         .ok()??;
-    let nf_profile::Correction::Room(room) = profile.correction else {
-        return None;
-    };
+    match profile.correction {
+        nf_profile::Correction::Room(room) => target_choices(&room),
+        _ => None,
+    }
+}
+
+/// `None` for a finished correction, which cannot be designed toward a target.
+fn target_choices(room: &nf_profile::RoomRef) -> Option<(Vec<Choice>, Option<String>)> {
+    let current = room.target.as_ref()?;
     let targets = room
         .saved_targets
         .iter()
@@ -283,12 +289,11 @@ pub(crate) async fn saved_targets(
             name: saved.name.clone(),
         })
         .collect();
-    let active = room.target.as_ref().and_then(|target| {
-        room.saved_targets
-            .iter()
-            .position(|saved| &saved.target == target)
-            .map(|index| index.to_string())
-    });
+    let active = room
+        .saved_targets
+        .iter()
+        .position(|saved| &saved.target == current)
+        .map(|index| index.to_string());
     Some((targets, active))
 }
 
@@ -426,7 +431,24 @@ pub(crate) fn confirm_quit(app: &AppHandle, decided: impl FnOnce(bool) + Send + 
 
 #[cfg(test)]
 mod tests {
-    use super::processing_failure;
+    use super::{processing_failure, target_choices};
+
+    #[test]
+    fn a_finished_correction_offers_no_saved_targets() {
+        let target = nf_target::room::RoomTarget::default();
+        let mut room: nf_profile::RoomRef = serde_json::from_value(serde_json::json!({
+            "profileId": "room-den",
+            "path": "room/room-den/profile.json",
+            "sha256": "0".repeat(64),
+            "target": target,
+            "savedTargets": [{ "name": "Movie night", "target": target }],
+        }))
+        .expect("room");
+        let (choices, active) = target_choices(&room).expect("a measured room");
+        assert_eq!((choices.len(), active.as_deref()), (1, Some("0")));
+        room.target = None;
+        assert!(target_choices(&room).is_none());
+    }
 
     #[test]
     fn processing_failure_offers_permissions_only_for_the_macos_permission_error() {

@@ -106,7 +106,6 @@ use design::design_blocking;
 #[cfg(test)]
 use design::design_blocking_with;
 use design::design_error;
-use design::design_from_input;
 use design::deviation;
 use design::max_fit_error;
 pub use design::room_design;

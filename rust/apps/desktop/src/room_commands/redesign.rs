@@ -15,6 +15,11 @@ pub(super) struct StoredDesignInput {
     pub(super) caps: RoomCaps,
     pub(super) correct_level: bool,
     pub(super) align_arrival: bool,
+    /// The bands were fitted to a finished correction, not to a measurement.
+    #[serde(default)]
+    pub(super) fitted: bool,
+    #[serde(default)]
+    pub(super) channel_selection: Option<String>,
 }
 
 pub(super) fn write_design_input(
@@ -28,6 +33,8 @@ pub(super) fn write_design_input(
         correct_level: design.correct_level,
         // A non-zero delay means arrival alignment was on for this design.
         align_arrival: design.channel_delay_ms.left > 0.0 || design.channel_delay_ms.right > 0.0,
+        fitted: design.fit_max_error_db.is_some(),
+        channel_selection: design.channel_selection.clone(),
     };
     let json = serde_json::to_vec_pretty(&stored)
         .map_err(|error| RoomCommandError::internal(format!("design input: {error}")))?;
@@ -75,18 +82,28 @@ pub(super) fn redesign_blocking(
     room_target: RoomTargetSpec,
 ) -> Result<(StoredDesignInput, RoomDesignResult), RoomCommandError> {
     let stored = load_design_input(app_data, profile)?;
-    let design = design_from_input(
+    if stored.fitted {
+        return Err(RoomCommandError::new(
+            "room.redesign.finished",
+            "this is a finished correction, not a measurement, so it has no target",
+        ));
+    }
+    let design = design_from_input_with(
         DesignInput {
             analysis_id: stored.analysis.analysis_id.clone(),
             sample_rate: stored.analysis.sample_rate,
             points: stored.analysis.magnitude.clone(),
             analysis: Some(stored.analysis.clone()),
         },
-        profile.eq.target.params.unwrap_or_default(),
-        Some(stored.caps.into()),
-        stored.correct_level,
-        Some(stored.align_arrival),
-        Some(room_target),
+        DesignOptions {
+            target: profile.eq.target.params.unwrap_or_default(),
+            caps: Some(stored.caps.into()),
+            correct_level: stored.correct_level,
+            align_arrival: Some(stored.align_arrival),
+            room_target: Some(room_target),
+            fit_magnitude: false,
+            channel_selection: stored.channel_selection.clone(),
+        },
     )?;
     Ok((stored, design))
 }
@@ -170,7 +187,8 @@ pub async fn room_redesign(
 }
 
 /// Whether a saved room profile still has the stored design input a target
-/// redesign or a seat check needs. Reads only; writes nothing.
+/// redesign or a seat check needs. A finished correction has none. Reads only;
+/// writes nothing.
 #[tauri::command]
 pub async fn room_has_design_input(
     profile_id: String,
@@ -187,7 +205,7 @@ pub async fn room_has_design_input(
             .get(&profile_id)
             .map_err(|error| RoomCommandError::new("room.redesign.profile", error.to_string()))?;
         match load_design_input(&app_data, &profile) {
-            Ok(_) => Ok(true),
+            Ok(stored) => Ok(!stored.fitted),
             Err(error) if error.code == "room.redesign.no_input" => Ok(false),
             Err(error) => Err(error),
         }

@@ -1,3 +1,4 @@
+import { DEFAULT_ROOM_TARGET } from './roomTargets'
 import {
   DEFAULT_TARGET_VALUES,
   presetById,
@@ -104,6 +105,7 @@ export function seedProfiles(): Profile[] {
       },
     ],
     preampDb: -2,
+    target: DEFAULT_ROOM_TARGET,
   }
   return [studio, baseProfile('flat', 'Flat', 'flat', presetById('flat').values)]
 }

@@ -425,6 +425,9 @@ pub struct RoomDesignResult {
     /// 20 Hz to 10 kHz, when the design fitted a finished correction.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fit_max_error_db: Option<f64>,
+    /// The channel this was designed for, when the user chose one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel_selection: Option<String>,
     /// `None` for an imported room and one saved before spots were kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seat: Option<RoomSeatCurves>,

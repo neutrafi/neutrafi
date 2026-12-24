@@ -61,7 +61,10 @@ export function RoomTargetSection({
   }
 
   const targetKey = JSON.stringify(target)
+  // A finished correction holds no measurement to aim at a target.
+  const finished = !correction?.target
   useEffect(() => {
+    if (finished) return
     let cancelled = false
     roomRedesign(profile.id, JSON.parse(targetKey) as RoomTarget).then(
       (design) => {
@@ -76,7 +79,7 @@ export function RoomTargetSection({
     return () => {
       cancelled = true
     }
-  }, [profile.id, targetKey])
+  }, [profile.id, targetKey, finished])
 
   const apply = async () => {
     setApplyState('applying')
@@ -128,6 +131,14 @@ export function RoomTargetSection({
   }
 
   if (!correction) return null
+  if (finished) {
+    return (
+      <p className="nf-note mt-5" data-testid="room-target-finished">
+        This Profile is a finished correction, so it has no Target. To aim for one, measure the room
+        or import a room measurement.
+      </p>
+    )
+  }
   const cardName = (preset: RoomTarget['preset']) =>
     catalog?.find((card) => card.id === preset)?.name ?? roomPresetName(preset)
   const appliedName = stored.custom

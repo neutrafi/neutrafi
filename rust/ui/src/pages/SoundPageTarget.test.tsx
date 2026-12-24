@@ -100,6 +100,16 @@ describe('SoundPage room target', () => {
     await waitFor(() => expect(onRoomProfile).toHaveBeenCalledWith(applied))
   })
 
+  it('offers no targets for a finished correction', async () => {
+    vi.mocked(roomApi.roomRedesign).mockClear()
+    const profile = roomProfile()
+    if (profile.correction.mode === 'room') delete profile.correction.target
+    renderPage(profile)
+    expect(screen.getByTestId('room-target-finished')).toHaveTextContent('finished correction')
+    expect(screen.queryByRole('button', { name: /Studio flat/ })).not.toBeInTheDocument()
+    expect(roomApi.roomRedesign).not.toHaveBeenCalled()
+  })
+
   it('saves the current target by name into savedTargets', async () => {
     const profile = roomProfile()
     vi.mocked(api.profileSave).mockImplementation(async (saved) => saved)
