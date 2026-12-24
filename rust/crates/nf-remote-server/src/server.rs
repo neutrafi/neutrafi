@@ -48,6 +48,7 @@ pub(crate) struct Inner {
     acceptor: TlsAcceptor,
     devices: DeviceStore,
     pairing: PairingManager,
+    code_pairing: Mutex<Option<CodePairing>>,
     advertisement: Mutex<Option<Advertisement>>,
     advertisement_error: Mutex<Option<String>>,
     advertised_host: String,
@@ -106,6 +107,7 @@ impl std::fmt::Debug for RemoteServer {
 }
 
 mod api;
+mod code_pairing;
 mod commands;
 mod connection;
 mod error;
@@ -118,6 +120,7 @@ mod session;
 mod state;
 mod survey;
 mod util;
+use code_pairing::CodePairing;
 use joined::{BypassHolder, JoinedPhones};
 use session::{ConnectionState, HandleOutcome, JoinedSurvey, OpenStream, PhoneCommand};
 

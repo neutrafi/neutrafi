@@ -125,6 +125,7 @@ impl RemoteServer {
         }))));
         let inner = Arc::new(Inner {
             pairing: PairingManager::new(config.pairing_window),
+            code_pairing: Mutex::new(None),
             config,
             backend,
             identity,

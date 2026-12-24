@@ -115,6 +115,7 @@ impl RemoteServer {
         };
         self.leave_joined_survey(&mut connection, "disconnected");
         self.drop_bypass(&connection);
+        self.drop_code_pairing(&connection);
         drop(connection);
         if signed_in_again {
             let frame = close_frame(1000, "signed in on a newer connection");
@@ -238,6 +239,12 @@ impl RemoteServer {
                     }
                     if !connection.authenticated()
                         && opened.elapsed() >= self.inner.config.setup_timeout
+                        && !self.has_question(connection)
+                    {
+                        break;
+                    }
+                    if self.settle_code_pairing(websocket, connection, peer).await
+                        == HandleOutcome::Close
                     {
                         break;
                     }

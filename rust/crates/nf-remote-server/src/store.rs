@@ -185,7 +185,7 @@ fn public_row(device: &StoredDevice) -> PairedDevice {
     }
 }
 
-fn normalize_label(label: &str) -> String {
+pub(crate) fn normalize_label(label: &str) -> String {
     let trimmed = label.trim();
     if trimmed.is_empty() {
         "Phone".to_string()
@@ -214,6 +214,23 @@ pub fn hex_lower(bytes: &[u8]) -> String {
         let _ = write!(output, "{byte:02x}");
     }
     output
+}
+
+/// The 32 bytes behind 64 lowercase hex digits.
+pub(crate) fn hex_32(text: &str) -> Option<[u8; 32]> {
+    let digits = text.as_bytes();
+    if digits.len() != 64
+        || !digits
+            .iter()
+            .all(|digit| matches!(digit, b'0'..=b'9' | b'a'..=b'f'))
+    {
+        return None;
+    }
+    let mut bytes = [0_u8; 32];
+    for (index, byte) in bytes.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&text[index * 2..index * 2 + 2], 16).ok()?;
+    }
+    Some(bytes)
 }
 
 /// Compare two equal-length byte slices without an early exit.

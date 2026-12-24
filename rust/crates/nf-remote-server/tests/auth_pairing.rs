@@ -70,13 +70,10 @@ async fn a_second_auth_on_an_authenticated_connection_is_refused() {
 async fn pairing_code_pairs_a_phone_and_the_code_works_once() {
     let (server, _backend, dir) = start_server("auth-code").await;
     let ticket = server.start_pairing().expect("pairing armed");
-    let mut socket = hello_only(&server).await;
-    send(
-        &mut socket,
-        "a-1",
-        auth(AuthMethod::PairingCode, None, Some(ticket.code.clone())),
-    )
-    .await;
+    let mut socket = connect(&server, &server.pin()).await.unwrap();
+    number_on_phone(&mut socket, &server.pin(), &ticket.code).await;
+    allow_phone(&server);
+    confirm_number(&mut socket).await;
     match receive(&mut socket).await.body {
         MessageBody::AuthOk(ok) => {
             assert!(ok.pairing_token.is_some(), "code pairing returns a token");
@@ -164,15 +161,13 @@ async fn a_code_pairing_when_the_store_cannot_write_is_internal() {
     let ticket = server.start_pairing().expect("pairing armed");
     std::fs::remove_dir_all(&dir).unwrap();
 
-    let mut socket = hello_only(&server).await;
-    send(
-        &mut socket,
-        "a-1",
-        auth(AuthMethod::PairingCode, None, Some(ticket.code.clone())),
-    )
-    .await;
+    let mut socket = connect(&server, &server.pin()).await.unwrap();
+    number_on_phone(&mut socket, &server.pin(), &ticket.code).await;
+    allow_phone(&server);
+    confirm_number(&mut socket).await;
     let error = next_error(&mut socket).await;
     assert_eq!(error.code, ErrorCode::Internal);
+    assert_eq!(error.reply_to.as_deref(), Some("a-1"));
     assert!(error.retryable);
     server.shutdown();
 }

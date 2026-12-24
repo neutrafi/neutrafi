@@ -56,6 +56,14 @@ impl RemoteServer {
                 self.handle_auth(websocket, connection, peer, message.id, auth)
                     .await
             }
+            MessageBody::PairingNonce(nonce) if !connection.authenticated() => {
+                self.handle_pairing_nonce(websocket, connection, &message.id, &nonce.nonce)
+                    .await
+            }
+            MessageBody::PairingConfirm(_) if !connection.authenticated() => {
+                self.handle_pairing_confirm(websocket, connection, peer, &message.id)
+                    .await
+            }
             body => {
                 let Some(device_id) = connection.device_id().map(str::to_string) else {
                     let _ = self
@@ -281,6 +289,19 @@ impl RemoteServer {
                 .await;
             return HandleOutcome::Continue;
         }
+        if self.is_code_pairing(connection) {
+            let _ = self
+                .send_error(
+                    websocket,
+                    Some(&id),
+                    ErrorCode::InvalidArgument,
+                    "This connection is already pairing.",
+                    false,
+                    None,
+                )
+                .await;
+            return HandleOutcome::Continue;
+        }
         if !connection.hello_seen {
             let _ = self
                 .send_error(
@@ -302,49 +323,10 @@ impl RemoteServer {
         }
 
         let result = match auth.method {
-            AuthMethod::PairingCode => {
-                let code = auth.code.as_deref().unwrap_or_default();
-                match self.inner.pairing.verify_code(code) {
-                    VerifyResult::Accepted => {
-                        let Some(token) = new_token() else {
-                            return self.send_internal(websocket, Some(&id)).await;
-                        };
-                        match self
-                            .inner
-                            .devices
-                            .add(auth.device_name.as_deref().unwrap_or("Phone"), &token)
-                        {
-                            Ok(device) => {
-                                self.update_advertisement(false, self.survey_active());
-                                Ok((device.id, Some(token)))
-                            }
-                            Err(error) => Err(ServerError::from(error)),
-                        }
-                    }
-                    VerifyResult::Expired => {
-                        self.pairing_closed();
-                        Err(ServerError::Auth(
-                            ErrorCode::PairingExpired,
-                            "The pairing code expired. Regenerate it on the desktop.",
-                        ))
-                    }
-                    VerifyResult::Missing => Err(ServerError::Auth(
-                        ErrorCode::PairingExpired,
-                        "The pairing code expired. Regenerate it on the desktop.",
-                    )),
-                    VerifyResult::Burned => {
-                        self.pairing_closed();
-                        Err(ServerError::Auth(
-                            ErrorCode::PairingInvalid,
-                            "That pairing code is not valid. Regenerate it on the desktop.",
-                        ))
-                    }
-                    VerifyResult::Invalid => Err(ServerError::Auth(
-                        ErrorCode::PairingInvalid,
-                        "That pairing code is not valid. Regenerate it on the desktop.",
-                    )),
-                }
-            }
+            AuthMethod::PairingCode => match self.begin_code_pairing(connection, &id, &auth) {
+                Ok(commitment) => return self.send_commitment(websocket, commitment).await,
+                Err(error) => Err(error),
+            },
             AuthMethod::PairingToken => {
                 let token = auth.token.as_deref().unwrap_or_default();
                 match self.inner.devices.find_by_token(token) {
@@ -420,30 +402,51 @@ impl RemoteServer {
         let (device_id, pairing_token) = match result {
             Ok(value) => value,
             Err(ServerError::Auth(code, message)) => {
+                let retryable = code == ErrorCode::NotAvailable;
                 let _ = self
-                    .send_error(websocket, Some(&id), code, message, false, None)
+                    .send_error(websocket, Some(&id), code, message, retryable, None)
                     .await;
                 return HandleOutcome::Continue;
             }
-            Err(_) => {
-                let _ = self
-                    .send_error(
-                        websocket,
-                        Some(&id),
-                        ErrorCode::Internal,
-                        "The desktop could not complete pairing.",
-                        true,
-                        None,
-                    )
-                    .await;
-                return HandleOutcome::Continue;
-            }
+            Err(_) => return self.send_pairing_failed(websocket, &id).await,
         };
+        self.sign_in(websocket, connection, peer, &id, &device_id, pairing_token)
+            .await
+    }
 
+    pub(crate) async fn send_pairing_failed(
+        &self,
+        websocket: &mut WebSocketStream<TlsStream<TcpStream>>,
+        id: &str,
+    ) -> HandleOutcome {
+        let _ = self
+            .send_error(
+                websocket,
+                Some(id),
+                ErrorCode::Internal,
+                "The desktop could not complete pairing.",
+                true,
+                None,
+            )
+            .await;
+        HandleOutcome::Continue
+    }
+
+    /// Sign this connection in as `device_id` and answer the `auth` `id`.
+    /// `Close` means that `auth_ok` did not reach the phone.
+    pub(crate) async fn sign_in(
+        &self,
+        websocket: &mut WebSocketStream<TlsStream<TcpStream>>,
+        connection: &mut ConnectionState,
+        peer: SocketAddr,
+        id: &str,
+        device_id: &str,
+        pairing_token: Option<String>,
+    ) -> HandleOutcome {
         self.forget_attempts(peer.ip());
-        let _ = self.inner.devices.touch(&device_id);
+        let _ = self.inner.devices.touch(device_id);
         let Some(session_token) = new_token() else {
-            return self.send_internal(websocket, Some(&id)).await;
+            return self.send_internal(websocket, Some(id)).await;
         };
         let lifetime = self.inner.config.session_lifetime;
         if let Ok(mut sessions) = self.inner.sessions.lock() {
@@ -452,14 +455,14 @@ impl RemoteServer {
             sessions.insert(
                 session_token.clone(),
                 SessionToken {
-                    device_id: device_id.clone(),
+                    device_id: device_id.to_string(),
                     expires_at: now + lifetime,
                 },
             );
         }
-        connection.authenticate(&device_id, &self.inner.live);
+        connection.authenticate(device_id, &self.inner.live);
 
-        let resume = self.inner.backend.resume_hint(&device_id);
+        let resume = self.inner.backend.resume_hint(device_id);
         let auth_ok = AuthOk {
             session_token,
             pairing_token,

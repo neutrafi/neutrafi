@@ -479,7 +479,7 @@ right `code` is answered with `pairing_commitment`, not `auth_ok` (§6.1).
 | `nonce` | string | yes | `nonceP`: 32 random bytes, 64 lowercase hex characters. |
 
 Answered with `pairing_reveal`. Valid once, after `pairing_commitment` (§6.1);
-otherwise it is refused with `not_authenticated` or `invalid_argument`.
+otherwise it is refused with `invalid_argument`.
 
 #### `pairing_confirm`
 

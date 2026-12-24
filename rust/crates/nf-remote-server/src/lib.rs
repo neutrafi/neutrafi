@@ -9,7 +9,8 @@
 //! * a self-signed ECDSA P-256 TLS identity, persisted per install, with a
 //!   SHA-256 leaf pin;
 //! * WebSocket-over-TLS control and survey capture;
-//! * a 120 s pairing window with a six-digit code and a one-time QR token;
+//! * a 120 s pairing window with a six-digit code and a one-time QR token, and
+//!   a check number on both screens for the code;
 //! * a JSON paired-device store with revoke;
 //! * message routing through the [`RemoteBackend`] seam, so this crate never
 //!   owns the desktop's audio or profile state.
@@ -61,7 +62,9 @@ pub use config::{
     DEFAULT_PATH, DEFAULT_PING_INTERVAL, DEFAULT_PORT, DEFAULT_SESSION_LIFETIME,
 };
 pub use live::LiveSnapshot;
-pub use pairing::{PairingManager, PairingTicket, VerifyResult};
+pub use pairing::{
+    check_number, pairing_commitment, PairingManager, PairingQuestion, PairingTicket, VerifyResult,
+};
 pub use server::{RemoteServer, ServerError, ServerInfo};
 pub use store::{PairedDevice, StoreError};
 pub use tls::{fingerprint_of, parse_pin, pinned_client_config, TlsError, TlsIdentity};

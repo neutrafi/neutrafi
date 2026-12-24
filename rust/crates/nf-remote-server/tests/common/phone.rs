@@ -101,6 +101,63 @@ pub async fn pair_phone(
     (socket, device_id, session_token, pairing_token)
 }
 
+pub fn auth_with_code(code: &str) -> MessageBody {
+    MessageBody::Auth(nf_remote_proto::Auth {
+        method: nf_remote_proto::AuthMethod::PairingCode,
+        token: None,
+        code: Some(code.to_string()),
+        device_name: Some("Code Phone".to_string()),
+    })
+}
+
+pub fn pairing_nonce(byte: u8) -> MessageBody {
+    MessageBody::PairingNonce(nf_remote_proto::PairingNonce {
+        nonce: format!("{byte:02x}").repeat(32),
+    })
+}
+
+/// Send a right code as `a-1` and return the commitment.
+pub async fn send_code(socket: &mut Socket, code: &str) -> String {
+    send(socket, "h-1", MessageBody::Hello(test_hello())).await;
+    receive_type(socket, "hello_ack").await;
+    send(socket, "a-1", auth_with_code(code)).await;
+    match receive(socket).await.body {
+        MessageBody::PairingCommitment(answer) => answer.commitment,
+        other => panic!("expected pairing_commitment, got {other:?}"),
+    }
+}
+
+/// Type `code` on a phone that is connected with `pin`, and return the number
+/// it shows.
+pub async fn number_on_phone(socket: &mut Socket, pin: &str, code: &str) -> String {
+    let commitment = send_code(socket, code).await;
+    send(socket, "n-1", pairing_nonce(7)).await;
+    let nonce = match receive(socket).await.body {
+        MessageBody::PairingReveal(reveal) => reveal.nonce,
+        other => panic!("expected pairing_reveal, got {other:?}"),
+    };
+    // A pin has the same digits as a nonce.
+    let desktop_nonce = nf_remote_server::parse_pin(&format!("sha256:{nonce}")).unwrap();
+    assert_eq!(
+        nf_remote_server::pairing_commitment(&desktop_nonce),
+        commitment
+    );
+    let pin = nf_remote_server::parse_pin(pin).unwrap();
+    nf_remote_server::check_number(&pin, &[7; 32], &desktop_nonce)
+}
+
+/// Say "Yes" on the phone.
+pub async fn confirm_number(socket: &mut Socket) {
+    let yes = MessageBody::PairingConfirm(nf_remote_proto::PairingConfirm {});
+    send(socket, "y-1", yes).await;
+}
+
+/// Allow the phone that asks, and check that somebody asked.
+pub fn allow_phone(server: &RemoteServer) {
+    let question = server.pairing_question().expect("a question is open");
+    assert!(server.answer_pairing(question.id, true));
+}
+
 /// A paired phone signs in on a new socket, as after a lost connection.
 pub async fn sign_in(
     server: &RemoteServer,

@@ -3,8 +3,9 @@
 //! The desktop generates one ECDSA P-256 key pair on first use and persists
 //! the DER-encoded certificate and PKCS#8 key under the app-data directory
 //! with owner-only permissions. The phone receives the SHA-256 of the DER leaf
-//! certificate through the QR/mDNS and pins it; the self-signed chain is never
-//! trusted on its own.
+//! certificate through the QR code or mDNS and pins it; the self-signed chain is
+//! never trusted on its own. Anyone can answer mDNS, so a pin from there counts
+//! only after the check number of protocol §6.1.
 //!
 //! The private key is file-protected here. A future hardening step is to move
 //! it to the OS keychain/Keystore (protocol §12.2); that is an OS integration
@@ -12,7 +13,7 @@
 
 #[cfg(unix)]
 use crate::store::make_private;
-use crate::store::{constant_time_eq, hex_lower, sha256_hex, write_private_file};
+use crate::store::{constant_time_eq, hex_32, hex_lower, sha256_hex, write_private_file};
 use rcgen::{
     CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose, IsCa, KeyPair,
     KeyUsagePurpose, SanType,
@@ -187,7 +188,7 @@ fn read_if_present(path: &Path) -> io::Result<Option<Vec<u8>>> {
 /// Client configuration that accepts exactly one leaf fingerprint.
 ///
 /// Protocol §12.2 says hostname validation still applies. This verifier is
-/// deliberately pin-first: the QR and mDNS carry the fingerprint, and a pin
+/// deliberately pin-first: the phone has a fingerprint before it connects, and a
 /// mismatch is fatal. The certificate's SANs include the advertised local IPs,
 /// so a future revision can add hostname checking without changing the wire
 /// contract.
@@ -208,22 +209,9 @@ pub fn pinned_client_config(pin: &str) -> Result<ClientConfig, TlsError> {
 
 /// Parse `sha256:<64 lowercase hex>` into raw bytes.
 pub fn parse_pin(pin: &str) -> Result<[u8; 32], TlsError> {
-    let raw = pin
-        .strip_prefix("sha256:")
-        .ok_or_else(|| TlsError::InvalidPin(pin.to_string()))?;
-    if raw.len() != 64
-        || !raw
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
-    {
-        return Err(TlsError::InvalidPin(pin.to_string()));
-    }
-    let mut bytes = [0_u8; 32];
-    for (index, byte) in bytes.iter_mut().enumerate() {
-        let text = &raw[index * 2..index * 2 + 2];
-        *byte = u8::from_str_radix(text, 16).map_err(|_| TlsError::InvalidPin(pin.to_string()))?;
-    }
-    Ok(bytes)
+    pin.strip_prefix("sha256:")
+        .and_then(hex_32)
+        .ok_or_else(|| TlsError::InvalidPin(pin.to_string()))
 }
 
 #[derive(Debug)]

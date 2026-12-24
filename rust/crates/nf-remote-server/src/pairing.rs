@@ -3,15 +3,25 @@
 //! Both credentials refer to one armed session and either may be used once.
 //! Five wrong attempts invalidate the session, and a success burns it. Codes
 //! and tokens are compared in constant time and never logged.
+//!
+//! The QR token comes from the desktop's own screen together with the pin, so it
+//! pairs a phone directly. The code does not prove which certificate the phone
+//! sees; both people compare a check number for that (protocol §6.1).
 
-use crate::store::constant_time_eq;
+use crate::store::{constant_time_eq, sha256_hex};
 use base64::Engine as _;
+use serde::Serialize;
+use sha2::{Digest, Sha256};
 use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
 
 /// Token bytes generated for the QR credential (spec requires ≥ 32 bytes).
 const TOKEN_BYTES: usize = 32;
+/// Text in front of the nonce in the commitment.
+const COMMITMENT_TEXT: &[u8] = b"neutrafi.remote pairing commitment v1";
+/// Text in front of the pin and the nonces in the check number.
+const NUMBER_TEXT: &[u8] = b"neutrafi.remote pairing number v1";
 /// Failed attempts that burn a session.
 const MAX_ATTEMPTS: u8 = 5;
 /// Rolling window for "new pairing sessions per desktop" (spec §11.2).
@@ -29,6 +39,37 @@ pub struct PairingTicket {
     pub expires_at_ms: u64,
     /// Remaining lifetime in whole seconds.
     pub expires_in_sec: u64,
+}
+
+/// The question whether to let in a phone that sent a right code. The number
+/// belongs on the screen only, never in a log.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PairingQuestion {
+    /// Tells this question from an earlier one.
+    pub id: u64,
+    /// Name the phone gave itself.
+    pub phone_name: String,
+    /// Six decimal digits the phone must show as well.
+    pub number: String,
+}
+
+/// SHA-256 as lowercase hex that fixes the desktop nonce before the desktop has
+/// seen the phone's.
+pub fn pairing_commitment(desktop_nonce: &[u8; 32]) -> String {
+    sha256_hex(&[COMMITMENT_TEXT, &desktop_nonce[..]].concat())
+}
+
+/// The six digits that both screens show. `pin` is the SHA-256 of the
+/// certificate that this side sees. Every part has a fixed length, so the input
+/// has one reading.
+pub fn check_number(pin: &[u8; 32], phone_nonce: &[u8; 32], desktop_nonce: &[u8; 32]) -> String {
+    let parts = [NUMBER_TEXT, &pin[..], &phone_nonce[..], &desktop_nonce[..]];
+    let digest = Sha256::digest(parts.concat());
+    let value = digest[..8]
+        .iter()
+        .fold(0_u64, |value, byte| (value << 8) | u64::from(*byte));
+    format!("{:06}", value % 1_000_000)
 }
 
 /// Why a credential was accepted or rejected.

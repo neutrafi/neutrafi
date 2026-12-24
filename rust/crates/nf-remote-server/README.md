@@ -14,6 +14,9 @@ phone app.
 * runs a 120 s pairing window with a six-digit code **and** a one-time QR
   token — either credential burns on first use, five wrong attempts invalidate
   the session;
+* gives a phone that used the code no token before both sides confirmed the same
+  check number: `pairing_question` has the number to show, `answer_pairing`
+  takes the answer;
 * stores only SHA-256 hashes of long-lived pairing tokens in
   `<app data>/remote/paired-devices.json` and supports revoke;
 * routes control and survey traffic through the [`RemoteBackend`] trait.
