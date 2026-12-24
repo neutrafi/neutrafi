@@ -21,6 +21,7 @@
 //! rate or the default output), there is no delay alignment between devices,
 //! and drift compensation resamples the non-master devices.
 
+use crate::mute::MuteGuard;
 use crate::shim::{nf_group_create, nf_group_probe_device, nf_group_start, nf_group_stop};
 use crate::{
     excluded_bundles, exclusions_supported, last_error, resolve_bundles, LiveInfo, StereoProcessor,
@@ -297,6 +298,13 @@ impl GroupSession {
     /// uncorrected since then; start the group again to correct.
     pub fn panicked(&self) -> bool {
         self.panicked.load(Ordering::Relaxed)
+    }
+
+    /// As [`stop_muted`](crate::MacAudioSession::stop_muted) of the live session.
+    pub fn stop_muted(&self) -> Option<MuteGuard> {
+        let muted = MuteGuard::with_saved_exclusions();
+        self.stop();
+        muted
     }
 
     pub fn is_running(&self) -> bool {

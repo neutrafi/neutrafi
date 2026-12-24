@@ -10,9 +10,10 @@
 //! are persisted by bundle ID; the session resolves them to HAL process object
 //! IDs at start and re-resolves them whenever the process list changes (apps
 //! launching or quitting) or the saved list is updated. The tap is rebuilt on
-//! change, which leaves a short silent gap (tens of milliseconds); if the new
-//! description is rejected the engine falls back to an unfiltered tap so
-//! processing never stays down.
+//! change; if the new description is rejected the engine falls back to an
+//! unfiltered tap so processing never stays down. macOS mutes an app only while
+//! its tap is read, so without help every app would play at full level between
+//! two pipelines. A [`MuteGuard`] keeps them silent until the new one runs.
 //!
 //! Per-application level, mute and auto-ducking ([`set_app_controls`]): each
 //! app with its own level gets a private stereo tap in the same aggregate and
@@ -36,6 +37,7 @@ mod dropouts;
 mod exclusions;
 mod group;
 pub mod measurement;
+mod mute;
 mod output_channels;
 mod shim;
 mod tap;
@@ -61,6 +63,7 @@ pub use measurement::{
     SweepPlaybackResult, TakeResult, TransportType, DEFAULT_PLAYBACK_LEVEL_DBFS,
     DEFAULT_PLAYBACK_PRE_ROLL_S, PLATFORM,
 };
+pub use mute::{unmute_apps, MuteGuard};
 pub use nf_room::SweepSpec;
 pub use tap::{TapDescriptionSpec, MAX_EXCLUDED_PROCESSES};
 
@@ -494,6 +497,15 @@ impl MacAudioSession {
         if frames > 0 {
             lock(&self.info).buffer_frames = frames;
         }
+    }
+
+    /// [`stop`](Self::stop) for a session that starts again: the apps stay
+    /// silent until the result is dropped. Without it they are heard at full
+    /// level until the next session reads them.
+    pub fn stop_muted(&self) -> Option<MuteGuard> {
+        let muted = MuteGuard::with_saved_exclusions();
+        self.stop();
+        muted
     }
 
     /// True once a callback panicked. Audio has passed through uncorrected

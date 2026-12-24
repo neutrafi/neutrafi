@@ -58,6 +58,7 @@ static AudioDeviceIOProcID g_proc = NULL;
 static NFGroupRenderFn g_render = NULL;
 static void *g_ctx = NULL;
 static atomic_bool g_running = false;
+static atomic_bool g_called = false;
 
 static void set_error(char *err, size_t err_len, const char *message) {
     if (err && err_len > 0) {
@@ -194,6 +195,7 @@ static OSStatus group_io_proc(AudioObjectID device,
         }
         return noErr;
     }
+    atomic_store_explicit(&g_called, true, memory_order_relaxed);
     // Rust zeroes every output buffer itself before writing destinations.
     render(g_ctx, input_data, output_data);
     return noErr;
@@ -258,13 +260,9 @@ int nf_group_create(const char *const *uids,
             [subdevices addObject:entry];
         }
 
-        NSMutableArray<NSNumber *> *excluded_objects = [NSMutableArray arrayWithCapacity:excluded_count];
-        for (uint32_t index = 0; excluded && index < excluded_count; index++) {
-            if (excluded[index] != 0) [excluded_objects addObject:@(excluded[index])];
-        }
-        CATapDescription *description =
-            [[CATapDescription alloc]
-                initStereoGlobalTapButExcludeProcesses:nf_tap_exclusions(excluded_objects)];
+        CATapDescription *description = [[CATapDescription alloc]
+            initStereoGlobalTapButExcludeProcesses:nf_tap_exclusions(
+                                                       nf_process_array(excluded, excluded_count))];
         description.name = @"Neutrafi Group Tap";
         description.privateTap = YES;
         description.muteBehavior = CATapMutedWhenTapped;
@@ -390,6 +388,7 @@ int nf_group_start(NFGroupRenderFn render,
         return -12;
     }
 
+    atomic_store(&g_called, false);
     atomic_store_explicit(&g_running, true, memory_order_release);
     status = AudioDeviceStart(g_aggregate, g_proc);
     if (status != noErr) {
@@ -399,6 +398,7 @@ int nf_group_start(NFGroupRenderFn render,
         set_error(err, err_len, message);
         return -11;
     }
+    nf_wait_for_call(&g_called);
     return 0;
 }
 

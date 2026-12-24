@@ -1,11 +1,18 @@
 //! The Objective-C side of the two engines: live.m, live_listeners.m,
-//! app_taps.m and group.m.
+//! app_taps.m, mute.m and group.m. The unit tests replace every call that
+//! reaches Core Audio with `double`, so no test opens a device.
 
 use crate::app_mix::{AudioBufferList, InputStream};
 use std::ffi::{c_char, c_void};
 
+#[cfg(not(test))]
 mod core_audio;
+#[cfg(not(test))]
 pub(crate) use core_audio::*;
+#[cfg(test)]
+pub(crate) mod double;
+#[cfg(test)]
+pub(crate) use double::*;
 
 const LIVE_BUNDLE_MAX: usize = 256;
 
@@ -37,7 +44,7 @@ impl Default for FfiLiveProcess {
     }
 }
 
-// These open nothing.
+// These open nothing, so the tests call them too.
 unsafe extern "C" {
     pub(crate) fn nf_live_set_app_taps(
         objects: *const u32,

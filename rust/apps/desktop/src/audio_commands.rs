@@ -389,9 +389,12 @@ async fn start_live(
         .as_ref()
         .map(is_stale);
     // One that ended by itself still holds the engine.
-    if stale == Some(true) {
-        end_session(state.inner());
-    }
+    let _muted = if stale == Some(true) {
+        crate::audio_start::refuse_in_a_measurement()?;
+        end_session_muted(state.inner())
+    } else {
+        None
+    };
     if crate::bit_perfect::blocks_start(app).await {
         return Err(CommandError::new(
             STEPPED_ASIDE,
@@ -514,27 +517,51 @@ pub(crate) async fn start_audio(
 /// [`one_at_a_time`](crate::audio_start::one_at_a_time) held, except at quit: a
 /// start under way has controls already and no session yet.
 pub(crate) fn end_session(state: &AppState) -> bool {
+    end_session_with(state, |session| session.stop()).is_some()
+}
+
+/// The silence of the apps from the end of one engine to the start of the next.
+/// Only macOS has it.
+#[cfg(target_os = "macos")]
+pub(crate) type Muted = Option<nf_audio_macos::MuteGuard>;
+#[cfg(not(target_os = "macos"))]
+pub(crate) type Muted = Option<()>;
+
+/// [`end_session`] for an engine that starts again: the apps stay silent until
+/// the result is dropped. `None` when there was no session.
+pub(crate) fn end_session_muted(state: &AppState) -> Option<Muted> {
+    end_session_with(state, |session| {
+        #[cfg(target_os = "macos")]
+        return session.stop_muted();
+        #[cfg(not(target_os = "macos"))]
+        {
+            session.stop();
+            None
+        }
+    })
+}
+
+fn end_session_with<T>(state: &AppState, stop: impl FnOnce(LiveSession) -> T) -> Option<T> {
     let session = state
         .live
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .take();
-    let Some(session) = session else {
-        return false;
-    };
-    session.stop();
+        .take()?;
+    let stopped = stop(session);
     #[cfg(target_os = "linux")]
     crate::linux_audio::session_ended();
     if let Ok(mut control) = state.correction.lock() {
         control.clear_session();
     }
-    true
+    Some(stopped)
 }
 
-/// The first half of a restart: [`end_session`] after a start under way.
-async fn end_session_in_turn(state: &AppState) {
+/// The first half of a restart: [`end_session_muted`] after a start under way.
+/// A measurement ends the session by itself, and starts it again.
+async fn end_session_in_turn(state: &AppState) -> Result<Option<Muted>, CommandError> {
     let _one_at_a_time = crate::audio_start::one_at_a_time().lock().await;
-    end_session(state);
+    crate::audio_start::refuse_in_a_measurement()?;
+    Ok(end_session_muted(state))
 }
 
 #[tauri::command]
@@ -560,6 +587,8 @@ pub(crate) async fn stop_audio(
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) fn stop_on_exit(app: &AppHandle) {
     end_session(&app.state::<AppState>());
+    #[cfg(target_os = "macos")]
+    nf_audio_macos::unmute_apps();
 }
 
 /// Stops a running Windows session when the app quits, releasing the lock.
@@ -585,7 +614,7 @@ pub(super) async fn restart_audio(
             return restarted.and_then(|()| live_audio_status(state.inner()));
         }
     }
-    end_session_in_turn(state.inner()).await;
+    let _muted = end_session_in_turn(state.inner()).await?;
     start_audio(app, state).await
 }
 

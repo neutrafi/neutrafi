@@ -12,6 +12,7 @@ fn main() {
         .file("src/measurement_devices.m")
         .file("src/measurement_playback.m")
         .file("src/group.m")
+        .file("src/mute.m")
         .flag("-fobjc-arc")
         .flag("-Wno-deprecated-declarations")
         .compile("nf_live");
@@ -31,6 +32,7 @@ fn main() {
     println!("cargo:rerun-if-changed=src/measurement_playback.m");
     println!("cargo:rerun-if-changed=src/measurement_private.h");
     println!("cargo:rerun-if-changed=src/group.m");
+    println!("cargo:rerun-if-changed=src/mute.m");
 }
 
 /// `@available` checks compile to `__isPlatformVersionAtLeast` when the

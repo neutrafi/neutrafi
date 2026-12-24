@@ -82,3 +82,17 @@ NSArray<NSNumber *> *nf_tap_exclusions(NSArray<NSNumber *> *excluded) {
     free(processes);
     return all;
 }
+
+NSArray<NSNumber *> *nf_process_array(const uint32_t *objects, uint32_t count) {
+    NSMutableArray<NSNumber *> *processes = [NSMutableArray arrayWithCapacity:count];
+    for (uint32_t index = 0; objects && index < count; index++) {
+        if (objects[index] != 0) [processes addObject:@(objects[index])];
+    }
+    return processes;
+}
+
+void nf_wait_for_call(const atomic_bool *called) {
+    for (int attempt = 0; attempt < 400 && !atomic_load(called); attempt++) {
+        usleep(5 * 1000);
+    }
+}

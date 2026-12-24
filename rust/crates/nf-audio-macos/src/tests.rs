@@ -2,6 +2,7 @@ use super::*;
 
 #[test]
 fn exclusion_list_is_normalised_and_sorted() {
+    let _turn = shim::double::turn();
     set_excluded_bundles(vec![
         "  COM.Cockos.REAPER ".to_string(),
         String::new(),

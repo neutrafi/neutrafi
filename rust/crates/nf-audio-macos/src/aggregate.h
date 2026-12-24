@@ -3,6 +3,7 @@
 
 #import <Foundation/Foundation.h>
 #import <CoreAudio/CoreAudio.h>
+#include <stdatomic.h>
 #include <stdint.h>
 
 // The sub-devices, the main sub-device and the stacking of a private aggregate
@@ -19,3 +20,10 @@ NSArray<NSString *> *nf_aggregate_uids(NSDictionary *aggregate);
 NSArray<NSNumber *> *nf_tap_exclusions(NSArray<NSNumber *> *excluded);
 
 OSStatus nf_process_pid(AudioObjectID process, UInt32 *pid);
+
+// `objects` without the zeros, as a tap description takes them.
+NSArray<NSNumber *> *nf_process_array(const uint32_t *objects, uint32_t count);
+
+// Wait until an IOProc set `called`, at most two seconds. A tap mutes its apps
+// only while it is read, so a start is over with the first call.
+void nf_wait_for_call(const atomic_bool *called);

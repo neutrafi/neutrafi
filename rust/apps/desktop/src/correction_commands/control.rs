@@ -204,6 +204,20 @@ impl CorrectionControl {
         self.software_muted.store(muted, Ordering::Relaxed);
     }
 
+    /// Whether the software volume or mute lowers the sound now. It cannot while
+    /// the output has a control of its own for it.
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    pub fn software_volume_lowers(&self) -> bool {
+        nf_live::SoftwareVolume::new(
+            Arc::clone(&self.software_volume),
+            Arc::clone(&self.software_muted),
+            Arc::clone(&self.hardware_volume),
+            Arc::clone(&self.hardware_mute),
+        )
+        .target()
+            < 1.0
+    }
+
     /// Record which controls the active output owns, so the live chain applies
     /// the software level and mute only where the device has none.
     pub fn set_hardware_controls(&self, volume: bool, mute: bool) {

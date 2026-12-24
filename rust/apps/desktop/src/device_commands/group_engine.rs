@@ -2,11 +2,13 @@
 
 #[allow(clippy::wildcard_imports)]
 use super::*;
+#[cfg(target_os = "macos")]
+use nf_audio_macos::GroupSession;
 
 #[cfg(target_os = "macos")]
 pub(super) struct GroupPlayback {
     group_id: String,
-    session: nf_audio_macos::GroupSession,
+    session: GroupSession,
     targets: Vec<GroupTarget>,
     /// System audio ran on the single output before the group took over.
     resume_live: bool,
@@ -58,7 +60,7 @@ pub(crate) fn running_group(app: &AppHandle) -> Option<(String, String, f64)> {
 /// Call it as [`take_group_engine`].
 #[cfg(target_os = "macos")]
 pub(crate) fn stop_group(app: &AppHandle) {
-    if take_group_engine(app).is_some() {
+    if take_group_engine(app, |group| group.session.stop()).is_some() {
         group_changed(app);
         // The card of the group shows that it stopped.
         let _ = app.emit(DEVICE_EVENT, ());
@@ -95,7 +97,7 @@ pub(super) fn start_group_engine(
     group_id: &str,
     targets: Vec<GroupTarget>,
 ) -> Result<(), CommandError> {
-    use nf_audio_macos::{GroupDestination, GroupSession};
+    use nf_audio_macos::GroupDestination;
     // A start under way has the controls of the sound, so it ends first. None
     // begins until the group plays or has failed.
     let one_at_a_time = crate::audio_start::one_at_a_time().blocking_lock();
@@ -108,8 +110,14 @@ pub(super) fn start_group_engine(
     // Every target shares this rate; `resolve_group` refused a mismatch.
     let sample_rate = targets.first().map_or(0.0, |target| target.sample_rate);
     let state = app.state::<AppState>();
-    let mut resume_live = take_group_engine(app).unwrap_or(false);
-    resume_live |= crate::audio_commands::end_session(state.inner());
+    // Until the group plays, or system audio again, no app is heard past the
+    // level. Only one of the two engines runs, so only one of them is given.
+    let (group_muted, group_resumes) =
+        take_group_engine(app, |group| (group.session.stop_muted(), group.resume_live))
+            .unwrap_or_default();
+    let live = crate::audio_commands::end_session_muted(state.inner());
+    let resume_live = live.is_some() || group_resumes;
+    let _muted = (group_muted, live);
     // It starts system audio again, so call it with `one_at_a_time` free.
     let fail = |error: CommandError| {
         if resume_live {
@@ -217,29 +225,35 @@ fn group_start_error(error: &nf_audio_macos::GroupError) -> CommandError {
     )
 }
 
-/// Stop the running group, if any, and release its correction session.
-/// Returns whether system audio should be restored. Call it with
+/// Take the running group, if any, `stop` it and release its correction session.
+/// Returns the answer of `stop`. Call it with
 /// [`one_at_a_time`](crate::audio_start::one_at_a_time) held, except at quit: a
 /// start that began meanwhile would lose its controls.
 #[cfg(target_os = "macos")]
-fn take_group_engine(app: &AppHandle) -> Option<bool> {
+fn take_group_engine<T>(app: &AppHandle, stop: impl FnOnce(&GroupPlayback) -> T) -> Option<T> {
     let playback = group_playback().take()?;
-    playback.session.stop();
+    let stopped = stop(&playback);
     if let Ok(mut control) = app.state::<AppState>().correction.lock() {
         control.clear_session();
     }
-    Some(playback.resume_live)
+    Some(stopped)
 }
 
 /// Stop the running group and hand back to system audio if it took over.
 pub(super) fn stop_group_engine(app: &AppHandle) {
     #[cfg(target_os = "macos")]
     {
-        let resume_live = {
+        let taken_over = {
             let _one_at_a_time = crate::audio_start::one_at_a_time().blocking_lock();
-            take_group_engine(app)
+            take_group_engine(app, |group| {
+                // Until system audio plays again, no app is heard past the level.
+                let muted = group.resume_live.then(|| group.session.stop_muted());
+                group.session.stop();
+                muted
+            })
+            .flatten()
         };
-        if resume_live == Some(true) {
+        if let Some(_muted) = taken_over {
             restore_live(app);
         }
         // The default output's own controls apply again.
@@ -260,7 +274,7 @@ pub(super) fn leave_group(app: &AppHandle) {
 /// Quit: stop a playing group so system audio returns before the process ends.
 pub(crate) fn stop_group_on_exit(app: &AppHandle) {
     #[cfg(target_os = "macos")]
-    let _ = take_group_engine(app);
+    let _ = take_group_engine(app, |group| group.session.stop());
     #[cfg(not(target_os = "macos"))]
     let _ = app;
 }

@@ -42,6 +42,15 @@ unsafe extern "C" {
     ) -> i32;
     pub(crate) fn nf_live_process_listener_stop();
 
+    pub(crate) fn nf_mute_create(
+        excluded: *const u32,
+        count: u32,
+        tap: *mut u32,
+        err: *mut c_char,
+        err_len: usize,
+    ) -> i32;
+    pub(crate) fn nf_mute_destroy(tap: u32) -> i32;
+
     pub(crate) fn nf_group_probe_device(uid: *const c_char, out: *mut DeviceFacts) -> i32;
     pub(crate) fn nf_group_create(
         uids: *const *const c_char,

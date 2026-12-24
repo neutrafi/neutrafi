@@ -5,6 +5,7 @@ use super::dto::{
 use super::job::{measure_error, LevelJob};
 use super::rates::{change_rate, runs_at_another_rate, RatesInUse};
 use crate::app_state::{AppState, LiveSession};
+use crate::audio_commands::Muted;
 use crate::capture_store::{CaptureStoreError, NewCapture};
 use crate::correction_commands::CorrectionControl;
 use crate::CommandError;
@@ -13,9 +14,16 @@ use nf_measure::{
     LiveTapHook, MeasureError, MeasureWarning, MeasurementResult, MeasurementSession, SessionEvent,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(target_os = "macos")]
+use std::sync::Weak;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
+
+/// What keeps the apps silent now, for a sound that begins while another plays:
+/// each holds it, so it goes with the last one.
+#[cfg(target_os = "macos")]
+static MUTED: Mutex<Weak<Muted>> = Mutex::new(Weak::new());
 
 struct DesktopLiveTapHook {
     app: AppHandle,
@@ -24,6 +32,8 @@ struct DesktopLiveTapHook {
     check_rate: Option<f64>,
     /// `suspend` stopped live audio.
     stopped: AtomicBool,
+    /// Keeps the apps silent until live audio is back.
+    muted: Mutex<Option<Arc<Muted>>>,
     rates: Mutex<Option<RatesInUse>>,
 }
 
@@ -40,7 +50,7 @@ impl LiveTapHook for DesktopLiveTapHook {
                 Some(GlobalEq::default()),
                 1.0,
             );
-        } else if crate::audio_start::test_sound_begins(|| self.stop_live()) {
+        } else if crate::audio_start::test_sound_begins(|| self.stop_live(false)) {
             self.stopped.store(true, Ordering::Release);
             // The software level cannot reach the output until `restore`.
             crate::volume_control::emit_current_from_watcher(&self.app);
@@ -62,6 +72,8 @@ impl LiveTapHook for DesktopLiveTapHook {
 
     fn restore(&self) {
         self.use_rates(None);
+        // Dropped on return, with live audio back or not to come back.
+        let _muted = self.take_muted();
         let state = self.app.state::<AppState>();
         if self.check_rate.is_some() {
             #[cfg(target_os = "macos")]
@@ -94,6 +106,13 @@ pub(super) fn set_extras(correction: &Mutex<CorrectionControl>, eq: Option<Globa
 }
 
 impl DesktopLiveTapHook {
+    fn take_muted(&self) -> Option<Arc<Muted>> {
+        self.muted
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+    }
+
     fn use_rates(&self, rates: Option<RatesInUse>) {
         *self.rates.lock().unwrap_or_else(PoisonError::into_inner) = rates;
     }
@@ -109,13 +128,14 @@ impl DesktopLiveTapHook {
             return Ok(());
         }
         // As for a test sound, nothing else starts live audio meanwhile.
-        let stopped = crate::audio_start::test_sound_begins(|| self.stop_live());
+        let stopped = crate::audio_start::test_sound_begins(|| self.stop_live(true));
         let moved = change_rate(backend.as_ref(), &output, rate);
         let state = self.app.state::<AppState>();
         let switch_on = crate::audio_commands::switch_is_on(&state);
         if crate::audio_start::test_sound_ended(stopped, switch_on) {
             crate::audio_commands::start_after_a_sound(&self.app);
         }
+        drop(self.take_muted());
         crate::tray::audio_changed(&self.app);
         moved.map_err(MeasureError::Backend)?;
         if crate::live_tap_running(&state) {
@@ -128,30 +148,36 @@ impl DesktopLiveTapHook {
     }
 
     /// Whether there was live audio to stop. A session that died is stopped
-    /// too: left in place, a device change would start it again.
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    fn stop_live(&self) -> bool {
+    /// too: left in place, a device change would start it again. The apps stay
+    /// silent when it `starts_again` at once, or when the software volume or mute
+    /// held them down: they would play past it, at full level.
+    #[cfg(target_os = "macos")]
+    fn stop_live(&self, starts_again: bool) -> bool {
         let state = self.app.state::<AppState>();
-        let taken = state
-            .live
+        let lowered = state
+            .correction
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
-        let Some(session) = taken else {
-            return false;
-        };
-        session.stop();
-        #[cfg(target_os = "linux")]
-        crate::linux_audio::session_ended();
-        if let Ok(mut control) = state.correction.lock() {
-            control.clear_session();
+            .is_ok_and(|control| control.software_volume_lowers());
+        if !starts_again && !lowered {
+            return crate::audio_commands::end_session(&state);
         }
-        true
+        let mut shared = MUTED.lock().unwrap_or_else(PoisonError::into_inner);
+        let ended = crate::audio_commands::end_session_muted(&state).map(Arc::new);
+        let stopped = ended.is_some();
+        let muted = ended.or_else(|| shared.upgrade());
+        *shared = muted.as_ref().map_or_else(Weak::new, Arc::downgrade);
+        *self.muted.lock().unwrap_or_else(PoisonError::into_inner) = muted;
+        stopped
+    }
+
+    #[cfg(target_os = "linux")]
+    fn stop_live(&self, _starts_again: bool) -> bool {
+        crate::audio_commands::end_session(&self.app.state::<AppState>())
     }
 
     /// The session stays: its effects only pass sound through for the sweep.
     #[cfg(target_os = "windows")]
-    fn stop_live(&self) -> bool {
+    fn stop_live(&self, _starts_again: bool) -> bool {
         crate::windows_audio::set_measurement_suspended(true);
         let state = self.app.state::<AppState>();
         let live = state.live.lock().unwrap_or_else(PoisonError::into_inner);
@@ -243,6 +269,7 @@ pub(crate) fn build_hook(
         app: app.clone(),
         check_rate,
         stopped: AtomicBool::new(false),
+        muted: Mutex::new(None),
         rates: Mutex::new(None),
     }))
 }

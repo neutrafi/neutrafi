@@ -4,6 +4,7 @@
 use crate::app_taps::TapPlan;
 use crate::audio_callback::AudioCallbackGuard;
 use crate::exclusions::{current_plan, excluded_bundles, note_applied, stage};
+use crate::mute::MuteGuard;
 use crate::shim::nf_live_rebuild;
 use crate::{last_error, lock, output_changed, LiveInfo};
 
@@ -88,6 +89,9 @@ pub(crate) fn spawn_watcher(
                 if output_changed(&guard, &info) {
                     continue;
                 }
+                // An app with a tap of its own is muted too, so only the
+                // excluded apps are left out, not `main_exclusions`.
+                let _muted = MuteGuard::new(&plan.excluded);
                 for candidate in plan.fallbacks() {
                     stage(&candidate);
                     let objects = candidate.main_exclusions();

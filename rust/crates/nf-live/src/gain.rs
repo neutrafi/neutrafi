@@ -45,7 +45,7 @@ impl SoftwareVolume {
     /// Current level squared, clamped to `0..=1`. A non-finite level passes at
     /// unity. The device's own controls win: a saved software level or mute
     /// never scales an output that has its own.
-    pub(super) fn target(&self) -> f32 {
+    pub fn target(&self) -> f32 {
         if self.muted.load(Ordering::Relaxed) && !self.hardware_mute.load(Ordering::Relaxed) {
             return 0.0;
         }

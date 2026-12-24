@@ -65,7 +65,7 @@ fn a_restart_during_a_start_leaves_its_controls_attached() {
     std::thread::scope(|threads| {
         let start = crate::audio_start::one_at_a_time().blocking_lock();
         let restart = threads.spawn(|| {
-            tauri::async_runtime::block_on(end_session_in_turn(&state));
+            tauri::async_runtime::block_on(end_session_in_turn(&state)).unwrap();
         });
         std::thread::sleep(std::time::Duration::from_millis(100));
         assert!(!restart.is_finished(), "it waits for the start");

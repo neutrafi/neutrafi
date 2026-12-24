@@ -3,6 +3,7 @@
 #import <CoreAudio/AudioHardware.h>
 #import <CoreAudio/CATapDescription.h>
 #import <CoreAudio/AudioHardwareTapping.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -50,6 +51,7 @@ static uint32_t g_max_frames = 0;
 // streams come first, so without app taps the main tap follows them.
 static uint32_t g_main_buffer = 0;
 static bool g_running = false;
+static atomic_bool g_called = false;
 
 
 void nf_live_set_error(char *err, size_t err_len, const char *message) {
@@ -191,6 +193,7 @@ static OSStatus live_io_proc(AudioObjectID device,
     }
 
     if (!g_running || !g_process) return noErr;
+    atomic_store_explicit(&g_called, true, memory_order_relaxed);
     // No input frames at all: the output stays silent, which is an underrun.
     if (!input_data || input_data->mNumberBuffers == 0) {
         nf_dropout_note_underrun();
@@ -264,18 +267,6 @@ static void cleanup(void) {
     g_max_frames = 0;
     g_process = NULL;
     g_ctx = NULL;
-}
-
-static NSArray<NSNumber *> *excluded_process_array(const uint32_t *objects, uint32_t count) {
-    NSMutableArray<NSNumber *> *excluded = [NSMutableArray arrayWithCapacity:count];
-    if (objects) {
-        for (uint32_t index = 0; index < count; index++) {
-            if (objects[index] != 0) {
-                [excluded addObject:@(objects[index])];
-            }
-        }
-    }
-    return excluded;
 }
 
 // Build the tap description and start the IOProc. On failure the pipeline is
@@ -429,6 +420,7 @@ static int start_pipeline(NSArray<NSNumber *> *excluded,
         nf_live_set_error(err, err_len, "cannot create IOProc");
         return -10;
     }
+    atomic_store(&g_called, false);
     status = AudioDeviceStart(aggregate, g_proc);
     if (status != noErr) {
         char message[128];
@@ -439,6 +431,7 @@ static int start_pipeline(NSArray<NSNumber *> *excluded,
     }
 
     g_running = true;
+    nf_wait_for_call(&g_called);
     info->sample_rate = actual_rate;
     info->buffer_frames = actual_frames;
     return 0;
@@ -478,7 +471,7 @@ int nf_live_start_excluding(const uint32_t *objects,
     @autoreleasepool {
         g_process = process;
         g_ctx = ctx;
-        NSArray<NSNumber *> *excluded = excluded_process_array(objects, count);
+        NSArray<NSNumber *> *excluded = nf_process_array(objects, count);
         int code = start_pipeline(excluded, info, err, err_len);
         if (code != 0) {
             cleanup();
@@ -492,11 +485,12 @@ int nf_live_start(NFLiveProcessFn process, void *ctx, NFLiveInfo *info, char *er
 }
 
 // Rebuild the tap with a new excluded-process set. The processor context and
-// scratch buffers are preserved; only the tap/aggregate are recreated. This
-// necessarily leaves a short silent gap (tens of milliseconds) while the old
-// IOProc stops and the new one starts. Callers rebuild only when the resolved
-// process set actually changed, and fall back to an unfiltered tap if the new
-// description is rejected so processing never stays down.
+// scratch buffers are preserved; only the tap/aggregate are recreated. Nothing
+// reads a tap while the old IOProc stops and the new one starts, so in that gap
+// macOS plays every app itself, at full level: the caller holds a mute tap
+// (mute.m). Callers rebuild only when the resolved process set actually
+// changed, and fall back to an unfiltered tap if the new description is
+// rejected so processing never stays down.
 int nf_live_rebuild(const uint32_t *objects,
                     uint32_t count,
                     NFLiveInfo *info,
@@ -507,7 +501,7 @@ int nf_live_rebuild(const uint32_t *objects,
 
     @autoreleasepool {
         cleanup_pipeline();
-        NSArray<NSNumber *> *excluded = excluded_process_array(objects, count);
+        NSArray<NSNumber *> *excluded = nf_process_array(objects, count);
         int code = start_pipeline(excluded, info, err, err_len);
         if (code != 0) {
             char ignored[256] = {0};
@@ -598,7 +592,7 @@ int nf_live_tap_description_probe(const uint32_t *objects,
                                   size_t err_len) {
     if (@available(macOS 14.2, *)) {
         @autoreleasepool {
-            NSArray<NSNumber *> *excluded = excluded_process_array(objects, count);
+            NSArray<NSNumber *> *excluded = nf_process_array(objects, count);
             CATapDescription *description =
                 [[CATapDescription alloc] initStereoGlobalTapButExcludeProcesses:excluded];
             if (!description) {
