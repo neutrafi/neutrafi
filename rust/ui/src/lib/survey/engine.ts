@@ -1,23 +1,10 @@
-import { ApiError } from '@/lib/api'
 import { saveRoomTargetAs } from '@/lib/roomTargets'
 import { lowerTestLevel, micGainKind, readingClipped, testLevelDbfs } from '@/lib/levelPrompts'
-import {
-  measureErrorCopy,
-  measureErrorDetail,
-  micFileErrorCopy,
-  normalizeMeasureError,
-} from '@/lib/measureApi'
-import type {
-  AnalysisResult,
-  CaptureSummary,
-  SurveyBusy,
-  SurveyCapture,
-  SurveyChannel,
-  SurveyEngine,
-  SurveyState,
-} from './types'
+import { measureErrorCopy, micFileErrorCopy, normalizeMeasureError } from '@/lib/measureApi'
+import type { AnalysisResult, SurveyBusy, SurveyCapture, SurveyEngine, SurveyState } from './types'
 import { STEP_INDEX } from './flow'
 import { createApplyTasks } from './engineApply'
+import { createCaptureTask } from './engineCapture'
 import {
   DRAFT_STORAGE_KEY,
   clearSavedDraft,
@@ -30,13 +17,9 @@ import { createDraft } from './draft'
 import {
   activePoints,
   canGoToStep,
-  channelLabel,
   createInitialState,
   pointChannelDone,
-  pointChannelsComplete,
-  replacedDeviceHold,
   requiredChannels,
-  suggestedPoint,
 } from './selectors'
 import { micKey } from './surveyMic'
 import { normalizePermission, surveyReducer } from './reducer'
@@ -51,8 +34,6 @@ import { releaseAddedSpots, releaseSpot } from './refineDiscard'
 import type { SurveyAction } from './reducer'
 import type { SimulatedBusy, SurveyEngineOptions } from './engineTypes'
 import { SIMULATED_RUNS } from './engineTypes'
-/** Capture errors that mean the audio device went away mid-survey. */
-const DEVICE_GONE_CODES = new Set(['measure.core_audio', 'measure.backend'])
 /**
  * Deterministic mock implementation. Every simulated run advances a progress
  * value on a timer, then resolves into the same state the real engine will
@@ -280,84 +261,17 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
     getState: () => state,
     commit,
   })
-  const captureTask = (pointId?: string, onlyChannel?: SurveyChannel) => {
-    const point = pointId
-      ? (state.draft.points.find((candidate) => candidate.id === pointId) ?? null)
-      : suggestedPoint(state)
-    if (!point) return Promise.resolve()
-    // A vanished mic pauses measuring until its replacement, file and level are known.
-    if (replacedDeviceHold(state)) return Promise.resolve()
-    if (!providers?.capture) {
-      return run('capture')
-    }
-    const pending = requiredChannels(state).filter(
-      (channel) => (!onlyChannel || channel === onlyChannel) && !pointChannelDone(point, channel),
-    )
-    if (pending.length === 0) return Promise.resolve()
-    clearTimer()
-    commit({ type: 'beginCapture' })
-    commit({ type: 'liveLevel', levelDb: null })
-    return (async () => {
-      let last: CaptureSummary | undefined
-      for (let index = 0; index < pending.length; index += 1) {
-        const channel = pending[index]
-        const base = (index / pending.length) * 100
-        const outcome = await providers.capture!(
-          state.draft,
-          point,
-          channel,
-          (levelDb) => commit({ type: 'liveLevel', levelDb }),
-          (value) =>
-            commit({
-              type: 'captureProgress',
-              progress: Math.min(99, Math.round(base + (value * 100) / pending.length)),
-            }),
-        )
-        if (!outcome.capture) {
-          throw new ApiError({
-            code: 'measure.no_signal',
-            message: `The ${channelLabel(channel)} sweep finished without a usable capture.`,
-          })
-        }
-        captures.set(captureKey(point.id, channel), outcome.capture)
-        last = outcome.summary
-        commit({
-          type: 'captureChannelDone',
-          summary: outcome.summary,
-          pointId: point.id,
-          channel,
-        })
-      }
-      clearTimer()
-      const current = state.draft.points.find((candidate) => candidate.id === point.id)
-      if (!current || !pointChannelsComplete(state, current)) {
-        commit({ type: 'captureSettled', summary: last })
-      } else {
-        void updateConvergence()
-      }
-    })().catch((error: unknown) => {
-      clearTimer()
-      const apiError = normalizeMeasureError(error)
-      commit({
-        type: 'captureFailed',
-        message: measureErrorCopy(error),
-        cancelled: apiError.code === 'measure.cancelled',
-        channel: onlyChannel,
-        pointId: point.id,
-        code: apiError.code,
-        detail: measureErrorDetail(error),
-      })
-      // Re-read the devices so a vanished mic is named and held for confirmation.
-      if (DEVICE_GONE_CODES.has(apiError.code)) void loadDevicesTask()
-      if (apiError.code === 'measure.permission') {
-        // Setup shows Allow microphone and Open System Settings for a revoked permission.
-        void loadDevicesTask()
-        commit({ type: 'goto', index: STEP_INDEX.setup })
-      }
-    })
-  }
-
   const loadDevicesTask = createLoadDevices({ providers, captures, getState: () => state, commit })
+  const captureTask = createCaptureTask({
+    providers,
+    captures,
+    getState: () => state,
+    commit,
+    clearTimer,
+    simulateCapture: () => run('capture'),
+    updateConvergence,
+    loadDevices: loadDevicesTask,
+  })
   const deviceSwaps = createDeviceSwaps({ getState: () => state, commit })
   return {
     getState: () => state,
