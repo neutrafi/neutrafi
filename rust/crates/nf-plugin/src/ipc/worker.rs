@@ -3,6 +3,45 @@
 
 use super::*;
 
+#[cfg(unix)]
+use std::net::Shutdown;
+#[cfg(unix)]
+use std::os::unix::net::UnixStream;
+#[cfg(unix)]
+use std::sync::MutexGuard;
+
+/// Ends the client thread, also while it waits for the desktop to write.
+#[derive(Default)]
+pub(super) struct StopSignal {
+    stopped: AtomicBool,
+    /// The open connection. Windows needs none: it polls its pipe every 25 ms.
+    #[cfg(unix)]
+    connection: Mutex<Option<UnixStream>>,
+}
+
+impl StopSignal {
+    pub(super) fn is_set(&self) -> bool {
+        self.stopped.load(Ordering::Acquire)
+    }
+
+    pub(super) fn set(&self) {
+        self.stopped.store(true, Ordering::Release);
+        #[cfg(unix)]
+        if let Some(connection) = &*self.connection() {
+            // Only the read side: a write that is under way must not raise
+            // SIGPIPE in the host.
+            let _ = connection.shutdown(Shutdown::Read);
+        }
+    }
+
+    #[cfg(unix)]
+    fn connection(&self) -> MutexGuard<'_, Option<UnixStream>> {
+        self.connection
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
 pub(super) fn set_snapshot(shared: &Arc<Mutex<IpcSnapshot>>, next: IpcSnapshot) {
     let mut snapshot = match shared.lock() {
         Ok(snapshot) => snapshot,
@@ -38,11 +77,11 @@ pub(super) fn client_loop(
     path: PathBuf,
     shared: Arc<Mutex<IpcSnapshot>>,
     commands: Receiver<ClientCommand>,
-    stop: Arc<AtomicBool>,
+    stop: Arc<StopSignal>,
 ) {
     let mut backoff = MIN_BACKOFF;
     loop {
-        if stop.load(Ordering::Acquire) {
+        if stop.is_set() {
             break;
         }
 
@@ -59,7 +98,7 @@ pub(super) fn client_loop(
             }
         }
 
-        if stop.load(Ordering::Acquire) {
+        if stop.is_set() {
             break;
         }
 
@@ -89,15 +128,22 @@ pub(super) fn connect_and_run(
     path: &PathBuf,
     shared: &Arc<Mutex<IpcSnapshot>>,
     commands: &Receiver<ClientCommand>,
-    stop: &Arc<AtomicBool>,
+    stop: &StopSignal,
 ) -> io::Result<()> {
-    use std::os::unix::net::UnixStream;
-
     let stream = UnixStream::connect(path)?;
     stream.set_read_timeout(Some(READ_TIMEOUT))?;
     stream.set_write_timeout(Some(CONNECT_TIMEOUT))?;
     let writer = stream.try_clone()?;
-    run_stream(stream, writer, shared, commands, stop)
+    *stop.connection() = Some(stream.try_clone()?);
+    // A stop from before that line found no connection to end.
+    let result = if stop.is_set() {
+        Ok(())
+    } else {
+        run_stream(stream, writer, shared, commands, &stop.stopped)
+    };
+    // The desktop sees the end of the connection only without this copy.
+    *stop.connection() = None;
+    result
 }
 
 #[cfg(windows)]
@@ -105,11 +151,11 @@ pub(super) fn connect_and_run(
     path: &std::path::Path,
     shared: &Arc<Mutex<IpcSnapshot>>,
     commands: &Receiver<ClientCommand>,
-    stop: &Arc<AtomicBool>,
+    stop: &StopSignal,
 ) -> io::Result<()> {
     let stream = windows_transport::connect(path)?;
     let writer = stream.try_clone()?;
-    run_stream(stream, writer, shared, commands, stop)
+    run_stream(stream, writer, shared, commands, &stop.stopped)
 }
 
 #[cfg(any(unix, windows))]
@@ -118,7 +164,7 @@ pub(super) fn run_stream(
     mut writer: impl Write,
     shared: &Arc<Mutex<IpcSnapshot>>,
     commands: &Receiver<ClientCommand>,
-    stop: &Arc<AtomicBool>,
+    stop: &AtomicBool,
 ) -> io::Result<()> {
     write_message(
         &mut writer,
@@ -278,7 +324,7 @@ pub(super) fn connect_and_run(
     _path: &PathBuf,
     _shared: &Arc<Mutex<IpcSnapshot>>,
     _commands: &Receiver<ClientCommand>,
-    _stop: &Arc<AtomicBool>,
+    _stop: &StopSignal,
 ) -> io::Result<()> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,

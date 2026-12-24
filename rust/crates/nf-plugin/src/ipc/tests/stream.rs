@@ -257,7 +257,7 @@ fn client_loop_stops_on_command_while_waiting_to_reconnect() {
         .send(ClientCommand::DisableSystemwide)
         .expect("queue disable");
     sender.send(ClientCommand::Stop).expect("queue stop");
-    let stop = Arc::new(AtomicBool::new(false));
+    let stop = Arc::default();
     client_loop(temp_socket("missing"), Arc::clone(&shared), receiver, stop);
 
     let snapshot = shared.lock().expect("snapshot").clone();

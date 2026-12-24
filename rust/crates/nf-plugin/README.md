@@ -72,7 +72,8 @@ The plugin still parses an optional `systemwide` field from older or
 hand-written pointers. While connected, **Disable systemwide** turns
 Neutrafi off in the desktop app; without the endpoint the action opens the
 instruction help window. The plugin never silently bypasses itself. All socket
-I/O runs on a dedicated background thread.
+I/O runs on a dedicated background thread, which starts with the first editor
+window of an instance and ends with the instance.
 
 **Threading.** The editor reads host parameters and a worker-built
 `EditorSnapshot` under a short GUI-thread lock; the audio thread never touches

@@ -10,7 +10,7 @@ use super::*;
 pub struct IpcClient {
     pub(super) shared: Arc<Mutex<IpcSnapshot>>,
     pub(super) commands: Option<Sender<ClientCommand>>,
-    pub(super) stop: Arc<AtomicBool>,
+    pub(super) stop: Arc<StopSignal>,
     pub(super) handle: Option<JoinHandle<()>>,
 }
 
@@ -20,6 +20,13 @@ impl IpcClient {
     /// platforms without a local endpoint and when no path can be resolved.
     pub fn spawn() -> Self {
         Self::spawn_at(default_socket_path())
+    }
+
+    /// Connect to the desktop, unless this client does so already.
+    pub fn start(&mut self) {
+        if self.handle.is_none() {
+            *self = Self::spawn();
+        }
     }
 
     /// Spawn a client for an explicit socket path. `None` disables IPC, which
@@ -34,7 +41,7 @@ impl IpcClient {
             last_error: None,
             disable_error: None,
         }));
-        let stop = Arc::new(AtomicBool::new(false));
+        let stop = Arc::new(StopSignal::default());
         let (commands, receiver) = mpsc::channel();
         let thread_shared = Arc::clone(&shared);
         let thread_stop = Arc::clone(&stop);
@@ -62,7 +69,7 @@ impl IpcClient {
         Self {
             shared: Arc::new(Mutex::new(snapshot)),
             commands: None,
-            stop: Arc::new(AtomicBool::new(true)),
+            stop: Arc::default(),
             handle: None,
         }
     }
@@ -73,7 +80,7 @@ impl IpcClient {
         Self {
             shared: Arc::new(Mutex::new(IpcSnapshot::default())),
             commands: None,
-            stop: Arc::new(AtomicBool::new(true)),
+            stop: Arc::default(),
             handle: None,
         }
     }
@@ -106,7 +113,7 @@ impl IpcClient {
 
 impl Drop for IpcClient {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Release);
+        self.stop.set();
         if let Some(commands) = &self.commands {
             let _ = commands.send(ClientCommand::Stop);
         }

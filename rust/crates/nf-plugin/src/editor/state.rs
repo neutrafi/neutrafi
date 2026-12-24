@@ -50,6 +50,7 @@ impl NiceEguiApp for EditorState {
         install_fonts(&egui_ctx);
         self.apply_style(&egui_ctx);
         self.gui_context = Some(nice_gui_ctx);
+        self.ipc.start();
         self.restore_size_pending = true;
         Ok(())
     }

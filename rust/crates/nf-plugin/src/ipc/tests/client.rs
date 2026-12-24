@@ -39,3 +39,31 @@ fn a_test_client_that_reports_connected_still_cannot_send_a_disable() {
     assert!(!client.request_disable_systemwide());
     assert_eq!(client.snapshot().systemwide_correction_active(), Some(true));
 }
+
+#[cfg(unix)]
+#[test]
+fn dropping_a_connected_client_does_not_wait_for_the_socket() {
+    let status = IpcStatus {
+        systemwide_correction_active: false,
+        active_profile_id: None,
+    };
+    // The client sits in a read almost all the time; several tries make sure
+    // that at least one drop meets it there.
+    for _ in 0..4 {
+        let path = temp_socket("drop");
+        let (server, _seen) = fake_server(path.clone(), status.clone());
+        let client = IpcClient::spawn_at(Some(path.clone()));
+        wait_for(|| client.snapshot().status);
+        thread::sleep(Duration::from_millis(30));
+
+        let started = Instant::now();
+        drop(client);
+        let waited = started.elapsed();
+        assert!(
+            waited < Duration::from_millis(50),
+            "removing the instance held the host for {waited:?}"
+        );
+        server.join().expect("server");
+        let _ = std::fs::remove_file(&path);
+    }
+}

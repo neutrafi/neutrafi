@@ -186,7 +186,7 @@ fn client_snapshot_reads_through_a_poisoned_lock() {
     let client = IpcClient {
         shared,
         commands: None,
-        stop: Arc::new(AtomicBool::new(true)),
+        stop: Arc::default(),
         handle: None,
     };
 

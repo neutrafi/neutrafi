@@ -82,7 +82,8 @@ pub fn create_editor(
         show_appearance: false,
         show_systemwide_help: false,
         target_mode_ui: params_target_mode,
-        ipc: IpcClient::spawn(),
+        // `build` starts it, so an instance without an editor has no thread.
+        ipc: IpcClient::disabled(),
         action_notice: Arc::new(Mutex::new(None)),
     };
 

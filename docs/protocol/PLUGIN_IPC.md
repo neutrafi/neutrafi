@@ -169,12 +169,14 @@ is an `error` with code `disable_failed` and the switch keeps its state.
 
 ## 5. Client behaviour (plugin)
 
-* Runs on a dedicated background thread named `nf-plugin-ipc`. The GUI thread
+* Runs on a dedicated background thread named `nf-plugin-ipc`, which starts
+  when the editor of an instance opens for the first time. The GUI thread
   only reads a snapshot behind a short mutex; the audio thread never touches
   this module.
 * Connects to the socket (Windows: the pipe, opened nonblocking), sends
   `hello`, `status` and `subscribe`, then reads with a short timeout so a
-  **Disable systemwide** click and shutdown are handled promptly.
+  **Disable systemwide** click is handled promptly. Removing the instance ends
+  a waiting read at once.
 * When the connection closes (for example the desktop quit), the client drops
   the desktop status at once and reconnects with exponential backoff from
   250 ms to 4 s, so a restarted desktop is picked up without reopening the
