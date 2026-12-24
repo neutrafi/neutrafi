@@ -80,6 +80,13 @@ export function DeviceTab({ audio }: { audio: AudioStatus }) {
     )
   }
 
+  if (!state && error) {
+    return (
+      <p role="alert" className="pt-3 text-[12px] leading-4 text-[var(--nf-color-feedback-danger)]">
+        {`Couldn't load outputs. ${error}`}
+      </p>
+    )
+  }
   if (!state) {
     return (
       <p className="pt-3 text-[12px] text-[var(--nf-color-text-secondary)]">Loading outputs…</p>

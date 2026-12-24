@@ -31,6 +31,8 @@ export interface MasterVolume {
   /** The backend's volume path (`usb`, `hardware`, `virtualMain` or `software`); `mode` until it reports one. */
   path: string
   output: MasterOutput | null
+  /** Why the outputs could not be read, or null. `output` is then the last one known. */
+  outputError: string | null
   /** The output `value` belongs to: a drag of the knob must end when it changes. */
   deviceId: string | null
   /** Why the knob is limited right now, or null when it is live. */
@@ -66,6 +68,7 @@ function failure(what: string, cause: unknown): string {
  */
 export function useMasterVolume(): MasterVolume {
   const [output, setOutput] = useState<MasterOutput | null>(null)
+  const [outputError, setOutputError] = useState<string | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [volume, setReported] = useState<VolumeChange | null>(null)
   const [draft, setDraft] = useState<number | null>(null)
@@ -94,8 +97,12 @@ export function useMasterVolume(): MasterVolume {
           state.devices.find((entry) => entry.id === state.activeOutputId) ??
           null,
       )
-    } catch {
+      setOutputError(null)
+    } catch (cause) {
       // Keep the last known output when the list cannot be read.
+      if (load === loadRef.current) {
+        setOutputError(cause instanceof Error ? cause.message : String(cause))
+      }
     }
   }, [])
 
@@ -197,15 +204,17 @@ export function useMasterVolume(): MasterVolume {
 
   let reason: string | null = null
   if (!loaded) reason = 'Reading the output volume…'
+  else if (!volume && outputError) reason = `Couldn't load outputs. ${outputError}`
   else if (!adjustable) reason = SOFTWARE_INACTIVE_REASON
 
   return {
     value: draft ?? (level === null ? null : percentOf(level)),
     loaded,
-    writable: loaded && adjustable,
+    writable: reason === null,
     mode,
     path: volume?.path ?? mode,
     output,
+    outputError,
     deviceId: volume?.deviceId ?? null,
     reason,
     muted: volume?.muted ?? false,

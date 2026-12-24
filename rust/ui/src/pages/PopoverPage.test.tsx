@@ -1,9 +1,10 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as api from '@/lib/api'
 import { defaultSettings } from '@/lib/eq'
 import { resetMockBackend, resetOutputsMock } from '@/lib/mock'
 import { mockState } from '@/lib/mock/mockState'
+import * as outputsApi from '@/lib/outputsApi'
 
 import { PopoverPage, popoverStatus } from './PopoverPage'
 
@@ -14,6 +15,9 @@ describe('PopoverPage', () => {
   beforeEach(() => {
     resetMockBackend()
     resetOutputsMock()
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
   })
 
   it('maps processing and output state to the header status', () => {
@@ -123,6 +127,15 @@ describe('PopoverPage', () => {
     expect((await api.getCorrection()).plays).toBe('Target only')
     mockState.settings.graphic.bandsDb[3] = 2
     expect((await api.getCorrection()).plays).toBe('EQ and Target')
+  })
+
+  it('does not call the output missing when the outputs could not be read', async () => {
+    vi.spyOn(outputsApi, 'getOutputsState').mockRejectedValue(new Error('busy'))
+    render(<PopoverPage />)
+    await waitFor(() =>
+      expect(screen.getByTestId('popover-output')).toHaveTextContent("Couldn't load outputs"),
+    )
+    await waitFor(() => expect(screen.getByTestId('status-badge')).toHaveTextContent('Not running'))
   })
 
   it('keeps the header status and the footer buttons on every tab', async () => {

@@ -16,6 +16,7 @@ const state = vi.hoisted(() => ({
     path: 'hardware',
     deviceId: 'out-main',
     output: null as null,
+    outputError: null,
     reason: null as string | null,
     muted: false,
     writeError: null as string | null,

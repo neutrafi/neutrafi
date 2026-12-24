@@ -55,6 +55,7 @@ describe('Sound tab', () => {
     path: 'software',
     deviceId: 'out-main',
     output: null,
+    outputError: null,
     reason: null,
     muted: false,
     writeError: null,

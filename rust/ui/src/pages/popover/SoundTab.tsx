@@ -123,7 +123,9 @@ export function SoundTab({
             ? 'No output · choose one in Outputs'
             : master.output
               ? outputLine(master.output.name, master.path)
-              : 'Reading output…'}
+              : master.outputError !== null
+                ? "Couldn't load outputs"
+                : 'Reading output…'}
         </span>
         {master.muted && (
           <>

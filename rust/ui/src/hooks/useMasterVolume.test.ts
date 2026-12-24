@@ -197,6 +197,22 @@ describe('useMasterVolume', () => {
     expect(result.current.reason).toBeNull()
   })
 
+  it('tells outputs that could not be read apart from no output', async () => {
+    vi.mocked(getVolume).mockRejectedValue(new Error('busy'))
+    vi.mocked(getOutputsState).mockRejectedValueOnce(new Error('busy'))
+    const { result } = renderHook(() => useMasterVolume())
+
+    await waitFor(() => expect(result.current.loaded).toBe(true))
+    expect(result.current.outputError).toBe('busy')
+    expect(result.current.reason).toBe("Couldn't load outputs. busy")
+    expect(result.current.writable).toBe(false)
+
+    act(() => emitDevice())
+    await waitFor(() => expect(result.current.output?.name).toBe('Main Output'))
+    expect(result.current.outputError).toBeNull()
+    expect(result.current.writable).toBe(true)
+  })
+
   it('keeps the knob usable when the volume cannot be read', async () => {
     vi.mocked(getOutputsState).mockResolvedValue(outputs(output({ volumeWritable: false })))
     vi.mocked(getVolume).mockRejectedValue(new Error('unavailable'))

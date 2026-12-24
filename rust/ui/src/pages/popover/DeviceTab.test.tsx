@@ -36,6 +36,17 @@ describe('Device tab', () => {
     expect(screen.getByText(`Default output is now ${other.name}.`)).toBeVisible()
   })
 
+  it('says why the outputs could not be read', async () => {
+    const read = vi
+      .spyOn(outputsApi, 'getOutputsState')
+      .mockRejectedValueOnce(new Error('The audio service does not answer.'))
+    render(<DeviceTab audio={stopped} />)
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Couldn't load outputs. The audio service does not answer.",
+    )
+    read.mockRestore()
+  })
+
   it('shows a playing group, and any output can be picked instead', async () => {
     const before = await getOutputsState()
     const group = {
