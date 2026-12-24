@@ -368,7 +368,9 @@ function PopoverSwitch() {
         aria-keyshortcuts="B"
         aria-describedby="bypass-hint"
         data-testid="bypass-button"
-        onPointerDown={beginBypass}
+        onPointerDown={(event) => {
+          if (event.button === 0) beginBypass()
+        }}
         onPointerUp={endBypass}
         onPointerLeave={endBypass}
         onPointerCancel={endBypass}

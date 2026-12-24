@@ -261,4 +261,14 @@ describe('MainSwitchControls', () => {
     fireEvent.keyDown(field, { key: 'b' })
     expect(screen.getByTestId('bypass-button')).toHaveAttribute('aria-pressed', 'false')
   })
+
+  it('bypasses with the main button of a mouse only', async () => {
+    render(<Harness />)
+    const bypass = await screen.findByTestId('bypass-button')
+    fireEvent.pointerDown(bypass, { button: 2 })
+    fireEvent.pointerDown(bypass, { button: 1 })
+    expect(bypass).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.pointerDown(bypass, { button: 0 })
+    expect(bypass).toHaveAttribute('aria-pressed', 'true')
+  })
 })

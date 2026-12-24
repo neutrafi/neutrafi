@@ -70,6 +70,16 @@ describe('Sound tab', () => {
     expect(screen.getByText('This output has no volume of its own.')).toBeInTheDocument()
   })
 
+  it('bypasses with the main button of a mouse only', async () => {
+    render(<PopoverPage />)
+    const bypass = await screen.findByTestId('bypass-button')
+    await waitFor(() => expect(bypass).toBeEnabled())
+    fireEvent.pointerDown(bypass, { button: 2 })
+    expect(bypass).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.pointerDown(bypass, { button: 0 })
+    expect(bypass).toHaveAttribute('aria-pressed', 'true')
+  })
+
   it('names the volume path on the output line', () => {
     expect(outputLine('Audient iD14', 'usb')).toBe('Audient iD14 · USB volume')
     expect(outputLine('Studio Display', 'hardware')).toBe('Studio Display · hardware volume')
