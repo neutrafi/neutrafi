@@ -324,10 +324,11 @@ impl WindowsLiveSession {
     }
 
     /// Waits until every settings file asks its effect to pass sound through and
-    /// each effect that plays confirms it, up to `timeout`. Used to suspend
-    /// processing for a measurement, which may play on any output, without
-    /// polling the state into the app's model.
-    pub fn wait_passing(&self, timeout: Duration) {
+    /// each effect that plays confirms it, up to `timeout`. Returns whether that
+    /// came true. Used to suspend processing for a measurement, which may play on
+    /// any output, without polling the state into the app's model.
+    #[must_use]
+    pub fn wait_passing(&self, timeout: Duration) -> bool {
         let deadline = Instant::now() + timeout;
         let outputs = self
             .outputs
@@ -335,16 +336,25 @@ impl WindowsLiveSession {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .paths();
         // An effect that loads later starts from the file, so that must be written.
-        let passes = |paths: &OutputPaths| {
-            written_process(&paths.settings) == Some(false)
-                && !matches!(
-                    read_state_file(&paths.state),
-                    Ok(Some(state)) if state.locked && state.processing
-                )
+        let asked = |paths: &OutputPaths| written_process(&paths.settings) == Some(false);
+        let confirmed = |paths: &OutputPaths| {
+            read_state_file(&paths.state)
+                .is_ok_and(|state| state.is_none_or(|state| !(state.locked && state.processing)))
         };
-        while !outputs.iter().all(passes) && Instant::now() < deadline {
+        while !outputs
+            .iter()
+            .all(|(_, paths)| asked(paths) && confirmed(paths))
+        {
+            if Instant::now() >= deadline {
+                // A crash can leave a report behind, so it counts only where an app plays.
+                let platform = self.shared.platform.as_ref();
+                return outputs.iter().all(|(output, paths)| {
+                    asked(paths) && (confirmed(paths) || !platform.audio_activity(output))
+                });
+            }
             std::thread::sleep(Duration::from_millis(25));
         }
+        true
     }
 
     /// Checks the outputs again after a device event: each that has the effect

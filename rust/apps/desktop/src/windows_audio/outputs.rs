@@ -103,10 +103,11 @@ impl Outputs {
         })
     }
 
-    pub fn paths(&self) -> Vec<OutputPaths> {
+    /// Each output with its files.
+    pub fn paths(&self) -> Vec<(String, OutputPaths)> {
         self.armed
-            .values()
-            .map(|armed| armed.paths.clone())
+            .iter()
+            .map(|(output, armed)| (output.clone(), armed.paths.clone()))
             .collect()
     }
 

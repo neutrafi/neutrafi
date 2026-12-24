@@ -24,6 +24,7 @@ fn every_error_maps_to_its_stable_code() {
         (MeasureError::NoSignal, "measure.no_signal"),
         (MeasureError::Unsupported("x".into()), "measure.unsupported"),
         (MeasureError::Backend("x".into()), "measure.backend"),
+        (MeasureError::StillCorrected, "measure.still_corrected"),
         (
             MeasureError::Sweep(SweepError::EmptyRecording),
             "measure.sweep",

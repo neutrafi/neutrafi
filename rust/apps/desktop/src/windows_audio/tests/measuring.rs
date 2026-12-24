@@ -24,7 +24,7 @@ fn a_change_while_measurement_is_suspended_stays_off_until_restored() {
     state.correction.lock().unwrap().set_eq_of(OUT_B, eq(-4.0));
     set_measurement_suspended(true);
     state.correction.lock().unwrap().set_eq(eq(-9.0));
-    session.wait_passing(Duration::from_secs(1));
+    assert!(session.wait_passing(Duration::from_secs(1)));
     for (id, preamp_db) in [(OUT_A, -9.0), (OUT_B, -4.0)] {
         let suspended = settings_of(&dir, id).expect("settings");
         assert!(!suspended.process, "a sweep can play on any output");
@@ -79,7 +79,7 @@ fn a_sweep_plays_without_routes_and_a_check_only_on_their_channels() {
     settled(OUT_B, true, rear);
 
     set_measurement_suspended(true);
-    session.wait_passing(Duration::from_secs(1));
+    assert!(session.wait_passing(Duration::from_secs(1)));
     for id in [OUT_A, OUT_B] {
         assert!(!settings_of(&dir, id).expect("settings").process);
     }
@@ -150,25 +150,52 @@ fn a_measurement_waits_for_every_effect_that_plays() {
     };
     let waited = || {
         let started = Instant::now();
-        session.wait_passing(Duration::from_secs(1));
-        started.elapsed()
+        let passes = session.wait_passing(Duration::from_secs(1));
+        (passes, started.elapsed())
     };
     // The effect ran before and unlocked when the last sound ended.
     report(OUT_A, EffectState::unlocked());
     set_measurement_suspended(true);
-    let silent = waited();
+    let (passes, silent) = waited();
     assert!(
-        silent < Duration::from_millis(700),
+        passes && silent < Duration::from_millis(700),
         "nothing plays, so nothing has to stop: {silent:?}"
     );
     // An effect that loads for the sweep reads this file, so it must be written by now.
     assert!(!settings_of(&dir, OUT_A).expect("settings").process);
 
-    // An app plays on the other output, and its effect has not stopped yet.
+    // An app plays on the other output, and its effect does not stop.
+    *platform.playing_on.lock().unwrap() = OUT_B.to_string();
+    platform.activity.store(true, Ordering::SeqCst);
     report(OUT_B, state(true, true, SettingsStatus::Accepted));
-    assert!(waited() >= Duration::from_secs(1));
+    let (passes, corrected) = waited();
+    assert!(!passes && corrected >= Duration::from_secs(1));
+
+    // Nothing plays there: a crash left the report behind, and it must not stop a measurement.
+    platform.activity.store(false, Ordering::SeqCst);
+    assert!(waited().0);
+
+    platform.activity.store(true, Ordering::SeqCst);
     report(OUT_B, state(true, false, SettingsStatus::Accepted));
-    assert!(waited() < Duration::from_millis(700));
+    let (passes, stopped) = waited();
+    assert!(passes && stopped < Duration::from_millis(700));
+    session.stop();
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_measurement_does_not_start_when_an_effect_was_not_asked_to_stop() {
+    let _guard = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+    let _reset = ResetSuspend;
+    let dir = temp("not-asked");
+    let platform = Arc::new(FakePlatform::new(&dir));
+    let (session, _state) = session_of(&platform);
+    // The settings file cannot be written any more.
+    let settings = paths_for(&dir, OUT_A).settings;
+    fs::remove_file(&settings).expect("remove settings");
+    fs::create_dir(&settings).expect("block settings");
+    set_measurement_suspended(true);
+    assert!(!session.wait_passing(Duration::from_secs(1)));
     session.stop();
     let _ = fs::remove_dir_all(dir);
 }

@@ -45,6 +45,11 @@ impl LiveTapHook for DesktopLiveTapHook {
             // The software level cannot reach the output until `restore`.
             crate::volume_control::emit_current_from_watcher(&self.app);
         }
+        #[cfg(target_os = "windows")]
+        if self.check_rate.is_none() && !self.passes_through() {
+            self.restore();
+            return Err(MeasureError::StillCorrected);
+        }
         self.use_rates(Some(RatesInUse::new()));
         if let Some(rate) = self.check_rate.filter(|_| cfg!(target_os = "macos")) {
             if let Err(error) = self.move_live_to(rate) {
@@ -150,11 +155,16 @@ impl DesktopLiveTapHook {
         crate::windows_audio::set_measurement_suspended(true);
         let state = self.app.state::<AppState>();
         let live = state.live.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(session) = live.as_ref() {
-            // Wait until the state files confirm the switch, at most 1 s.
-            session.wait_passing(Duration::from_secs(1));
-        }
         live.is_some()
+    }
+
+    /// Whether the state files confirm within a second that `stop_live` worked.
+    #[cfg(target_os = "windows")]
+    fn passes_through(&self) -> bool {
+        let state = self.app.state::<AppState>();
+        let live = state.live.lock().unwrap_or_else(PoisonError::into_inner);
+        live.as_ref()
+            .is_none_or(|session| session.wait_passing(Duration::from_secs(1)))
     }
 }
 

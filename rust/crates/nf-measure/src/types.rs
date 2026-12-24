@@ -25,6 +25,9 @@ pub enum MeasureError {
     Unsupported(String),
     #[error("backend: {0}")]
     Backend(String),
+    /// Live audio would not let the sound of the measurement through unchanged.
+    #[error("Neutrafi could not take itself out of the sound, so this measurement would be wrong. Stop all other sound and restart Neutrafi, then try again.")]
+    StillCorrected,
     #[error(transparent)]
     Sweep(#[from] SweepError),
     #[error(transparent)]
@@ -45,6 +48,7 @@ impl MeasureError {
             Self::NoSignal => "measure.no_signal",
             Self::Unsupported(_) => "measure.unsupported",
             Self::Backend(_) => "measure.backend",
+            Self::StillCorrected => "measure.still_corrected",
             Self::Sweep(_) => "measure.sweep",
             Self::Analysis(_) => "measure.analysis",
         }
