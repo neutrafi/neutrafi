@@ -124,6 +124,36 @@ fn a_preamp_below_the_range_is_refused_for_a_correction_and_named_for_an_eq() {
 }
 
 #[test]
+fn a_table_with_decimal_commas_keeps_every_row() {
+    let expected = [(20.0, 1.5), (1_000.0, 0.0), (20_000.0, -3.0)];
+    for text in [
+        "20;1,5\n1000;0\n20000;-3\n",
+        "20\t1,5\n1000\t0\n20000\t-3\n",
+        "20 1,5\n1000 0,0\n20000 -3,0\n",
+        "20,0;1,5\n1000,0;0,0\n20000,0;-3,0\n",
+        "Frequenz;Pegel\n20;1,5\n1000;0,0\n20000;-3,0\n",
+        // Commas that part the columns, with or without spaces.
+        "20,1.5\n1000,0\n20000,-3\n",
+        "20, 1.5\n1000, 0\n20000, -3\n",
+    ] {
+        let correction = import(text).expect(text);
+        let points: Vec<_> = correction.points.iter().map(|p| (p.hz, p.db)).collect();
+        assert_eq!(points, expected, "{text}");
+        assert_eq!(import_eq_text(text, "a.csv").expect(text).point_count, 3);
+    }
+}
+
+#[test]
+fn a_first_row_that_is_no_header_is_refused_not_dropped() {
+    let (line, message) = line_error(import("20Hz,1.5\n1000,0\n20000,-3\n"));
+    assert_eq!((line, message.as_str()), (1, "`20Hz` is not a frequency"));
+    for header in ["frequency,gain", "\"Hz\",\"dB\""] {
+        let text = format!("{header}\n20,1.5\n1000,0\n");
+        assert_eq!(import(&text).expect(header).points.len(), 2);
+    }
+}
+
+#[test]
 fn table_rows_must_have_exactly_two_columns() {
     let (line, message) = line_error(import("20,0\n100,1,2\n"));
     assert_eq!(line, 2);

@@ -129,7 +129,9 @@ pub(crate) fn table_points(text: &str) -> Result<(Vec<ResponsePoint>, Vec<usize>
         }
         let frequency = fields[0].parse::<f64>();
         if frequency.is_err() {
-            if !saw_header && !saw_data {
+            // A header names its columns. A number we cannot read is not one.
+            let named = line.starts_with(|c: char| c.is_alphabetic() || c == '"' || c == '\'');
+            if named && !saw_header && !saw_data {
                 saw_header = true;
                 raw_mode = fields[1].to_ascii_lowercase().contains("raw");
                 continue;
@@ -146,8 +148,8 @@ pub(crate) fn table_points(text: &str) -> Result<(Vec<ResponsePoint>, Vec<usize>
                 format!("expected two columns, got {}", fields.len()),
             ));
         }
-        let frequency = parse_finite(fields[0], line_number, "frequency")?;
-        let gain = parse_finite(fields[1], line_number, "gain")?;
+        let frequency = parse_finite(&fields[0], line_number, "frequency")?;
+        let gain = parse_finite(&fields[1], line_number, "gain")?;
         // In raw mode the value is an absolute level; cap-check after
         // normalising to 0 dB at 1 kHz.
         push_point_allow_raw(&mut points, &mut point_lines, line_number, frequency, gain)?;

@@ -57,23 +57,35 @@ pub(crate) fn strip_comment(line: &str) -> &str {
     }
 }
 
-pub(crate) fn split_fields(line: &str) -> Vec<&str> {
-    let separator = if line.contains(',') {
-        ','
-    } else if line.contains(';') {
-        ';'
-    } else if line.contains('\t') {
-        '\t'
-    } else {
-        return line
-            .split_whitespace()
+/// The columns of a table row, parted by commas, semicolons, tabs or spaces.
+/// Where something else parts the columns, a comma between two digits is a
+/// decimal comma: `20;1,5` is 20 and 1.5.
+pub(crate) fn split_fields(line: &str) -> Vec<String> {
+    let columns = |separator: Option<char>| -> Vec<&str> {
+        let fields: Vec<&str> = match separator {
+            Some(separator) => line.split(separator).collect(),
+            None => line.split_whitespace().collect(),
+        };
+        fields
+            .into_iter()
+            .map(str::trim)
             .filter(|field| !field.is_empty())
-            .collect();
+            .collect()
     };
-    line.split(separator)
-        .map(str::trim)
-        .filter(|field| !field.is_empty())
-        .collect()
+    let other = [';', '\t'].into_iter().find(|&mark| line.contains(mark));
+    let fields = columns(other);
+    if fields.len() > 1 && !line.contains('.') && fields.iter().any(|f| has_decimal_comma(f)) {
+        return fields.iter().map(|field| field.replace(',', ".")).collect();
+    }
+    let separator = if line.contains(',') { Some(',') } else { other };
+    columns(separator).into_iter().map(String::from).collect()
+}
+
+fn has_decimal_comma(field: &str) -> bool {
+    let is_digit = |character: char| character.is_ascii_digit();
+    field
+        .split_once(',')
+        .is_some_and(|(whole, part)| whole.ends_with(is_digit) && part.starts_with(is_digit))
 }
 
 pub(crate) fn looks_like_csv_row(line: &str) -> bool {
