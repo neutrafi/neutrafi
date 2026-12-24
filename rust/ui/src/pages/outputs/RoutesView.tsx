@@ -44,7 +44,7 @@ export function RoutesView({
       onState(await action())
       if (notice) onNotice(notice)
     } catch (error) {
-      setPairNote(messageOf(error))
+      onNotice(messageOf(error))
     }
   }
 

@@ -158,4 +158,16 @@ describe('RoutesView compare pair', () => {
     )
     save.mockRestore()
   })
+
+  it('reports a refused route where the other notices appear', async () => {
+    const use = vi
+      .spyOn(outputsApi, 'setActiveRoute')
+      .mockRejectedValue(new Error('That output is disconnected.'))
+    const onNotice = vi.fn()
+    const state = await outputsApi.getOutputsState()
+    render(<RoutesView state={state} onState={vi.fn()} onNotice={onNotice} />)
+    fireEvent.click(screen.getAllByRole('button', { name: 'Use' })[0])
+    await waitFor(() => expect(onNotice).toHaveBeenCalledWith('That output is disconnected.'))
+    use.mockRestore()
+  })
 })
