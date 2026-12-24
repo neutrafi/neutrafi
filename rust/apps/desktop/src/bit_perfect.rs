@@ -113,7 +113,7 @@ fn apply(app: &AppHandle) {
     };
     match next_step(&RESUME, aside, running) {
         Step::Stop => {
-            let _ = crate::stop_audio(app.clone(), app.state());
+            let _ = tauri::async_runtime::block_on(crate::stop_audio(app.clone(), app.state()));
         }
         Step::Start => {
             if let Err(error) =

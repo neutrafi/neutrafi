@@ -55,6 +55,7 @@ pub(crate) fn running_group(app: &AppHandle) -> Option<(String, String, f64)> {
 }
 
 /// The user stopped system audio, so a group stops and nothing takes its place.
+/// Call it as [`take_group_engine`].
 #[cfg(target_os = "macos")]
 pub(crate) fn stop_group(app: &AppHandle) {
     if take_group_engine(app).is_some() {
@@ -95,6 +96,9 @@ pub(super) fn start_group_engine(
     targets: Vec<GroupTarget>,
 ) -> Result<(), CommandError> {
     use nf_audio_macos::{GroupDestination, GroupSession};
+    // A start under way has the controls of the sound, so it ends first. None
+    // begins until the group plays or has failed.
+    let one_at_a_time = crate::audio_start::one_at_a_time().blocking_lock();
     if crate::audio_start::test_sound_plays() {
         return Err(CommandError::new(
             crate::audio_start::MEASURING,
@@ -105,15 +109,8 @@ pub(super) fn start_group_engine(
     let sample_rate = targets.first().map_or(0.0, |target| target.sample_rate);
     let state = app.state::<AppState>();
     let mut resume_live = take_group_engine(app).unwrap_or(false);
-    let live_running = state
-        .live
-        .lock()
-        .map_err(|_| CommandError::internal("live audio lock poisoned"))?
-        .is_some();
-    if live_running {
-        crate::stop_audio(app.clone(), app.state())?;
-        resume_live = true;
-    }
+    resume_live |= crate::audio_commands::end_session(state.inner());
+    // It starts system audio again, so call it with `one_at_a_time` free.
     let fail = |error: CommandError| {
         if resume_live {
             restore_live(app);
@@ -147,6 +144,7 @@ pub(super) fn start_group_engine(
         Ok(runtime) => runtime,
         Err(error) => {
             drop(starting);
+            drop(one_at_a_time);
             return Err(fail(error));
         }
     };
@@ -182,6 +180,7 @@ pub(super) fn start_group_engine(
                 control.clear_session();
             }
             drop(starting);
+            drop(one_at_a_time);
             Err(fail(group_start_error(&error)))
         }
     }
@@ -219,7 +218,9 @@ fn group_start_error(error: &nf_audio_macos::GroupError) -> CommandError {
 }
 
 /// Stop the running group, if any, and release its correction session.
-/// Returns whether system audio should be restored.
+/// Returns whether system audio should be restored. Call it with
+/// [`one_at_a_time`](crate::audio_start::one_at_a_time) held, except at quit: a
+/// start that began meanwhile would lose its controls.
 #[cfg(target_os = "macos")]
 fn take_group_engine(app: &AppHandle) -> Option<bool> {
     let playback = group_playback().take()?;
@@ -234,7 +235,11 @@ fn take_group_engine(app: &AppHandle) -> Option<bool> {
 pub(super) fn stop_group_engine(app: &AppHandle) {
     #[cfg(target_os = "macos")]
     {
-        if take_group_engine(app) == Some(true) {
+        let resume_live = {
+            let _one_at_a_time = crate::audio_start::one_at_a_time().blocking_lock();
+            take_group_engine(app)
+        };
+        if resume_live == Some(true) {
             restore_live(app);
         }
         // The default output's own controls apply again.

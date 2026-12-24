@@ -72,17 +72,16 @@ pub(crate) fn follow_output(app: &AppHandle) {
     start_unasked(app);
 }
 
-/// Start audio on the output in use without a click. Blocking. A failure stays
-/// in the status and waits for another output.
+/// Start audio without a click, unless it runs on the output in use. Blocking. A
+/// failure stays in the status and waits for another output.
 fn start_unasked(app: &AppHandle) {
-    let started = tauri::async_runtime::block_on(restart_audio(app.clone(), app.state()));
+    let started = tauri::async_runtime::block_on(start_audio(app.clone(), app.state()));
     try_later(app, started);
 }
 
 /// Start audio again after a test sound, unless it runs. Blocking.
 pub(crate) fn start_after_a_sound(app: &AppHandle) {
-    let started = tauri::async_runtime::block_on(start_audio(app.clone(), app.state()));
-    try_later(app, started);
+    start_unasked(app);
 }
 
 /// Try a start that failed again when its reason may be gone.
@@ -121,7 +120,7 @@ fn starts_by_itself(explained: bool, needed: bool, running: bool) -> bool {
 /// why macOS asks about system audio (`audio_explained`). Blocking.
 fn start_if_needed(app: &AppHandle) {
     // Not `live_tap_running`: a Windows session also plays on other outputs while
-    // the default one has no effect, and a start would interrupt them.
+    // the default one has no effect, and a start would report that as a failure.
     let running = app
         .state::<AppState>()
         .live
@@ -375,25 +374,25 @@ async fn start_live(
     if crate::device_commands::running_group_id().is_some() {
         return live_audio_status(state.inner());
     }
+    let stale = state
+        .live
+        .lock()
+        .map_err(|_| CommandError::internal("live audio lock poisoned"))?
+        .as_ref()
+        .map(is_stale);
+    // One that ended by itself still holds the engine.
+    if stale == Some(true) {
+        end_session(state.inner());
+    }
     if crate::bit_perfect::blocks_start(app).await {
         return Err(CommandError::new(
             STEPPED_ASIDE,
             "Neutrafi is out of the audio path while it is off. Turn Neutrafi on to start system audio.",
         ));
     }
-    let ended = {
-        let mut live = state
-            .live
-            .lock()
-            .map_err(|_| CommandError::internal("live audio lock poisoned"))?;
-        if live.as_ref().is_some_and(|session| !has_ended(session)) {
-            drop(live);
-            return status_after_start(state.inner());
-        }
-        live.take()
-    };
-    // A session that ended by itself still holds the engine.
-    drop(ended);
+    if stale == Some(false) {
+        return status_after_start(state.inner());
+    }
     crate::audio_start::refuse_in_a_measurement()?;
     // A start fails on an output that is not set up, and changes nothing there.
     // The next device change tries again, so another output needs no click.
@@ -499,43 +498,56 @@ pub(crate) async fn start_audio(
     started
 }
 
+/// Stop the live session, if there is one, and detach its controls. Call it with
+/// [`one_at_a_time`](crate::audio_start::one_at_a_time) held, except at quit: a
+/// start under way has controls already and no session yet.
+pub(crate) fn end_session(state: &AppState) -> bool {
+    let session = state
+        .live
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take();
+    let Some(session) = session else {
+        return false;
+    };
+    session.stop();
+    #[cfg(target_os = "linux")]
+    crate::linux_audio::session_ended();
+    if let Ok(mut control) = state.correction.lock() {
+        control.clear_session();
+    }
+    true
+}
+
+/// The first half of a restart: [`end_session`] after a start under way.
+async fn end_session_in_turn(state: &AppState) {
+    let _one_at_a_time = crate::audio_start::one_at_a_time().lock().await;
+    end_session(state);
+}
+
 #[tauri::command]
-pub(crate) fn stop_audio(
+pub(crate) async fn stop_audio(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<AudioStatus, CommandError> {
+    let _one_at_a_time = crate::audio_start::one_at_a_time().lock().await;
     *retry_after() = None;
     remember_failure(None);
     crate::audio_start::stopped();
     #[cfg(target_os = "macos")]
     crate::device_commands::stop_group(&app);
-    if let Some(session) = state
-        .live
-        .lock()
-        .map_err(|_| CommandError::internal("live audio lock poisoned"))?
-        .take()
-    {
-        session.stop();
-        #[cfg(target_os = "linux")]
-        crate::linux_audio::session_ended();
+    if end_session(state.inner()) {
         tray::audio_changed(&app);
-    }
-    if let Ok(mut control) = state.correction.lock() {
-        control.clear_session();
     }
     live_audio_status(state.inner())
 }
 
-/// Stops a running Linux session when the app quits, so the default output
-/// goes back before the process ends. The restore file covers a crash.
-#[cfg(target_os = "linux")]
+/// Stops a running session when the app quits, so the output gets the sound of
+/// the apps back before the process ends. It waits for no start: that one can
+/// wait for the user. On Linux the restore file covers a crash.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) fn stop_on_exit(app: &AppHandle) {
-    let state = app.state::<AppState>();
-    let taken = state.live.lock().ok().and_then(|mut live| live.take());
-    if let Some(session) = taken {
-        session.stop();
-        crate::linux_audio::session_ended();
-    }
+    end_session(&app.state::<AppState>());
 }
 
 /// Stops a running Windows session when the app quits, releasing the lock.
@@ -561,19 +573,7 @@ pub(super) async fn restart_audio(
             return restarted.and_then(|()| live_audio_status(state.inner()));
         }
     }
-    let session = state
-        .live
-        .lock()
-        .map_err(|_| CommandError::internal("live audio lock poisoned"))?
-        .take();
-    if let Some(session) = session {
-        session.stop();
-        #[cfg(target_os = "linux")]
-        crate::linux_audio::session_ended();
-    }
-    if let Ok(mut control) = state.correction.lock() {
-        control.clear_session();
-    }
+    end_session_in_turn(state.inner()).await;
     start_audio(app, state).await
 }
 

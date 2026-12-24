@@ -222,7 +222,7 @@ pub fn on_run_event(app: &AppHandle, event: RunEvent) {
         // Quit menu, tray Quit or ⌘Q: stop the live tap so system playback is
         // restored before the process ends (GLB-12 fail-open).
         RunEvent::Exit => {
-            let _ = crate::stop_audio(app.clone(), app.state());
+            crate::audio_commands::stop_on_exit(app);
             device_commands::stop_group_on_exit(app);
             crate::output_fallback::unmute_on_exit(app);
         }

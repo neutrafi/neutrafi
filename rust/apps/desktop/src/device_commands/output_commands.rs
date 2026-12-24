@@ -38,6 +38,13 @@ pub(crate) fn select_output_blocking(
     app: &AppHandle,
     id: String,
 ) -> Result<OutputsState, CommandError> {
+    // The phone calls this from async code. Leaving a group waits for a start and
+    // starts system audio, and both panic there.
+    std::thread::scope(|threads| threads.spawn(|| select_output_now(app, id)).join())
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
+fn select_output_now(app: &AppHandle, id: String) -> Result<OutputsState, CommandError> {
     if running_group_id().as_deref() == Some(id.as_str()) {
         return finish_output_change(app, |_, _| Ok(()));
     }

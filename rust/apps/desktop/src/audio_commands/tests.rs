@@ -52,6 +52,30 @@ fn a_failed_restart_is_tried_again_only_on_another_output() {
     assert!(!must_restart(None, Some(None), || None));
 }
 
+#[test]
+fn a_restart_during_a_start_leaves_its_controls_attached() {
+    let state = AppState::default();
+    let mut control = state.correction.lock().unwrap();
+    let mut runtime = control.prepare_session(48_000).unwrap();
+    drop(control);
+    std::thread::scope(|threads| {
+        let start = crate::audio_start::one_at_a_time().blocking_lock();
+        let restart = threads.spawn(|| {
+            tauri::async_runtime::block_on(end_session_in_turn(&state));
+        });
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert!(!restart.is_finished(), "it waits for the start");
+        drop(start);
+    });
+    state
+        .correction
+        .lock()
+        .unwrap()
+        .set_eq(nf_eq::GlobalEq::default());
+    let heard = runtime.eq_consumer.read().seq;
+    assert!(heard > 0, "an edit reaches the sound");
+}
+
 #[cfg(target_os = "linux")]
 fn info(passthrough_streams: u32) -> nf_audio_linux::LiveInfo {
     nf_audio_linux::LiveInfo {
