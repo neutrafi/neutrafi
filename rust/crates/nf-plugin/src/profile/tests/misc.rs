@@ -23,25 +23,26 @@ fn target_override_replaces_the_profile_target_in_the_compiled_bank() {
     selected.eq.target = TargetRef::from_preset(TargetPreset::Flat);
     write_profile(temp.path(), &selected);
 
-    let flat = load_profile_by_id(temp.path(), "target").expect("flat target profile");
-    let preference = load_profile_by_id_with_target(
-        temp.path(),
-        "target",
-        &TargetSettings {
-            mode: TargetMode::Preference,
+    let bass_db = |mode| {
+        let mut runtime = ProfileRuntime::new(ProfileSelection {
+            mode: ProfileMode::Fixed,
+            profile_id: Some("target".to_string()),
+        });
+        let target = TargetSettings {
+            mode,
             ..TargetSettings::default()
-        },
-    )
-    .expect("preference target profile");
-
-    let flat_low = flat.eq.graphic.bands_db[0];
-    let preference_low = preference.eq.graphic.bands_db[0];
+        };
+        let banks = runtime
+            .refresh_with_target(48_000, "{}", Some(temp.path()), target)
+            .expect("the profile loads");
+        banks.eq.response_db(40.0)
+    };
+    assert_eq!(bass_db(TargetMode::Profile), 0.0);
+    let preference = bass_db(TargetMode::Preference);
     assert!(
-        preference_low > flat_low + 1.0,
-        "Preference should lift the low band above Flat ({preference_low} vs {flat_low})"
+        preference > 5.0,
+        "Preference plays {preference} dB at 40 Hz"
     );
-    assert!(preference.target.is_some());
-    assert_ne!(preference.eq_without_target, preference.eq);
 }
 
 #[test]

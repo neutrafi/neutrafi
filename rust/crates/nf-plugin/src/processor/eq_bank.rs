@@ -25,6 +25,10 @@ pub(super) enum Branch {
     Active,
 }
 
+/// The most stages a bank holds: the filters of a target (bass, tilt, treble
+/// and ear gain) and the parametric bands.
+pub(super) const MAX_STAGES: usize = 4 + MAX_PARAMETRIC_BANDS;
+
 /// One biquad stage in a compiled correction.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stage {
@@ -33,6 +37,23 @@ pub struct Stage {
 }
 
 impl Stage {
+    /// The filter of one band, or `None` when the band changes nothing.
+    fn of(band: &ParametricBand, sample_rate: u32) -> Option<Self> {
+        if !band.enabled || (band.kind.uses_gain() && band.gain_db.abs() < 0.0001) {
+            return None;
+        }
+        Some(Self {
+            coeffs: BiquadCoeffs::new(
+                band.kind,
+                sample_rate as f32,
+                band.frequency_hz,
+                band.gain_db,
+                band.q,
+            ),
+            channel: band.channel,
+        })
+    }
+
     pub(super) fn identity() -> Self {
         Self {
             coeffs: BiquadCoeffs::identity(),
@@ -55,8 +76,9 @@ pub struct EqBank {
     /// wet branch.
     pub(super) graphic_summed: [BiquadCoeffs; GRAPHIC_BAND_COUNT],
     pub(super) correction_graphic_db: [f32; GRAPHIC_BAND_COUNT],
-    /// User parametric bands, applied after the graphic stage.
-    pub(super) stages: [Stage; MAX_PARAMETRIC_BANDS],
+    /// The target's filters and the parametric bands, applied after the graphic
+    /// stage.
+    pub(super) stages: [Stage; MAX_STAGES],
     pub(super) stage_count: usize,
     pub(super) preamp_linear: f64,
     pub(super) sample_rate: u32,
@@ -64,26 +86,27 @@ pub struct EqBank {
 }
 
 impl EqBank {
-    /// Compile a bank from an `nf-eq` configuration with no correction graphic
-    /// gains. Used for stored (legacy whole-chain) corrections and tests.
+    /// Compile a bank from an `nf-eq` configuration with no target and no
+    /// correction graphic gains.
     pub fn from_settings(sample_rate: u32, settings: &GlobalEq) -> Result<Self, nf_eq::EqError> {
-        Self::from_settings_with_correction(sample_rate, settings, &[0.0; GRAPHIC_BAND_COUNT])
+        Self::from_settings_with_correction(sample_rate, settings, None, &[0.0; GRAPHIC_BAND_COUNT])
     }
 
-    /// Compile a bank whose graphic stage also carries the correction stage's
-    /// ISO-centre gains.
+    /// Compile a bank that also plays `target`, with the filters the desktop
+    /// uses for it, and whose graphic stage carries the correction stage's
+    /// ISO-centre gains. The target plays also when `settings` is switched off.
     ///
-    /// Each centre's target and user gain is summed with `correction_graphic_db`
+    /// Each centre's gain is summed with `correction_graphic_db`
     /// into one biquad, which is the merged graphic stage. Pass the correction
     /// bank's [`merged_graphic_db`](nf_correction::CorrectionBank::merged_graphic_db)
     /// so the two banks always agree. Control-thread only.
     ///
     /// The returned bank is validated, so the audio thread can rely on finite
-    /// coefficients and a parametric stage count within
-    /// [`MAX_PARAMETRIC_BANDS`].
+    /// coefficients and a stage count within [`MAX_STAGES`].
     pub fn from_settings_with_correction(
         sample_rate: u32,
         settings: &GlobalEq,
+        target: Option<&TargetRef>,
         correction_graphic_db: &[f32; GRAPHIC_BAND_COUNT],
     ) -> Result<Self, nf_eq::EqError> {
         validate_sample_rate(sample_rate)?;
@@ -102,9 +125,22 @@ impl EqBank {
         }
 
         let mut eq_graphic_db = [0.0_f32; GRAPHIC_BAND_COUNT];
-        let mut stages = [Stage::identity(); MAX_PARAMETRIC_BANDS];
+        let mut stages = [Stage::identity(); MAX_STAGES];
         let mut stage_count = 0;
+        let mut add = |band: &ParametricBand| {
+            if let Some(stage) = Stage::of(band, sample_rate) {
+                stages[stage_count] = stage;
+                stage_count += 1;
+            }
+        };
         let mut preamp_linear = 1.0;
+
+        if let Some(target) = target {
+            for (index, band) in target.filters().iter().enumerate() {
+                band.validate(index)?;
+                add(band);
+            }
+        }
 
         if settings.enabled {
             preamp_linear = db_to_gain(settings.preamp_db);
@@ -121,26 +157,8 @@ impl EqBank {
             }
 
             if settings.parametric.enabled {
-                for band in &settings.parametric.bands {
-                    if !band.enabled {
-                        continue;
-                    }
-                    if band.kind.uses_gain() && band.gain_db.abs() < 0.0001 {
-                        continue;
-                    }
-                    debug_assert!(stage_count < MAX_PARAMETRIC_BANDS);
-                    stages[stage_count] = Stage {
-                        coeffs: BiquadCoeffs::new(
-                            band.kind,
-                            sample_rate as f32,
-                            band.frequency_hz,
-                            band.gain_db,
-                            band.q,
-                        ),
-                        channel: band.channel,
-                    };
-                    stage_count += 1;
-                }
+                // `settings.validate()` limits them to `MAX_PARAMETRIC_BANDS`.
+                settings.parametric.bands.iter().for_each(add);
             }
         }
 
@@ -171,7 +189,7 @@ impl EqBank {
             .expect("the default EQ configuration is valid")
     }
 
-    /// Number of user parametric stages. The graphic stage is not counted.
+    /// Number of target and parametric stages. The graphic stage is not counted.
     pub fn stage_count(&self) -> usize {
         self.stage_count
     }
@@ -216,7 +234,7 @@ impl EqBank {
     }
 
     /// Active response in dB at one frequency: the summed graphic stage, the
-    /// user parametric bands and the EQ preamp. The correction stage's own
+    /// target, the parametric bands and the EQ preamp. The correction stage's own
     /// response is separate, see `CorrectionBank::response_db`.
     ///
     /// A channel-specific stage is counted once: the graph shows the response

@@ -119,8 +119,8 @@ it fades back in.
 | `ttreb` | Target treble | 0 dB | Custom 10 kHz shelf, −6…+6 dB |
 
 **Automatic headroom** cancels the composite peak of each played branch
-(correction cascade, correction graphic, target and user graphic, user
-parametric stages and preamps) on a dense log grid from 10 Hz to Nyquist, per
+(correction cascade, correction graphic, target, stored graphic and parametric
+bands, and preamps) on a dense log grid from 10 Hz to Nyquist, per
 channel, so a full-scale input stays at or below 0 dBFS. The dry and the wet
 branch each get their own gain, measured on the control thread. It belongs to
 its EQ bank and fades in with it. The untouched input gets none, so bypassing
@@ -274,7 +274,7 @@ correction stage and the plugin's EQ stage:
 | Room correction | `RoomRef.bands` (including per-channel bands) and `preampDb` become an `nf-correction` bank, identical to the desktop stage |
 | Headphone correction, parametric | Bands copied directly to `nf-correction` parametric bands, including per-channel bands |
 | Headphone correction, graphic/response | Sampled at the ten `nf-eq` graphic centres (31 Hz…16 kHz); outside the imported range the response stays 0 dB, matching `nf-profile`'s no-extrapolation rule |
-| `eq.target`, or `target` in `active.json` | None for a room correction, which holds its own. Otherwise the `nf-target` response fitted with the ten graphic bands into the EQ bank: exact at the band centres, approximate between them |
+| `eq.target`, or `target` in `active.json` | None for a room correction, which holds its own. Otherwise the four filters the desktop plays for it (`TargetRef::filters`: bass, tilt, treble and ear gain), in the EQ bank |
 | `safety.headroomDb` | Not played, as on the desktop: it repeats a cut that the correction's preamp and the automatic headroom already make |
 | `headphone.preampDb` / `room.preampDb` | Carried by the correction stage; its automatic headroom uses whichever attenuation is larger |
 
@@ -318,8 +318,8 @@ parameter. The worker publishes them when they change.
 
 - Both stages are compiled off the audio thread by a background profile worker
   into a fixed-size, `Copy` [`BankSet`](src/processor.rs): an `nf-correction`
-  bank (16 per-channel stages max) plus the EQ bank (26 stages max: 10
-  graphic + 16 parametric). The audio thread receives the set through the SPSC
+  bank (16 per-channel stages max) plus the EQ bank (30 stages max: 10
+  graphic + 4 target + 16 parametric). The audio thread receives the set through the SPSC
   triple buffer from `nf-correction`; adopting a publication is two atomic
   operations plus a fixed-size copy.
 - The worker owns the triple buffer's producer. The control thread only sends
@@ -451,12 +451,9 @@ implement.
   with recomputed coefficients rather than rejected.
 - Room and headphone corrections both use the desktop's dedicated
   `nf-correction` stage, including per-channel bands.
-- Graphic/response headphone corrections and the preference target are fitted
-  to the ten-band graphic EQ, so the plugin's response is an approximation
-  between the band centres; parametric headphone corrections are exact `nf-eq` bands.
-  A graphic profile whose correction and target both act on the same graphic
-  centre can differ from the pre-split merged form by up to ~0.2 dB away from
-  the centre because the two stages cascade instead of summing gains.
+- Graphic/response headphone corrections are fitted to the ten-band graphic EQ,
+  as on the desktop, so they are an approximation between the band centres;
+  parametric headphone corrections are exact `nf-eq` bands.
 - `Balanced` and `LinearPhase` are reserved enum values and currently use the
   same engine.
 - The correction is an IIR bank (`nf-eq` vocabulary), not a convolution engine.

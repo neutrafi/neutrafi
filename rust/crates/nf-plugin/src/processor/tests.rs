@@ -201,9 +201,13 @@ fn merged_banks(
         correction_db,
     )
     .expect("merged correction");
-    let eq =
-        EqBank::from_settings_with_correction(sample_rate, eq, &correction.merged_graphic_db())
-            .expect("merged EQ");
+    let eq = EqBank::from_settings_with_correction(
+        sample_rate,
+        eq,
+        None,
+        &correction.merged_graphic_db(),
+    )
+    .expect("merged EQ");
     BankSet::new(correction, eq)
 }
 
@@ -228,9 +232,8 @@ const EQ_DB: [f32; GRAPHIC_BAND_COUNT] = [4.0, 2.0, 0.0, 2.0, -0.5, -3.0, 1.0, -
 ///   The stress cases use the room caps their tolerances were set for. Headphone
 ///   graphic gains reach ±20 dB; `merged_gains_are_validated_on_the_control_thread`
 ///   covers that range at the guard and the loader, not in the tight stress tolerances.
-/// * target + user graphic gain is `-12 ..= +12` dB: `MAX_GRAPHIC_GAIN_DB`,
-///   enforced by `GraphicEq::validate`. The plugin's `profile::finalize_eq`
-///   clamps the summed target + user band to the same range.
+/// * EQ graphic gain is `-12 ..= +12` dB: `MAX_GRAPHIC_GAIN_DB`, enforced by
+///   `GraphicEq::validate`.
 /// * the merged gain per centre is therefore `-32 ..= +32` dB. Nothing clamps
 ///   that sum: `EqBank` builds one biquad from `correction + EQ` unchanged.
 const CORRECTION_LIMIT_MIN_DB: f32 = nf_correction::MIN_ROOM_CORRECTION_GAIN_DB;
@@ -260,9 +263,8 @@ fn stress_cases() -> Vec<StressCase> {
         }
     });
 
-    // A strong Preference target (maximum bass, maximum tilt) plus a user
-    // curve. The target is sampled at the ISO centres the way the plugin
-    // fits it, then the summed band is clamped as `finalize_eq` does.
+    // The shape of a strong Preference target (maximum bass, maximum tilt) plus
+    // a user curve, as graphic gains within their limits.
     let target = nf_target::TargetParams {
         bass_db: nf_target::MAX_BASS_DB,
         tilt_db_at_20k: nf_target::MIN_TILT_DB,

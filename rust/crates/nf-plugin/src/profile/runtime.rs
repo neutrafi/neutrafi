@@ -137,7 +137,7 @@ impl ProfileRuntime {
         match self.selection.mode {
             ProfileMode::StoredCorrection => {
                 let base = match parse_correction_json(fallback_correction_json) {
-                    Ok(eq) => without_switched_off(eq),
+                    Ok(eq) => eq,
                     Err(error) => {
                         self.status = self.base_status(ProfileRuntimeState::Error);
                         self.status.detail = format!(
@@ -147,29 +147,18 @@ impl ProfileRuntime {
                     }
                 };
                 let selected_target = target.resolved(None);
-                let mut applied = base.clone();
-                if let Some(selected) = &selected_target {
-                    apply_target_to_eq(&mut applied, selected);
-                }
-                let applied = match finalize_eq(applied, f64::from(base.preamp_db), Vec::new()) {
-                    Ok((eq, _)) => eq,
-                    Err(error) => {
-                        self.status = self.base_status(ProfileRuntimeState::Error);
-                        self.status.detail = format!("The selected target is invalid ({error})");
-                        return None;
-                    }
+                let compile = |target| {
+                    EqBank::from_settings_with_correction(
+                        sample_rate,
+                        &base,
+                        target,
+                        &[0.0; GRAPHIC_BAND_COUNT],
+                    )
                 };
-                let eq_bank = match EqBank::from_settings(sample_rate, &applied) {
-                    Ok(bank) => bank,
-                    Err(error) => {
-                        self.status = self.base_status(ProfileRuntimeState::Error);
-                        self.status.detail = format!("The stored correction is invalid ({error})");
-                        return None;
-                    }
-                };
-                let base_bank = match EqBank::from_settings(sample_rate, &base) {
-                    Ok(bank) => bank,
-                    Err(error) => {
+                let (eq_bank, base_bank) = match (compile(selected_target.as_ref()), compile(None))
+                {
+                    (Ok(eq_bank), Ok(base_bank)) => (eq_bank, base_bank),
+                    (Err(error), _) | (_, Err(error)) => {
                         self.status = self.base_status(ProfileRuntimeState::Error);
                         self.status.detail = format!("The stored correction is invalid ({error})");
                         return None;
@@ -272,11 +261,7 @@ impl ProfileRuntime {
         self.status.sample_rate_mismatch = loaded.designed_sample_rate != sample_rate;
         self.status.systemwide_correction = loaded.systemwide_correction;
         self.status.systemwide_device_uid = loaded.systemwide_device_uid.clone();
-        self.status.detail = if loaded.notes.is_empty() {
-            "Profile loaded".to_string()
-        } else {
-            loaded.notes.join("; ")
-        };
+        self.status.detail = "Profile loaded".to_string();
         // Polling re-reads the same files every 300 ms. Build and publish banks
         // only when the correction that plays changes, so a poll costs little
         // and never fades.
@@ -288,8 +273,6 @@ impl ProfileRuntime {
                     && previous.correction_graphic_db == loaded.correction_graphic_db
                     && previous.channel_delay_ms == loaded.channel_delay_ms
                     && previous.auto_headroom == loaded.auto_headroom
-                    && previous.eq == loaded.eq
-                    && previous.eq_without_target == loaded.eq_without_target
                     && previous.target == loaded.target
             });
         if unchanged {
@@ -310,25 +293,19 @@ impl ProfileRuntime {
                 return self.fail(ProfileLoadError::Correction(error.to_string()));
             }
         };
-        // The EQ graphic stage merges the correction gains into the same biquad
-        // as the target and user gains.
+        // The EQ graphic stage plays the graphic gains of the correction.
         let merged_graphic = correction_bank.merged_graphic_db();
-        let eq_bank =
-            match EqBank::from_settings_with_correction(sample_rate, &loaded.eq, &merged_graphic) {
-                Ok(bank) => bank,
-                Err(error) => {
-                    return self.fail(ProfileLoadError::Eq(error));
-                }
-            };
-        let eq_without_target = match EqBank::from_settings_with_correction(
-            sample_rate,
-            &loaded.eq_without_target,
-            &merged_graphic,
-        ) {
-            Ok(bank) => bank,
-            Err(error) => {
-                return self.fail(ProfileLoadError::Eq(error));
-            }
+        let compile = |target| {
+            EqBank::from_settings_with_correction(
+                sample_rate,
+                &GlobalEq::default(),
+                target,
+                &merged_graphic,
+            )
+        };
+        let (eq_bank, eq_without_target) = match (compile(loaded.target.as_ref()), compile(None)) {
+            (Ok(eq_bank), Ok(eq_without_target)) => (eq_bank, eq_without_target),
+            (Err(error), _) | (_, Err(error)) => return self.fail(ProfileLoadError::Eq(error)),
         };
 
         let banks = BankSet::new(correction_bank, eq_bank).with_auto_headroom(loaded.auto_headroom);

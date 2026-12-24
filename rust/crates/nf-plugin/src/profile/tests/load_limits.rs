@@ -1,44 +1,6 @@
-//! EQ composition limits and file-read failures: out-of-range preamp and
-//! graphic gains are clamped with a note, and unreadable or oversized files are
-//! reported.
+//! File-read failures: unreadable or oversized files are reported.
 
 use super::*;
-
-#[test]
-fn an_out_of_range_preamp_is_clamped_and_noted() {
-    let (eq, notes) =
-        finalize_eq(GlobalEq::default(), 60.0, Vec::new()).expect("composition succeeds");
-
-    assert!(
-        eq.preamp_db < 60.0,
-        "preamp must be clamped, got {}",
-        eq.preamp_db
-    );
-    assert!(eq.preamp_db > 0.0);
-    assert!(
-        notes
-            .iter()
-            .any(|note| note.contains("preamp") && note.contains("clamped")),
-        "{notes:?}"
-    );
-}
-
-#[test]
-fn an_out_of_range_graphic_band_is_clamped_and_noted() {
-    let mut loud = GlobalEq::default();
-    loud.graphic.bands_db[0] = 100.0;
-
-    let (eq, notes) = finalize_eq(loud, 0.0, Vec::new()).expect("composition succeeds");
-
-    assert!(eq.graphic.bands_db[0] < 100.0, "{}", eq.graphic.bands_db[0]);
-    assert!(eq.graphic.bands_db[0] > 0.0);
-    assert!(
-        notes
-            .iter()
-            .any(|note| note.starts_with("graphic band") && note.contains("clamped")),
-        "{notes:?}"
-    );
-}
 
 #[test]
 fn read_capped_reports_missing_non_utf8_and_oversized_files() {

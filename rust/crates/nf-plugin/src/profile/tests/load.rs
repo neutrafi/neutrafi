@@ -166,7 +166,7 @@ fn correction_file_reader_caps_size_and_reports_parser_position() {
 }
 
 #[test]
-fn compose_splits_correction_and_eq_stages() {
+fn a_profile_splits_into_the_correction_and_the_target() {
     let mut selected = profile("merge", "Merge");
     selected.correction = Correction::Headphone(nf_profile::HeadphoneCorrection {
         model_name: "Test".to_string(),
@@ -186,15 +186,13 @@ fn compose_splits_correction_and_eq_stages() {
     assert_eq!(correction.bands[0].gain_db, -3.0);
     assert!((correction.preamp_db - -2.0).abs() < 1e-4);
 
-    // The EQ stage carries the target only: the desktop does not play the
-    // stored headroom either.
-    let (eq, notes) = compose_profile_eq(&selected).expect("composition succeeds");
-    assert!(notes.is_empty());
-    assert!(eq.parametric.bands.is_empty());
-    assert_eq!(eq.preamp_db, 0.0);
-    // The target's bass shelf.
-    assert!(eq.graphic.bands_db[0] > 0.0);
-    eq.validate().expect("composed EQ is valid");
+    // The target goes to the EQ stage. The stored headroom goes nowhere: the
+    // desktop does not play it either.
+    let temp = TempDir::new();
+    write_profile(temp.path(), &selected);
+    let loaded = load_profile_by_id(temp.path(), "merge").expect("profile loads");
+    assert_eq!(loaded.correction, correction);
+    assert_eq!(loaded.target, Some(selected.eq.target));
 }
 
 #[test]

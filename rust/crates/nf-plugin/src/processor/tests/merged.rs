@@ -60,6 +60,7 @@ fn zero_merged_gains_are_bit_exact_identity() {
     let eq = EqBank::from_settings_with_correction(
         48_000,
         &GlobalEq::default(),
+        None,
         &correction.merged_graphic_db(),
     )
     .expect("zero EQ");
@@ -86,11 +87,11 @@ fn zero_merged_gains_are_bit_exact_identity() {
 fn merged_gains_are_validated_on_the_control_thread() {
     let eq = GlobalEq::default();
     let mut gains = [0.0_f32; GRAPHIC_BAND_COUNT];
-    assert!(EqBank::from_settings_with_correction(48_000, &eq, &gains).is_ok());
+    assert!(EqBank::from_settings_with_correction(48_000, &eq, None, &gains).is_ok());
     gains[2] = f32::NAN;
-    assert!(EqBank::from_settings_with_correction(48_000, &eq, &gains).is_err());
+    assert!(EqBank::from_settings_with_correction(48_000, &eq, None, &gains).is_err());
     gains[2] = 20.0;
-    assert!(EqBank::from_settings_with_correction(48_000, &eq, &gains).is_ok());
+    assert!(EqBank::from_settings_with_correction(48_000, &eq, None, &gains).is_ok());
     gains[2] = 20.5;
-    assert!(EqBank::from_settings_with_correction(48_000, &eq, &gains).is_err());
+    assert!(EqBank::from_settings_with_correction(48_000, &eq, None, &gains).is_err());
 }

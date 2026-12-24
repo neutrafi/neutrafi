@@ -12,6 +12,14 @@ fn stored_response_db(eq: &GlobalEq, target: TargetSettings, frequency_hz: f32) 
     banks.eq.response_db(frequency_hz)
 }
 
+/// The target as the desktop's EQ plays it at `frequency_hz`, in dB.
+fn desktop_target_db(target: TargetSettings, frequency_hz: f32) -> f32 {
+    let filters = target.resolved(None).expect("a target").filters();
+    nf_eq::EqEngine::with_target(48_000, 2, GlobalEq::default(), filters.to_vec())
+        .expect("valid target")
+        .channel_response_db(0, frequency_hz)
+}
+
 #[test]
 fn switched_off_parts_of_a_stored_correction_stay_silent() {
     let mut eq = GlobalEq::default();
@@ -39,30 +47,35 @@ fn a_target_plays_over_a_stored_correction_that_is_switched_off() {
         mode: TargetMode::Preference,
         ..TargetSettings::default()
     };
-    let wanted = target.response_db(None, 62.0) as f32;
 
+    let wanted = desktop_target_db(target, 62.0);
     let played = stored_response_db(&eq, target, 62.0);
     assert!(
-        (played - wanted).abs() < 0.1,
-        "target asks for {wanted} dB at 62 Hz, played {played} dB"
+        (played - wanted).abs() < 0.01,
+        "the target plays {wanted} dB at 62 Hz on the desktop and {played} dB here"
     );
 }
 
 #[test]
-fn a_target_plays_at_its_own_level() {
-    for (bass_db, tilt_db_at_20k) in [(6.0, -6.0), (9.0, 0.0), (0.0, -9.0)] {
+fn a_target_plays_as_it_does_on_the_desktop() {
+    for (mode, bass_db, tilt_db_at_20k, treble_db) in [
+        (TargetMode::Preference, 6.0, -6.0, 0.0),
+        (TargetMode::Preference, 9.0, 0.0, 0.0),
+        (TargetMode::Custom, 0.0, -9.0, 4.0),
+    ] {
         let target = TargetSettings {
-            mode: TargetMode::Preference,
+            mode,
             bass_db,
             tilt_db_at_20k,
-            ..TargetSettings::default()
+            treble_db,
         };
-        for frequency_hz in GRAPHIC_FREQUENCIES_HZ {
-            let wanted = target.response_db(None, f64::from(frequency_hz)) as f32;
+        for step in 0..=60 {
+            let frequency_hz = 20.0 * 1_000.0_f32.powf(step as f32 / 60.0);
+            let wanted = desktop_target_db(target, frequency_hz);
             let played = stored_response_db(&GlobalEq::default(), target, frequency_hz);
             assert!(
-                (played - wanted).abs() < 0.1,
-                "bass {bass_db}, tilt {tilt_db_at_20k}: {frequency_hz} Hz should play {wanted} dB, played {played} dB"
+                (played - wanted).abs() < 0.01,
+                "{target:?}: {frequency_hz} Hz plays {wanted} dB on the desktop and {played} dB here"
             );
         }
     }

@@ -22,7 +22,7 @@ use crate::test_support::*;
 use nf_test_support::env_cases;
 use proptest::prelude::*;
 
-use nf_eq::{Channel, FilterKind, ParametricBand};
+use nf_eq::{Channel, FilterKind, ParametricBand, GRAPHIC_FREQUENCIES_HZ};
 use nf_profile::{
     Correction, HeadphoneCorrectionKind, LatencyMode, OutputBinding, ProfileEq, Safety, TargetRef,
 };
@@ -137,35 +137,6 @@ fn representative_graphic_profile(id: &str) -> Profile {
     selected.eq.target = TargetRef::from_preset(TargetPreset::Flat);
     selected.eq.target.shape = Some(nf_target::TargetShape { ear_gain_db: 0.0 });
     selected
-}
-
-/// The pre-split composition, kept verbatim as a test oracle. It merged
-/// the headphone correction into the same `nf-eq` document as the target
-/// and used one shared preamp.
-fn legacy_compose_profile_eq(profile: &Profile, target: Option<&TargetRef>) -> GlobalEq {
-    let mut eq = GlobalEq::default();
-    let mut preamp_db = 0.0_f64;
-    if let Correction::Headphone(headphone) = &profile.correction {
-        preamp_db += f64::from(headphone.preamp_db);
-        match headphone.kind {
-            HeadphoneCorrectionKind::Parametric => {
-                eq.parametric.bands.extend(headphone.bands.iter().cloned());
-            }
-            HeadphoneCorrectionKind::Graphic | HeadphoneCorrectionKind::Response => {
-                for (index, frequency_hz) in GRAPHIC_FREQUENCIES_HZ.iter().enumerate() {
-                    if let Some(response_db) = headphone.point_response_db(*frequency_hz) {
-                        eq.graphic.bands_db[index] += response_db;
-                    }
-                }
-            }
-        }
-    }
-    if let Some(target) = target {
-        apply_target_to_eq(&mut eq, target);
-    }
-    finalize_eq(eq, preamp_db, Vec::new())
-        .expect("the legacy oracle composes")
-        .0
 }
 
 fn valid_selection_json() -> String {

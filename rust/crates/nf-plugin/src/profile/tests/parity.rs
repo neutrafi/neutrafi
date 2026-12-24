@@ -169,3 +169,37 @@ fn a_room_profile_sounds_as_it_does_on_the_desktop() {
     // The app's Target does not apply to a room, on either side.
     assert_same_sound(&room, &app_target());
 }
+
+/// `makeHeadphoneProfile` in the app's `profiles.ts`, with the Target of the
+/// output that plays.
+#[test]
+fn an_imported_headphone_profile_sounds_as_it_does_on_the_desktop() {
+    let mut parametric = profile("headphone-parametric", "Headphones · Parametric");
+    parametric.correction = Correction::Headphone(nf_profile::HeadphoneCorrection {
+        model_name: "Parametric".to_string(),
+        source: "ParametricEQ.txt".to_string(),
+        file_sha256: "d".repeat(64),
+        kind: HeadphoneCorrectionKind::Parametric,
+        bands: vec![
+            band(FilterKind::LowShelf, 105.0, 5.5, Channel::Both),
+            band(FilterKind::Peaking, 1_400.0, -3.0, Channel::Both),
+            band(FilterKind::Peaking, 5_200.0, 4.5, Channel::Both),
+        ],
+        points: Vec::new(),
+        preamp_db: -6.2,
+    });
+    let graphic = representative_graphic_profile("headphone-graphic");
+    for mut imported in [parametric, graphic] {
+        imported.eq.target = TargetRef {
+            preset: TargetPreset::Flat,
+            params: Some(TargetPreset::Flat.params()),
+            shape: Some(TargetPreset::Flat.shape()),
+        };
+        imported.safety = Safety {
+            headroom_db: 5.5,
+            auto_gain: true,
+            limiter_ceiling_dbfs: -0.3,
+        };
+        assert_same_sound(&imported, &app_target());
+    }
+}

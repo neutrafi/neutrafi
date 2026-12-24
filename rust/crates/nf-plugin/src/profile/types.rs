@@ -133,7 +133,7 @@ pub struct ProfileStatus {
     pub systemwide_correction: bool,
     /// Optional output device recorded by the desktop pointer.
     pub systemwide_device_uid: Option<String>,
-    /// Human-readable detail: notes on success, the error on failure.
+    /// Human-readable detail: what plays, or the error on failure.
     pub detail: String,
     /// Monotonic revision, incremented on every refresh.
     pub revision: u64,
@@ -211,8 +211,8 @@ pub struct ProfileListEntry {
     pub name: String,
 }
 
-/// A profile that has been validated and split into the correction and EQ
-/// stages.
+/// A profile that has been validated and split into the correction and the
+/// target.
 #[derive(Debug, Clone)]
 pub struct LoadedProfile {
     /// Stable profile id.
@@ -227,25 +227,17 @@ pub struct LoadedProfile {
     /// `correction_graphic_db`.
     pub correction: CorrectionSettings,
     /// ISO-centre gains of a sampled graphic/response headphone correction.
-    /// They are merged with the target and user gains into the EQ stage's
-    /// graphic biquads, one per centre.
+    /// They play in the EQ stage's graphic biquads, one per centre.
     pub correction_graphic_db: [f32; GRAPHIC_BAND_COUNT],
     pub channel_delay_ms: [f32; 2],
     /// Automatic headroom switch, from the profile's `safety.autoGain`.
     pub auto_headroom: bool,
-    /// EQ stage: the selected target. This is the document compiled into the
-    /// plugin's EQ bank after correction.
-    pub eq: GlobalEq,
-    /// The same EQ document without the target stage. The editor graph uses
-    /// it to draw correction-only response.
-    pub eq_without_target: GlobalEq,
-    /// Target selected for this load. `None` in Profile mode without a target.
+    /// Target selected for this load, played by the EQ bank after the
+    /// correction. `None` for a room correction, which holds its own.
     pub target: Option<TargetRef>,
     /// Whether the desktop pointer reports systemwide correction as active.
     pub systemwide_correction: bool,
     /// Optional output device recorded with a systemwide correction. Parsed for
     /// forward compatibility; the plugin cannot match it to a host output yet.
     pub systemwide_device_uid: Option<String>,
-    /// Non-fatal conversion notes (band truncation, clamping, ...).
-    pub notes: Vec<String>,
 }

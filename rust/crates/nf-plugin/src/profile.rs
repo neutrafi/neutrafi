@@ -61,15 +61,15 @@
 //!   bands. Graphic/response headphone corrections are sampled at the ten
 //!   `nf-eq` graphic centres (31 Hz…16 kHz); outside the imported range the
 //!   response is left at 0 dB, matching `nf-profile`'s "never extrapolate" rule.
-//! * The preference target is fitted to the same ten graphic bands by sampling
-//!   `nf-target`'s response. This is an approximate 10-band fit, not a
-//!   parametric reconstruction of the target stages.
+//! * The target plays with the filters the desktop uses for it
+//!   ([`TargetRef::filters`]), in the EQ stage.
 //! * The user's EQ is not part of a profile. The desktop keeps it with the
 //!   output, so the plugin never plays it.
 //! * `safety.headroomDb` is not played, as on the desktop: it repeats a cut that
 //!   the correction's preamp and the automatic headroom already make.
 //! * A stored correction document contains the whole chain, so it is published
-//!   as a single EQ bank and the correction stage stays flat.
+//!   as a single EQ bank with the selected target, and the correction stage stays
+//!   flat.
 #![allow(clippy::wildcard_imports)]
 
 use std::io;
@@ -82,10 +82,7 @@ use std::time::Duration;
 use nf_correction::{
     CorrectionBank as CorrectionCoreBank, CorrectionSettings, CorrectionSource, Producer,
 };
-use nf_eq::{
-    GlobalEq, GRAPHIC_BAND_COUNT, GRAPHIC_FREQUENCIES_HZ, MAX_GRAPHIC_GAIN_DB, MAX_PREAMP_DB,
-    MIN_PREAMP_DB,
-};
+use nf_eq::{GlobalEq, GRAPHIC_BAND_COUNT};
 use nf_profile::{Profile, TargetRef};
 use serde::{Deserialize, Deserializer, Serialize};
 

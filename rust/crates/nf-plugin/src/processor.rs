@@ -6,9 +6,9 @@
 //!
 //! The dedicated room/headphone Correction stage lives in `nf-correction` and
 //! runs first; this module owns the plugin's **target/EQ** bank that follows
-//! it. Filter coefficients come from [`nf_eq::BiquadCoeffs`] and the stage order follows [`nf_eq::EqEngine`]
-//! exactly: graphic peaking bands first, then enabled parametric bands, with
-//! the EQ preamp applied before the stages. The plugin keeps its own filter
+//! it. Filter coefficients come from [`nf_eq::BiquadCoeffs`], and the filters
+//! are those of [`nf_eq::EqEngine`]: graphic peaking bands, the target, then the
+//! enabled parametric bands, with the EQ preamp applied before them. The plugin keeps its own filter
 //! state instead of reusing `EqEngine` so it can:
 //!
 //! * reset state on the audio thread (no allocation in `Plugin::reset`),
@@ -30,9 +30,10 @@ use nf_correction::{
 /// The headroom search and its limits live in `nf-eq`, shared with the desktop.
 use nf_eq::headroom::{composite_peak, headroom_gain_db};
 use nf_eq::{
-    BiquadCoeffs, Channel, EqError, FilterKind, GlobalEq, GRAPHIC_BAND_COUNT,
+    BiquadCoeffs, Channel, EqError, FilterKind, GlobalEq, ParametricBand, GRAPHIC_BAND_COUNT,
     GRAPHIC_FREQUENCIES_HZ, MAX_PARAMETRIC_BANDS,
 };
+use nf_profile::TargetRef;
 
 /// Minimum supported sample rate, matching `nf_eq::EqEngine`.
 pub const MIN_SAMPLE_RATE: u32 = 8_000;

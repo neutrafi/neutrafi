@@ -1,4 +1,4 @@
-//! Loading profiles and composing the correction and EQ banks.
+//! Loading profiles and splitting them into the correction and the target.
 #![allow(clippy::wildcard_imports)]
 
 use super::*;
@@ -70,9 +70,6 @@ fn load_profile(
     // lives in `nf-correction` so the plugin cannot drift from the desktop.
     let (correction, correction_graphic_db) = CorrectionSettings::from_profile_split(&profile)
         .map_err(|error| ProfileLoadError::Correction(error.to_string()))?;
-    let (eq_without_target, mut notes) = compose_eq(&profile, None)?;
-    let (eq, target_notes) = compose_eq(&profile, selected_target.as_ref())?;
-    notes.extend(target_notes);
     let channel_delay_ms = match &profile.correction {
         nf_profile::Correction::Room(room) => {
             [room.channel_delay_ms.left, room.channel_delay_ms.right]
@@ -88,116 +85,10 @@ fn load_profile(
         designed_sample_rate: profile.output.sample_rate,
         correction,
         correction_graphic_db,
-        eq,
-        eq_without_target,
         target: selected_target,
         systemwide_correction: false,
         systemwide_device_uid: None,
-        notes,
     })
-}
-
-/// Convert the profile's EQ stage using its own target. Kept as the
-/// pre-editor entry point for tests and callers that do not override the target.
-#[allow(dead_code)]
-pub fn compose_profile_eq(profile: &Profile) -> Result<(GlobalEq, Vec<String>), ProfileLoadError> {
-    compose_eq(profile, Some(&profile.eq.target))
-}
-
-/// Convert a validated profile into the plugin's target/EQ `nf-eq` document.
-///
-/// The profile's correction is *not* included: it is compiled into the
-/// dedicated `nf-correction` bank instead. This function therefore only
-/// contains the target fit.
-///
-/// Deterministic and allocation-light: it runs once per profile load on the
-/// background worker, never in `process()`.
-pub fn compose_eq(
-    profile: &Profile,
-    target: Option<&TargetRef>,
-) -> Result<(GlobalEq, Vec<String>), ProfileLoadError> {
-    let mut eq = GlobalEq::default();
-    if let Some(target) = target {
-        apply_target_to_eq(&mut eq, target);
-    }
-
-    // `safety.headroomDb` is not a gain to play: it repeats what the correction's
-    // own preamp and the automatic headroom already cut.
-    finalize_eq(eq, 0.0, Vec::new())
-}
-
-/// Add a target response to an existing `nf-eq` document, fitted with the ten
-/// graphic bands. The fit accounts for the overlap of neighbouring bands, so the
-/// target plays at its own level at every band centre.
-pub fn apply_target_to_eq(eq: &mut GlobalEq, target: &TargetRef) {
-    let wanted_db = GRAPHIC_FREQUENCIES_HZ.map(|frequency_hz| {
-        let response_db = target.response_db(f64::from(frequency_hz)) as f32;
-        if response_db.is_finite() {
-            response_db
-        } else {
-            0.0
-        }
-    });
-    let gains_db = nf_eq::graphic_gains_for_curve(wanted_db, MAX_GRAPHIC_GAIN_DB);
-    for (band, gain_db) in eq.graphic.bands_db.iter_mut().zip(gains_db) {
-        *band += gain_db;
-    }
-    eq.graphic.enabled = true;
-}
-
-/// Drop the parts of a stored correction that it switches off itself, so they
-/// stay silent when a target is added to the rest.
-pub(super) fn without_switched_off(mut eq: GlobalEq) -> GlobalEq {
-    if !eq.enabled {
-        return GlobalEq::default();
-    }
-    if !eq.graphic.enabled {
-        eq.graphic.bands_db.fill(0.0);
-    }
-    if !eq.parametric.enabled {
-        eq.parametric.bands.clear();
-    }
-    eq
-}
-
-pub(super) fn finalize_eq(
-    mut eq: GlobalEq,
-    preamp_db: f64,
-    mut notes: Vec<String>,
-) -> Result<(GlobalEq, Vec<String>), ProfileLoadError> {
-    let clamped_preamp = preamp_db.clamp(f64::from(MIN_PREAMP_DB), f64::from(MAX_PREAMP_DB));
-    if (clamped_preamp - preamp_db).abs() > f64::EPSILON {
-        notes.push(format!(
-            "EQ preamp {preamp_db:.1} dB was clamped to {clamped_preamp:.1} dB"
-        ));
-    }
-    eq.preamp_db = clamped_preamp as f32;
-
-    for (index, gain_db) in eq.graphic.bands_db.iter_mut().enumerate() {
-        let clamped = gain_db.clamp(-MAX_GRAPHIC_GAIN_DB, MAX_GRAPHIC_GAIN_DB);
-        if (clamped - *gain_db).abs() > f32::EPSILON {
-            notes.push(format!(
-                "graphic band {} was clamped from {:.1} dB to {:.1} dB",
-                GRAPHIC_FREQUENCIES_HZ[index], gain_db, clamped
-            ));
-            *gain_db = clamped;
-        }
-    }
-
-    eq.graphic.enabled = true;
-    eq.parametric.enabled = true;
-    eq.validate()?;
-
-    if eq.graphic.bands_db.len() != GRAPHIC_BAND_COUNT {
-        // `GraphicEq::default()` and `validate()` guarantee this; the check is
-        // here so a future schema change fails loudly on the worker instead of
-        // producing a bank with missing bands.
-        return Err(ProfileLoadError::Eq(
-            nf_eq::EqError::InvalidGraphicBandCount(eq.graphic.bands_db.len()),
-        ));
-    }
-
-    Ok((eq, notes))
 }
 
 /// The subset of `active.json` the plugin understands.

@@ -21,8 +21,8 @@ pub struct MonitorProcessor {
     /// Identity of the last adopted [`BankSet`]; 0 before the first publish and
     /// after a reset, so the caller adopts the published set again.
     pub(super) banks_build_id: u64,
-    /// User parametric stages.
-    pub(super) states: [[BiquadState; 2]; MAX_PARAMETRIC_BANDS],
+    /// Target and parametric stages.
+    pub(super) states: [[BiquadState; 2]; MAX_STAGES],
     /// One filter ladder per graphic coefficient set in [`EqBank`].
     pub(super) graphic_correction_states: [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
     pub(super) graphic_summed_states: [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
@@ -30,7 +30,7 @@ pub struct MonitorProcessor {
     /// change crossfade so no coefficient change clears state under a signal.
     pub(super) previous_eq: EqBank,
     pub(super) previous_head: [f64; 2],
-    pub(super) previous_states: [[BiquadState; 2]; MAX_PARAMETRIC_BANDS],
+    pub(super) previous_states: [[BiquadState; 2]; MAX_STAGES],
     pub(super) previous_graphic_correction_states: [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
     pub(super) previous_graphic_summed_states: [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
     /// 0.0 = only previous EQ, 1.0 = only current EQ (no fade active).
@@ -62,12 +62,12 @@ impl MonitorProcessor {
             eq: EqBank::flat(sample_rate),
             head: [1.0; 2],
             banks_build_id: 0,
-            states: [[BiquadState::default(); 2]; MAX_PARAMETRIC_BANDS],
+            states: [[BiquadState::default(); 2]; MAX_STAGES],
             graphic_correction_states: [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT],
             graphic_summed_states: [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT],
             previous_eq: EqBank::flat(sample_rate),
             previous_head: [1.0; 2],
-            previous_states: [[BiquadState::default(); 2]; MAX_PARAMETRIC_BANDS],
+            previous_states: [[BiquadState::default(); 2]; MAX_STAGES],
             previous_graphic_correction_states: [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT],
             previous_graphic_summed_states: [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT],
             eq_mix: 1.0,
@@ -144,7 +144,7 @@ impl MonitorProcessor {
     }
 
     pub(super) fn reset_eq_states(&mut self) {
-        self.states = [[BiquadState::default(); 2]; MAX_PARAMETRIC_BANDS];
+        self.states = [[BiquadState::default(); 2]; MAX_STAGES];
         self.graphic_correction_states = [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT];
         self.graphic_summed_states = [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT];
     }
@@ -376,7 +376,7 @@ impl RawPath {
 
 /// The filter memory one EQ bank runs on, borrowed from its owner.
 pub(super) struct EqStates<'a> {
-    pub(super) parametric: &'a mut [[BiquadState; 2]; MAX_PARAMETRIC_BANDS],
+    pub(super) parametric: &'a mut [[BiquadState; 2]; MAX_STAGES],
     pub(super) graphic_correction: &'a mut [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
     pub(super) graphic_summed: &'a mut [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
 }
