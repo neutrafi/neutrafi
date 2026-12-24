@@ -130,14 +130,6 @@ impl SurveyLink {
         self.paired_device_ids.push(device_id.to_string());
         true
     }
-
-    /// Record a stored recording for `point_id`.
-    pub fn mark_captured(&mut self, point_id: &str, now_ms: u64) {
-        self.updated_at_ms = now_ms;
-        if !self.captured_point_ids.iter().any(|id| id == point_id) {
-            self.captured_point_ids.push(point_id.to_string());
-        }
-    }
 }
 
 /// Current Unix time in milliseconds.
@@ -376,9 +368,7 @@ mod tests {
         save(&root, &expired).unwrap();
         let mut finished = link("srv_done", now);
         finished.bind_device("dev_1", now);
-        for point in ["pt_001", "pt_002", "pt_003"] {
-            finished.mark_captured(point, now);
-        }
+        finished.captured_point_ids = ["pt_001", "pt_002", "pt_003"].map(String::from).into();
         save(&root, &finished).unwrap();
         let mut open = link("srv_open", now - 10);
         open.bind_device("dev_1", now - 10);
