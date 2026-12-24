@@ -43,6 +43,11 @@ pub trait StereoProcessor: Send {
     fn channels(&self) -> [u16; 2] {
         [0, 1]
     }
+    /// The gain of the software volume and mute, for a block that goes past
+    /// `process` after a fault. Reads atomics only.
+    fn volume(&self) -> f32 {
+        1.0
+    }
 }
 
 /// The live route: the output in use, its rate, the graph quantum, and how

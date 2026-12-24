@@ -53,7 +53,8 @@ impl Drop for CallbackGuard {
 /// State shared by the two callbacks and the control thread. Only atomics
 /// cross the boundary; the control thread never locks against the data thread.
 pub struct Shared {
-    /// Set when the processor panicked. Audio then passes through.
+    /// Set when the processor panicked. Audio then passes through, at the
+    /// software volume.
     pub faulted: AtomicBool,
     /// Frames in the last playback block: the graph quantum once audio flows.
     pub buffer_frames: AtomicU32,
@@ -124,7 +125,8 @@ impl Render {
     /// another rate, PipeWire resamples each stream on its own, so one block can
     /// bring a frame more than the output takes and a later one a frame less.
     /// Blocks longer than `MAX_FRAMES` run in chunks. After a processor panic,
-    /// or when `faulted` is already set, the input passes through unchanged.
+    /// or when `faulted` is already set, the input passes through with only the
+    /// software volume.
     pub fn render(
         &mut self,
         faulted: &AtomicBool,
@@ -152,7 +154,7 @@ impl Render {
             }
             let dst = &mut output[start * stride..(start + n) * stride];
             if faulted.load(Ordering::Relaxed) {
-                write_channels(&self.input[..samples], self.pair, channels, dst);
+                self.pass_through(samples, channels, dst);
             } else {
                 let Render {
                     processor,
@@ -170,7 +172,7 @@ impl Render {
                     Err(_) => {
                         faulted.store(true, Ordering::Relaxed);
                         dropouts::note_panic();
-                        write_channels(&self.input[..samples], self.pair, channels, dst);
+                        self.pass_through(samples, channels, dst);
                     }
                 }
             }
@@ -183,6 +185,16 @@ impl Render {
                 self.carried += 1;
             }
         }
+    }
+
+    /// Writes the block uncorrected, at the software volume.
+    fn pass_through(&mut self, samples: usize, channels: usize, dst: &mut [u8]) {
+        let volume = self.processor.volume();
+        let block = &mut self.input[..samples];
+        for sample in block.iter_mut() {
+            *sample *= volume;
+        }
+        write_channels(block, self.pair, channels, dst);
     }
 }
 

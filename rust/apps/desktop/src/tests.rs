@@ -1,5 +1,7 @@
 use super::*;
 use crate::eq_commands::ui_state;
+#[cfg(target_os = "linux")]
+use nf_audio_linux::StereoProcessor;
 #[cfg(target_os = "macos")]
 use nf_audio_macos::StereoProcessor;
 #[cfg(target_os = "macos")]
@@ -64,12 +66,12 @@ pub(super) fn live_processor_applies_gain_in_place() {
     );
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn a_faulted_engine_still_gets_the_software_volume_and_mute() {
     let mut control = correction_commands::CorrectionControl::default();
     let runtime = control.prepare_session(48_000).expect("correction runtime");
-    let processor = LiveEqProcessor::new(runtime);
+    let processor = app_state::LiveEqProcessor::new(runtime);
     control.set_software_volume(0.1).unwrap();
     assert!((processor.volume() - 0.01).abs() < 1e-6);
     control.set_software_muted(true);

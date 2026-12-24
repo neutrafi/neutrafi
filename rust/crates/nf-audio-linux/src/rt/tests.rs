@@ -193,6 +193,40 @@ fn faulted_engine_never_calls_the_processor_again() {
     assert!(calls.lock().expect("calls").is_empty());
 }
 
+/// Fails in its first block and has a software volume that can move.
+struct Quiet(Arc<AtomicU32>);
+
+impl StereoProcessor for Quiet {
+    fn process(&mut self, _input: &[f32], _output: &mut [f32], _frames: usize) {
+        panic!("injected processor panic");
+    }
+
+    fn volume(&self) -> f32 {
+        f32::from_bits(self.0.load(Ordering::Relaxed))
+    }
+}
+
+#[test]
+fn a_faulted_engine_keeps_the_software_volume_and_the_mute() {
+    let volume = Arc::new(AtomicU32::new(0.25_f32.to_bits()));
+    let mut render = Render::new(Box::new(Quiet(volume.clone())), 48_000.0);
+    let faulted = AtomicBool::new(false);
+    let input = bytes(&[0.5, -0.5]);
+    let mut output = vec![0_u8; 8];
+    let mut got = [0.0_f32; 2];
+    render.render(&faulted, &input, &mut output, 2);
+    read_f32le(&output, &mut got);
+    assert_eq!(got, [0.125, -0.125], "the block that failed");
+    for (level, wanted) in [(0.5_f32, [0.25, -0.25]), (0.0, [0.0, 0.0])] {
+        volume.store(level.to_bits(), Ordering::Relaxed);
+        nf_test_support::counting_alloc::assert_no_alloc(|| {
+            render.render(&faulted, &input, &mut output, 2);
+        });
+        read_f32le(&output, &mut got);
+        assert_eq!(got, wanted, "a later block at {level}");
+    }
+}
+
 #[test]
 fn normal_block_does_not_allocate() {
     let mut render = Render::new(Box::new(Scale(0.5)), 48_000.0);

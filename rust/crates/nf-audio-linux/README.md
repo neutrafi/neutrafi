@@ -73,8 +73,9 @@ The process callbacks run on PipeWire's data thread. They follow
   preallocated scratch for `MAX_FRAMES` (8192) and processes longer blocks
   in chunks.
 - `StereoProcessor::process` runs inside `catch_unwind`. After a panic the
-  engine sets `faulted`, passes the input through unchanged and never calls
-  the processor again.
+  engine sets `faulted`, passes the input through with only the software
+  volume and mute (`StereoProcessor::volume`), and never calls `process`
+  again.
 - Each callback is wrapped in `CallbackGuard`, which sets a thread-local
   flag that `in_audio_callback()` reports.
 - Raw stream pointers shared between the callbacks are `AtomicPtr`s. They
