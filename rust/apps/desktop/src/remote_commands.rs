@@ -84,9 +84,9 @@ pub fn remote_status(app: AppHandle) -> Result<RemoteStatus, RemoteError> {
 #[tauri::command]
 pub fn remote_pairing_start(app: AppHandle) -> Result<RemotePairing, RemoteError> {
     let manager = manager(&app)?;
-    let server = manager.current().ok_or_else(|| {
-        RemoteError::new("remote.disabled", "Turn on Remote before pairing a phone.")
-    })?;
+    let server = manager
+        .listener
+        .running("Turn on Remote before pairing a phone.")?;
     let ticket = server.start_pairing()?;
     Ok(pairing_view(&server, ticket))
 }
@@ -105,12 +105,9 @@ pub fn remote_survey_start(
     draft_id: Option<String>,
 ) -> Result<RemoteSurveyStatus, RemoteError> {
     let manager = manager(&app)?;
-    let server = manager.current().ok_or_else(|| {
-        RemoteError::new(
-            "remote.disabled",
-            "Turn on Remote before starting a phone survey.",
-        )
-    })?;
+    let server = manager
+        .listener
+        .running("Turn on Remote before starting a phone survey.")?;
     if server.pairing_status().is_none() {
         server.start_pairing()?;
     }
@@ -160,9 +157,9 @@ pub fn remote_survey_resume(
             "No phone pairing was saved for this measurement on this desktop. Pair a phone in Remote first.",
         )
     })?;
-    let server = manager.current().ok_or_else(|| {
-        RemoteError::new("remote.disabled", "Turn on Remote to reconnect your phone.")
-    })?;
+    let server = manager
+        .listener
+        .running("Turn on Remote to reconnect your phone.")?;
     let pin = server.pin();
     link.check_resumable(survey_link::now_ms(), &pin)
         .map_err(|error| RemoteError::from(SurveyError::from(error)))?;
@@ -230,12 +227,9 @@ pub async fn remote_survey_capture(
     request: PhoneCaptureRequest,
 ) -> Result<crate::measure_commands::DoneDto, RemoteError> {
     let manager = manager(&app)?;
-    let server = manager.current().ok_or_else(|| {
-        RemoteError::new(
-            "remote.disabled",
-            "Turn on Remote to measure with the phone.",
-        )
-    })?;
+    let server = manager
+        .listener
+        .running("Turn on Remote to measure with the phone.")?;
     if server.joined_phones() == 0 {
         return Err(no_phone());
     }
@@ -308,12 +302,9 @@ pub fn room_tracking_start(
         ));
     }
     let manager = manager(&app)?;
-    let server = manager.current().ok_or_else(|| {
-        RemoteError::new(
-            "remote.disabled",
-            "Turn on Remote before locating the phone.",
-        )
-    })?;
+    let server = manager
+        .listener
+        .running("Turn on Remote before locating the phone.")?;
     let survey = manager
         .surveys
         .snapshot()

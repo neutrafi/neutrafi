@@ -72,6 +72,20 @@ async fn a_new_start_waits_until_the_old_listener_gave_its_port_back() {
     let _ = fs::remove_dir_all(root);
 }
 
+#[test]
+fn a_command_that_needs_remote_names_the_missing_network_while_remote_is_on() {
+    let slot = ListenerSlot::default();
+    let off = slot.running("Turn on Remote.").unwrap_err();
+    assert_eq!(
+        (off.code.as_str(), off.message.as_str()),
+        ("remote.disabled", "Turn on Remote.")
+    );
+    slot.switch_on();
+    let waiting = slot.running("Turn on Remote.").unwrap_err();
+    assert_eq!(waiting.code, NO_NETWORK_CODE);
+    assert_eq!(waiting.message, WAITING_FOR_NETWORK);
+}
+
 #[tokio::test]
 async fn a_listener_that_starts_anew_gets_the_survey_step_shown_now() {
     let (root, _) = temp_store();

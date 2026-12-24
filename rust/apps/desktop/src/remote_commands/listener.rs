@@ -58,6 +58,18 @@ impl ListenerSlot {
         self.slot().clone()
     }
 
+    /// The running listener. Without one, `off` says what needs Remote, unless
+    /// Remote is on already.
+    pub(super) fn running(&self, off: &str) -> Result<Arc<RemoteServer>, RemoteError> {
+        self.current().ok_or_else(|| {
+            if self.is_on() {
+                RemoteError::new(NO_NETWORK_CODE, WAITING_FOR_NETWORK)
+            } else {
+                RemoteError::new("remote.disabled", off)
+            }
+        })
+    }
+
     /// Keep a listener that started, or shut it down when Remote went off
     /// during the start.
     pub(super) fn keep(&self, server: Arc<RemoteServer>) {
