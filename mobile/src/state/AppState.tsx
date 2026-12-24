@@ -20,15 +20,9 @@ import { resumeNotice, shouldRecordPoint } from '../protocol/resume'
 import type { PairOptions, RemoteSession, SessionInfo } from '../protocol/session'
 import { createSession } from '../protocol/session'
 import { useSurveyCapture } from './useSurveyCapture'
-import {
-  eventLogTailForSend,
-  logError,
-  logEvent,
-  registerSecret,
-  startEventLog,
-} from '../log/eventLog'
+import { eventLogTailForSend, logError, logEvent, startEventLog } from '../log/eventLog'
 import { onAppForeground } from './foreground'
-import { readStoredPairing, rememberPairing } from './pairingStore'
+import { forgetStoredPairing, readStoredPairing, rememberPairing } from './pairingStore'
 import type { ReconnectResult } from './reconnect'
 import { Reconnector } from './reconnect'
 import type {
@@ -52,16 +46,7 @@ import type {
   SurveyView,
   Tab,
 } from './appStateTypes'
-import {
-  DEMO_KEY,
-  DESKTOP_KEY,
-  FORGOTTEN_REASON,
-  HOST_KEY,
-  PIN_KEY,
-  PORT_KEY,
-  SESSION_KEY,
-  TOKEN_KEY,
-} from './appStateTypes'
+import { DESKTOP_KEY, FORGOTTEN_REASON, TOKEN_KEY } from './appStateTypes'
 
 const AppContext = createContext<AppContextValue | null>(null)
 
@@ -190,19 +175,7 @@ export function AppStateProvider({
       setNotice(reason)
       resetSurvey()
       setResume(null)
-      try {
-        await Promise.all([
-          SecureStore.deleteItemAsync(TOKEN_KEY),
-          SecureStore.deleteItemAsync(SESSION_KEY),
-          SecureStore.deleteItemAsync(DESKTOP_KEY),
-          SecureStore.deleteItemAsync(HOST_KEY),
-          SecureStore.deleteItemAsync(PORT_KEY),
-          SecureStore.deleteItemAsync(PIN_KEY),
-          SecureStore.deleteItemAsync(DEMO_KEY),
-        ])
-      } catch {
-        // Best effort.
-      }
+      await forgetStoredPairing()
     },
     [markOnline, reconnector, resetSurvey, session, setResume],
   )
@@ -318,30 +291,13 @@ export function AppStateProvider({
   const reconnectAttempt = useCallback(async (): Promise<ReconnectResult> => {
     if (!pairedRef.current) return 'stopped'
     const generation = pairingGenerationRef.current
-    const stored = await readStoredPairing()
-    const { storedToken, storedSession, storedHost, storedPort, storedPin, storedDemo } = stored
+    const stored = await readStoredPairing(session.mode)
     if (generation !== pairingGenerationRef.current || !pairedRef.current) return 'stopped'
-    for (const value of [storedToken, storedSession]) registerSecret(value)
-    // The demo desktop has no address and no certificate.
-    const demo = session.mode === 'mock' || storedDemo === '1' || (!storedHost && !storedPin)
-    if (!storedToken || (!demo && (!storedHost || !storedPin))) {
+    if (!stored) {
       await clearPairing(null)
       return 'missing'
     }
-    const port = storedPort ? Number(storedPort) : undefined
-    let options: PairOptions = demo
-      ? {
-          demo: true,
-          token: storedToken,
-          sessionToken: storedSession ?? undefined,
-        }
-      : {
-          token: storedToken,
-          sessionToken: storedSession ?? undefined,
-          host: storedHost ?? undefined,
-          port: Number.isFinite(port) && (port ?? 0) > 0 ? port : undefined,
-          fingerprint: storedPin ?? undefined,
-        }
+    let options: PairOptions = stored
     try {
       let info: SessionInfo
       try {
@@ -349,8 +305,8 @@ export function AppStateProvider({
       } catch (error) {
         // The saved address failed: the desktop may have moved. Find it by its pin, try once (§3.3).
         const moved =
-          !demo && storedPin && !isPairingRefused(error)
-            ? await findMovedDesktop(storedPin, options)
+          stored.fingerprint && !isPairingRefused(error)
+            ? await findMovedDesktop(stored.fingerprint, stored)
             : null
         if (!moved) throw error
         if (generation !== pairingGenerationRef.current || !pairedRef.current) return 'stopped'

@@ -2,7 +2,7 @@
 import * as SecureStore from 'expo-secure-store'
 
 import { registerSecret } from '../log/eventLog'
-import type { PairOptions } from '../protocol/session'
+import type { PairOptions, RemoteSession } from '../protocol/session'
 import {
   DEMO_KEY,
   DESKTOP_KEY,
@@ -13,39 +13,52 @@ import {
   TOKEN_KEY,
 } from './appStateTypes'
 
-export interface StoredPairing {
-  storedToken: string | null
-  storedSession: string | null
-  storedHost: string | null
-  storedPort: string | null
-  storedPin: string | null
-  storedDemo: string | null
-}
-
-const EMPTY_STORED: StoredPairing = {
-  storedToken: null,
-  storedSession: null,
-  storedHost: null,
-  storedPort: null,
-  storedPin: null,
-  storedDemo: null,
-}
-
-/** Read every saved pairing key; an unavailable secure store reads as nothing saved. */
-export async function readStoredPairing(): Promise<StoredPairing> {
+/**
+ * The saved pairing as options for `connect`, or null when there is none; an
+ * unavailable secure store reads as nothing saved.
+ */
+export async function readStoredPairing(
+  mode: RemoteSession['mode'],
+): Promise<(PairOptions & { token: string }) | null> {
   try {
-    const [storedToken, storedSession, storedHost, storedPort, storedPin, storedDemo] =
-      await Promise.all([
-        SecureStore.getItemAsync(TOKEN_KEY),
-        SecureStore.getItemAsync(SESSION_KEY),
-        SecureStore.getItemAsync(HOST_KEY),
-        SecureStore.getItemAsync(PORT_KEY),
-        SecureStore.getItemAsync(PIN_KEY),
-        SecureStore.getItemAsync(DEMO_KEY),
-      ])
-    return { storedToken, storedSession, storedHost, storedPort, storedPin, storedDemo }
+    const [token, session, host, port, pin, demo] = await Promise.all([
+      SecureStore.getItemAsync(TOKEN_KEY),
+      SecureStore.getItemAsync(SESSION_KEY),
+      SecureStore.getItemAsync(HOST_KEY),
+      SecureStore.getItemAsync(PORT_KEY),
+      SecureStore.getItemAsync(PIN_KEY),
+      SecureStore.getItemAsync(DEMO_KEY),
+    ])
+    for (const value of [token, session]) registerSecret(value)
+    if (!token) return null
+    const sessionToken = session ?? undefined
+    // The demo desktop has no address and no certificate.
+    if (mode === 'mock' || demo === '1' || (!host && !pin)) {
+      return { demo: true, token, sessionToken }
+    }
+    if (!host || !pin) return null
+    return {
+      token,
+      sessionToken,
+      host,
+      port: Number(port) > 0 ? Number(port) : undefined,
+      fingerprint: pin,
+    }
   } catch {
-    return EMPTY_STORED
+    return null
+  }
+}
+
+/** Delete the saved pairing. */
+export async function forgetStoredPairing(): Promise<void> {
+  try {
+    await Promise.all(
+      [TOKEN_KEY, SESSION_KEY, DESKTOP_KEY, HOST_KEY, PORT_KEY, PIN_KEY, DEMO_KEY].map((key) =>
+        SecureStore.deleteItemAsync(key),
+      ),
+    )
+  } catch {
+    // Best effort.
   }
 }
 
