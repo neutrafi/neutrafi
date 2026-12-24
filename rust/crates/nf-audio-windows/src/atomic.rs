@@ -10,6 +10,8 @@ use std::time::Duration;
 /// How often, and how far apart, a refused replacement is tried: 100 ms in all.
 const REPLACE_TRIES: u32 = 10;
 const REPLACE_POLL: Duration = Duration::from_millis(10);
+/// Windows' ERROR_SHARING_VIOLATION, which std gives no kind of its own.
+const SHARING_VIOLATION: i32 = 32;
 
 /// Writes `bytes` to a new file beside `path` and renames it over `path`, so a reader or a
 /// power cut finds the old content or the new content, never a part of it.
@@ -43,13 +45,18 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     written
 }
 
-/// Renames `from` over `to`. Windows refuses that with "Access is denied" while a reader or a
-/// virus scanner has `to` open without sharing its deletion, so a refusal is tried again.
+/// Renames `from` over `to`. Windows refuses that while a reader or a virus scanner has one of
+/// them open without sharing its deletion, so a refusal is tried again: "Access is denied" is
+/// about `to`, and a sharing violation about `from`.
 fn replace(from: &Path, to: &Path) -> io::Result<()> {
+    let held = |error: &io::Error| {
+        error.kind() == io::ErrorKind::PermissionDenied
+            || cfg!(windows) && error.raw_os_error() == Some(SHARING_VIOLATION)
+    };
     let mut tries = REPLACE_TRIES;
     loop {
         match fs::rename(from, to) {
-            Err(error) if error.kind() == io::ErrorKind::PermissionDenied && tries > 1 => {
+            Err(error) if held(&error) && tries > 1 => {
                 tries -= 1;
                 std::thread::sleep(REPLACE_POLL);
             }
@@ -84,6 +91,31 @@ mod tests {
         );
         assert_eq!(fs::read(&path).expect("read"), b"second");
         assert_eq!(fs::read_dir(&dir).expect("list").count(), 1);
+        fs::remove_dir_all(dir).expect("remove");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_new_file_that_a_scanner_holds_is_renamed_when_it_lets_go() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        let dir = std::env::temp_dir().join(format!("nf-atomic-held-{}", std::process::id()));
+        fs::create_dir_all(&dir).expect("folder");
+        let (temp, path) = (dir.join("new.tmp"), dir.join("live.json"));
+        fs::write(&path, b"first").expect("first");
+        fs::write(&temp, b"second").expect("second");
+        let held = OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .open(&temp)
+            .expect("hold");
+        let scanner = std::thread::spawn(move || {
+            std::thread::sleep(REPLACE_POLL * 3);
+            drop(held);
+        });
+        replace(&temp, &path).expect("replace");
+        scanner.join().expect("scanner");
+        assert_eq!(fs::read(&path).expect("read"), b"second");
         fs::remove_dir_all(dir).expect("remove");
     }
 
