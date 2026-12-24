@@ -131,6 +131,18 @@ describe('Change setup', () => {
     expect(onClose).toHaveBeenCalled()
   })
 
+  it('keeps the measurement channels once a spot is measured', () => {
+    const base = sheetState()
+    const [seat, ...rest] = base.draft.points
+    const points = [{ ...seat, captured: true, channels: { left: true, right: true } }, ...rest]
+    const { engine } = renderSheet({ ...base, draft: { ...base.draft, points } })
+    // Another choice would leave the measured spots without their recordings on resume.
+    fireEvent.click(screen.getByRole('button', { name: 'Both together' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    expect(engine.getState().draft.setup.channelMode).toBe('stereo')
+    expect(screen.getByText(/The channels are fixed once a spot is measured\./)).toBeInTheDocument()
+  })
+
   it('drops the calibration file when the phone becomes the mic', () => {
     const base = sheetState()
     const imported = {

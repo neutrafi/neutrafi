@@ -11,6 +11,7 @@ import type { MeasureInputDevice } from '@/lib/measureApi'
 import { connectionPrefix } from '@/lib/outputsApi'
 import {
   MIC_FILES,
+  capturedPoints,
   type MicSource,
   type SurveyChannelMode,
   type SurveyEngine,
@@ -51,6 +52,7 @@ export function ChangeSetupSheet({
   onClose,
 }: ChangeSetupSheetProps) {
   const { draft } = state
+  const measured = capturedPoints(state).length > 0
   const [micSource, setMicSource] = useState<MicSource>(draft.setup.micSource ?? 'device')
   const [inputUid, setInputUid] = useState(draft.setup.inputUid)
   const [micChoice, setMicChoice] = useState<MicChoice>(null)
@@ -307,12 +309,15 @@ export function ChangeSetupSheet({
               { value: 'both', label: 'Both together' },
             ]}
             onChange={setChannelMode}
+            disabled={measured}
           />
         </div>
         <p className="mt-1 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
           {channelMode === 'stereo'
             ? 'Each spot is swept on the left speaker, then the right. Both responses are stored and designed separately.'
             : 'One sweep plays on both speakers at once. They share one correction.'}
+          {measured &&
+            ' The channels are fixed once a spot is measured. Start over to change them.'}
         </p>
       </div>
 
