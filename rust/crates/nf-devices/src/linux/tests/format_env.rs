@@ -1,5 +1,5 @@
 //! WirePlumber version parsing, the config layout it selects, and the restart
-//! check. Every command answer is canned; no program runs.
+//! check. Every command answer is canned, except in the tests of the time limit.
 
 use super::super::format_config::Layout;
 use super::super::format_env::{
@@ -21,6 +21,24 @@ impl CommandRunner for Canned {
 
 fn answer(text: &str) -> Canned {
     Canned(Ok(text.to_string()))
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn a_program_that_never_answers_is_an_error() {
+    let started = std::time::Instant::now();
+    let error = super::super::format_env::SystemRunner
+        .run("sleep", &["8"])
+        .unwrap_err();
+    assert!(error.to_string().contains("no answer in 5 s"), "{error}");
+    assert!(started.elapsed() < std::time::Duration::from_secs(7));
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn a_long_answer_is_read_to_its_end() {
+    let zeros = super::super::format_env::SystemRunner.run("head", &["-c", "300000", "/dev/zero"]);
+    assert_eq!(zeros.unwrap().len(), 300_000);
 }
 
 #[test]

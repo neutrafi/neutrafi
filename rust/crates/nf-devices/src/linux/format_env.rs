@@ -5,10 +5,55 @@ use super::format_config::Layout;
 use crate::types::DeviceError;
 use std::ffi::OsStr;
 use std::fmt;
+use std::io::{self, Read};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
-use std::sync::Arc;
+use std::process::{Command, Output, Stdio};
+use std::sync::{mpsc, Arc};
+use std::thread;
 use std::time::Duration;
+
+/// How long a program may take. A sound server that hangs accepts the connection
+/// and never answers, and the app must not wait for it for ever.
+pub(super) const ANSWER_LIMIT: Duration = Duration::from_secs(5);
+
+/// Runs a program to its end and returns what it wrote. A program that takes
+/// longer than `limit` is ended, and that is an error.
+pub(super) fn output_within(command: &mut Command, limit: Duration) -> io::Result<Output> {
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    // Both pipes are read while the program runs: `pw-dump` writes more than a
+    // pipe holds. They end when the program does.
+    let stdout = read_all(child.stdout.take());
+    let stderr = read_all(child.stderr.take());
+    let written = stdout.recv_timeout(limit);
+    let Ok(stdout) = written else {
+        let _ = child.kill();
+        let _ = child.wait();
+        let seconds = limit.as_secs();
+        return Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            format!("no answer in {seconds} s"),
+        ));
+    };
+    Ok(Output {
+        status: child.wait()?,
+        stdout: stdout?,
+        stderr: stderr.recv().unwrap_or_else(|_| Ok(Vec::new()))?,
+    })
+}
+
+fn read_all(pipe: Option<impl Read + Send + 'static>) -> mpsc::Receiver<io::Result<Vec<u8>>> {
+    let (done, bytes) = mpsc::channel();
+    thread::spawn(move || {
+        let mut read = Vec::new();
+        let result = pipe.map_or(Ok(0), |mut pipe| pipe.read_to_end(&mut read));
+        let _ = done.send(result.map(|_| read));
+    });
+    bytes
+}
 
 /// Runs a program and returns its standard output. A non-zero exit is an error.
 pub(super) trait CommandRunner: fmt::Debug + Send + Sync {
@@ -20,18 +65,15 @@ pub(super) struct SystemRunner;
 
 impl CommandRunner for SystemRunner {
     fn run(&self, program: &str, args: &[&str]) -> Result<String, DeviceError> {
-        let output = Command::new(program)
-            .args(args)
-            .env("LC_ALL", "C")
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|error| {
-                if error.kind() == std::io::ErrorKind::NotFound {
-                    DeviceError::platform_unsupported(format!("`{program}` was not found."))
-                } else {
-                    DeviceError::Io(format!("could not run `{program}`: {error}"))
-                }
-            })?;
+        let mut command = Command::new(program);
+        command.args(args).env("LC_ALL", "C");
+        let output = output_within(&mut command, ANSWER_LIMIT).map_err(|error| {
+            if error.kind() == io::ErrorKind::NotFound {
+                DeviceError::platform_unsupported(format!("`{program}` was not found."))
+            } else {
+                DeviceError::Io(format!("could not run `{program}`: {error}"))
+            }
+        })?;
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);
             return Err(DeviceError::Io(format!(

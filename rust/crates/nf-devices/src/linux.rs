@@ -13,7 +13,7 @@ mod format_write;
 mod model;
 mod pw_format;
 
-use format_env::FormatEnv;
+use format_env::{output_within, FormatEnv, ANSWER_LIMIT};
 use model::{
     parse_sink_inputs, parse_sinks, resolve_default_output, scaled_volumes, scaled_volumes_to,
     without_neutrafi, Sink, SinkInput,
@@ -102,7 +102,8 @@ pub(super) struct SystemPactl;
 
 impl PactlRunner for SystemPactl {
     fn run(&self, args: &[&str]) -> Result<String, DeviceError> {
-        let output = pactl_command().args(args).output().map_err(spawn_error)?;
+        let output =
+            output_within(pactl_command().args(args), ANSWER_LIMIT).map_err(spawn_error)?;
         if !output.status.success() {
             return Err(command_error(
                 String::from_utf8_lossy(&output.stderr).trim(),
