@@ -21,7 +21,8 @@ interface Edit {
 export function useOutputTarget({ shown, adopt }: OutputView) {
   const output = shown?.id ?? ''
   const [edit, setEdit] = useState<Edit | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  /** The last save that failed, until that output saves again. */
+  const [failure, setFailure] = useState<{ output: string; message: string } | null>(null)
   const unsaved = useRef<Edit | null>(null)
   const timer = useRef<number | null>(null)
 
@@ -33,9 +34,12 @@ export function useOutputTarget({ shown, adopt }: OutputView) {
     unsaved.current = null
     try {
       adopt(await setOutputTarget(next.output, next.target))
-      setError(null)
+      setFailure((current) => (current?.output === next.output ? null : current))
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught))
+      setFailure({
+        output: next.output,
+        message: caught instanceof Error ? caught.message : String(caught),
+      })
     }
     // Shows the saved target again, unless a newer edit waits.
     setEdit((current) => (current === next ? null : current))
@@ -66,5 +70,6 @@ export function useOutputTarget({ shown, adopt }: OutputView) {
     [change, preset],
   )
 
+  const error = failure?.output === output ? failure.message : null
   return { preset, values: targetValues(target), error, choosePreset, changeValues }
 }
