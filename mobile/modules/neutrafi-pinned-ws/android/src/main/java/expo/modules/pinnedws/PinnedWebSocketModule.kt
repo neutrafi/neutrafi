@@ -8,6 +8,7 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.os.Build
 import android.util.Base64
 import android.view.WindowManager
 import androidx.core.content.ContextCompat
@@ -306,6 +307,17 @@ private fun measurementAudioSource(context: Context): Int {
   }
 }
 
+private const val MICROPHONE_STOPPED =
+  "The microphone stopped, for example for a call. Join the survey again to continue."
+
+/**
+ * Whether Android gives this recorder only silence, for example during a call:
+ * reads go on as usual then. Android 9 and older do not say so.
+ */
+private fun AudioRecord.isSilenced(): Boolean =
+  Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+    activeRecordingConfiguration?.isClientSilenced == true
+
 private class FloatRecorder {
   private val cancelled = AtomicBoolean(false)
 
@@ -361,6 +373,9 @@ private class FloatRecorder {
             throw IllegalStateException("AudioRecord failed with code $read.")
           }
           break
+        }
+        if (!cancelled.get() && audio.isSilenced()) {
+          throw IllegalStateException(MICROPHONE_STOPPED)
         }
       }
     } finally {
@@ -458,6 +473,10 @@ private class MicStreamer(
           filled += read
         }
         if (stopped.get()) break
+        if (audio.isSilenced()) {
+          reason = "failed"
+          break
+        }
         val final = firstSample + filled >= maxSamples
         // The final frame is never dropped, so the desktop sees the end.
         if (final || queuedBytes() <= MAX_QUEUED_BYTES) {
