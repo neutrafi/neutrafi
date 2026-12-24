@@ -3,6 +3,7 @@
 //! copy of that sink with the bus changed: this PC has no Bluetooth sink, so
 //! its entry is synthetic.
 
+use super::super::format_write::{output_format, rate_reason};
 use super::super::pw_format::{bits_of, parse_sinks, SinkFormat};
 
 const DUMP: &str = include_str!("pw_dump_sinks.json");
@@ -91,6 +92,19 @@ fn a_sink_without_alsa_reports_what_it_can_and_is_not_alsa() {
     assert_eq!(sink.rate, Some(48_000.0));
     assert_eq!(sink.bit_depth, Some(16));
     assert_eq!(sink.rates, [48_000.0]);
+}
+
+#[test]
+fn an_output_that_shares_its_device_says_so() {
+    // Captured from a USB interface that PipeWire divides into two outputs.
+    let json = r#"[{"type":"PipeWire:Interface:Node","info":{"props":{"media.class":"Audio/Sink","node.name":"alsa_output.usb-Audient_Audient_iD14-00.HiFi__Line__sink","device.api":"alsa","api.alsa.path":"hw:iD14,0","api.alsa.split.name":"alsa_output.hw_iD14_0"},"params":{}}}]"#;
+    let sinks = parse_sinks(json).unwrap();
+    let sink = &sinks["alsa_output.usb-Audient_Audient_iD14-00.HiFi__Line__sink"];
+    let reason = "This output shares its device with others, so Neutrafi cannot change its format.";
+    assert_eq!(rate_reason(Some(sink)).as_deref(), Some(reason));
+    let format = output_format(sink, 2);
+    assert_eq!(format.read_only_reason.as_deref(), Some(reason));
+    assert!(!format.buffer_writable && !format.bit_depth_writable);
 }
 
 #[test]

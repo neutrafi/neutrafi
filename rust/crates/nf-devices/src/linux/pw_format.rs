@@ -21,6 +21,9 @@ pub(super) const WRITABLE_FORMATS: [&str; 4] = ["S16LE", "S24LE", "S24_32LE", "S
 pub(super) struct SinkFormat {
     /// Created by the ALSA monitor. Only these are written to.
     pub(super) alsa: bool,
+    /// One of several outputs that PipeWire makes from one ALSA device. It has no
+    /// ALSA sink of its own, so a rule for it would do nothing.
+    pub(super) shared: bool,
     pub(super) channels: Option<u32>,
     /// The rate the node currently runs at.
     pub(super) rate: Option<f64>,
@@ -88,8 +91,10 @@ pub(super) fn parse_sinks(json: &str) -> Result<BTreeMap<String, SinkFormat>, De
 
 fn sink_format(props: &Value, params: &Value) -> SinkFormat {
     let format = first(&params["Format"]);
+    let alsa = props["factory.name"].as_str() == Some("api.alsa.pcm.sink");
     let mut sink = SinkFormat {
-        alsa: props["factory.name"].as_str() == Some("api.alsa.pcm.sink"),
+        alsa,
+        shared: !alsa && props["device.api"].as_str() == Some("alsa"),
         channels: format["channels"].as_u64().map(|value| value as u32),
         rate: format["rate"].as_f64(),
         bit_depth: format["format"].as_str().and_then(bits_of),

@@ -16,7 +16,15 @@ use std::path::Path;
 use std::thread;
 
 /// Why an output that is not ALSA cannot be written.
-pub(super) const NOT_ALSA: &str = "This output is not an ALSA device. PipeWire chooses its rate and format, so Neutrafi cannot write them.";
+const NOT_ALSA: &str = "This output is not an ALSA device. PipeWire chooses its rate and format, so Neutrafi cannot write them.";
+const SHARED: &str =
+    "This output shares its device with others, so Neutrafi cannot change its format.";
+
+/// Why Neutrafi cannot write the format of this output, if so.
+fn fixed_reason(sink: &SinkFormat) -> Option<String> {
+    let reason = if sink.shared { SHARED } else { NOT_ALSA };
+    (!sink.alsa).then(|| reason.to_string())
+}
 
 impl LinuxBackend {
     /// Every sink in `pw-dump`, keyed by its base name, which is the uid. An
@@ -66,10 +74,9 @@ impl LinuxBackend {
     /// The sink, when Neutrafi can write its format.
     fn writable_sink(&self, uid: &str) -> Result<SinkFormat, DeviceError> {
         let sink = self.sink_format(uid)?;
-        if sink.alsa {
-            Ok(sink)
-        } else {
-            Err(DeviceError::Unsupported(NOT_ALSA.to_string()))
+        match fixed_reason(&sink) {
+            None => Ok(sink),
+            Some(reason) => Err(DeviceError::Unsupported(reason)),
         }
     }
 
@@ -218,15 +225,13 @@ pub(super) fn output_format(sink: &SinkFormat, channels: u32) -> OutputFormat {
         bit_depth: sink.bit_depth,
         available_bit_depths: sink.bit_depths.clone(),
         bit_depth_writable: sink.alsa,
-        read_only_reason: (!sink.alsa).then(|| NOT_ALSA.to_string()),
+        read_only_reason: fixed_reason(sink),
     }
 }
 
 /// Why a device's sample rate cannot be changed here. Only ALSA sinks are written.
 pub(super) fn rate_reason(format: Option<&SinkFormat>) -> Option<String> {
-    format
-        .filter(|format| !format.alsa)
-        .map(|_| NOT_ALSA.to_string())
+    format.and_then(fixed_reason)
 }
 
 fn offered(rates: &[f64], rate: f64) -> bool {

@@ -176,7 +176,7 @@ Sample rate, buffer and bit depth changes are disabled while a measurement runs.
 | Buffer | Changed here | Changed here, after the dialog | Read-only. Windows sets the size in the device's Sound settings (Advanced) |
 | Bit depth | Changed here, after the dialog | Changed here, after the dialog | Read-only. Windows sets the format in the device's Sound settings (Advanced) |
 
-On macOS a device can still refuse a control, and then the control says that this device does not let Neutrafi change it. On Linux, an output that is not an ALSA device, such as a Bluetooth headset, shows each control read-only with the reason, because PipeWire chooses its rate and format.
+On macOS a device can still refuse a control, and then the control says that this device does not let Neutrafi change it. On Linux, an output that is not an ALSA device, such as a Bluetooth headset, shows each control read-only with the reason, because PipeWire chooses its rate and format. Some audio interfaces show several outputs for one device. Those are read-only too.
 
 On Windows the Format section has an <Ui>Open Sound settings</Ui> button. It opens the system's Sound settings. Use it to change the rate, buffer or bit depth there.
 
