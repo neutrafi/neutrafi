@@ -11,7 +11,7 @@
 //! worker builds a bank).
 
 use nf_profile::TargetRef;
-use nf_target::{TargetParams, TargetPreset};
+use nf_target::{TargetParams, TargetPreset, TargetShape};
 use nice_plug::prelude::Enum;
 
 /// Which target curve the plugin should apply.
@@ -32,7 +32,7 @@ pub enum TargetMode {
     #[id = "flat"]
     #[name = "Flat"]
     Flat,
-    /// Preference shape with bass, tilt and treble set by hand.
+    /// Bass, tilt and treble set by hand, and nothing else.
     #[id = "custom"]
     #[name = "Custom"]
     Custom,
@@ -106,14 +106,17 @@ impl TargetSettings {
                 },
             )),
             TargetMode::Flat => Some(TargetRef::from_preset(TargetPreset::Flat)),
-            TargetMode::Custom => Some(TargetRef::with_params(
-                TargetPreset::Preference,
-                TargetParams {
+            TargetMode::Custom => Some(TargetRef {
+                preset: TargetPreset::Preference,
+                params: Some(TargetParams {
                     bass_db: f64::from(self.bass_db),
                     tilt_db_at_20k: f64::from(self.tilt_db_at_20k),
                     treble_db: f64::from(self.treble_db),
-                },
-            )),
+                }),
+                // The three sliders are the whole curve: the ear gain of
+                // Preference has no control here, so it does not play.
+                shape: Some(TargetShape { ear_gain_db: 0.0 }),
+            }),
         }
     }
 
@@ -194,6 +197,20 @@ mod tests {
             lifted_treble.response_db(None, 10_000.0)
                 > flat_treble.response_db(None, 10_000.0) + 1.0
         );
+    }
+
+    #[test]
+    fn custom_with_every_slider_at_0_is_flat() {
+        let zero = TargetSettings {
+            mode: TargetMode::Custom,
+            bass_db: 0.0,
+            tilt_db_at_20k: 0.0,
+            treble_db: 0.0,
+        };
+        for frequency in [20.0, 105.0, 1_000.0, 3_000.0, 10_000.0, 20_000.0] {
+            let played = zero.response_db(None, frequency);
+            assert!(played.abs() < 0.001, "{frequency} Hz plays {played} dB");
+        }
     }
 
     #[test]
