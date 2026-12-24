@@ -104,9 +104,16 @@ While running:
   `previous` in the restore file, and the default is set back to `neutrafi`.
   Setting it to `neutrafi` itself is ignored,
   since Neutrafi is never a real sink.
-- When the target sink is removed, the playback stream moves to the
-  highest-priority remaining real sink. With none left it keeps running silent
-  and reports an empty target until a real sink appears, which it then uses.
+- When the target sink is removed, the playback stream moves to `previous` when
+  that sink is there, otherwise to the highest-priority remaining real sink.
+  With none left it keeps running silent and reports an empty target until a
+  real sink appears, which it then uses.
+- A sink that comes back within 5 s gets the sound back (`src/engine/away.rs`).
+  For a sink with `device.api = bluez5` nothing plays elsewhere for the first
+  2 s, because a headset that changes its profile goes away and comes back.
+  `waits_for_output()` is true during that time, so the desktop fallback does
+  not choose an output. A choice of the user ends the wait. A sink that was away
+  for longer does not take the sound back.
 - Names kept across time (the restore file `previous`, pin names and
   `LiveInfo.target`) use the base name without WirePlumber's `.N` suffix.
   `Graph::sink` resolves a base name to the current full node name only when
@@ -201,6 +208,9 @@ metadata object.
   stream is back writes `default.configured.audio.sink` to `neutrafi`, reapplies
   the stream pins, and reconciles the streams. The restore file keeps the
   output the user had before the takeover.
+- The new manager makes the devices one after the other, after its metadata. The
+  engine waits up to 2 s for the output that was in use, and goes back to it
+  when it appears within 5 s.
 - WirePlumber 0.4 does not finish item activation for an existing node whose
   ports already have the configured format. The test harness resets the port
   configuration of existing Audio and Stream nodes before starting a new 0.4
@@ -237,8 +247,8 @@ cargo test -p nf-audio-linux
 ```
 
 Unit tests need no PipeWire. Integration tests (`tests/engine.rs`,
-`tests/volume.rs`, `tests/apps.rs`, `tests/recovery.rs`, `tests/route.rs`)
-start a **private**
+`tests/volume.rs`, `tests/apps.rs`, `tests/recovery.rs`,
+`tests/output_return.rs`, `tests/route.rs`) start a **private**
 PipeWire and WirePlumber for each test:
 
 - A new temp folder holds the runtime, state and config directories. The

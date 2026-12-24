@@ -116,6 +116,8 @@ Neutrafi does not call this state Bit-perfect. It cannot read each app's sample 
 
 On Linux with PipeWire, turning Neutrafi on adds an output with the same name, makes it the default output and moves playing apps into it. Neutrafi plays the corrected sound on the output chosen in Outputs. When you pick another output in Neutrafi or in the system settings, the sound moves there and Neutrafi stays the default output.
 
+When the output goes away and is back within 5 seconds, the sound returns to it. This happens when a Bluetooth headset starts a call or when the sound server restarts. For a Bluetooth output Neutrafi waits 2 seconds before it plays on another output.
+
 Turning Neutrafi off keeps the Neutrafi output in place and plays the original sound through it, unless <Ui>Bit-perfect when Neutrafi is off</Ui> is on.
 
 Quitting Neutrafi removes the Neutrafi output, gives the default output back and moves the apps back. After a crash, the sound keeps playing on the real output. The next start restores the saved default output.

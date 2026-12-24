@@ -87,14 +87,17 @@ impl Client {
 
     /// Like [`Client::create_sink`], with these channel positions.
     pub fn create_sink_with(&self, name: &str, priority: i32, position: &str) -> Node {
-        let props: PropertiesBox = properties! {
-            "factory.name" => "support.null-audio-sink",
-            "node.name" => name,
-            "node.description" => name,
-            "media.class" => "Audio/Sink",
-            "audio.position" => position,
-            "priority.session" => priority.to_string(),
-        };
+        self.create_node(sink_props(name, priority, position))
+    }
+
+    /// Like [`Client::create_sink`], for a sink that says it is a Bluetooth device.
+    pub fn create_bluetooth_sink(&self, name: &str, priority: i32) -> Node {
+        let mut props = sink_props(name, priority, "[ FL FR ]");
+        props.insert("device.api", "bluez5");
+        self.create_node(props)
+    }
+
+    fn create_node(&self, props: PropertiesBox) -> Node {
         let node: Node = self
             .core
             .create_object("adapter", &props)
@@ -107,6 +110,17 @@ impl Client {
     pub fn destroy(&self, node: Node) {
         let _ = self.core.destroy_object(node);
         self.sync();
+    }
+}
+
+fn sink_props(name: &str, priority: i32, position: &str) -> PropertiesBox {
+    properties! {
+        "factory.name" => "support.null-audio-sink",
+        "node.name" => name,
+        "node.description" => name,
+        "media.class" => "Audio/Sink",
+        "audio.position" => position,
+        "priority.session" => priority.to_string(),
     }
 }
 

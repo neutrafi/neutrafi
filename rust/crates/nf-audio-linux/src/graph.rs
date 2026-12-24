@@ -39,6 +39,8 @@ pub struct SinkEntry {
     pub rate: Option<u32>,
     /// Channels of the device, 0 until its node has said.
     pub channels: u32,
+    /// The node has said that BlueZ drives it.
+    pub bluetooth: bool,
     /// `object.serial`: the id that `target.object` takes, as pipewire-pulse writes it.
     pub serial: Option<u64>,
     /// The channel volumes and mute the node reports, once its Props are read.
@@ -103,9 +105,11 @@ impl Graph {
         self.formats.get(&id).copied()
     }
 
-    /// Records the channels of sink `id`. Returns its base name when they changed.
-    pub fn note_sink_channels(&mut self, id: u32, channels: u32) -> Option<String> {
+    /// Records what sink `id` says about itself. Returns its base name when
+    /// the number of channels changed.
+    pub fn note_sink_info(&mut self, id: u32, channels: u32, bluetooth: bool) -> Option<String> {
         let sink = self.sinks.get_mut(&id)?;
+        sink.bluetooth = bluetooth;
         if sink.channels == channels {
             return None;
         }

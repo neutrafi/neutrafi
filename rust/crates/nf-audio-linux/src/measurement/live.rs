@@ -2,9 +2,11 @@
 //! output changes. A measurement reads it when the default output is Neutrafi's
 //! own sink, which has no hardware behind it.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 static TARGET: Mutex<Option<String>> = Mutex::new(None);
+static WAITS: AtomicBool = AtomicBool::new(false);
 
 /// Records the live output, or `None` when the engine has no output.
 pub(crate) fn set_target(target: Option<&str>) {
@@ -12,6 +14,17 @@ pub(crate) fn set_target(target: Option<&str>) {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     *slot = target.map(str::to_owned);
+}
+
+/// Records whether the engine waits for its output to come back.
+pub(crate) fn set_waits(waits: bool) {
+    WAITS.store(waits, Ordering::Release);
+}
+
+/// True while the engine plays nothing because its output went away for what
+/// is probably a moment. A new output chosen now would take the sound for good.
+pub fn waits_for_output() -> bool {
+    WAITS.load(Ordering::Acquire)
 }
 
 /// The output the live engine plays to, if it runs.

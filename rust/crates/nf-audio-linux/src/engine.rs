@@ -6,6 +6,7 @@
 //! atomics.
 
 mod apps;
+mod away;
 mod playback;
 mod recover;
 mod sink_volume;
@@ -23,6 +24,7 @@ use crate::{
 };
 use pipewire::channel::Receiver;
 use pipewire::core::{CoreRc, Listener as CoreListener, PW_ID_CORE};
+use pipewire::loop_::Timeout;
 use pipewire::main_loop::MainLoopRc;
 use pipewire::spa::utils::Direction;
 use pipewire::stream::{StreamListener, StreamRc, StreamState};
@@ -90,6 +92,8 @@ struct State {
     /// The configured default to put back on stop.
     previous: Option<String>,
     target: Option<String>,
+    /// The output in use before `target`, while it may still come back.
+    away: Option<away::Away>,
     rate: u32,
     /// The device volume to mirror at start, from the device or the caller.
     initial_volume: Option<SinkVolume>,
@@ -159,7 +163,7 @@ pub fn run(
         Ok(listeners) => listeners,
         Err(err) => {
             state.borrow_mut().shutdown();
-            run_until(&conn, &stopped);
+            run_until(&conn, &state, &stopped);
             let _ = ready.send(Err(err));
             drop(lost);
             conn.clear_observer();
@@ -176,7 +180,8 @@ pub fn run(
             Command::SetVolume(volume) => state.borrow().set_volume(volume),
         })
     };
-    run_until(&conn, &stopped);
+    run_until(&conn, &state, &stopped);
+    state.borrow_mut().set_away(None);
     if !state.borrow().stopping {
         state.borrow().publish(None, "");
     }
@@ -203,14 +208,19 @@ fn await_streaming(conn: &Conn, state: &Rc<RefCell<State>>) {
         }
         conn.ml
             .loop_()
-            .iterate(pipewire::loop_::Timeout::Finite(Duration::from_millis(10)));
+            .iterate(Timeout::Finite(Duration::from_millis(10)));
     }
 }
 
-/// Runs the loop until `stopped` is set.
-fn run_until(conn: &Conn, stopped: &Cell<bool>) {
+/// Runs the loop until `stopped` is set. It sleeps until something happens, or
+/// until the wait for an output that went away is over.
+fn run_until(conn: &Conn, state: &Rc<RefCell<State>>, stopped: &Cell<bool>) {
     while !stopped.get() {
-        conn.ml.run();
+        let left = state.borrow().hold_left();
+        conn.ml
+            .loop_()
+            .iterate(left.map_or(Timeout::Infinite, Timeout::Finite));
+        state.borrow_mut().end_hold_when_due();
     }
 }
 
@@ -260,6 +270,7 @@ fn on_change(state: &Rc<RefCell<State>>, change: Change) {
     if change == Change::DefaultsGone {
         if st.live {
             st.recovering = true;
+            st.manager_gone();
         }
         return;
     }
@@ -268,10 +279,9 @@ fn on_change(state: &Rc<RefCell<State>>, change: Change) {
             st.follow(name);
         }
         Change::Configured(_) | Change::DefaultsGone | Change::DefaultsBack => {}
-        Change::SinkRemoved(name) => {
+        Change::SinkRemoved { name, bluetooth } => {
             if !st.recovering && st.target.as_deref() == Some(name.as_str()) {
-                let next = choose_target(&st.graph.borrow(), None);
-                st.retarget(next);
+                st.target_removed(name, bluetooth);
             }
         }
         Change::SinkChannels(name) => st.match_channels(name),
@@ -279,11 +289,7 @@ fn on_change(state: &Rc<RefCell<State>>, change: Change) {
             st.reapply_moves();
             st.reconcile_all();
         }
-        // Every output was gone and this is the first one back.
-        Change::SinkAdded(_) if st.live && !st.recovering && st.target.is_none() => {
-            let next = choose_target(&st.graph.borrow(), st.previous.clone());
-            st.retarget(next);
-        }
+        Change::SinkAdded(_) if st.live && !st.recovering => st.look_for_output(),
         Change::SinkAdded(_) => {}
         Change::Stream(id) => st.reconcile(id),
         Change::StreamRemoved(id) => st.forget(id),
@@ -331,6 +337,7 @@ impl State {
             processor: Some(setup.processor),
             previous: None,
             target: None,
+            away: None,
             rate: FALLBACK_RATE,
             initial_volume: setup.initial_volume,
             on_output: setup.on_output,
@@ -476,6 +483,7 @@ impl State {
             tracing::warn!(%err, "could not update the restore file");
             return;
         }
+        self.set_away(None);
         self.retarget(Some(name));
         let neutrafi = self.graph.borrow().full_name(SINK_NODE_NAME);
         if let Err(err) = self.defaults.write_configured(Some(&neutrafi)) {

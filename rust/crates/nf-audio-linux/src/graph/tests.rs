@@ -9,6 +9,7 @@ fn sink(id: u32, name: &str, priority: i32) -> SinkEntry {
         priority,
         rate: None,
         channels: 0,
+        bluetooth: false,
         serial: None,
         volume: None,
     }

@@ -31,7 +31,7 @@ pub enum Change {
     /// A sink with this name appeared.
     SinkAdded(String),
     /// The sink with this name went away.
-    SinkRemoved(String),
+    SinkRemoved { name: String, bluetooth: bool },
     /// The sink with this name said how many channels it has.
     SinkChannels(String),
     /// An application stream appeared, or one of its ports reported a format.
@@ -296,6 +296,7 @@ fn on_node(shared: &Shared, global: &GlobalObject<&DictRef>, props: &DictRef) {
                 rate: props.get("audio.rate").and_then(|value| value.parse().ok()),
                 // The registry leaves the channels out; the node says them.
                 channels: 0,
+                bluetooth: false,
                 serial: props
                     .get("object.serial")
                     .and_then(|value| value.parse().ok()),
@@ -322,7 +323,7 @@ fn on_node(shared: &Shared, global: &GlobalObject<&DictRef>, props: &DictRef) {
     }
 }
 
-/// Follows a sink's channels and Props, so the engine knows the format it plays
+/// Follows a sink's description and Props, so the engine knows the format it plays
 /// and its volume when it takes over.
 fn bind_sink_props(shared: &Shared, global: &GlobalObject<&DictRef>) {
     let Ok(node) = shared.registry.bind::<Node, _>(global) else {
@@ -339,7 +340,10 @@ fn bind_sink_props(shared: &Shared, global: &GlobalObject<&DictRef>) {
             }
             let Some(props) = info.props() else { return };
             let channels = channel_count(props.get("audio.channels"), props.get("audio.position"));
-            let changed = described.borrow_mut().note_sink_channels(id, channels);
+            let bluetooth = props.get("device.api") == Some("bluez5");
+            let changed = described
+                .borrow_mut()
+                .note_sink_info(id, channels, bluetooth);
             if let Some(name) = changed {
                 notify(&observer, Change::SinkChannels(name));
             }
@@ -455,7 +459,10 @@ fn on_remove(shared: &Shared, id: u32) {
     match removed {
         Some(Removed::Sink(sink)) => notify(
             &shared.observer,
-            Change::SinkRemoved(base_name(&sink.name).to_owned()),
+            Change::SinkRemoved {
+                name: base_name(&sink.name).to_owned(),
+                bluetooth: sink.bluetooth,
+            },
         ),
         Some(Removed::Stream(id)) => notify(&shared.observer, Change::StreamRemoved(id)),
         None => {}

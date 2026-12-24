@@ -20,6 +20,7 @@ mod volume;
 
 pub use dropouts::{dropout_snapshot, DropoutCounts};
 pub use engine::OutputCallback;
+pub use measurement::live::waits_for_output;
 pub use rt::in_audio_callback;
 pub use session::{available, restore_after_crash, LinuxAudioSession, SessionOptions};
 pub use volume::SinkVolume;

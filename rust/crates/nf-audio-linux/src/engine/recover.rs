@@ -9,7 +9,6 @@
 
 use super::{State, Watch};
 use crate::conn::Conn;
-use crate::graph::choose_target;
 use crate::streams::{capture_flags, connect_with_format};
 use crate::{LinuxAudioError, SINK_NODE_NAME};
 use pipewire::core::{Listener as CoreListener, PW_ID_CORE};
@@ -64,14 +63,7 @@ impl State {
             return;
         }
         self.recovering = true;
-        let target = {
-            let graph = self.graph.borrow();
-            self.target
-                .as_ref()
-                .filter(|name| graph.sink(name).is_some())
-                .cloned()
-                .or_else(|| choose_target(&graph, self.previous.clone()))
-        };
+        let target = self.target_after_restart();
         self.disconnect_playback();
         self.volume_rewrite = true;
         self.volume.borrow_mut().begin_settle();
@@ -109,12 +101,20 @@ impl State {
         if self.stopping {
             return;
         }
-        if self.graph.borrow().configured_name().as_deref() != Some(SINK_NODE_NAME) {
-            let neutrafi = self.graph.borrow().full_name(SINK_NODE_NAME);
-            if let Err(err) = self.defaults.write_configured(Some(&neutrafi)) {
-                tracing::warn!(%err, "could not make neutrafi the default again");
+        let configured = self.graph.borrow().configured_name();
+        match configured {
+            Some(name) if name == SINK_NODE_NAME => {}
+            // The user chose this output while the engine was recovering.
+            Some(name) if self.graph.borrow().sink(&name).is_some() => self.follow(name),
+            _ => {
+                let neutrafi = self.graph.borrow().full_name(SINK_NODE_NAME);
+                if let Err(err) = self.defaults.write_configured(Some(&neutrafi)) {
+                    tracing::warn!(%err, "could not make neutrafi the default again");
+                }
             }
         }
+        // Nobody looked at the outputs that came while the engine recovered.
+        self.look_for_output();
         self.reapply_moves();
         self.reconcile_all();
         self.publish_streams();

@@ -23,17 +23,21 @@ pub fn initialize(service: &DeviceService) {
 pub fn reconcile_stable(app: &AppHandle) -> bool {
     let service = service();
     let preferences = crate::config::manager(app).config().outputs;
-    let survey_active =
-        crate::remote_commands::survey_active() || crate::measure_commands::measuring();
+    // A switch while the engine waits would look like a choice of the user, and
+    // then the sound could not go back.
+    let deferred = survey_running() || engine_waits();
     let mut state = state();
     let mut driver = AppDriver { app: app.clone() };
-    reconcile_state(
-        &mut state,
-        service,
-        &preferences,
-        survey_active,
-        &mut driver,
-    )
+    reconcile_state(&mut state, service, &preferences, deferred, &mut driver)
+}
+
+/// True while the live engine waits for an output that is probably back in a
+/// moment, such as a Bluetooth headset that changes its profile.
+fn engine_waits() -> bool {
+    #[cfg(target_os = "linux")]
+    return nf_audio_linux::waits_for_output();
+    #[cfg(not(target_os = "linux"))]
+    false
 }
 
 pub(super) struct AppDriver {
