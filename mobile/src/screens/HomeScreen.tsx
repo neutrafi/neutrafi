@@ -99,13 +99,8 @@ export function HomeScreen() {
   const gesture = useRef<BypassGesture>(initialBypassGesture)
   const desktopLabel = mode === 'mock' ? 'Demo desktop' : desktopName || 'Desktop'
   const retryLine = connection === 'offline' ? retryText(retryAt) : null
-  const offlineLine =
-    connection === 'connecting'
-      ? 'Reconnecting to your desktop.'
-      : retryLine
-        ? `Desktop offline. ${retryLine}`
-        : 'Desktop offline.'
-  useAnnouncement(connection === 'connected' ? null : offlineLine)
+  // One text for the whole time offline, so it is not read again at every try.
+  useAnnouncement(phase === 'ready' && connection !== 'connected' ? 'Desktop offline.' : null)
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- close the picker when the desktop disconnects, once per transition
@@ -280,26 +275,24 @@ export function HomeScreen() {
       {notice ? <Notice text={notice} onDismiss={clearNotice} /> : null}
 
       {!controlsEnabled ? (
-        <View accessibilityLiveRegion="polite">
-          <Card style={{ gap: 10 }}>
-            <View style={{ gap: 3 }}>
-              <SectionTitle>
-                {connection === 'connecting' ? 'Reconnecting to your desktop…' : 'Desktop offline'}
-              </SectionTitle>
-              <Body muted style={{ fontSize: 13, lineHeight: 18 }}>
-                Showing the last state from {desktopLabel}. Controls are off until it reconnects.
-              </Body>
-            </View>
-            {retryLine ? <Meta>{retryLine}</Meta> : null}
-            {pairAgainButton}
-            <Button
-              label="Reconnect"
-              variant={pairAgain ? 'secondary' : 'primary'}
-              height={44}
-              onPress={() => void reconnect()}
-            />
-          </Card>
-        </View>
+        <Card style={{ gap: 10 }}>
+          <View style={{ gap: 3 }}>
+            <SectionTitle>
+              {connection === 'connecting' ? 'Reconnecting to your desktop…' : 'Desktop offline'}
+            </SectionTitle>
+            <Body muted live style={{ fontSize: 13, lineHeight: 18 }}>
+              Showing the last state from {desktopLabel}. Controls are off until it reconnects.
+            </Body>
+          </View>
+          {retryLine ? <Meta>{retryLine}</Meta> : null}
+          {pairAgainButton}
+          <Button
+            label="Reconnect"
+            variant={pairAgain ? 'secondary' : 'primary'}
+            height={44}
+            onPress={() => void reconnect()}
+          />
+        </Card>
       ) : null}
 
       <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>

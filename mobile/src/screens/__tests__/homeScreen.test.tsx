@@ -1,4 +1,5 @@
 import { act } from 'react'
+import { AccessibilityInfo } from 'react-native'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { createRoot, type TestInstance } from 'test-renderer'
 
@@ -169,6 +170,28 @@ describe('HomeScreen', () => {
       act(() => root.unmount())
     }
     expect(mockApp.openPair).toHaveBeenCalledTimes(2)
+  })
+
+  it('says once that the desktop is offline, not at every try', () => {
+    const say = jest
+      .spyOn(AccessibilityInfo, 'announceForAccessibility')
+      .mockImplementation(() => undefined)
+    Object.assign(mockApp, { phase: 'ready', snapshot: CONNECTED, retryAt: Date.now() + 1_000 })
+    const root = mount()
+    for (let retry = 1; retry <= 3; retry += 1) {
+      Object.assign(mockApp, { connection: 'connecting', retryAt: null })
+      act(() => root.render(screen()))
+      Object.assign(mockApp, { connection: 'offline', retryAt: Date.now() + retry * 20_000 })
+      act(() => root.render(screen()))
+    }
+    expect(say.mock.calls).toEqual([['Desktop offline.']])
+    // Android reads a live region again whenever its text changes.
+    const spoken = nodes(root).filter((node) => node.props.accessibilityLiveRegion === 'polite')
+    expect(spoken.map((node) => node.children.join(''))).toEqual([
+      'Showing the last state from Studio desktop. Controls are off until it reconnects.',
+    ])
+    act(() => root.unmount())
+    say.mockRestore()
   })
 
   it('offers Reconnect after a drop keeps the last desktop snapshot', () => {

@@ -168,15 +168,19 @@ export function SectionTitle({ children }: { children: React.ReactNode }) {
 export function Body({
   children,
   muted = false,
+  live = false,
   style,
 }: {
   children: React.ReactNode
   muted?: boolean
+  /** Android reads the text when it appears or changes. */
+  live?: boolean
   style?: StyleProp<TextStyle>
 }) {
   const { theme } = useTheme()
   return (
     <Text
+      accessibilityLiveRegion={live ? 'polite' : undefined}
       style={[
         {
           color: muted ? theme.color.inkSecondary : theme.color.ink,

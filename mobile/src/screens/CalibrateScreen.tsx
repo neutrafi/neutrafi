@@ -473,21 +473,19 @@ export function CalibrateScreen() {
       </View>
       {notice ? <Notice text={notice} onDismiss={clearNotice} /> : null}
       {!online ? (
-        <View accessibilityLiveRegion="polite">
-          <Card style={{ gap: 10 }}>
-            <View style={{ gap: 3 }}>
-              <SectionTitle>
-                {connection === 'connecting' ? 'Reconnecting to your desktop…' : 'Desktop offline'}
-              </SectionTitle>
-              <Body muted style={{ fontSize: 13, lineHeight: 18 }}>
-                Showing the last state from {desktopName || 'your desktop'}. Controls are off until
-                it reconnects.
-              </Body>
-            </View>
-            {retryLine ? <Meta>{retryLine}</Meta> : null}
-            <Button label="Reconnect" height={44} onPress={() => void reconnect()} />
-          </Card>
-        </View>
+        <Card style={{ gap: 10 }}>
+          <View style={{ gap: 3 }}>
+            <SectionTitle>
+              {connection === 'connecting' ? 'Reconnecting to your desktop…' : 'Desktop offline'}
+            </SectionTitle>
+            <Body muted live style={{ fontSize: 13, lineHeight: 18 }}>
+              Showing the last state from {desktopName || 'your desktop'}. Controls are off until it
+              reconnects.
+            </Body>
+          </View>
+          {retryLine ? <Meta>{retryLine}</Meta> : null}
+          <Button label="Reconnect" height={44} onPress={() => void reconnect()} />
+        </Card>
       ) : null}
       {micBlocked ? (
         <Button label="Open Settings" variant="secondary" height={44} onPress={openAppSettings} />
