@@ -28,6 +28,8 @@ pub struct FakeBackend {
     pub silent_frames: usize,
     /// Level of the noise the input adds to every later frame; its sign alternates.
     pub room_noise: f32,
+    /// Level of the noise a loopback input without a cable records, in place of the playback.
+    pub loopback_noise: Option<f32>,
     plan: Option<CapturePlan>,
     sink: Option<Arc<CaptureSink>>,
 }
@@ -39,6 +41,7 @@ impl FakeBackend {
             processed_input: false,
             silent_frames: 0,
             room_noise: 0.0,
+            loopback_noise: None,
             plan: None,
             sink: None,
         }
@@ -88,6 +91,7 @@ impl MeasurementBackend for FakeBackend {
         match self.behavior {
             FakeBehavior::Success { delay, gain } => {
                 let mut interleaved = Vec::with_capacity(plan.total_frames * plan.record_channels);
+                let mut random = 1_u32;
                 for frame in 0..plan.total_frames {
                     let sample = if frame >= delay {
                         plan.playback.get(frame - delay).copied().unwrap_or(0.0) * gain
@@ -101,7 +105,9 @@ impl MeasurementBackend for FakeBackend {
                     };
                     interleaved.push(sample + noise);
                     if plan.record_channels == 2 {
-                        interleaved.push(sample);
+                        random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                        let even = random as f32 / u32::MAX as f32 * 2.0 - 1.0;
+                        interleaved.push(self.loopback_noise.map_or(sample, |level| level * even));
                     }
                 }
                 for (chunk, samples) in interleaved.chunks(4096 * plan.record_channels).enumerate()

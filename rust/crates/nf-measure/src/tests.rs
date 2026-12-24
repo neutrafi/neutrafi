@@ -125,6 +125,22 @@ fn a_flat_system_measures_flat_in_the_bass() {
 }
 
 #[test]
+fn noise_on_a_loopback_input_is_not_a_time_reference() {
+    let mut backend = FakeBackend::new(FakeBehavior::Success {
+        delay: 480,
+        gain: 1.0,
+    });
+    backend.loopback_noise = Some(3.0e-5);
+    let options = options(backend, Arc::new(FakeHook::new()));
+    let session = MeasurementSession::start_with(test_config(), options).unwrap();
+    let result = session.wait().unwrap();
+    for take in &result.takes {
+        assert_eq!(take.loopback_delay_samples, None);
+    }
+    assert!(result.warnings.contains(&MeasureWarning::ReferenceMissing));
+}
+
+#[test]
 fn an_input_the_system_processes_is_a_warning() {
     for processed_input in [false, true] {
         let mut backend = FakeBackend::new(FakeBehavior::Success {

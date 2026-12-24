@@ -96,7 +96,7 @@ impl MeasureWarning {
                 "A USB microphone has its own clock; use a loopback reference for phase work."
             }
             Self::ReferenceMissing => {
-                "The loopback reference is silent; timing and drift could not be estimated."
+                "The loopback input did not record the sweep, so arrival times are unknown. Check the loopback cable and the level of that input."
             }
             Self::ProcessedMic => {
                 "The microphone removes quiet sounds, so it cannot measure a room. Turn off noise suppression, echo cancellation and automatic gain for it, or use another microphone."

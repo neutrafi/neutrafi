@@ -285,13 +285,22 @@ pub(super) fn capture_and_analyze(
     })
 }
 
+/// How far the sweep's arrival stands above the RMS of its search window: 20 dB.
+/// The largest sample of plain noise reaches 13 dB, a sweep over 35 dB.
+const CLEAR_REFERENCE: f64 = 10.0;
+
+/// Where each sweep arrives in the loopback channel. `None` where the channel
+/// holds no sweep, only the noise of an input without a cable.
 pub(super) fn reference_peaks(plan: &CapturePlan, aligned: &[f64]) -> Vec<Option<f64>> {
     let search = frames(DIRECT_SEARCH_S, plan.sample_rate);
     plan.sweep_starts
         .iter()
         .map(|start| {
             let end = (start + search).min(aligned.len());
-            find_peak(aligned, *start, end).map(|(_, refined, _)| refined)
+            let (_, refined, peak) = find_peak(aligned, *start, end)?;
+            let power = aligned[*start..end].iter().map(|x| x * x).sum::<f64>();
+            let rms = (power / (end - start) as f64).sqrt();
+            (peak >= CLEAR_REFERENCE * rms).then_some(refined)
         })
         .collect()
 }
