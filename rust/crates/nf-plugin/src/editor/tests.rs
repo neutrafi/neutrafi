@@ -105,6 +105,7 @@ pub(super) fn test_state() -> (EditorState, ProfileCommandReceiver) {
             held_bypass: false,
             previous_bypass: false,
             bypass_hold: HoldBypass::default(),
+            open_hold: Arc::default(),
             picker_open: false,
             show_appearance: false,
             show_systemwide_help: false,

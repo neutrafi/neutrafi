@@ -21,6 +21,9 @@ pub struct EditorState {
     pub(super) held_bypass: bool,
     pub(super) previous_bypass: bool,
     pub(super) bypass_hold: HoldBypass,
+    /// The bypass value to go back to if the window closes now, while a hold is
+    /// open. Shared with the guard that the window owns.
+    pub(super) open_hold: Arc<Mutex<Option<bool>>>,
     /// Whether the profile picker was open on the last frame.
     pub(super) picker_open: bool,
     pub(super) show_appearance: bool,
@@ -49,6 +52,7 @@ impl NiceEguiApp for EditorState {
     ) -> Result<(), nice_plug_egui::baseview::HandlerError> {
         install_fonts(&egui_ctx);
         self.apply_style(&egui_ctx);
+        open_hold_control(self, &egui_ctx, nice_gui_ctx.clone());
         self.gui_context = Some(nice_gui_ctx);
         self.ipc.start();
         self.restore_size_pending = true;

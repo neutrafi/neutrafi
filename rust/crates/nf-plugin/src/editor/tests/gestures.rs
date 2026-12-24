@@ -120,6 +120,41 @@ fn dragging_the_output_knob_is_one_host_gesture() {
 }
 
 #[test]
+fn closing_the_window_ends_a_hold_that_is_still_open() {
+    use HostEdit::{Begin, End, Set};
+
+    let engage = [Begin, Set(1.0), End];
+    let release = [Begin, Set(0.0), End];
+    let on = Pos2::new(20.0, 10.0);
+    // A short hold ends with the window. One past 600 ms has latched and stays.
+    let cases: [(usize, &[HostEdit]); 2] = [(5, &release), (60, &[])];
+    for (frames, at_close) in cases {
+        let (mut state, _commands) = test_state();
+        let host = RecordingGui::default();
+        let gui = GuiContext::new(Arc::new(host.clone()));
+        let setter = gui.param_setter();
+        let mut window = Pointer::new();
+        open_hold_control(&mut state, &window.ctx, gui.clone());
+        let mut draw = |ui: &mut egui::Ui| {
+            let hold = ui.button("Hold to bypass");
+            drive_hold_bypass(ui, &mut state, &setter, &hold);
+        };
+        window.frame(vec![egui::Event::PointerMoved(on)], &mut draw);
+        window.frame(vec![button(on, true)], &mut draw);
+        for _ in 0..frames {
+            window.frame(Vec::new(), &mut draw);
+        }
+        assert_eq!(host.edits(), engage, "{frames} frames");
+
+        drop(window);
+        assert_eq!(host.edits()[engage.len()..], *at_close, "{frames} frames");
+        // The next window does not find the button pressed.
+        open_hold_control(&mut state, &egui::Context::default(), gui.clone());
+        assert_eq!(state.held_bypass, at_close.is_empty(), "{frames} frames");
+    }
+}
+
+#[test]
 fn opening_the_profile_picker_asks_for_a_fresh_profile_list() {
     let (mut state, commands) = test_state();
     let snapshot = EditorSnapshot::for_sample_rate(48_000);

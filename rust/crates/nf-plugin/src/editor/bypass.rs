@@ -4,6 +4,8 @@
 //! Correction bypass (rust/ui/src/hooks/useCorrection.tsx).
 #![allow(clippy::wildcard_imports)]
 
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::MutexGuard;
 use std::time::Duration;
 
 use super::*;
@@ -102,4 +104,57 @@ pub(super) fn drive_hold_bypass(
         }
         HoldAction::Nothing => {}
     }
+    // A hold that latched goes on without the window.
+    let ends_with_window = state.held_bypass && !state.bypass_hold.latched;
+    *lock(&state.open_hold) = ends_with_window.then_some(state.previous_bypass);
+}
+
+fn lock(open_hold: &Mutex<Option<bool>>) -> MutexGuard<'_, Option<bool>> {
+    open_hold
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Ends a hold whose window closes before the button is released. The window
+/// takes its egui context with it, and the context takes this guard:
+/// nice-plug-egui 0.6.0 never calls `editor_closed`.
+struct HoldGuard {
+    open_hold: Arc<Mutex<Option<bool>>>,
+    params: Arc<PluginParams>,
+    gui_context: GuiContext,
+}
+
+impl Drop for HoldGuard {
+    fn drop(&mut self) {
+        let Some(previous) = lock(&self.open_hold).take() else {
+            return;
+        };
+        // nice-plug panics when the instance is gone already. Then there is no
+        // bypass left to end, and a panic must not reach the host.
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            let setter = self.gui_context.param_setter();
+            setter.begin_set_parameter(&self.params.bypass);
+            setter.set_parameter(&self.params.bypass, previous);
+            setter.end_set_parameter(&self.params.bypass);
+        }));
+    }
+}
+
+/// Start the hold control of a new window: no press is under way, and one that
+/// is when the window closes ends with it.
+pub(super) fn open_hold_control(
+    state: &mut EditorState,
+    ctx: &egui::Context,
+    gui_context: GuiContext,
+) {
+    if !state.bypass_hold.latched {
+        state.held_bypass = false;
+        state.bypass_hold = HoldBypass::default();
+    }
+    let guard = Arc::new(HoldGuard {
+        open_hold: Arc::clone(&state.open_hold),
+        params: Arc::clone(&state.params),
+        gui_context,
+    });
+    ctx.data_mut(|data| data.insert_temp(egui::Id::NULL, guard));
 }
