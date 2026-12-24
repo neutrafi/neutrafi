@@ -273,6 +273,21 @@ describe('outputs mock', () => {
     expect(getOnboarding().outputConfirmed).toBe(true)
   })
 
+  it('keeps what another window saved about the setup', async () => {
+    resetOnboarding()
+    const key = 'neutrafi.onboarding.v1'
+    const saved = () => JSON.parse(localStorage.getItem(key)!) as object
+    // The main window finishes the setup; this is the tray window.
+    localStorage.setItem(key, JSON.stringify({ ...saved(), wizardDone: true }))
+    await selectOutput('out-builtin')
+    expect(saved()).toMatchObject({ wizardDone: true, outputConfirmed: true })
+    expect(getOnboarding().wizardDone).toBe(true)
+
+    localStorage.setItem(key, JSON.stringify({ ...saved(), checklistDismissed: true }))
+    window.dispatchEvent(new StorageEvent('storage', { key }))
+    expect(getOnboarding().checklistDismissed).toBe(true)
+  })
+
   it('names connections alike for outputs and microphones', () => {
     expect(connectionPrefix({ transport: 'builtin' })).toBe('Built-in · ')
     expect(connectionPrefix({ transport: 'builtIn' })).toBe('Built-in · ')

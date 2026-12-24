@@ -54,7 +54,19 @@ export function getOnboarding(): OnboardingState {
   return state
 }
 
+/** The tray window has a copy of its own, so what is stored can be newer than this one. */
+function readStored(): void {
+  state = { ...state, ...readPref<Partial<OnboardingState>>(KEY, {}) }
+}
+
+window.addEventListener('storage', (event) => {
+  if (event.key !== KEY) return
+  readStored()
+  publish()
+})
+
 export function updateOnboarding(patch: Partial<OnboardingState>): void {
+  readStored()
   state = { ...state, ...patch }
   writePref(KEY, state)
   publish()
@@ -68,9 +80,7 @@ export function openWizard(): void {
 /** Close the wizard. Finishing and skipping both count as "seen once". */
 export function closeWizard(): void {
   wizardOpen = false
-  state = { ...state, wizardDone: true, volumeKeysAsked: false }
-  writePref(KEY, state)
-  publish()
+  updateOnboarding({ wizardDone: true, volumeKeysAsked: false })
 }
 
 /** Whether the wizard should open by itself on this launch. */
