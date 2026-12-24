@@ -492,7 +492,7 @@ impl RemoteBackend for DesktopRemoteBackend {
                 let reason = reason.to_string();
                 let manager = Arc::clone(manager);
                 std::thread::spawn(move || {
-                    let key = (session.survey_id.clone(), session.channels);
+                    let key = (session.survey_id.clone(), session.train.clone());
                     if let Some(kept) = session.end_keeping(&reason) {
                         if let Ok(mut slot) = manager.kept_tracking.lock() {
                             *slot = Some((key.0, key.1, kept));

@@ -49,6 +49,7 @@ import { useHostPermissions } from '@/hooks/useHostPermissions'
 import { useRoomTargetCatalog } from '@/components/target/useRoomTargetCatalog'
 import { useSurveySavedTargets } from '@/components/target/useSurveySavedTargets'
 import {
+  clickOutput,
   liveLocating,
   remoteFollows,
   runRemoteAction,
@@ -117,8 +118,8 @@ export function RoomSurvey({
   const wired = wiredMic(state)
   const tracking = useLiveTrackingSession(
     liveLocating(state),
+    clickOutput(state),
     state.draft.setup.outputSwapped,
-    state.draft.setup.outputPair ?? 0,
     wired,
   )
   // A wired mic that went silent may be unplugged: a new device list names it.

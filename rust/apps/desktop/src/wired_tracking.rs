@@ -3,12 +3,14 @@
 //! plays on the survey's speakers. Positions only guide the person; nothing
 //! here weights or selects captures.
 
-use crate::remote_commands::RemoteError;
+use crate::remote_commands::{click_level, RemoteError};
 use neutrafi_desktop::live_tracking::{NoticeSink, TrackingSetup, TRACKING_EVENT};
 use neutrafi_desktop::live_tracking::{
     TrackingWorker, DEFAULT_EAR_HEIGHT_M, DEFAULT_SPEAKER_HEIGHT_M,
 };
-use nf_measure::{ClickTrainPlayer, LiveInput, LiveInputConfig, LiveInputSink, MeasureError};
+use nf_measure::{
+    ClickTrainConfig, ClickTrainPlayer, LiveInput, LiveInputConfig, LiveInputSink, MeasureError,
+};
 use serde::Deserialize;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
@@ -24,6 +26,8 @@ pub struct WiredTrackingRequest {
     #[serde(default)]
     pub input_channel: u32,
     pub sample_rate: u32,
+    /// The checked level, which the clicks stay below, dBFS.
+    pub level_dbfs: f32,
     #[serde(default)]
     pub speaker_height_m: Option<f64>,
     #[serde(default)]
@@ -48,7 +52,7 @@ struct WiredSession {
 #[derive(Clone)]
 struct Source {
     mic: LiveInputConfig,
-    channels: [u16; 2],
+    train: ClickTrainConfig,
     /// Index the tracker gives the next sample, across all mic streams.
     next_sample: Arc<AtomicU64>,
     /// Set when the mic stream ended by itself.
@@ -72,8 +76,7 @@ impl Source {
         let input = nf_measure::start_live_input(&self.mic, None, sink, on_lost)
             .map_err(|error| RemoteError::new("remote.tracking.input", error.to_string()))?;
         // On failure `input` drops here, which stops the stream.
-        let clicks =
-            crate::remote_commands::start_clicks(app, self.channels, self.mic.sample_rate)?;
+        let clicks = crate::remote_commands::start_clicks(app, &self.train)?;
         Ok((input, clicks))
     }
 }
@@ -175,12 +178,14 @@ pub struct SweepPause {
 }
 
 /// Stop the clicks and the mic stream, and pause locating, while the
-/// measurement engine plays. A no-op guard when no wired session runs.
-pub fn pause_for_sweep(app: &AppHandle) -> SweepPause {
+/// measurement engine plays at `level_dbfs`. The clicks come back at that level
+/// at most. A no-op guard when no wired session runs.
+pub fn pause_for_sweep(app: &AppHandle, level_dbfs: f32) -> SweepPause {
     let running = app.try_state::<WiredTracking>().and_then(|state| {
         let mut slot = state.0.lock().ok()?;
         let session = slot.as_mut()?;
         session.worker.pause();
+        session.source.train.level_dbfs = click_level(level_dbfs);
         Some(session.running.take())
     });
     if let Some(running) = running {
@@ -264,8 +269,15 @@ pub fn room_tracking_start_wired(
         ));
     }
     stop(&app);
+    let [left_channel, right_channel] = channels_for(request.output_pair, request.swapped);
     let source = Source {
-        channels: channels_for(request.output_pair, request.swapped),
+        train: ClickTrainConfig {
+            output_uid: request.output_uid.clone(),
+            left_channel,
+            right_channel,
+            sample_rate: request.sample_rate,
+            level_dbfs: click_level(request.level_dbfs),
+        },
         next_sample: Arc::default(),
         lost: Arc::default(),
         mic: LiveInputConfig {

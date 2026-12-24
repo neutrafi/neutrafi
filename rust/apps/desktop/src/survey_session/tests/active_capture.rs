@@ -86,10 +86,21 @@ fn a_playback_failure_cancels_the_request_and_tells_the_phone_why() {
         Some(CapturePhase::Uploading)
     );
 
-    survey.playback_finished(&request.point_id, Err("speaker unplugged".to_string()));
+    survey.playback_finished(
+        &request.point_id,
+        Err(SurveyError::Playback {
+            code: "measure.backend".to_string(),
+            message: "speaker unplugged".to_string(),
+        }),
+    );
     assert!(survey.pending.is_none());
     match reply.recv().expect("reply") {
-        Err(SurveyError::Playback(message)) => assert_eq!(message, "speaker unplugged"),
+        Err(SurveyError::Playback { code, message }) => {
+            assert_eq!(
+                (code.as_str(), message.as_str()),
+                ("measure.backend", "speaker unplugged")
+            );
+        }
         other => panic!("expected a playback error, got {other:?}"),
     }
     let _ = fs::remove_dir_all(root);

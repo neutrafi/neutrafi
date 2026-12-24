@@ -121,7 +121,9 @@ impl From<SurveyError> for RemoteError {
             SurveyError::CaptureCancelled => "measure.cancelled",
             SurveyError::PhoneLeft => "remote.capture.phone_left",
             SurveyError::CaptureTimeout => "remote.capture.timeout",
-            SurveyError::CaptureFailed(_) | SurveyError::Playback(_) => "remote.capture.failed",
+            // The survey screen reads it as the code of a wired sweep.
+            SurveyError::Playback { code, message } => return Self::new(code, message),
+            SurveyError::CaptureFailed(_) => "remote.capture.failed",
             _ => "remote.survey",
         };
         Self::new(code, error.to_string())
@@ -161,8 +163,12 @@ pub struct PhoneCaptureRequest {
     /// `left`, `right` or `both`.
     pub channel: String,
     pub label: String,
+    /// Output of the survey, also when another one is the default now.
+    pub output_uid: String,
     /// Output channels carrying the sweep.
     pub output_route: Vec<u16>,
+    /// Sweep level, dBFS: the one the level check used.
+    pub level_dbfs: f32,
     /// Keep the live correction on (the verification sweep).
     #[serde(default)]
     pub keep_live_processing: bool,
@@ -172,7 +178,9 @@ pub struct PhoneCaptureRequest {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PhoneLevelRequest {
-    /// Output channel for the burst; the default output's first when absent.
+    /// Output of the survey.
+    pub output_uid: String,
+    /// Output channel for the burst; the first of the output when absent.
     pub output_channel: Option<u16>,
     /// Burst RMS level, dBFS.
     pub level_dbfs: f32,

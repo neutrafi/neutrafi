@@ -49,6 +49,7 @@ export function createSurveyEngine(options: SurveyEngineOptions = {}): SurveyEng
       if (draft.setup.micSource === 'phone' && isTauri) {
         return levelReadingFrom(
           await roomPhoneLevelCheck({
+            outputUid: draft.setup.outputUid,
             outputChannel: outputChannelFor('left', draft.setup.outputPair ?? 0),
             levelDbfs: testLevelDbfs(draft),
             sampleRate: draft.setup.sampleRate || 48_000,

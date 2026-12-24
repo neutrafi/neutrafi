@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest'
-import { applyTrackingNotice } from './useLiveTracking'
+import { renderHook, waitFor } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import * as trackingApi from '@/lib/trackingApi'
+import { applyTrackingNotice, useLiveTrackingSession } from './useLiveTracking'
 
 const idle = {
   running: true,
@@ -37,5 +39,24 @@ describe('applyTrackingNotice', () => {
     expect(state.lastMoveM).toBe(0.031)
     state = applyTrackingNotice(state, { kind: 'ended', reason: 'disconnected' })
     expect(state).toMatchObject({ running: false, ended: 'disconnected' })
+  })
+})
+
+describe('useLiveTrackingSession', () => {
+  it('moves the clicks to a new output, and keeps locating at a new level', async () => {
+    const start = vi.spyOn(trackingApi, 'trackingStart').mockResolvedValue()
+    const output = { outputUid: 'old', outputPair: 0, levelDbfs: -20 }
+    const { rerender, result } = renderHook((at) => useLiveTrackingSession(true, at), {
+      initialProps: output,
+    })
+    await waitFor(() => expect(result.current.running).toBe(true))
+    rerender({ ...output, levelDbfs: -26 })
+    expect(start).toHaveBeenCalledTimes(1)
+
+    const next = { ...output, outputUid: 'new', levelDbfs: -26 }
+    rerender(next)
+    await waitFor(() => expect(start).toHaveBeenCalledTimes(2))
+    expect(start).toHaveBeenLastCalledWith(next, false, null)
+    vi.restoreAllMocks()
   })
 })

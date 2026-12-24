@@ -24,9 +24,9 @@ pub enum SurveyError {
     /// The capture contained no samples.
     #[error("the capture contains no samples")]
     EmptyCapture,
-    /// Playback could not start or finish.
-    #[error("sweep playback failed: {0}")]
-    Playback(String),
+    /// Playback could not start or finish, with the code a wired sweep gives.
+    #[error("{message}")]
+    Playback { code: String, message: String },
     /// The capture had a NaN or infinity.
     #[error("the capture contains a non-finite sample")]
     NonFiniteCapture,

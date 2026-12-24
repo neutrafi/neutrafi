@@ -5,8 +5,7 @@ use super::*;
 
 impl ActiveSurvey {
     /// The phone has started recording the requested capture: play the sweep.
-    /// Returns the sweep, whether the live correction stays on, and the flag
-    /// that stops it.
+    /// Returns the sweep, what was asked for, and the flag that stops it.
     ///
     /// Idempotent while playback/upload is already in flight, so a retried
     /// `capture_ready` does not start a second sweep.
@@ -14,7 +13,7 @@ impl ActiveSurvey {
         &mut self,
         survey_id: &str,
         point_id: &str,
-    ) -> Result<Option<(SweepSettings, bool, SweepStop)>, BackendError> {
+    ) -> Result<Option<(SweepSettings, CaptureAsk, SweepStop)>, BackendError> {
         if survey_id != self.survey_id {
             return Err(BackendError::survey_not_active());
         }
@@ -43,7 +42,7 @@ impl ActiveSurvey {
         }
         Ok(Some((
             pending.sweep.clone(),
-            pending.ask.keep_live_processing,
+            pending.ask.clone(),
             pending.stop.clone(),
         )))
     }
@@ -52,7 +51,7 @@ impl ActiveSurvey {
     pub(super) fn playback_finished(
         &mut self,
         point_id: &str,
-        result: Result<PlaybackReport, String>,
+        result: Result<PlaybackReport, SurveyError>,
     ) {
         let matches = self
             .pending
@@ -67,9 +66,9 @@ impl ActiveSurvey {
                     pending.phase = CapturePhase::Uploading;
                 }
             }
-            Err(message) => {
+            Err(error) => {
                 // The recording would hold no sweep, so the upload is not awaited.
-                self.cancel_pending(SurveyError::Playback(message));
+                self.cancel_pending(error);
             }
         }
     }

@@ -14,8 +14,12 @@ pub struct CaptureAsk {
     pub channel: CaptureChannel,
     /// Label stored with the recording.
     pub label: String,
+    /// Output of the survey, which need not be the default output.
+    pub output_uid: String,
     /// Output channels carrying the sweep.
     pub output_route: Vec<u16>,
+    /// Sweep level, dBFS: the one the level check used.
+    pub level_dbfs: f32,
     /// Keep the live correction running, for the verification sweep.
     pub keep_live_processing: bool,
 }

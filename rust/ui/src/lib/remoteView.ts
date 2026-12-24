@@ -43,7 +43,8 @@ import {
   type SavedRoomTarget,
 } from '@/lib/roomTargets'
 import { isTauri } from '@/lib/api'
-import type { WiredMic } from './trackingApi'
+import { testLevelDbfs } from '@/lib/levelPrompts'
+import type { ClickOutput, WiredMic } from './trackingApi'
 import { RING_RADIUS_M, ringCentres } from '@/lib/autoCapture'
 import type { RemoteActionId, RemoteActionNotice, RemoteViewId } from '@/lib/remoteViewApi'
 
@@ -86,12 +87,17 @@ export function liveLocating(state: SurveyState, tauri = isTauri): boolean {
   )
 }
 
+/** Where the clicks of live locating play. */
+export function clickOutput({ draft }: SurveyState): ClickOutput {
+  const { outputUid, outputPair } = draft.setup
+  return { outputUid, outputPair: outputPair ?? 0, levelDbfs: testLevelDbfs(draft) }
+}
+
 /** The wired mic live locating streams, or null for a phone mic. */
 export function wiredMic(state: SurveyState): WiredMic | null {
   const setup = state.draft.setup
   if (setup.micSource === 'phone' || !setup.inputUid || !setup.outputUid) return null
   return {
-    outputUid: setup.outputUid,
     inputUid: setup.inputUid,
     inputChannel: 0,
     sampleRate: setup.sampleRate || 48_000,

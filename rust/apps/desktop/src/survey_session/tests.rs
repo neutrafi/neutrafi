@@ -49,7 +49,9 @@ fn ask(point_id: &str, channel: CaptureChannel) -> CaptureAsk {
         point_id: point_id.to_string(),
         channel,
         label: format!("Spot {point_id}"),
+        output_uid: "survey-output".to_string(),
         output_route: vec![0],
+        level_dbfs: -20.0,
         keep_live_processing: false,
     }
 }
@@ -336,9 +338,14 @@ fn capture_ready_runs_the_playback_sink_and_reaches_uploading() {
     let hub = SurveyHub::new(&root);
     let played = Arc::new(AtomicUsize::new(0));
     let play_count = Arc::clone(&played);
-    hub.set_playback_sink(Arc::new(move |settings, keep_live, _stop| {
+    hub.set_playback_sink(Arc::new(move |settings, ask, _stop| {
         assert_eq!(settings.output_route, Some(vec![3]));
-        assert!(keep_live, "a verification sweep keeps the new filter on");
+        assert_eq!(ask.output_uid, "survey-output");
+        assert_eq!(ask.level_dbfs, -32.0);
+        assert!(
+            ask.keep_live_processing,
+            "a verification sweep keeps the new filter on"
+        );
         play_count.fetch_add(1, Ordering::SeqCst);
         Ok(PlaybackReport {
             start_host_time_ns: Some(42_000_000),
@@ -361,6 +368,7 @@ fn capture_ready_runs_the_playback_sink_and_reaches_uploading() {
     let (request, _reply) = hub
         .request_capture(CaptureAsk {
             output_route: vec![3],
+            level_dbfs: -32.0,
             keep_live_processing: true,
             ..ask("p0-verify", CaptureChannel::Right)
         })
@@ -396,12 +404,12 @@ fn cancelling_stops_the_playing_sweep_before_the_next_one_starts() {
     // Each sweep runs until it is stopped; the log records start and end.
     let log = Arc::new(Mutex::new(Vec::<String>::new()));
     let sink_log = Arc::clone(&log);
-    hub.set_playback_sink(Arc::new(move |settings, _keep_live, stop| {
+    hub.set_playback_sink(Arc::new(move |settings, _ask, stop| {
         sink_log.lock().unwrap().push("start".to_string());
         for _ in 0..400 {
             if stop.is_stopped() {
                 sink_log.lock().unwrap().push("stopped".to_string());
-                return Err("cancelled".to_string());
+                return Err(SurveyError::CaptureCancelled);
             }
             std::thread::sleep(std::time::Duration::from_millis(5));
         }

@@ -42,13 +42,16 @@ pub struct PlaybackReport {
 }
 
 /// A callback that plays one sweep and blocks until the timeline finishes.
-/// The flag keeps the live correction running (a verification sweep). The
-/// sink stops early once the [`SweepStop`] is set.
+/// The ask names the output, the level and whether the live correction stays
+/// on. The sink stops early once the [`SweepStop`] is set.
 ///
 /// [`SurveyHub`] runs it on a worker thread, so the remote protocol task never
 /// blocks for the sweep duration. It never runs two sweeps at once.
-pub type SweepPlaybackSink =
-    Arc<dyn Fn(SweepSettings, bool, SweepStop) -> Result<PlaybackReport, String> + Send + Sync>;
+pub type SweepPlaybackSink = Arc<
+    dyn Fn(SweepSettings, &CaptureAsk, SweepStop) -> Result<PlaybackReport, SurveyError>
+        + Send
+        + Sync,
+>;
 
 /// Set when the desktop stops waiting for a capture whose sweep may be playing.
 #[derive(Debug, Clone, Default)]

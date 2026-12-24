@@ -251,7 +251,9 @@ export interface PhoneCaptureRequest {
   pointId: string
   channel: 'left' | 'right' | 'both'
   label: string
+  outputUid: string
   outputRoute: number[]
+  levelDbfs: number
   keepLiveProcessing?: boolean
 }
 

@@ -7,7 +7,7 @@ import {
   simulateRemotePhoneLeave,
   createMockSurveyEngine,
 } from '@/lib/mock'
-import { liveLocating, wiredMic } from '@/lib/remoteView'
+import { clickOutput, liveLocating, wiredMic } from '@/lib/remoteView'
 import {
   continueHint,
   createDraft,
@@ -184,8 +184,8 @@ describe('followPhone', () => {
     }
     const wired = { ...state, stepIndex: STEP_INDEX.speakers, draft: { ...state.draft, setup } }
     expect(liveLocating(wired, true)).toBe(true)
+    expect(clickOutput(wired)).toEqual({ outputUid: 'out', outputPair: 0, levelDbfs: -20 })
     expect(wiredMic(wired)).toEqual({
-      outputUid: 'out',
       inputUid: 'umik',
       inputChannel: 0,
       sampleRate: setup.sampleRate || 48_000,

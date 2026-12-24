@@ -43,6 +43,7 @@ import { roomAnalyzeCaptures } from './roomApiRoom'
 
 /** The level check through the phone's mic stream (desktop only; needs live locating). */
 export async function roomPhoneLevelCheck(request: {
+  outputUid: string
   outputChannel: number | null
   levelDbfs: number
   sampleRate: number
@@ -222,7 +223,9 @@ export async function capturePosition(
           pointId: point.id,
           channel,
           label,
+          outputUid: draft.setup.outputUid,
           outputRoute: channel === 'both' ? [pair, pair + 1] : [outputChannel],
+          levelDbfs: testLevelDbfs(draft),
           keepLiveProcessing,
         },
         twice,

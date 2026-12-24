@@ -257,11 +257,13 @@ pub(crate) fn ask(point_id: &str, channel: CaptureChannel) -> CaptureAsk {
         point_id: point_id.to_string(),
         channel,
         label: format!("Spot {point_id}"),
+        output_uid: "survey-output".to_string(),
         output_route: vec![if channel == CaptureChannel::Right {
             1
         } else {
             0
         }],
+        level_dbfs: -20.0,
         keep_live_processing: false,
     }
 }

@@ -73,13 +73,9 @@ fn pause(cancel: &CancelToken, duration: Duration) -> Result<(), MeasureError> {
     Ok(())
 }
 
-/// The page tells a cancelled check from a failed one by its code.
+/// The page reads the code as it reads the one of a wired check.
 fn play_error(error: MeasureError) -> RemoteError {
-    let code = match error {
-        MeasureError::Cancelled => error.code(),
-        _ => "remote.level.play",
-    };
-    RemoteError::new(code, error.to_string())
+    RemoteError::new(error.code(), error.to_string())
 }
 
 pub(super) fn phone_level_check_blocking(
@@ -90,7 +86,7 @@ pub(super) fn phone_level_check_blocking(
     use nf_measure::{play_noise_burst, NoiseBurstConfig, OutputRoute, PlaybackOptions};
     let manager = manager(app)?;
     let job = LevelJob::begin().map_err(|error| RemoteError::new(error.code, error.message))?;
-    let stream = manager.pause_clicks().ok_or_else(|| {
+    let stream = manager.pause_clicks(request.level_dbfs).ok_or_else(|| {
         RemoteError::new(
             "remote.level.no_stream",
             "Live locating must run to check the level with the phone.",
@@ -102,10 +98,8 @@ pub(super) fn phone_level_check_blocking(
         manager.level_tap.start();
         pause(&job.cancel, Duration::from_secs(1)).map_err(play_error)?;
         let noise = manager.level_tap.take();
-        let output_uid = nf_measure::default_output_uid()
-            .map_err(|error| RemoteError::new("remote.level.output", error.to_string()))?;
         let hook = crate::measure_commands::build_hook(app, None)
-            .map_err(|error| RemoteError::new("remote.level.output", error.message.clone()))?;
+            .map_err(|error| RemoteError::new(error.code, error.message))?;
         let mut options = PlaybackOptions::new()
             .with_hook(hook)
             .with_cancel(job.cancel.clone());
@@ -114,7 +108,7 @@ pub(super) fn phone_level_check_blocking(
         }
         play_noise_burst(
             &NoiseBurstConfig {
-                output_uid,
+                output_uid: request.output_uid.clone(),
                 sample_rate: request.sample_rate,
                 level_dbfs: request.level_dbfs,
                 burst_s: 2.0,

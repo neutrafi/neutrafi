@@ -66,12 +66,12 @@ impl SurveyHub {
                 survey.playback_sink.clone(),
             )
         };
-        let Some((sweep, keep_live_processing, stop)) = started else {
+        let Some((sweep, ask, stop)) = started else {
             return Ok(());
         };
         let hub = Arc::clone(self);
         let point_id = point_id.to_string();
-        let finish = move |result: Result<PlaybackReport, String>| {
+        let finish = move |result: Result<PlaybackReport, SurveyError>| {
             if let Ok(mut slot) = hub.current.lock() {
                 if let Some(survey) = slot.as_mut() {
                     survey.playback_finished(&point_id, result);
@@ -94,9 +94,9 @@ impl SurveyHub {
             .spawn(move || {
                 let _one_at_a_time = sweeping.lock().unwrap_or_else(|poison| poison.into_inner());
                 let result = if stop.is_stopped() {
-                    Err("The desktop cancelled this capture.".to_string())
+                    Err(SurveyError::CaptureCancelled)
                 } else {
-                    sink(sweep, keep_live_processing, stop)
+                    sink(sweep, &ask, stop)
                 };
                 finish(result)
             })

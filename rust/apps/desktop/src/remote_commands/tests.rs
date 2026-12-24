@@ -3,6 +3,7 @@ use super::*;
 mod devices;
 mod errors;
 mod network;
+mod playback;
 mod state;
 use crate::correction_commands::CorrectionControl;
 use nf_correction::{CorrectionSettings, CorrectionSource};

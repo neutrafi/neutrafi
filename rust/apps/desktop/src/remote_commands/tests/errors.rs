@@ -31,9 +31,13 @@ pub(super) fn survey_errors_map_to_stable_codes_and_keep_their_message() {
             SurveyError::CaptureFailed("bad audio".into()),
             "remote.capture.failed",
         ),
+        // The survey pauses and names the outputs for this code, as for a wired mic.
         (
-            SurveyError::Playback("no device".into()),
-            "remote.capture.failed",
+            SurveyError::Playback {
+                code: "measure.backend".into(),
+                message: "output device not found: dac".into(),
+            },
+            "measure.backend",
         ),
         (SurveyError::WrongSurvey("abc".into()), "remote.survey"),
         (SurveyError::Locked, "remote.survey"),

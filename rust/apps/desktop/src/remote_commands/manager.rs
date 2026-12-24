@@ -4,7 +4,10 @@ use super::{
     MicStreamChunk, Mutex, NoticeSink, OnceLock, PathBuf, RemoteActionNotice, RemoteError,
     RemoteServer, SurveyEvent, SurveyHub, TrackingNotice, TrackingWorker, TRACKING_EVENT,
 };
-use neutrafi_desktop::survey_session::PlaybackReport;
+use neutrafi_desktop::survey_session::{
+    CaptureAsk, PlaybackReport, SurveyError, SweepSettings, SweepStop,
+};
+use nf_measure::ClickTrainConfig;
 use std::sync::atomic::Ordering::SeqCst;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -41,10 +44,10 @@ pub(crate) struct RemoteManager {
     pub(super) surveys: Arc<SurveyHub>,
     pub(super) listener: ListenerSlot,
     pub(super) tracking: Mutex<Option<TrackingSession>>,
-    /// Locating kept when the phone's mic stream ended: survey id, speaker
-    /// channels and state. The next start for the same survey and channels
-    /// carries on without a new speaker check.
-    pub(super) kept_tracking: Mutex<Option<(String, [u16; 2], KeptTracking)>>,
+    /// Locating kept when the phone's mic stream ended: survey id, clicks and
+    /// state. The next start for the same survey and speakers carries on
+    /// without a new speaker check.
+    pub(super) kept_tracking: Mutex<Option<(String, ClickTrainConfig, KeptTracking)>>,
     /// Last remote view revision sent; each view must carry a higher one.
     pub(super) view_revision: AtomicU64,
     /// Phone samples for a level check; off unless one runs.
@@ -63,8 +66,8 @@ pub(super) struct TrackingSession {
     pub(super) server: std::sync::Weak<RemoteServer>,
     /// The click train; `None` while a survey sweep plays.
     pub(super) clicks: Option<nf_measure::ClickTrainPlayer>,
-    /// Output channels of the left and right speakers, to restart the clicks.
-    pub(super) channels: [u16; 2],
+    /// The speakers and the level, to restart the clicks.
+    pub(super) train: ClickTrainConfig,
 }
 
 impl TrackingSession {
@@ -105,13 +108,12 @@ impl RemoteManager {
         }));
         {
             let playback_app = app.clone();
-            surveys.set_playback_sink(Arc::new(move |settings, keep_live_processing, stop| {
+            surveys.set_playback_sink(Arc::new(move |settings, ask, stop| {
                 // The player plays one thing at a time, and clicks would spoil
                 // the capture: pause locating around the sweep.
                 let manager = MANAGER.get();
-                let paused = manager.and_then(|manager| manager.pause_clicks());
-                let report =
-                    play_survey_sweep(&playback_app, settings, keep_live_processing, &stop);
+                let paused = manager.and_then(|manager| manager.pause_clicks(ask.level_dbfs));
+                let report = play_survey_sweep(&playback_app, settings, ask, &stop);
                 if let (Some(manager), Some(stream)) = (manager, paused) {
                     manager.resume_clicks(&playback_app, stream);
                 }
@@ -175,15 +177,22 @@ impl RemoteManager {
         }
     }
 
-    /// Take the kept locating state if it belongs to `survey_id` and `channels`.
-    pub(super) fn take_kept(&self, survey_id: &str, channels: [u16; 2]) -> Option<KeptTracking> {
-        let mut slot = self.kept_tracking.lock().ok()?;
-        match slot.take() {
-            Some((id, kept_channels, kept)) if id == survey_id && kept_channels == channels => {
-                Some(kept)
-            }
-            _ => None,
-        }
+    /// Take the kept locating state if it belongs to `survey_id` and the
+    /// speakers of `train`.
+    pub(super) fn take_kept(
+        &self,
+        survey_id: &str,
+        train: &ClickTrainConfig,
+    ) -> Option<KeptTracking> {
+        let speakers = |train: &ClickTrainConfig| {
+            (
+                train.output_uid.clone(),
+                train.left_channel,
+                train.right_channel,
+            )
+        };
+        let (id, kept_train, kept) = self.kept_tracking.lock().ok()?.take()?;
+        (id == survey_id && speakers(&kept_train) == speakers(train)).then_some(kept)
     }
 
     /// Stop live locating, if it runs.
@@ -193,13 +202,15 @@ impl RemoteManager {
         }
     }
 
-    /// Stop the clicks for a sweep, keeping the worker, the grille result and
-    /// the phone's mic stream. Returns the paused session's stream.
-    pub(super) fn pause_clicks(&self) -> Option<(String, u32)> {
+    /// Stop the clicks for a sweep or a test sound at `level_dbfs`, keeping the
+    /// worker, the grille result and the phone's mic stream. The clicks come
+    /// back at that level at most. Returns the paused session's stream.
+    pub(super) fn pause_clicks(&self, level_dbfs: f32) -> Option<(String, u32)> {
         let (clicks, stream) = {
             let mut slot = self.tracking.lock().ok()?;
             let session = slot.as_mut()?;
             session.worker.pause();
+            session.train.level_dbfs = click_level(level_dbfs);
             (
                 session.clicks.take(),
                 (session.survey_id.clone(), session.stream_no),
@@ -220,14 +231,14 @@ impl RemoteManager {
                 && session.stream_no == stream_no
                 && session.clicks.is_none()
         };
-        let Some(channels) = self.tracking.lock().ok().and_then(|slot| {
+        let Some(train) = self.tracking.lock().ok().and_then(|slot| {
             slot.as_ref()
                 .filter(|session| paused(session))
-                .map(|session| session.channels)
+                .map(|session| session.train.clone())
         }) else {
             return;
         };
-        let started = start_clicks(app, channels, nf_remote_proto::MIC_STREAM_SAMPLE_RATE_HZ);
+        let started = start_clicks(app, &train);
         let Ok(mut slot) = self.tracking.lock() else {
             return;
         };
@@ -259,31 +270,18 @@ impl RemoteManager {
     }
 }
 
-/// Output-side sweep playback for a phone capture.
-///
-/// Runs on the survey worker thread once the phone records. Live correction
-/// is suspended through the same hook the local measurement path uses and
-/// restored before this returns, unless `keep_live_processing` asks a
-/// verification sweep to measure through it.
-pub(super) fn play_survey_sweep(
-    app: &AppHandle,
-    settings: neutrafi_desktop::survey_session::SweepSettings,
-    keep_live_processing: bool,
-    stop: &neutrafi_desktop::survey_session::SweepStop,
-) -> Result<PlaybackReport, String> {
-    use nf_measure::{
-        play_sweep, CancelToken, OutputRoute, PlaybackOptions, SweepPlaybackConfig,
-        DEFAULT_PLAYBACK_LEVEL_DBFS, DEFAULT_PLAYBACK_PRE_ROLL_S,
+/// The sweep a wired measurement would play for `ask`: on the output of the
+/// survey, whatever the default is now, and at the level the person checked.
+pub(super) fn sweep_config(
+    settings: &SweepSettings,
+    ask: &CaptureAsk,
+) -> nf_measure::SweepPlaybackConfig {
+    let output_uid = if ask.keep_live_processing {
+        crate::measure_commands::check_output(ask.output_uid.clone())
+    } else {
+        ask.output_uid.clone()
     };
-
-    let mut output_uid = nf_measure::default_output_uid().map_err(|error| error.to_string())?;
-    if keep_live_processing {
-        output_uid = crate::measure_commands::check_output(output_uid);
-    }
-    let check_rate = keep_live_processing.then_some(f64::from(settings.sample_rate_hz));
-    let hook = crate::measure_commands::build_hook(app, check_rate)
-        .map_err(|error| error.message.clone())?;
-    let config = SweepPlaybackConfig {
+    nf_measure::SweepPlaybackConfig {
         output_uid,
         output_channel: 0,
         sample_rate: settings.sample_rate_hz,
@@ -294,11 +292,37 @@ pub(super) fn play_survey_sweep(
             sample_rate: settings.sample_rate_hz,
             fade_s: settings.fade_s,
         },
-        level_dbfs: DEFAULT_PLAYBACK_LEVEL_DBFS,
-        pre_roll_s: DEFAULT_PLAYBACK_PRE_ROLL_S,
+        level_dbfs: ask.level_dbfs,
+        pre_roll_s: nf_measure::DEFAULT_PLAYBACK_PRE_ROLL_S,
         tail_s: f64::from(settings.tail_ms) / 1_000.0,
         timing_marks: true,
-    };
+    }
+}
+
+/// Output-side sweep playback for a phone capture.
+///
+/// Runs on the survey worker thread once the phone records. Live correction
+/// is suspended through the same hook the local measurement path uses and
+/// restored before this returns, unless the ask keeps it on, for a
+/// verification sweep that measures through it.
+pub(super) fn play_survey_sweep(
+    app: &AppHandle,
+    settings: SweepSettings,
+    ask: &CaptureAsk,
+    stop: &SweepStop,
+) -> Result<PlaybackReport, SurveyError> {
+    use nf_measure::{play_sweep, CancelToken, OutputRoute, PlaybackOptions};
+
+    let check_rate = ask
+        .keep_live_processing
+        .then_some(f64::from(settings.sample_rate_hz));
+    let hook = crate::measure_commands::build_hook(app, check_rate).map_err(|error| {
+        SurveyError::Playback {
+            code: error.code,
+            message: error.message,
+        }
+    })?;
+    let config = sweep_config(&settings, ask);
     let cancel = CancelToken::new();
     let mut options = PlaybackOptions::new()
         .with_hook(hook)
@@ -323,9 +347,12 @@ pub(super) fn play_survey_sweep(
         playing.store(false, Ordering::SeqCst);
         result
     })
-    .map_err(|error| error.to_string())?;
+    .map_err(|error| SurveyError::Playback {
+        code: error.code().to_string(),
+        message: error.to_string(),
+    })?;
     if stop.is_stopped() {
-        return Err("The desktop cancelled this capture.".to_string());
+        return Err(SurveyError::CaptureCancelled);
     }
     let duration_ms =
         (result.total_frames as u64 * 1_000 / u64::from(settings.sample_rate_hz.max(1))) as u32;
@@ -433,29 +460,19 @@ pub(crate) fn stop_clicks(clicks: nf_measure::ClickTrainPlayer) {
     }
 }
 
-/// Loop the click train on the default output, with live processing suspended.
+/// Peak level of the clicks: never above the level the person checked.
+pub(crate) fn click_level(checked_dbfs: f32) -> f32 {
+    nf_measure::DEFAULT_CLICK_LEVEL_DBFS.min(checked_dbfs)
+}
+
+/// Loop the click train on the output of the survey, with live processing suspended.
 pub(crate) fn start_clicks(
     app: &AppHandle,
-    [left_channel, right_channel]: [u16; 2],
-    sample_rate: u32,
+    train: &ClickTrainConfig,
 ) -> Result<nf_measure::ClickTrainPlayer, RemoteError> {
-    use nf_measure::{
-        start_click_train, ClickTrainConfig, PlaybackOptions, DEFAULT_CLICK_LEVEL_DBFS,
-    };
     let clicks_error = |message: String| RemoteError::new("remote.tracking.clicks", message);
-    let output_uid =
-        nf_measure::default_output_uid().map_err(|error| clicks_error(error.to_string()))?;
     let hook = crate::measure_commands::build_hook(app, None)
         .map_err(|error| clicks_error(error.message.clone()))?;
-    start_click_train(
-        &ClickTrainConfig {
-            output_uid,
-            left_channel,
-            right_channel,
-            sample_rate,
-            level_dbfs: DEFAULT_CLICK_LEVEL_DBFS,
-        },
-        PlaybackOptions::new().with_hook(hook),
-    )
-    .map_err(|error| clicks_error(error.to_string()))
+    nf_measure::start_click_train(train, nf_measure::PlaybackOptions::new().with_hook(hook))
+        .map_err(|error| clicks_error(error.to_string()))
 }

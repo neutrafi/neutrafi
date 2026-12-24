@@ -19,7 +19,9 @@ import { mockInvoke } from './mock'
 describe('phone level check mock', () => {
   it('needs the desktop app', async () => {
     await expect(
-      mockInvoke('room_phone_level_check', { request: { levelDbfs: -20, sampleRate: 48_000 } }),
+      mockInvoke('room_phone_level_check', {
+        request: { outputUid: 'test-output', levelDbfs: -20, sampleRate: 48_000 },
+      }),
     ).rejects.toMatchObject({ code: 'room.phone_level.desktop' })
   })
 })
@@ -135,7 +137,8 @@ describe('target redesign browser mocks', () => {
 
 describe('tracking browser mocks', () => {
   it('resolve without effect and subscribe with a no-op unsubscribe', async () => {
-    await expect(trackingStart(1.0, 1.1)).resolves.toBeUndefined()
+    const output = { outputUid: 'test-output', outputPair: 0, levelDbfs: -20 }
+    await expect(trackingStart(output, false, null, 1.0, 1.1)).resolves.toBeUndefined()
     await expect(trackingHold(0)).resolves.toBeUndefined()
     await expect(trackingHold(1)).resolves.toBeUndefined()
     await expect(trackingStop()).resolves.toBeUndefined()

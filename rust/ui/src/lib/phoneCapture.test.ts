@@ -51,6 +51,20 @@ describe('capture routing', () => {
     expect(wired).not.toHaveBeenCalled()
   })
 
+  it('plays on the output of the survey at the level that was checked', async () => {
+    await joinedPhone()
+    const phone = vi.spyOn(api, 'remoteSurveyCapture')
+    const draft = draftFor('phone')
+    // The phone clipped twice, so the level check settled on a quieter sound.
+    draft.setup = { ...draft.setup, outputUid: 'survey-output', testLevelDbfs: -32 }
+    await capturePosition(draft, draft.points[0], 'left')
+    await capturePosition(draft, draft.points[0], 'both', undefined, undefined, true)
+    for (const [request] of phone.mock.calls) {
+      expect(request).toMatchObject({ outputUid: 'survey-output', levelDbfs: -32 })
+    }
+    expect(phone).toHaveBeenCalled()
+  })
+
   it('refuses a phone take whose bass is lost in the room noise', async () => {
     await joinedPhone()
     const heard = api.remoteSurveyCapture

@@ -45,9 +45,16 @@ export type TrackingNotice =
    */
   | { kind: 'resumed'; movedM: number | null }
 
+/** Where the clicks play: on the output of the survey, no louder than the checked level. */
+export interface ClickOutput {
+  outputUid: string
+  /** First output channel of the speaker pair. */
+  outputPair: number
+  levelDbfs: number
+}
+
 /** A wired mic on this computer that streams for live locating. */
 export interface WiredMic {
-  outputUid: string
   inputUid: string
   inputChannel: number
   sampleRate: number
@@ -60,29 +67,29 @@ export interface WiredMic {
  * in metres; without them the desktop defaults (1.0 / 1.1 m) are used.
  */
 export async function trackingStart(
+  output: ClickOutput,
+  swapped = false,
+  wired: WiredMic | null = null,
   speakerHeightM?: number,
   earHeightM?: number,
-  swapped = false,
-  outputPair = 0,
-  wired: WiredMic | null = null,
 ): Promise<void> {
   if (wired) {
     await call('room_tracking_start_wired', {
       request: {
         ...wired,
+        ...output,
         speakerHeightM: speakerHeightM ?? null,
         earHeightM: earHeightM ?? null,
         swapped,
-        outputPair,
       },
     })
     return
   }
   await call('room_tracking_start', {
+    ...output,
     speakerHeightM: speakerHeightM ?? null,
     earHeightM: earHeightM ?? null,
     swapped,
-    outputPair,
   })
 }
 

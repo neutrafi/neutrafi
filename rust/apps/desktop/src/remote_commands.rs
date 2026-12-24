@@ -258,7 +258,9 @@ pub async fn remote_survey_capture(
         point_id: request.point_id,
         channel,
         label: request.label,
+        output_uid: request.output_uid,
         output_route: request.output_route,
+        level_dbfs: request.level_dbfs,
         keep_live_processing: request.keep_live_processing,
     })?;
     if server.request_capture(wire).is_err() {
@@ -292,11 +294,14 @@ pub fn remote_survey_capture_cancel(app: AppHandle) -> Result<(), RemoteError> {
 }
 
 /// Start live locating for the active phone survey: play the click train on
-/// the survey's two speakers and ask the phone to stream its mic. Progress
-/// arrives as `room://tracking` events; positions only guide the user.
+/// the survey's two speakers, no louder than the checked `level_dbfs`, and ask
+/// the phone to stream its mic. Progress arrives as `room://tracking` events;
+/// positions only guide the user.
 #[tauri::command]
 pub fn room_tracking_start(
     app: AppHandle,
+    output_uid: String,
+    level_dbfs: f32,
     speaker_height_m: Option<f64>,
     ear_height_m: Option<f64>,
     swapped: Option<bool>,
@@ -343,7 +348,14 @@ pub fn room_tracking_start(
     if swapped == Some(true) {
         channels.swap(0, 1);
     }
-    let kept = manager.take_kept(&survey.survey_id, channels);
+    let train = nf_measure::ClickTrainConfig {
+        output_uid,
+        left_channel: channels[0],
+        right_channel: channels[1],
+        sample_rate: nf_remote_proto::MIC_STREAM_SAMPLE_RATE_HZ,
+        level_dbfs: click_level(level_dbfs),
+    };
+    let kept = manager.take_kept(&survey.survey_id, &train);
     manager.stop_tracking();
     let mut slot = manager
         .tracking
@@ -368,17 +380,16 @@ pub fn room_tracking_start(
             nf_remote_proto::MAX_MIC_STREAM_SECONDS,
         )
         .map_err(|error| RemoteError::new("remote.tracking.stream", error.to_string()))?;
-    let clicks = start_clicks(&app, channels, nf_remote_proto::MIC_STREAM_SAMPLE_RATE_HZ)
-        .inspect_err(|_| {
-            server.stop_mic_stream(&survey.survey_id, stream_no);
-        })?;
+    let clicks = start_clicks(&app, &train).inspect_err(|_| {
+        server.stop_mic_stream(&survey.survey_id, stream_no);
+    })?;
     *slot = Some(TrackingSession {
         survey_id: survey.survey_id,
         stream_no,
         worker,
         server: Arc::downgrade(&server),
         clicks: Some(clicks),
-        channels,
+        train,
     });
     Ok(())
 }
