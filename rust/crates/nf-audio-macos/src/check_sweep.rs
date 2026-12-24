@@ -44,7 +44,7 @@ impl CheckSweep {
     /// first callback of the measurement.
     ///
     /// # Safety
-    /// `samples` must stay valid and unchanged until `clear` returns.
+    /// `samples` must stay valid and unchanged until `clear_after` returns.
     pub(crate) unsafe fn offer(&self, samples: &[f32], route: &[u16]) {
         if !self.wanted.load(Ordering::Acquire) {
             return;
@@ -60,8 +60,16 @@ impl CheckSweep {
             .store(samples.as_ptr().cast_mut(), Ordering::SeqCst);
     }
 
+    /// End the callback of the measurement with `stop`, then take the sweep back.
+    /// Without the sweep that callback plays it by itself, past the Correction,
+    /// so it must run no more.
+    pub(crate) fn clear_after(&self, stop: impl FnOnce()) {
+        stop();
+        self.clear();
+    }
+
     /// Take the sweep back. The live callback has let go of it on return.
-    pub(crate) fn clear(&self) {
+    fn clear(&self) {
         self.samples.store(null_mut(), Ordering::SeqCst);
         while self.reading.load(Ordering::SeqCst) {
             std::thread::sleep(Duration::from_micros(200));
@@ -139,6 +147,19 @@ mod tests {
         assert_eq!(block(&check), [0.0; 4]);
         check.clear();
         assert_eq!(block(&check), MUSIC);
+        assert!(!check.start());
+    }
+
+    #[test]
+    fn a_cancelled_check_stays_silent_until_its_callback_ends() {
+        let check = CheckSweep::new();
+        check.wanted.store(true, Ordering::Release);
+        let sweep = [0.1, 0.2];
+        // SAFETY: `sweep` outlives the `clear_after` below.
+        unsafe { check.offer(&sweep, &[0, 1]) };
+        assert!(check.start());
+        // The last blocks of the measurement run while it stops.
+        check.clear_after(|| assert!(check.start(), "the measurement stays silent"));
         assert!(!check.start());
     }
 

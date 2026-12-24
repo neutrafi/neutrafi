@@ -374,13 +374,14 @@ impl MeasurementBackend for MacMeasurementBackend {
     }
 
     fn stop(&mut self) {
-        CHECK.clear();
-        if self.running {
-            // SAFETY: nf_measure_stop takes no pointers. It runs only while `running` is set, and
-            // `self.sink` and `self.playback` are dropped only after it returns.
-            unsafe { nf_measure_stop() };
-            self.running = false;
-        }
+        CHECK.clear_after(|| {
+            if self.running {
+                // SAFETY: nf_measure_stop takes no pointers. It runs only while `running` is set,
+                // and `self.sink` and `self.playback` are dropped only after it returns.
+                unsafe { nf_measure_stop() };
+                self.running = false;
+            }
+        });
         self.sink = None;
     }
 }

@@ -179,13 +179,14 @@ impl PlaybackBackend for MacPlaybackBackend {
     }
 
     fn stop(&mut self) {
-        CHECK.clear();
-        if self.running {
-            // SAFETY: nf_playback_stop takes no pointers. It returns before `play` does, so the
-            // plan buffers the shim read are still alive while it runs.
-            unsafe { nf_playback_stop() };
-            self.running = false;
-        }
+        CHECK.clear_after(|| {
+            if self.running {
+                // SAFETY: nf_playback_stop takes no pointers. It returns before `play` does, so
+                // the plan buffers the shim read are still alive while it runs.
+                unsafe { nf_playback_stop() };
+                self.running = false;
+            }
+        });
     }
 }
 
