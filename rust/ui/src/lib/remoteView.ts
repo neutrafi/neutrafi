@@ -625,7 +625,7 @@ export function runRemoteAction(
     case 'remove_spot': {
       // Removal only, as the person chose it; a removed spot stays removed here.
       const point = state.draft.points.find((candidate) => candidate.id === value.pointId)
-      if (!point?.active) return false
+      if (state.stepIndex !== STEP_INDEX.results || !point?.active) return false
       engine.togglePoint(point.id)
       return true
     }

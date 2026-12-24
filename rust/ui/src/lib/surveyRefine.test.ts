@@ -199,7 +199,7 @@ describe('refining a saved survey', () => {
     return { engine, ...spies }
   }
 
-  it('opens at Measure with the kept spots and averages exactly those', async () => {
+  it('opens at Measure with the kept spots and averages the ticked ones', async () => {
     const draft = finishedDraft()
     const { engine, analyzed, save } = refineEngine(draft)
     await settle()
@@ -217,6 +217,7 @@ describe('refining a saved survey', () => {
     await engine.analyze()
     expect([...(analyzed.at(-1) ?? [])].sort()).toEqual(
       recordingsOf(draft)
+        .filter((capture) => capture.pointId !== draft.points[2].id)
         .map((capture) => capture.handle)
         .sort(),
     )

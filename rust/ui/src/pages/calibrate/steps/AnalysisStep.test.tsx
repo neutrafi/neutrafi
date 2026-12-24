@@ -143,6 +143,7 @@ describe('AnalysisStep', () => {
     )
     expect(screen.getByText('Spot 2 left out. Average updated.')).toBeInTheDocument()
     expect(screen.getByText('4 of 5 included')).toBeInTheDocument()
+    expect(screen.getByText(/Average of 4 spots\./)).toBeInTheDocument()
     expect(screen.getByTestId('spot-row-p1')).toHaveTextContent('Spot 2')
 
     await user.click(screen.getByRole('button', { name: 'Undo' }))

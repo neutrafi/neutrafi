@@ -325,6 +325,9 @@ describe('runRemoteAction', () => {
       },
     }
     expect(act(removed, 'remove_spot', { pointId: id }).taken).toBe(false)
+    // A tap that arrives after Continue would drop the average the target needs.
+    const gone = { ...state, stepIndex: STEP_INDEX.target }
+    expect(act(gone, 'remove_spot', { pointId: id }).taken).toBe(false)
   })
 
   it('clamps fine-tune and validates target ids and add-ons', () => {

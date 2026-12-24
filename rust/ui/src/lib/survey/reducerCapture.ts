@@ -263,6 +263,7 @@ function togglePoint(state: SurveyState, action: ActionOf<'togglePoint'>): Surve
         points,
       },
     ),
+    ...staleConvergence(state, points),
     error: null,
   }
 }

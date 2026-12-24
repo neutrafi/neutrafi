@@ -8,6 +8,7 @@ import {
   normalizeMeasureError,
 } from '@/lib/measureApi'
 import type {
+  AnalysisResult,
   CaptureSummary,
   SurveyBusy,
   SurveyCapture,
@@ -27,8 +28,8 @@ import {
 } from './storage'
 import { createDraft } from './draft'
 import {
+  activePoints,
   canGoToStep,
-  capturedPoints,
   channelLabel,
   createInitialState,
   pointChannelDone,
@@ -136,21 +137,36 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
           resolve()
         })
     })
-  /** The recordings of measured spots. A spot with one speaker missing does not count. */
+  /** The recordings of ticked spots. A spot with one speaker missing does not count. */
   const usedCaptures = () =>
     Array.from(captures.values()).filter(({ pointId, channel }) => {
-      const point = state.draft.points.find((candidate) => candidate.id === pointId)
-      return point?.captured === true && pointChannelDone(point, channel)
+      const point = activePoints(state).find((candidate) => candidate.id === pointId)
+      return point !== undefined && pointChannelDone(point, channel)
     })
-  const analyzeWithProvider = () => {
+  let convergenceRun = 0
+  const commitConvergence = ({ room }: AnalysisResult) => {
+    const { convergence } = (room ?? {}) as Pick<SurveyState, 'convergence'>
+    commit({ type: 'convergence', convergence: convergence ?? null })
+  }
+  const analyzeWithProvider = (): Promise<void> => {
     if (!providers?.analyze) {
       return run('analysis')
     }
+    convergenceRun += 1
+    const used = usedCaptures()
     return runProvider(
       'analysis',
-      () => providers.analyze!(state.draft, usedCaptures()),
+      () => providers.analyze!(state.draft, used),
       (result) => {
+        if (state.busy !== 'analysis') return
+        const now = usedCaptures()
+        // The spots changed during the analysis: it is no longer their average.
+        if (now.length !== used.length || now.some((capture) => !used.includes(capture))) {
+          void analyzeWithProvider()
+          return
+        }
         commit({ type: 'analysisDone', analysis: result.analysis })
+        commitConvergence(result.analysis)
         if (result.design) commit({ type: 'designDone', design: result.design })
       },
     )
@@ -160,16 +176,13 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
    * offer Continue once the average settles. Failures leave the fixed
    * minimum and cap in charge.
    */
-  let convergenceRun = 0
   const updateConvergence = async () => {
     // A newer run, or a discarded spot, makes this one stale.
     const run = ++convergenceRun
-    if (!providers?.analyze || capturedPoints(state).length < 2) return
+    if (!providers?.analyze || activePoints(state).length < 2) return
     try {
       const result = await providers.analyze(state.draft, usedCaptures())
-      if (run !== convergenceRun) return
-      const room = result.analysis.room as { convergence?: SurveyState['convergence'] } | undefined
-      commit({ type: 'convergence', convergence: room?.convergence ?? null })
+      if (run === convergenceRun) commitConvergence(result.analysis)
     } catch {
       // The stop rule falls back to the minimum and cap.
     }

@@ -104,7 +104,7 @@ export function AnalysisStep({ state, engine }: StepProps) {
             spots={spotCurves}
             band={spread}
             height={252}
-            summary={`Average of ${capturedPoints(state).length} spots. ${curveSummary(analysis.measuredLeft)}`}
+            summary={`Average of ${active} spots. ${curveSummary(analysis.measuredLeft)}`}
             showLegend={false}
             ariaLabel={
               state.draft.setup.channelMode === 'both'

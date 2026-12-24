@@ -60,7 +60,7 @@ export function staleConvergence(
   state: SurveyState,
   points: SurveyDraft['points'],
 ): Pick<SurveyState, 'convergence' | 'convergenceHistory'> {
-  const spots = points.filter((point) => point.captured).length
+  const spots = points.filter((point) => point.captured && point.active).length
   return {
     convergence: null,
     convergenceHistory: (state.convergenceHistory ?? []).filter((entry) => entry.spots <= spots),
