@@ -318,9 +318,10 @@ export function AppStateProvider({
         return 'stopped'
       }
       await rememberPairing(info, options)
+      // `auth_ok` marked the phone online; the link has dropped since.
+      if (!onlineRef.current) return 'failed'
       setDesktopName(info.desktopName)
       setPhase('ready')
-      markOnline(true)
       setNotice(null)
       void logEvent('info', droppedRef.current ? 'connection.reconnected' : 'connection.opened')
       droppedRef.current = false
@@ -422,7 +423,6 @@ export function AppStateProvider({
         pairedRef.current = true
         await rememberPairing(info, options)
         setDesktopName(info.desktopName)
-        markOnline(true)
         setNotice(null)
         setPhase('ready')
         setShowPair(false)
