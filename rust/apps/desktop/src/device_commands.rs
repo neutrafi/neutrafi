@@ -170,6 +170,8 @@ use groups::resolve_group;
 #[cfg(any(target_os = "macos", test))]
 use groups::GroupChange;
 use groups::GroupTarget;
+#[cfg(target_os = "macos")]
+use groups::{watch_group, Fault};
 pub use output_commands::__cmd__outputs_change_sample_rate;
 pub use output_commands::__cmd__outputs_select_device;
 pub use output_commands::__cmd__outputs_set_active_route;

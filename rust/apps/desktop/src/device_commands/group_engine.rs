@@ -4,6 +4,11 @@
 use super::*;
 #[cfg(target_os = "macos")]
 use nf_audio_macos::GroupSession;
+#[cfg(target_os = "macos")]
+use std::{
+    sync::atomic::{AtomicU64, Ordering},
+    time::Instant,
+};
 
 #[cfg(target_os = "macos")]
 pub(super) struct GroupPlayback {
@@ -12,6 +17,8 @@ pub(super) struct GroupPlayback {
     targets: Vec<GroupTarget>,
     /// System audio ran on the single output before the group took over.
     resume_live: bool,
+    /// When this engine began to play in place of one that faulted.
+    repaired: Option<Instant>,
 }
 
 /// The one running group. Replaced only with the settings lock held.
@@ -184,8 +191,10 @@ pub(super) fn start_group_engine(
                 session,
                 targets,
                 resume_live,
+                repaired: None,
             });
             drop(starting);
+            watch_running_group(app);
             // Every window and the phone now see the group's software path.
             crate::volume_control::emit_current(app, None);
             group_changed(app);
@@ -231,6 +240,27 @@ fn group_start_error(error: &nf_audio_macos::GroupError) -> CommandError {
         code,
         format!("The group could not start: {error}. No device settings were changed."),
     )
+}
+
+/// Rebuild or stop the group that plays now when its engine faults.
+#[cfg(target_os = "macos")]
+fn watch_running_group(app: &AppHandle) {
+    static STARTS: AtomicU64 = AtomicU64::new(0);
+    // A rebuild starts a thread of its own, so this one ends with its engine.
+    let start = STARTS.fetch_add(1, Ordering::Relaxed) + 1;
+    let faulted = move || {
+        group_playback()
+            .as_ref()
+            .filter(|_| STARTS.load(Ordering::Relaxed) == start)
+            .map(|playback| playback.session.faulted())
+    };
+    let app = app.clone();
+    std::thread::spawn(move || {
+        watch_group(Duration::from_secs(1), faulted, || {
+            reconcile_after_device_change(&app);
+            let _ = app.emit(DEVICE_EVENT, ());
+        });
+    });
 }
 
 /// Take the running group, if any, `stop` it and release its correction session.
@@ -312,25 +342,31 @@ pub(super) fn reconcile_group_playback(
         let change = group_playback().as_ref().and_then(|playback| {
             // Unreadable devices say nothing about loss; keep playing.
             let devices = service.backend().list_devices().ok()?;
+            let fault = Fault::of(playback.session.faulted(), playback.repaired);
             let change = group_change(
                 settings,
                 &devices,
                 &playback.group_id,
                 &playback.targets,
-                playback.session.faulted(),
+                fault,
             );
-            Some((playback.group_id.clone(), change))
+            Some((playback.group_id.clone(), fault, change))
         });
         let notice = match change {
-            None | Some((_, GroupChange::Keep)) => None,
-            Some((group_id, GroupChange::Rebuild { targets, notice })) => {
+            None | Some((_, _, GroupChange::Keep)) => None,
+            Some((group_id, fault, GroupChange::Rebuild { targets, notice })) => {
                 // A failed rebuild has already restored system audio.
                 let notice = start_group_engine(app, &group_id, targets)
-                    .map(|()| notice)
+                    .map(|()| {
+                        if let Some(playback) = group_playback().as_mut() {
+                            playback.repaired = (fault != Fault::None).then(Instant::now);
+                        }
+                        notice
+                    })
                     .unwrap_or_else(|error| Some(format!("{} The group stopped.", error.message)));
                 Some((group_id, notice))
             }
-            Some((group_id, GroupChange::Stop(reason))) => {
+            Some((group_id, _, GroupChange::Stop(reason))) => {
                 stop_group_engine(app);
                 Some((group_id, Some(reason)))
             }
@@ -385,7 +421,8 @@ pub(super) fn reconcile_group_playback(
 }
 
 /// A destination can vanish while the Outputs page is closed; the device
-/// watcher reconciles its group too, not only the next Outputs refresh.
+/// watcher and the fault watcher reconcile its group too, not only the next
+/// Outputs refresh.
 pub(super) fn reconcile_after_device_change(app: &AppHandle) {
     if running_group_id().is_none() {
         return;

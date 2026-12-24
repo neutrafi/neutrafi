@@ -1,5 +1,7 @@
 use super::*;
-use crate::device_commands::groups::other_of_compare_pair;
+use crate::device_commands::groups::{other_of_compare_pair, watch_group, Fault};
+use std::cell::Cell;
+use std::time::Instant;
 
 #[test]
 fn group_targets_map_routes_to_device_channel_pairs() {
@@ -85,7 +87,7 @@ fn a_playing_group_drops_a_lost_destination_and_keeps_the_rest() {
     let devices = vec![sample_output("dev-a", "A"), interface("box", 4)];
     let running = group_targets(&settings, &devices, "group-a").expect("targets");
     assert_eq!(
-        group_change(&settings, &devices, "group-a", &running, false),
+        group_change(&settings, &devices, "group-a", &running, Fault::None),
         GroupChange::Keep
     );
 
@@ -95,7 +97,7 @@ fn a_playing_group_drops_a_lost_destination_and_keeps_the_rest() {
         &devices[..1],
         "group-a",
         &running,
-        false,
+        Fault::None,
     ));
     assert_eq!(routes, vec!["main"]);
     let notice = notice.expect("notice names the lost destination");
@@ -108,13 +110,17 @@ fn a_playing_group_drops_a_lost_destination_and_keeps_the_rest() {
     let (main_only, _) = resolve_group(&settings, &devices[..1], "group-a").expect("main");
     assert_eq!(
         rebuilt(group_change(
-            &settings, &devices, "group-a", &main_only, false
+            &settings,
+            &devices,
+            "group-a",
+            &main_only,
+            Fault::None
         )),
         (vec!["main".to_string(), "near".to_string()], None)
     );
 
     // Nothing left: stop with the reason.
-    match group_change(&settings, &[], "group-a", &running, false) {
+    match group_change(&settings, &[], "group-a", &running, Fault::None) {
         GroupChange::Stop(reason) => {
             assert!(reason.contains("main cannot play"), "{reason}");
             assert!(reason.ends_with("The group stopped."));
@@ -122,7 +128,7 @@ fn a_playing_group_drops_a_lost_destination_and_keeps_the_rest() {
         other => panic!("expected a stop, got {other:?}"),
     }
     assert!(matches!(
-        group_change(&settings, &devices, "deleted", &running, false),
+        group_change(&settings, &devices, "deleted", &running, Fault::None),
         GroupChange::Stop(_)
     ));
 }
@@ -139,34 +145,97 @@ fn a_playing_group_rebuilds_for_rewiring_and_faults_but_not_for_trims() {
     let mut rewired = settings.clone();
     rewired.routes[1].left_channel = 1;
     rewired.routes[1].right_channel = 2;
-    let (_, notice) = rebuilt(group_change(&rewired, &devices, "group-a", &running, false));
+    let (_, notice) = rebuilt(group_change(
+        &rewired,
+        &devices,
+        "group-a",
+        &running,
+        Fault::None,
+    ));
     assert_eq!(notice, None);
 
     let mut retimed = devices.clone();
     retimed[0].nominal_sample_rate = 44_100.0;
     retimed[1].nominal_sample_rate = 44_100.0;
     let (routes, _) = rebuilt(group_change(
-        &settings, &retimed, "group-a", &running, false,
+        &settings,
+        &retimed,
+        "group-a",
+        &running,
+        Fault::None,
     ));
     assert_eq!(routes.len(), 2, "both devices moved to 44.1 kHz together");
 
     retimed[1].nominal_sample_rate = 48_000.0;
     assert!(matches!(
-        group_change(&settings, &retimed, "group-a", &running, false),
+        group_change(&settings, &retimed, "group-a", &running, Fault::None),
         GroupChange::Stop(reason) if reason.contains("disagree on sample rate")
     ));
 
-    let (routes, _) = rebuilt(group_change(&settings, &devices, "group-a", &running, true));
+    let (routes, _) = rebuilt(group_change(
+        &settings,
+        &devices,
+        "group-a",
+        &running,
+        Fault::Changed,
+    ));
     assert_eq!(routes.len(), 2, "a buffer fault rebuilds the same group");
 
     let mut trimmed = settings.clone();
     trimmed.groups[0].destinations[0].trim_db = -12.0;
     trimmed.groups[0].destinations[1].muted = false;
     assert_eq!(
-        group_change(&trimmed, &devices, "group-a", &running, false),
+        group_change(&trimmed, &devices, "group-a", &running, Fault::None),
         GroupChange::Keep,
         "trim and mute apply live without a rebuild"
     );
+}
+
+#[test]
+fn a_fault_without_a_device_event_rebuilds_once_and_stops_when_it_comes_back() {
+    let settings = group_settings(vec![
+        route("main", "dev-a", 1, 2),
+        route("near", "box", 3, 4),
+    ]);
+    let devices = vec![sample_output("dev-a", "A"), interface("box", 4)];
+    let running = group_targets(&settings, &devices, "group-a").expect("targets");
+    // What the running engine says, and how often it was built again.
+    let play = |rebuild_faults_again: bool| {
+        let faulted = Cell::new(Some(true));
+        let mut repaired = None;
+        let mut rebuilds = 0;
+        let mut stopped = None;
+        let polls = Cell::new(0);
+        watch_group(
+            Duration::ZERO,
+            || {
+                polls.set(polls.get() + 1);
+                // The user stops a group that plays on.
+                faulted.get().filter(|_| polls.get() < 100)
+            },
+            || {
+                let fault = Fault::of(faulted.get() == Some(true), repaired);
+                match group_change(&settings, &devices, "group-a", &running, fault) {
+                    GroupChange::Rebuild { .. } => {
+                        rebuilds += 1;
+                        repaired = Some(Instant::now());
+                        faulted.set(Some(rebuild_faults_again));
+                    }
+                    GroupChange::Stop(reason) => {
+                        stopped = Some(reason);
+                        faulted.set(None);
+                    }
+                    GroupChange::Keep => panic!("a fault is silence"),
+                }
+            },
+        );
+        (rebuilds, stopped)
+    };
+    assert_eq!(play(false), (1, None), "the rebuild plays on");
+    let (rebuilds, reason) = play(true);
+    assert_eq!(rebuilds, 1, "no restart loop");
+    let reason = reason.expect("the card says why");
+    assert!(reason.ends_with("The group stopped."), "{reason}");
 }
 
 #[test]

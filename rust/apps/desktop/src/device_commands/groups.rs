@@ -2,6 +2,7 @@
 
 #[allow(clippy::wildcard_imports)]
 use super::*;
+use std::time::Instant;
 
 /// Store an empty, single or complete Compare pair. Switching still needs both.
 pub(super) fn normalize_compare_pair(
@@ -415,6 +416,49 @@ pub(super) enum GroupChange {
     Stop(String),
 }
 
+/// What the running engine says about its buffers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(super) enum Fault {
+    None,
+    /// They left the layout it started with. It plays silence since then.
+    Changed,
+    /// Again, right after a rebuild for the same reason.
+    Again,
+}
+
+impl Fault {
+    /// A fault this soon after a rebuild for a fault is no accident: another
+    /// rebuild would only go on in a circle.
+    const SOON: Duration = Duration::from_secs(10);
+
+    /// `repaired` is when the last rebuild for a fault began to play.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub(super) fn of(faulted: bool, repaired: Option<Instant>) -> Self {
+        match repaired {
+            _ if !faulted => Self::None,
+            Some(at) if at.elapsed() < Self::SOON => Self::Again,
+            _ => Self::Changed,
+        }
+    }
+}
+
+/// Look after a running group until `faulted` says it is gone. Core Audio may
+/// send no device event with a fault, so nothing else would notice the silence.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(super) fn watch_group(
+    pause: Duration,
+    faulted: impl Fn() -> Option<bool>,
+    mut reconcile: impl FnMut(),
+) {
+    while let Some(faulted) = faulted() {
+        if faulted {
+            reconcile();
+        }
+        std::thread::sleep(pause);
+    }
+}
+
 /// Follow the saved group: drop destinations that went away and keep the
 /// rest playing, take them back when they return, pick up rewired routes,
 /// and rebuild when the engine saw its buffers change. Trim and mute never
@@ -425,7 +469,7 @@ pub(super) fn group_change(
     devices: &[AudioDevice],
     group_id: &str,
     running: &[GroupTarget],
-    faulted: bool,
+    fault: Fault,
 ) -> GroupChange {
     let (targets, unavailable) = match resolve_group(settings, devices, group_id) {
         Ok(resolved) => resolved,
@@ -451,8 +495,17 @@ pub(super) fn group_change(
             })
             .collect::<Vec<_>>()
     };
-    if !faulted && wiring(&targets) == wiring(running) {
-        return GroupChange::Keep;
+    if wiring(&targets) == wiring(running) {
+        match fault {
+            Fault::None => return GroupChange::Keep,
+            Fault::Again => {
+                return GroupChange::Stop(
+                    "The outputs of this group keep changing their format. The group stopped."
+                        .to_string(),
+                )
+            }
+            Fault::Changed => {}
+        }
     }
     let notice = (!unavailable.is_empty()).then(|| {
         let reasons: Vec<&str> = unavailable
