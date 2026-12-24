@@ -11,8 +11,8 @@
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DriftEstimate {
     /// Signed drift in parts per million. Positive means captured repeats
-    /// arrive later than the output timeline, i.e. the input clock is slower
-    /// than the output clock.
+    /// arrive later than the output timeline, i.e. the input clock is faster
+    /// than the output clock and takes more samples in the same time.
     pub ppm: f64,
     /// Drift accumulated over the measured span, in samples.
     pub samples: f64,

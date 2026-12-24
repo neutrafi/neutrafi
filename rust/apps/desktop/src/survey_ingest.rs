@@ -100,7 +100,7 @@ pub fn locate_response(aligned: &[f64], sample_rate: u32) -> Result<LocatedRespo
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CaptureDrift {
     /// Signed drift in parts per million. Positive means the phone's clock ran
-    /// slow, so the sweep occupied more phone samples than the desktop played.
+    /// fast, so the sweep occupied more phone samples than the desktop played.
     pub ppm: f64,
     /// Measured distance between the start and end anchors, in samples.
     pub measured_span_samples: f64,
