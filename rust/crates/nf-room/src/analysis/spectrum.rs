@@ -132,20 +132,36 @@ impl MagnitudeSpectrum {
         if grid.is_empty() || self.bins_db.len() < 2 || !(1.0..=48.0).contains(&fraction) {
             return None;
         }
-        let bins = (0..self.bins_db.len()).map(|bin| bin as f64).collect();
-        let power = PowerCurve::new(bins, &self.bins_db);
-        let position = |hz: f64| hz / f64::from(self.sample_rate) * self.fft_size as f64;
-        let (low, high) = full_band(f64::from(self.sample_rate) * 0.5);
-        let level = |hz: f64| {
-            let (from, to) = window(hz, fraction, low, high);
-            power.mean_db(position(from), position(to))
-        };
+        let level = self.smoothed_level(fraction);
         let reference = reference_level_db(|hz| self.at(hz).map(|_| level(hz)))?;
         Some(
             grid.into_iter()
                 .map(|(hz, _)| (hz, level(hz) - reference))
                 .collect(),
         )
+    }
+
+    /// The level that is 0 dB on a [`Self::smoothed_log_curve`] of 1/6 octave.
+    /// Two speakers compare by this: it leaves out what their curves already
+    /// show, such as more treble from one of them.
+    pub fn reference_db(&self) -> Option<f64> {
+        if self.bins_db.len() < 2 {
+            return None;
+        }
+        let level = self.smoothed_level(6.0);
+        reference_level_db(|hz| self.at(hz).map(|_| level(hz)))
+    }
+
+    /// The level at any frequency, smoothed to `1/fraction` octave. Needs two bins.
+    fn smoothed_level(&self, fraction: f64) -> impl Fn(f64) -> f64 + '_ {
+        let bins = (0..self.bins_db.len()).map(|bin| bin as f64).collect();
+        let power = PowerCurve::new(bins, &self.bins_db);
+        let position = |hz: f64| hz / f64::from(self.sample_rate) * self.fft_size as f64;
+        let (low, high) = full_band(f64::from(self.sample_rate) * 0.5);
+        move |hz| {
+            let (from, to) = window(hz, fraction, low, high);
+            power.mean_db(position(from), position(to))
+        }
     }
 
     /// Find the strongest local peak within `tolerance_hz` of `center_hz` and

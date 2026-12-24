@@ -92,7 +92,7 @@ pub struct CaptureSummary {
     pub samples: usize,
     /// Peak absolute sample in dBFS.
     pub peak_db: f64,
-    /// Broadband IR level in dBFS (used for the L/R level match).
+    /// Broadband IR level in dBFS.
     pub level_db: f64,
     /// Estimated SNR in dB.
     pub snr_db: Option<f64>,

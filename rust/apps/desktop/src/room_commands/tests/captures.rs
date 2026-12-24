@@ -418,3 +418,48 @@ fn level_and_arrival_compare_only_spots_measured_on_both_speakers() {
     assert!(channels.level_match_db.expect("level").abs() < 1e-9);
     assert!(channels.delay_match_ms.expect("delay").abs() < 1e-9);
 }
+
+#[test]
+fn more_treble_from_one_speaker_is_not_a_level_difference() {
+    let shelf = nf_eq::BiquadCoeffs::new(
+        FilterKind::HighShelf,
+        DEFAULT_SAMPLE_RATE as f32,
+        8_000.0,
+        6.0,
+        0.7,
+    );
+    let left = synthetic_ir(0.0, 1.0);
+    let (mut x, mut y) = ([0.0; 2], [0.0; 2]);
+    let right: Vec<f64> = left
+        .iter()
+        .map(|&input| {
+            let output = shelf.b0 * input + shelf.b1 * x[0] + shelf.b2 * x[1]
+                - shelf.a1 * y[0]
+                - shelf.a2 * y[1];
+            (x, y) = ([input, x[0]], [output, y[0]]);
+            output
+        })
+        .collect();
+    let store = CaptureStore::new();
+    let handles =
+        [(CaptureChannel::Left, left), (CaptureChannel::Right, right)].map(|(channel, samples)| {
+            let capture = crate::capture_store::NewCapture {
+                survey_id: "survey-a".to_string(),
+                point_id: "p0".to_string(),
+                label: "Main seat".to_string(),
+                channel,
+                sample_rate: DEFAULT_SAMPLE_RATE,
+                samples,
+                arrival_ms: None,
+                clipped: false,
+                drift_ppm: None,
+                drift_warning: None,
+            };
+            store.insert(capture).expect("insert").handle
+        });
+    let analysis = analyze_captures_blocking(&store, "survey-a", &handles, None, &HashMap::new())
+        .expect("analysis");
+    let difference = analysis.channels.expect("channels").level_match_db;
+    let difference = difference.expect("both speakers");
+    assert!(difference.abs() < 0.1, "{difference:.2} dB");
+}

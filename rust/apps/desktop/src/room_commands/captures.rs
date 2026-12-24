@@ -25,21 +25,20 @@ fn average_curves(curves: &[&Vec<RoomPoint>]) -> Option<Vec<RoomPoint>> {
     )
 }
 
-/// Left minus right, averaged over the spots measured on both speakers.
-fn left_minus_right(
-    resolved: &[ResolvedCapture],
-    value: impl Fn(&crate::capture_store::CaptureSummary) -> Option<f64>,
-) -> Option<f64> {
+/// Left minus right, averaged over the spots measured on both speakers. `values`
+/// has one for each capture.
+fn left_minus_right(resolved: &[ResolvedCapture], values: &[Option<f64>]) -> Option<f64> {
     let of = |channel: CaptureChannel| {
         resolved
             .iter()
-            .map(|capture| &capture.summary)
-            .filter(move |summary| summary.channel == channel)
+            .zip(values)
+            .filter(move |(capture, _)| capture.summary.channel == channel)
     };
     let differences: Vec<f64> = of(CaptureChannel::Left)
-        .filter_map(|left| {
-            let right = of(CaptureChannel::Right).find(|right| right.point_id == left.point_id)?;
-            Some(value(left)? - value(right)?)
+        .filter_map(|(left, value)| {
+            let (_, other) = of(CaptureChannel::Right)
+                .find(|(right, _)| right.summary.point_id == left.summary.point_id)?;
+            Some((*value)? - (*other)?)
         })
         .collect();
     (!differences.is_empty()).then(|| differences.iter().sum::<f64>() / differences.len() as f64)
@@ -246,8 +245,14 @@ pub(super) fn analyze_captures_blocking(
         &right_indices,
     );
     // Summed captures do not contain independent channel levels or delays.
-    let level_match_db = left_minus_right(&resolved, |summary| Some(summary.level_db));
-    let delay_match_ms = left_minus_right(&resolved, |summary| summary.direct_delay_ms);
+    let levels: Vec<Option<f64>> = (analyses.iter())
+        .map(|analysis| analysis.magnitude.reference_db())
+        .collect();
+    let level_match_db = left_minus_right(&resolved, &levels);
+    let delays: Vec<Option<f64>> = (resolved.iter())
+        .map(|capture| capture.summary.direct_delay_ms)
+        .collect();
+    let delay_match_ms = left_minus_right(&resolved, &delays);
     let mut position_ids: Vec<&str> = resolved
         .iter()
         .map(|capture| capture.summary.point_id.as_str())
