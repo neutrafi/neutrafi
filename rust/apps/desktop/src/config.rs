@@ -64,7 +64,7 @@ fallback = "system"
 # priority = [{ name = "Desk Speakers", id = "..." }]
 priority = []
 return_when_reappears = false
-# macOS: while it is off, Neutrafi leaves the audio path so apps play straight to the output. Per-app levels pause meanwhile.
+# macOS and Linux: while Neutrafi is off, it leaves the audio path so apps play straight to the output. On macOS, per-app levels pause meanwhile.
 bit_perfect_when_off = false
 
 [volume_keys]
@@ -94,7 +94,7 @@ hidden_apps = []
 excluded_apps = []
 
 [hud]
-# Show the volume display at the bottom of the screen when the output or volume changes.
+# Show the volume display at the bottom of the screen when the volume or mute changes, or when a volume key or shortcut fails.
 osd = true
 
 [window]
