@@ -50,6 +50,8 @@ test('volume knob supports keyboard and the editable readout', async ({ page }) 
 
   const readout = page.getByRole('textbox', { name: 'Master volume value' })
   await readout.fill('42')
+  await expect(knob).toHaveAttribute('aria-valuenow', '0')
+  await readout.press('Enter')
   await expect(knob).toHaveAttribute('aria-valuenow', '42')
 })
 

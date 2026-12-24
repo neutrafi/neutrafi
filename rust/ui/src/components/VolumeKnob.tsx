@@ -86,7 +86,9 @@ export function VolumeKnob({
   const sliderId = id ?? `volume-knob-${generatedId}`
   const gradientId = `knob-${generatedId.replace(/[^a-zA-Z0-9_-]/g, '')}`
   const [focused, setFocused] = useState(false)
+  /** The number being typed in the field. It is sent on Enter or blur, not on each key. */
   const [draft, setDraft] = useState<string | null>(null)
+  const discard = useRef(false)
   const [dragging, setDragging] = useState(false)
   const dragRef = useRef<{ startY: number; startValue: number } | null>(null)
   const typeBuffer = useRef('')
@@ -105,6 +107,7 @@ export function VolumeKnob({
   const commit = useCallback(
     (next: number) => {
       if (disabled) return
+      typeBuffer.current = ''
       latest.current = clamp(next)
       onChange(latest.current)
     },
@@ -203,12 +206,15 @@ export function VolumeKnob({
       default:
         break
     }
-    if (/^[0-9]$/.test(event.key)) {
+    // Ctrl or Cmd with a digit switches tabs.
+    if (/^[0-9]$/.test(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey) {
       event.preventDefault()
-      typeBuffer.current += event.key
-      if (typeBuffer.current.length > 3) typeBuffer.current = typeBuffer.current.slice(-3)
-      const typed = Number(typeBuffer.current)
-      commit(typed)
+      if (event.repeat) return
+      const longer = typeBuffer.current + event.key
+      // Clamping would jump to full volume: the digit starts a new number instead.
+      const typed = Number(longer) > 100 ? event.key : longer
+      commit(Number(typed))
+      typeBuffer.current = typed
       if (typeTimer.current !== null) window.clearTimeout(typeTimer.current)
       typeTimer.current = window.setTimeout(() => {
         typeBuffer.current = ''
@@ -217,26 +223,17 @@ export function VolumeKnob({
     }
     if (event.key === 'Backspace') {
       event.preventDefault()
-      typeBuffer.current = typeBuffer.current.slice(0, -1)
-      if (typeBuffer.current) commit(Number(typeBuffer.current))
+      const typed = typeBuffer.current.slice(0, -1)
+      if (typed) commit(Number(typed))
+      typeBuffer.current = typed
     }
   }
 
   const readoutValue = draft ?? formatValue(safeValue)
 
-  const applyDraft = (next: string) => {
-    setDraft(next)
-    if (next.trim() === '') return
-    const parsed = Number(next)
-    if (Number.isFinite(parsed)) commit(parsed)
-  }
-
   const finishDraft = () => {
-    if (draft !== null && draft.trim() !== '') {
-      const parsed = Number(draft)
-      if (Number.isFinite(parsed)) commit(parsed)
-      else commit(safeValue)
-    }
+    if (draft && !discard.current) commit(Number(draft))
+    discard.current = false
     setDraft(null)
   }
 
@@ -371,24 +368,26 @@ export function VolumeKnob({
           aria-label={`${ariaLabel} value`}
           value={readoutValue}
           disabled={disabled}
-          onFocus={(event) => {
-            event.currentTarget.select()
-            setDraft(formatValue(safeValue))
+          onFocus={(event) => event.currentTarget.select()}
+          onChange={(event) => {
+            const typed = event.target.value.replace(/[.,].*|[^0-9]/g, '')
+            // A digit too many is not taken: 255 stays 25 and does not become 100.
+            if (Number(typed) <= 100) setDraft(typed)
           }}
-          onChange={(event) => applyDraft(event.target.value.replace(/[^0-9]/g, ''))}
           onBlur={finishDraft}
           onKeyDown={(event) => {
             if (event.key === 'Enter') {
               event.preventDefault()
-              finishDraft()
               event.currentTarget.blur()
             } else if (event.key === 'Escape') {
               event.preventDefault()
-              setDraft(null)
+              discard.current = true
               event.currentTarget.blur()
             } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
               event.preventDefault()
-              nudge(event.key === 'ArrowUp' ? 1 : -1)
+              const step = event.key === 'ArrowUp' ? 1 : -1
+              if (draft) commit(Number(draft) + step)
+              else nudge(step)
               setDraft(null)
             }
           }}
