@@ -5,7 +5,7 @@ import { buildRoomTarget } from '@/lib/roomTargets'
 
 import {
   DRAFT_STORAGE_KEY,
-  REFINE_OUTPUT_CHANGED,
+  OUTPUT_CHANGED,
   STEP_INDEX,
   createDraft,
   loadRefineRecord,
@@ -244,7 +244,7 @@ describe('refining a saved survey', () => {
     const state = engine.getState()
     expect(state.pendingOutput).toBeNull()
     expect(state.stepIndex).toBe(STEP_INDEX.setup)
-    expect(state.error).toBe(REFINE_OUTPUT_CHANGED)
+    expect(state.error).toBe(OUTPUT_CHANGED)
     expect(state.draft.setup.outputUid).toBe('other-output')
     expect(state.draft.points.filter((point) => point.captured)).toHaveLength(7)
   })

@@ -67,9 +67,9 @@ export function staleConvergence(
   }
 }
 
-/** Shown when a refine goes on with another output than the one it measured. */
-export const REFINE_OUTPUT_CHANGED =
-  'The output changed since this measurement. Check the setup and find your speakers again. Your spots are kept.'
+/** Shown when a survey goes on with another output than the one it measured. */
+export const OUTPUT_CHANGED =
+  'The output changed. Check the setup and find your speakers again. Your spots are kept.'
 
 export function withDraft(state: SurveyState, draft: SurveyDraft): SurveyState {
   return { ...state, draft: { ...draft, updatedAt: Date.now() } }

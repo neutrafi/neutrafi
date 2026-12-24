@@ -127,6 +127,7 @@ export function createDeviceSwaps(deps: Pick<CaptureTaskDeps, 'getState' | 'comm
           outputUid: next.uid,
           outputChannels: next.outputChannels,
           outputPair: 0,
+          outputSwapped: false,
         },
       })
       commit({ type: 'outputSwapResolved' })

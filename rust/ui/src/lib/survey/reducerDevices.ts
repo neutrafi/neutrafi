@@ -1,6 +1,6 @@
 import type { SurveyDraft, SurveyState } from './types'
 import { STEP_INDEX } from './flow'
-import { type ActionGroup, type ActionOf, REFINE_OUTPUT_CHANGED, jumpTo } from './reducerShared'
+import { type ActionGroup, type ActionOf, OUTPUT_CHANGED, jumpTo } from './reducerShared'
 import { keptLevel, withSetup } from './surveyMic'
 
 /** Microphone inputs, the output device and the OS permission. */
@@ -128,10 +128,10 @@ function inputSwapResolved(state: SurveyState): SurveyState {
 
 function outputSwapResolved(state: SurveyState): SurveyState {
   const resolved = { ...state, pendingOutput: null }
-  // Refine keeps setup and speakers only while the output stays the same.
-  const swapped = state.pendingOutput?.to.uid === state.draft.setup.outputUid
-  if (!state.refine || !swapped) return resolved
-  return { ...jumpTo(resolved, STEP_INDEX.setup), error: REFINE_OUTPUT_CHANGED }
+  // The setup and the speaker check hold only while the output stays the same.
+  if (state.pendingOutput?.to.uid !== state.draft.setup.outputUid) return resolved
+  const draft: SurveyDraft = { ...state.draft, speakerCheck: 'skipped' }
+  return { ...jumpTo({ ...resolved, draft }, STEP_INDEX.setup), error: OUTPUT_CHANGED }
 }
 
 function permissionBusy(state: SurveyState): SurveyState {

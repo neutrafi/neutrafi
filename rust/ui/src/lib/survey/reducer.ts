@@ -10,7 +10,7 @@ import { analysisActions } from './reducerAnalysis'
 import { verifyActions } from './reducerVerify'
 
 export type { SurveyAction } from './surveyActions'
-export { REFINE_OUTPUT_CHANGED, normalizePermission } from './reducerShared'
+export { OUTPUT_CHANGED, normalizePermission } from './reducerShared'
 
 /**
  * Every action type, each in exactly one group. The type of this table is

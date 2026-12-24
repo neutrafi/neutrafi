@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { MeasureInputDevice } from '@/lib/measureApi'
 import { STEP_INDEX } from './flow'
-import { surveyReducer, type SurveyAction } from './reducer'
+import { createSurveyEngineCore } from './engine'
+import { OUTPUT_CHANGED, surveyReducer, type SurveyAction } from './reducer'
 import { createInitialState } from './selectors'
 import { createDraft } from './draft'
 
@@ -142,6 +143,32 @@ describe('a chosen output that vanishes', () => {
       outputChannels: 2,
     })
     expect(back.pendingOutput).toBeNull()
+  })
+
+  it('starts the new output without the swap and the speaker check of the old one', async () => {
+    const { draft } = outputAt(STEP_INDEX.measure, 'spk', 'MacBook Speakers')
+    const engine = createSurveyEngineCore({
+      persist: false,
+      initialDraft: {
+        ...draft,
+        step: 'measure',
+        speakerCheck: 'found',
+        setup: { ...draft.setup, outputSwapped: true },
+      },
+      providers: {
+        listInputs: async () => [device('umik', 'UMIK-1')],
+        defaultOutput: async () => ({ uid: 'hdmi', outputChannels: 2, name: 'LG TV' }),
+      },
+    })
+    engine.resumeSurvey()
+    await engine.loadDevices()
+    engine.confirmOutput()
+
+    const state = engine.getState()
+    expect(state.draft.setup).toMatchObject({ outputUid: 'hdmi', outputSwapped: false })
+    expect(state.stepIndex).toBe(STEP_INDEX.setup)
+    expect(state.draft.speakerCheck).toBe('skipped')
+    expect(state.error).toBe(OUTPUT_CHANGED)
   })
 
   it('on the Setup step the new output is picked without a pause', () => {
