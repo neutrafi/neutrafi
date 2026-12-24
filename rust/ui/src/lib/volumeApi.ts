@@ -83,9 +83,12 @@ export async function getVolume(): Promise<VolumeChange | null> {
   return call<VolumeChange | null>('volume_get')
 }
 
-/** Set the active output's level. The backend picks the active output. */
-export async function setVolume(level: number): Promise<VolumeChange> {
-  return call<VolumeChange>('volume_set', { level })
+/**
+ * Set the active output's level. The backend picks the active output, and
+ * changes nothing when that is no longer `deviceId`, the one the level is for.
+ */
+export async function setVolume(level: number, deviceId: string | null): Promise<VolumeChange> {
+  return call<VolumeChange>('volume_set', { level, deviceId })
 }
 
 /** Toggle mute on the active output. */

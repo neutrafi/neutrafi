@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
     writable: true,
     mode: 'hardware' as const,
     path: 'hardware',
+    deviceId: 'out-main',
     output: null as null,
     reason: null as string | null,
     muted: false,
@@ -25,8 +26,8 @@ const state = vi.hoisted(() => ({
 
 vi.mock('@/hooks/useMasterVolume', () => ({ useMasterVolume: () => state.master }))
 
-function renderHome() {
-  render(
+function home() {
+  return (
     <AppearanceProvider>
       <CorrectionProvider enabled onEnabledChange={() => {}}>
         <HomePage
@@ -40,8 +41,12 @@ function renderHome() {
           onTabChange={() => {}}
         />
       </CorrectionProvider>
-    </AppearanceProvider>,
+    </AppearanceProvider>
   )
+}
+
+function renderHome() {
+  return render(home())
 }
 
 describe('Home master volume state', () => {
@@ -82,5 +87,19 @@ describe('Home master volume state', () => {
       ),
     ).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Unmute' })).toBeNull()
+  })
+
+  it('ends a drag of the knob when another output takes over', () => {
+    HTMLElement.prototype.setPointerCapture = vi.fn()
+    const knob = () => screen.getByRole('slider', { name: 'Master volume' })
+    const { rerender } = renderHome()
+    fireEvent.pointerDown(knob(), { pointerId: 1, clientY: 100 })
+    fireEvent.pointerMove(knob(), { pointerId: 1, clientY: 90 })
+    expect(state.master.setValue).toHaveBeenLastCalledWith(61)
+
+    state.master.deviceId = 'out-builtin'
+    rerender(home())
+    fireEvent.pointerMove(knob(), { pointerId: 1, clientY: 88 })
+    expect(state.master.setValue).toHaveBeenCalledTimes(1)
   })
 })

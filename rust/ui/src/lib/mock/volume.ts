@@ -19,7 +19,7 @@ function mediaKeysStatus(): MediaKeysStatus {
 /** Command name to mock handler, merged into the browser mock's dispatch. */
 export const volumeCommands: Record<string, (args: Record<string, unknown>) => unknown> = {
   volume_get: () => activeVolume(),
-  volume_set: (args) => setActiveVolume(Number(args.level)),
+  volume_set: (args) => setActiveVolume(Number(args.level), args.deviceId as string | null),
   // Mute changes the active output's state kept by the outputs mock.
   volume_toggle_mute: () => toggleActiveMute(),
   media_keys_status: () => mediaKeysStatus(),

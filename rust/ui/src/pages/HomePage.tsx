@@ -357,6 +357,7 @@ export function HomePage({
 
           <div className="flex flex-1 flex-col items-center justify-center py-4">
             <VolumeKnob
+              key={master.deviceId}
               value={master.value ?? 0}
               onChange={master.setValue}
               disabled={!master.writable}

@@ -31,6 +31,8 @@ export interface MasterVolume {
   /** The backend's volume path (`usb`, `hardware`, `virtualMain` or `software`); `mode` until it reports one. */
   path: string
   output: MasterOutput | null
+  /** The output `value` belongs to: a drag of the knob must end when it changes. */
+  deviceId: string | null
   /** Why the knob is limited right now, or null when it is live. */
   reason: string | null
   /** Whether the active output is muted. */
@@ -58,6 +60,7 @@ function failure(what: string, cause: unknown): string {
 /**
  * The master knob drives the active output's volume through `volume_set`; the
  * backend chooses the output, so a switch can never write to the old device.
+ * Each level names the output it is for, so none reaches the new one either.
  * `volume_get` and `volume://changed` carry everything but the device record,
  * which is reloaded when `deviceId` changes and on `device://changed`.
  */
@@ -103,8 +106,11 @@ export function useMasterVolume(): MasterVolume {
       reportsRef.current += 1
       setReported(change)
       if (previous !== undefined && previous !== change.deviceId) {
-        // A refusal belongs to the output that refused.
+        // A refusal belongs to the output that refused, and a level to its own output.
         setWriteError(null)
+        setDraft(null)
+        throttleRef.current?.cancel()
+        throttleRef.current = null
         void loadDevice()
       }
     },
@@ -145,12 +151,13 @@ export function useMasterVolume(): MasterVolume {
   const setValue = useCallback(
     (percent: number) => {
       setDraft(percent)
+      const deviceId = deviceIdRef.current ?? null
       const throttle = (throttleRef.current ??= new VolumeThrottle({
         intervalMs: 30,
         commit: async (value) => {
           try {
             const reports = reportsRef.current
-            const taken = await setVolume(value / 100)
+            const taken = await setVolume(value / 100, deviceId)
             if (reports === reportsRef.current) adopt(taken)
             setWriteError(null)
           } catch (cause) {
@@ -199,6 +206,7 @@ export function useMasterVolume(): MasterVolume {
     mode,
     path: volume?.path ?? mode,
     output,
+    deviceId: volume?.deviceId ?? null,
     reason,
     muted: volume?.muted ?? false,
     writeError,

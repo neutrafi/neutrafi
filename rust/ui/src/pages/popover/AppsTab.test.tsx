@@ -56,6 +56,7 @@ function masterVolume(patch: Partial<MasterVolume> = {}): MasterVolume {
     mode: 'software',
     path: 'software',
     output: null,
+    deviceId: null,
     reason: null,
     muted: false,
     writeError: null,

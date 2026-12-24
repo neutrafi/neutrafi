@@ -106,12 +106,13 @@ export function activeVolume(): VolumeChange {
   }
 }
 
-/** Set the active output's level (0–1), as the master knob does. */
-export function setActiveVolume(level: number): VolumeChange {
+/** Set the active output's level (0–1), as the master knob does; nothing when it is not `deviceId`. */
+export function setActiveVolume(level: number, deviceId?: string | null): VolumeChange {
   if (!Number.isFinite(level) || level < 0 || level > 1) {
     throw new OutputsApiError('volume.invalid', 'Volume must be between 0 and 100 percent.')
   }
   const state = ensureStore()
+  if (deviceId && deviceId !== state.activeOutputId) return activeVolume()
   const device = state.devices.find((entry) => entry.id === state.activeOutputId)
   if (device?.volumeWritable) device.volumeLevel = level
   else mockSoftwareLevel = level

@@ -69,6 +69,9 @@ describe('volume commands mock', () => {
       code: 'volume.invalid',
     })
     await selectOutput('out-builtin')
+    // Meant for the output before, as in the desktop.
+    await mockInvoke('volume_set', { level: 0.9, deviceId: 'out-main' })
+    expect(await mockInvoke('volume_get')).not.toMatchObject({ level: 0.9 })
     expect(await mockInvoke<VolumeChange>('volume_set', { level: 0.3 })).toMatchObject({
       level: 0.3,
       path: 'software',

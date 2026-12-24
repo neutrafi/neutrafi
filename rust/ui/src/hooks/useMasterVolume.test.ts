@@ -89,7 +89,7 @@ describe('useMasterVolume', () => {
       .mockResolvedValue(outputs(output({})))
   })
 
-  it('drives the active output through volume_set without a device id', async () => {
+  it('names the output a level is for', async () => {
     const { result } = renderHook(() => useMasterVolume())
 
     await waitFor(() => expect(result.current.writable).toBe(true))
@@ -98,7 +98,7 @@ describe('useMasterVolume', () => {
     expect(result.current.reason).toBeNull()
 
     result.current.setValue(30)
-    await waitFor(() => expect(setVolume).toHaveBeenCalledWith(0.3))
+    await waitFor(() => expect(setVolume).toHaveBeenCalledWith(0.3, 'out-main'))
   })
 
   it('says why a refused volume write failed, and retries the same value', async () => {
@@ -114,7 +114,7 @@ describe('useMasterVolume', () => {
     result.current.setValue(30)
     await waitFor(() => expect(result.current.writeError).toBeNull())
     await waitFor(() => expect(setVolume).toHaveBeenCalledTimes(2))
-    expect(setVolume).toHaveBeenLastCalledWith(0.3)
+    expect(setVolume).toHaveBeenLastCalledWith(0.3, 'out-main')
   })
 
   it('is off with the reason on an output nothing can change, and on again with audio', async () => {
@@ -136,7 +136,7 @@ describe('useMasterVolume', () => {
     expect(result.current.writable).toBe(true)
     expect(result.current.reason).toBeNull()
     act(() => result.current.setValue(70))
-    await waitFor(() => expect(setVolume).toHaveBeenCalledWith(0.7))
+    await waitFor(() => expect(setVolume).toHaveBeenCalledWith(0.7, 'out-main'))
   })
 
   it('does not reload the outputs for every step of a group drag', async () => {
@@ -205,7 +205,7 @@ describe('useMasterVolume', () => {
     await waitFor(() => expect(result.current.writable).toBe(true))
     expect(result.current.mode).toBe('software')
     result.current.setValue(50)
-    await waitFor(() => expect(setVolume).toHaveBeenCalledWith(0.5))
+    await waitFor(() => expect(setVolume).toHaveBeenCalledWith(0.5, null))
   })
 
   it('follows volume key changes from the backend', async () => {
@@ -238,7 +238,7 @@ describe('useMasterVolume', () => {
     expect(result.current.value).toBe(20)
 
     act(() => result.current.setValue(55))
-    await waitFor(() => expect(setVolume).toHaveBeenCalledWith(0.55))
+    await waitFor(() => expect(setVolume).toHaveBeenCalledWith(0.55, 'out-hdmi'))
   })
 
   it('reloads the output name on device://changed', async () => {
@@ -273,6 +273,32 @@ describe('useMasterVolume', () => {
     act(() => emitVolume(change({ level: 0.25, deviceName: 'Speakers', deviceId: 'out-2' })))
     await waitFor(() => expect(result.current.output?.name).toBe('Speakers'))
     await waitFor(() => expect(result.current.value).toBe(25))
+  })
+
+  it('sends no level of a drag to the output that takes over', async () => {
+    let finish: () => void = () => {}
+    vi.mocked(setVolume)
+      // The backend answers with the output that is active.
+      .mockResolvedValue(change({ level: 0.2, deviceId: 'out-2' }))
+      .mockImplementationOnce(
+        (level) => new Promise((resolve) => (finish = () => resolve(change({ level })))),
+      )
+    const { result } = renderHook(() => useMasterVolume())
+    await waitFor(() => expect(result.current.value).toBe(50))
+    act(() => result.current.setValue(70))
+    // These wait behind the slow first write when the output changes.
+    act(() => result.current.setValue(80))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 40)))
+    act(() => emitVolume(change({ level: 0.2, deviceName: 'Speakers', deviceId: 'out-2' })))
+    expect(result.current.value).toBe(20)
+    expect(result.current.deviceId).toBe('out-2')
+    await act(async () => finish())
+    await act(() => new Promise((resolve) => setTimeout(resolve, 300)))
+    expect(vi.mocked(setVolume).mock.calls.map(([, output]) => output)).not.toContain('out-2')
+    expect(setVolume).toHaveBeenLastCalledWith(0.8, 'out-main')
+
+    act(() => result.current.setValue(25))
+    await waitFor(() => expect(setVolume).toHaveBeenLastCalledWith(0.25, 'out-2'))
   })
 
   it('reports mute and unmutes with volume_toggle_mute', async () => {

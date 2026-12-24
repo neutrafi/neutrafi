@@ -288,14 +288,20 @@ pub fn toggle_mute(
 }
 
 /// Set the active output's level, as a slider does. Unlike a key step it never
-/// unmutes: the phone remote keeps volume and mute independent.
+/// unmutes: the phone remote keeps volume and mute independent. A level made
+/// for `output` changes nothing once another output is active: a drag of the
+/// knob can outlast a switch.
 pub fn set_level(
     backend: &dyn DeviceBackend,
     software: &Mutex<CorrectionControl>,
     level: f32,
+    output: Option<&str>,
     processing: bool,
 ) -> Result<VolumeChange, DeviceError> {
     let mut active = Active::read(backend, processing);
+    if output.is_some() && output != active.uid.as_deref() {
+        return Ok(active.change(software));
+    }
     refuse_volume(&active)?;
     match (&active.uid, active.hardware_volume()) {
         (Some(uid), Some(_)) => active.volume = Some(backend.set_volume(uid, level)?),
@@ -451,8 +457,12 @@ pub(crate) fn output_has_its_own(app: &AppHandle, mute: bool) -> bool {
 }
 
 /// Set the active output's level (`0.0..=1.0`), persist a software level,
-/// broadcast. Blocking.
-pub fn apply_set_level(app: &AppHandle, level: f32) -> Result<VolumeChange, CommandError> {
+/// broadcast. `output` as in `set_level`. Blocking.
+pub fn apply_set_level(
+    app: &AppHandle,
+    level: f32,
+    output: Option<&str>,
+) -> Result<VolumeChange, CommandError> {
     if !level.is_finite() || !(0.0..=1.0).contains(&level) {
         return Err(CommandError::new(
             "volume.invalid",
@@ -465,6 +475,7 @@ pub fn apply_set_level(app: &AppHandle, level: f32) -> Result<VolumeChange, Comm
             crate::device_commands::service().backend(),
             &state.correction,
             level,
+            output,
             volume_active_in(&state),
         )?;
         finish_change(app, change)
@@ -512,8 +523,12 @@ pub async fn volume_get(app: AppHandle) -> Result<VolumeChange, CommandError> {
 }
 
 #[tauri::command]
-pub async fn volume_set(app: AppHandle, level: f32) -> Result<VolumeChange, CommandError> {
-    blocking(move || apply_set_level(&app, level)).await
+pub async fn volume_set(
+    app: AppHandle,
+    level: f32,
+    device_id: Option<String>,
+) -> Result<VolumeChange, CommandError> {
+    blocking(move || apply_set_level(&app, level, device_id.as_deref())).await
 }
 
 #[tauri::command]

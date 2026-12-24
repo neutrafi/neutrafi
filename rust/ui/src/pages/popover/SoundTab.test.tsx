@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as api from '@/lib/api'
 import { mockInvoke, mockSetCorrectionFault, resetMockBackend, resetOutputsMock } from '@/lib/mock'
 import { CorrectionProvider } from '@/hooks/useCorrection'
@@ -47,27 +47,45 @@ describe('Sound tab', () => {
     )
   })
 
+  const MASTER: MasterVolume = {
+    value: 100,
+    loaded: true,
+    writable: true,
+    mode: 'software',
+    path: 'software',
+    deviceId: 'out-main',
+    output: null,
+    reason: null,
+    muted: false,
+    writeError: null,
+    setValue: () => {},
+    toggleMute: () => {},
+  }
+  const tab = (master: Partial<MasterVolume>) => (
+    <CorrectionProvider enabled={false} onEnabledChange={() => {}}>
+      <SoundTab master={{ ...MASTER, ...master }} outputMissing={false} headroomDb={null} />
+    </CorrectionProvider>
+  )
+
   it('says why the knob is off on a muted output too', () => {
-    const master: MasterVolume = {
-      value: 100,
-      loaded: true,
-      writable: false,
-      mode: 'software',
-      path: 'software',
-      output: null,
-      reason: 'This output has no volume of its own.',
-      muted: true,
-      writeError: null,
-      setValue: () => {},
-      toggleMute: () => {},
-    }
-    render(
-      <CorrectionProvider enabled={false} onEnabledChange={() => {}}>
-        <SoundTab master={master} outputMissing={false} headroomDb={null} />
-      </CorrectionProvider>,
-    )
+    const reason = 'This output has no volume of its own.'
+    render(tab({ writable: false, reason, muted: true }))
     expect(screen.getByRole('button', { name: 'Unmute' })).toBeInTheDocument()
-    expect(screen.getByText('This output has no volume of its own.')).toBeInTheDocument()
+    expect(screen.getByText(reason)).toBeInTheDocument()
+  })
+
+  it('ends a drag of the knob when another output takes over', () => {
+    const setValue = vi.fn()
+    HTMLElement.prototype.setPointerCapture = vi.fn()
+    const knob = () => screen.getByRole('slider', { name: 'Master volume' })
+    const { rerender } = render(tab({ value: 70, setValue }))
+    fireEvent.pointerDown(knob(), { pointerId: 1, clientY: 100 })
+    fireEvent.pointerMove(knob(), { pointerId: 1, clientY: 90 })
+    expect(setValue).toHaveBeenLastCalledWith(75)
+
+    rerender(tab({ value: 20, setValue, deviceId: 'out-builtin' }))
+    fireEvent.pointerMove(knob(), { pointerId: 1, clientY: 88 })
+    expect(setValue).toHaveBeenCalledTimes(1)
   })
 
   it('bypasses with the main button of a mouse only', async () => {

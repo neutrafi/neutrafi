@@ -535,7 +535,7 @@ pub async fn execute_action(app: &AppHandle, action: Action) -> Result<Value, Co
         Action::OutputPrevious => output_action(app, OutputAction::Previous).await,
         Action::OutputSwitchPair => output_action(app, OutputAction::SwitchPair).await,
         Action::VolumeSet { percent } => {
-            let change = volume_control::apply_set_level(app, f32::from(percent) / 100.0)?;
+            let change = volume_control::apply_set_level(app, f32::from(percent) / 100.0, None)?;
             crate::osd::poke();
             to_value(&change)
         }

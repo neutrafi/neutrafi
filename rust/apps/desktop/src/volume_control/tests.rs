@@ -146,7 +146,7 @@ fn a_volume_step_unmutes() {
 fn set_level_uses_the_device_when_writable_and_never_unmutes() {
     let backend = output(hardware(0.5), mute(true, true));
     let sw = software(0.25);
-    let change = set_level(&backend, &sw, 0.725, false).unwrap();
+    let change = set_level(&backend, &sw, 0.725, None, false).unwrap();
     assert_eq!(change.path, "usb");
     assert_eq!(change.level, 0.725);
     assert!(change.muted, "a set level leaves mute alone");
@@ -154,11 +154,28 @@ fn set_level_uses_the_device_when_writable_and_never_unmutes() {
     assert_eq!(lock(&sw).software_volume(), 0.25);
 
     let backend = output(None, None);
-    let change = set_level(&backend, &sw, 0.4, true).unwrap();
+    let change = set_level(&backend, &sw, 0.4, None, true).unwrap();
     assert_eq!(change.path, "software");
     assert_eq!(lock(&sw).software_volume(), 0.4);
-    assert!(set_level(&backend, &sw, 1.5, true).is_err());
+    assert!(set_level(&backend, &sw, 1.5, None, true).is_err());
     assert_eq!(lock(&sw).software_volume(), 0.4);
+}
+
+#[test]
+fn a_level_for_another_output_changes_nothing() {
+    let sw = software(0.25);
+    // The knob of the output before is still dragged when "out" takes over.
+    for volume in [hardware(0.2), None] {
+        let backend = output(volume.clone(), None);
+        let change = set_level(&backend, &sw, 0.9, Some("before"), true).unwrap();
+        assert_eq!(change.device_id.as_deref(), Some("out"));
+        assert_eq!(change.level, if volume.is_some() { 0.2 } else { 0.25 });
+        assert_eq!(backend.get_volume("out").unwrap(), volume);
+        assert_eq!(lock(&sw).software_volume(), 0.25);
+    }
+    let backend = output(hardware(0.2), None);
+    let change = set_level(&backend, &sw, 0.3, Some("out"), true).unwrap();
+    assert_eq!(change.level, 0.3);
 }
 
 #[test]
@@ -247,7 +264,7 @@ fn refusal_table_covers_hardware_engine_aside_and_group() {
             let result = if operation == 0 {
                 step(&backend, &sw, STEP, processing)
             } else {
-                set_level(&backend, &sw, 0.4, processing)
+                set_level(&backend, &sw, 0.4, None, processing)
             };
             assert_eq!(
                 result.is_err(),
@@ -303,7 +320,7 @@ fn a_device_mute_works_without_a_volume_control_when_off() {
     assert!(toggle_mute(&backend, &sw, false).unwrap().muted);
     assert!(backend.get_mute("out").unwrap().unwrap().muted);
     assert!(step(&backend, &sw, STEP, false).is_err());
-    assert!(set_level(&backend, &sw, 0.4, false).is_err());
+    assert!(set_level(&backend, &sw, 0.4, None, false).is_err());
     assert!(!lock(&sw).software_muted());
     assert!(close(lock(&sw).software_volume(), 0.5));
 }
@@ -313,7 +330,7 @@ fn a_refused_key_press_changes_neither_device_nor_saved_level() {
     let sw = software(0.5);
     let backend = output(None, None);
     assert!(step(&backend, &sw, STEP, false).is_err());
-    assert!(set_level(&backend, &sw, 0.4, false).is_err());
+    assert!(set_level(&backend, &sw, 0.4, None, false).is_err());
     assert!(toggle_mute(&backend, &sw, false).is_err());
     assert!(!lock(&sw).software_muted());
     assert!(close(lock(&sw).software_volume(), 0.5));

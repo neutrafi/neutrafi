@@ -146,6 +146,7 @@ export function SoundTab({
         <div className="flex shrink-0 gap-5">
           <div className="nf-pop-knob flex w-[152px] shrink-0 flex-col items-center">
             <VolumeKnob
+              key={master.deviceId}
               value={master.value ?? 0}
               onChange={master.setValue}
               disabled={!master.writable || outputMissing}
