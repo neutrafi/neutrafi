@@ -343,7 +343,8 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
     },
     startSurvey() {
       clearTimer()
-      void providers?.release?.(state.draft).catch(() => undefined)
+      // The page asks before a draft with measured spots goes, and deletes it then.
+      if (!state.draft.points.some((point) => point.captured)) releaseSurvey(state.draft)
       captures.clear()
       clearSavedDraft()
       commit({ type: 'start' })

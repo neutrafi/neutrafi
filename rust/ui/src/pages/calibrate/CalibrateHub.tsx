@@ -50,6 +50,8 @@ interface CalibrateHubProps {
   /** Refine and Verify name the room they are for. */
   onNavigate: (route: CalibrateRoute, profileId?: string) => void
   onDiscardDraft: () => Promise<void>
+  /** A new measurement was asked for while a draft is kept: it starts once that one is discarded. */
+  askDiscard?: boolean
   revision?: number
 }
 
@@ -58,12 +60,22 @@ interface CalibrateHubProps {
  * graph and stats when measured), the rail carries prep and the next action,
  * and the two tiles stay one click from Headphones and the IR import.
  */
-export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: CalibrateHubProps) {
+export function CalibrateHub({
+  onNavigate,
+  onDiscardDraft,
+  askDiscard = false,
+  revision = 0,
+}: CalibrateHubProps) {
   const host = useHostPermissions()
   const canMeasure = host?.roomMeasurement !== false
   const [discardOpen, setDiscardOpen] = useState(false)
   const [discardError, setDiscardError] = useState<string | null>(null)
   const [discardBusy, setDiscardBusy] = useState(false)
+  const keepDraft = () => {
+    setDiscardOpen(false)
+    setDiscardError(null)
+    if (askDiscard) onNavigate('hub')
+  }
   const [draftDismissed, setDraftDismissed] = useState(false)
   const [managing, setManaging] = useState(false)
   const [micDefault, setMicDefault] = useState(() => defaultMic(loadMicLibrary()))
@@ -587,7 +599,7 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
         Calibration files stay in Neutrafi’s data folder. Nothing is uploaded.
       </p>
 
-      {discardOpen && (
+      {(discardOpen || askDiscard) && (
         <AccessibleDialog
           title="Discard this draft?"
           description={`${
@@ -597,16 +609,11 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
                 ? '1 spot will be lost.'
                 : `${draft.captured} spots will be lost.`
           } No profile has been saved from this survey.`}
-          onClose={() => setDiscardOpen(false)}
+          onClose={keepDraft}
           widthClass="max-w-[420px]"
           footer={
             <>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setDiscardOpen(false)}
-                disabled={discardBusy}
-              >
+              <Button variant="ghost" size="sm" onClick={keepDraft} disabled={discardBusy}>
                 Keep draft
               </Button>
               <Button
@@ -620,6 +627,7 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
                     .then(() => {
                       setDiscardOpen(false)
                       setDraftDismissed(true)
+                      if (askDiscard) onNavigate('survey')
                     })
                     .catch((error: unknown) => setDiscardError(String(error)))
                     .finally(() => setDiscardBusy(false))

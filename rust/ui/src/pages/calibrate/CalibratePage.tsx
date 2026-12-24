@@ -38,6 +38,8 @@ function viewFromLocation(): {
   view: View
   resume: boolean
   demo: boolean
+  /** A new measurement would replace a draft with measured spots, so the hub asks first. */
+  askDiscard?: boolean
   /** Refine: the saved profile and the survey it kept. */
   refine?: { profileId: string; record: RefineRecord }
   /** Verify mode: the profile of the room to check; without one the last room. */
@@ -54,6 +56,9 @@ function viewFromLocation(): {
       // Nothing kept to refine (the profile was deleted): back to the hub.
       if (!record) return { view: 'hub', resume: false, demo: false }
       return { view: 'survey', resume: false, demo: false, refine: { profileId, record } }
+    }
+    if (mode === 'new' && loadSavedDraft()?.points.some((point) => point.captured)) {
+      return { view: 'hub', resume: false, demo: false, askDiscard: true }
     }
     return {
       view: 'survey',
@@ -112,7 +117,13 @@ export function CalibratePage({
   const measurementAvailable = host?.liveCorrection !== false
 
   useEffect(() => {
-    const onPopState = () => setLocation(viewFromLocation())
+    const onPopState = () =>
+      setLocation((open) => {
+        const next = viewFromLocation()
+        // The tray asked for a new measurement while one is open: that one goes on.
+        const measuring = open.view === 'survey' && !open.demo && !open.refine
+        return measuring && next.askDiscard ? open : next
+      })
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
   }, [])
@@ -217,6 +228,7 @@ export function CalibratePage({
         return (
           <CalibrateHub
             revision={revision}
+            askDiscard={location.askDiscard}
             onNavigate={navigate}
             onDiscardDraft={async () => {
               const id = savedDraftId()
@@ -230,6 +242,7 @@ export function CalibratePage({
   }, [
     activeProfileId,
     finishSurvey,
+    location.askDiscard,
     location.demo,
     location.refine,
     location.verifyId,
