@@ -202,11 +202,11 @@ describe('live measurement wizard flow', () => {
     engine.dispose()
   })
 
-  it('reports no inputs honestly and blocks the measurement', async () => {
+  it('reports no inputs honestly and leaves Setup open to a mic or a phone', async () => {
     const providers: SurveyProviders = {
       listInputs: async () => [],
       permission: async () => ({ status: 'authorized', authorized: true }),
-      defaultOutput: async () => ({ uid: 'test-output' }),
+      defaultOutput: async () => ({ uid: 'test-output', name: 'Speakers', outputChannels: 2 }),
     }
     const engine = createMockSurveyEngine({ persist: false, providers })
     engine.startSurvey()
@@ -214,6 +214,11 @@ describe('live measurement wizard flow', () => {
     const state = engine.getState()
     expect(state.devicesError).toContain('No microphone inputs')
     expect(canContinue(state)).toBe(false)
+    // "Check again" and "Refresh devices" wait while a check runs.
+    expect(state.permissionBusy || state.devicesBusy).toBe(false)
+    expect(state.draft.setup).toMatchObject({ outputUid: 'test-output', output: 'Speakers' })
+    engine.setSetup({ micSource: 'phone' })
+    expect(canContinue(engine.getState())).toBe(true)
     engine.dispose()
   })
 

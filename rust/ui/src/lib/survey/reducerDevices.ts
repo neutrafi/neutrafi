@@ -18,25 +18,17 @@ function outputPairFor(setup: SurveyDraft['setup'], channels: number): number | 
 
 function devicesLoaded(state: SurveyState, action: ActionOf<'devicesLoaded'>): SurveyState {
   const devices = action.devices
-  if (devices.length === 0) {
-    return {
-      ...state,
-      inputs: [],
-      devicesBusy: false,
-      devicesError:
-        'No microphone inputs were found. Connect a measurement mic or interface and refresh.',
-    }
-  }
   const verify = state.verify
   const current = devices.find((device) => device.uid === state.draft.setup.inputUid)
-  const selected = current ?? devices.find((device) => device.isDefault) ?? devices[0]
+  // Undefined on a computer without a microphone, where a phone can still measure.
+  const selected = current ?? devices.find((device) => device.isDefault) ?? devices.at(0)
   // Mid-survey, a chosen mic that vanished waits for the person; it is never swapped silently.
   const vanished =
     !current && state.draft.setup.inputUid !== '' && state.stepIndex > STEP_INDEX.setup
   const setup = verify
     ? {
         ...state.draft.setup,
-        ...(current
+        ...(current || !selected
           ? {}
           : {
               input: selected.name,
@@ -45,7 +37,7 @@ function devicesLoaded(state: SurveyState, action: ActionOf<'devicesLoaded'>): S
               inputChannels: selected.inputChannels,
             }),
       }
-    : current || vanished
+    : current || vanished || !selected
       ? state.draft.setup
       : {
           ...state.draft.setup,
@@ -93,12 +85,15 @@ function devicesLoaded(state: SurveyState, action: ActionOf<'devicesLoaded'>): S
     inputs: devices,
     devicesBusy: false,
     permissionBusy: false,
-    devicesError: null,
-    pendingInput: vanished
-      ? { from: state.draft.setup.input, to: selected }
-      : current
-        ? null
-        : state.pendingInput,
+    devicesError: selected
+      ? null
+      : 'No microphone inputs were found. Connect a measurement mic or interface and refresh.',
+    pendingInput:
+      vanished && selected
+        ? { from: state.draft.setup.input, to: selected }
+        : current
+          ? null
+          : state.pendingInput,
     pendingOutput: outputVanished
       ? {
           from: setup.output,
