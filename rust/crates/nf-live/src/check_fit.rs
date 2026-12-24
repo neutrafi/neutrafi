@@ -11,8 +11,8 @@ pub fn db_to_gain(db: f32) -> f32 {
 }
 
 /// Correction cap for an emulation: its filters plus the automatic level
-/// match never boost any frequency past +6 dB, and the match never cuts more
-/// than 12 dB.
+/// match never boost any frequency past +6 dB. The match cuts at most 12 dB
+/// for loudness, and as much as the boost cap needs beyond that.
 pub const MAX_BOOST_DB: f32 = 6.0;
 pub const MAX_CUT_DB: f32 = 12.0;
 
@@ -43,8 +43,8 @@ pub fn fit_emulation(mut curve: GlobalEq, rate: u32) -> Result<EmulationFit, EqE
         / grid.len() as f32;
     let (peak_db, _) = composite_peak(rate, response);
     let match_db = (-mean)
-        .min(MAX_BOOST_DB - peak_db)
-        .clamp(-MAX_CUT_DB, MAX_BOOST_DB);
+        .clamp(-MAX_CUT_DB, MAX_BOOST_DB)
+        .min(MAX_BOOST_DB - peak_db);
     // Headroom inside the engine, so a caller that plays it with the engine's
     // own clip never engages it; the gain after the filters gives it back.
     let preamp_db =

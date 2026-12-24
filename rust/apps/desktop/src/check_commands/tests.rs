@@ -33,6 +33,32 @@ fn net_peak_db(rate: u32, curve: GlobalEq, gain: f32) -> f32 {
     peak_db + 20.0 * gain.log10()
 }
 
+fn file(text: &str) -> CheckSettings {
+    CheckSettings {
+        device: Some(CheckDevice::File {
+            name: "speaker.txt".to_string(),
+            text: text.to_string(),
+        }),
+        ..CheckSettings::default()
+    }
+}
+
+#[test]
+fn a_loud_file_never_boosts_past_the_cap() {
+    let one = "Filter 1: ON PK Fc 60 Hz Gain 24 dB Q 1\n";
+    for rate in [44_100, 48_000, 96_000] {
+        for text in [one.to_string(), one.repeat(2), one.repeat(16)] {
+            let compiled = compile(&file(&text), rate).expect("file");
+            let net_db = net_peak_db(rate, compiled.curve.expect("curve"), compiled.make_up);
+            assert!(
+                (net_db - nf_live::MAX_BOOST_DB).abs() < 0.1,
+                "{} filters at {rate} Hz: {net_db} dB",
+                text.lines().count()
+            );
+        }
+    }
+}
+
 #[test]
 pub(super) fn every_built_in_compiles_with_a_bounded_match_at_common_rates() {
     for rate in [44_100, 48_000, 96_000] {
