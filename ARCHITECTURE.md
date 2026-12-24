@@ -40,7 +40,7 @@ Tauri commands return `{ code, message, line? }` errors. User preferences live i
 
 ## Phone companion
 
-`nf-remote-server` advertises over mDNS, serves WebSocket over TLS with a self-signed identity whose fingerprint travels in the pairing QR, and stores only hashes of pairing tokens. It is off by default. `nf-remote-proto` is the MIT OR Apache-2.0 message model shared with `mobile/`. The phone is a controller and a microphone: no desktop audio is streamed to it. Specification: `docs/protocol/LOCAL_PROTOCOL.md`.
+`nf-remote-server` advertises over mDNS, serves WebSocket over TLS with a self-signed identity whose fingerprint travels in the pairing QR, and stores only hashes of pairing tokens. A phone that sends the typed code gets a token only after a person compared a check number on both screens. It is off by default. `nf-remote-proto` is the MIT OR Apache-2.0 message model shared with `mobile/`. The phone is a controller and a microphone: no desktop audio is streamed to it. Specification: `docs/protocol/LOCAL_PROTOCOL.md`.
 
 ## Plugin
 

@@ -16,13 +16,13 @@ Neutrafi is in alpha. Only the latest release and the `main` branch receive secu
 
 ## Scope
 
-In scope: the desktop app, the Monitor Correction plugin, the phone companion, and the local pairing and remote protocol (certificate pinning, QR payload, WebSocket transport). Bugs in dependencies belong upstream, but tell us if Neutrafi is exposed through one.
+In scope: the desktop app, the Monitor Correction plugin, the phone companion, and the local pairing and remote protocol (certificate pinning, QR payload, check number, WebSocket transport). Bugs in dependencies belong upstream, but tell us if Neutrafi is exposed through one.
 
 ## Privacy
 
 Neutrafi processes playback in memory. The desktop app has no account, analytics, crash uploader or remote configuration, and no audio is uploaded. Profiles live locally under the app data directory and preferences in `config.toml` under the config directory. Room measurement recordings are saved under the app data directory so a measurement can be resumed; they stay until you clear them in Settings › Privacy, delete the profile that owns a refine recording, or 30 days pass without use and Neutrafi next starts. Nothing is recorded outside a measurement. Diagnostics contain technical device and engine state, not audio samples. The report zip from Settings › Diagnostics holds the check results, redacted logs, crash reports and system details. It is written only where you choose and is never uploaded. Review device names before sharing reports.
 
-The phone companion talks only to a desktop on the local network or, if the user sets it up, on their Tailscale network. Pairing uses a QR payload that carries the desktop certificate fingerprint, and the phone pins that certificate before the WebSocket handshake completes. Microphone capture during room measurement goes phone to desktop only, after explicit consent. See docs/protocol/LOCAL_PROTOCOL.md. The mobile app has no cloud relay or telemetry.
+The phone companion talks only to a desktop on the local network or, if the user sets it up, on their Tailscale network. The pairing QR code carries the desktop certificate fingerprint, and the phone pins that certificate before the WebSocket handshake completes. With the typed code the fingerprint can come from the network, so both screens show a check number and the desktop lets the phone in only after a yes on both. Microphone capture during room measurement goes phone to desktop only, after explicit consent. See docs/protocol/LOCAL_PROTOCOL.md. The mobile app has no cloud relay or telemetry.
 
 ## Hearing safety
 

@@ -46,13 +46,19 @@ The phone as microphone is not verified on real phones. Its connection, its micr
 
 <Step>
 
-**Scan or enter the code.** Scan the QR code on the phone, or enter the 6-digit code. Pairing is explicit.
+**Scan or enter the code.** Scan the QR code on the phone, or enter the 6-digit code. The QR code pairs the phone at once. After the 6-digit code, you compare a number first.
 
 </Step>
 
 <Step>
 
 **Enter details by hand if needed.** Manual entry also needs the long code under <Ui>Settings</Ui> › <Ui>Remote devices</Ui> › <Ui>Details</Ui> on the desktop.
+
+</Step>
+
+<Step>
+
+**Compare the number after a 6-digit code.** Both screens show a six-digit number, which is not the code you typed. The desktop asks <Ui>Allow this phone?</Ui> and shows the name of the phone. If the two numbers are the same, tap <Ui>Yes, same number</Ui> on the phone and press <Ui>Allow</Ui> on the desktop. If they are not, tap <Ui>No</Ui> and press <Ui>Don't allow</Ui>: the phone may have reached another computer. The question ends after 60 seconds. After a no or no answer, get a new code on the desktop and try again.
 
 </Step>
 
@@ -94,7 +100,7 @@ Away from your local network, the phone can reach the desktop over [Tailscale](h
 
 <Step>
 
-**Enter the pin and the code.** Copy the long code under <Ui>Settings</Ui> › <Ui>Remote devices</Ui> › <Ui>Details</Ui> on the desktop, press <Ui>Pair a phone</Ui> there and enter the 6-digit code.
+**Enter the pin and the code.** Copy the long code under <Ui>Settings</Ui> › <Ui>Remote devices</Ui> › <Ui>Details</Ui> on the desktop, press <Ui>Pair a phone</Ui> there and enter the 6-digit code. Then compare the number on both screens, as on the local network.
 
 </Step>
 
@@ -138,7 +144,7 @@ If the desktop cannot be reached, the last state stays visible with its controls
 
 **Record with the phone.** The phone captures audio at 48 kHz mono float32 during a measurement. Captures travel phone to desktop only. The screen stays awake while the phone is in the survey, until the survey is done. If the app goes to the background during a sweep, that spot is cancelled, the phone leaves the survey and Home explains why; join the survey again to continue. <Ui>Cancel measure</Ui> also makes the phone leave the survey and stops its microphone.
 
-**Microphone access.** Joining a survey needs the microphone. If access is off, the phone does not join and shows why. Press <Ui>Open Settings</Ui> to turn it on. If the desktop does not start the survey within 30 seconds of joining, the phone leaves it and explains that on the join screen.
+**Microphone access.** The phone opens its microphone only for a survey that you joined on the phone. Joining a survey needs the microphone. If access is off, the phone does not join and shows why. Press <Ui>Open Settings</Ui> to turn it on. If the desktop does not start the survey within 30 seconds of joining, the phone leaves it and explains that on the join screen.
 
 </Step>
 
@@ -152,6 +158,8 @@ Neutrafi Remote is a remote, not a streaming client. The phone receives no deskt
 
 - The desktop advertises on the local network while Remote is on. The Pair screen lists what it finds under <Ui>Desktops on this network</Ui>, with <Ui>Pairing open</Ui> or <Ui>Pairing closed</Ui>. A desktop with pairing closed needs <Ui>Pair a phone</Ui> on the desktop first.
 - Choosing a listed desktop fills in its address and pin. It does not pair. Enter the 6-digit code to pair. When only one desktop has pairing open and no address is entered, it is chosen for you.
+- Any device on the network can put itself in this list, take your code and pass it on to your desktop. The number after the 6-digit code shows that: each side works it out from the certificate it sees, so the numbers are not the same when another device is in between. The desktop lets the phone in only after both sides said yes.
+- The QR code comes from the desktop's own screen and carries the certificate pin, so it needs no number.
 - On iOS, a list that says Local Network access is off for Neutrafi Remote offers <Ui>Open Settings</Ui>. Turn it on there, then search again.
 
 ### Pinned TLS
