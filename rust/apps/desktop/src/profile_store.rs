@@ -39,6 +39,8 @@ const MAX_IMPORT_BYTES: u64 = 1024 * 1024;
 pub enum StoreError {
     #[error("invalid profile id `{0}`")]
     InvalidId(String),
+    #[error("Neutrafi keeps the profile id `{0}` for itself. Give the profile another id.")]
+    ReservedId(String),
     #[error("profile `{0}` not found")]
     NotFound(String),
     #[error(transparent)]
@@ -331,11 +333,14 @@ pub(crate) fn validate_id(id: &str) -> Result<(), StoreError> {
         && id.chars().all(|character| {
             character.is_ascii_alphanumeric() || character == '-' || character == '_'
         });
-    if valid {
-        Ok(())
-    } else {
-        Err(StoreError::InvalidId(id.to_string()))
+    if !valid {
+        return Err(StoreError::InvalidId(id.to_string()));
     }
+    // Its document would be `ACTIVE_FILE`. macOS and Windows ignore the case.
+    if id.eq_ignore_ascii_case("active") {
+        return Err(StoreError::ReservedId(id.to_string()));
+    }
+    Ok(())
 }
 
 fn summarize(profile: &Profile) -> ProfileSummary {
@@ -652,6 +657,23 @@ mod tests {
             Some("second")
         );
         assert_eq!(fs::read_dir(store.root()).expect("list").count(), 3);
+    }
+
+    #[test]
+    fn a_profile_cannot_have_the_id_of_the_active_pointer() {
+        let (_temp, store) = temp_store();
+        store.ensure_seeded().expect("seed");
+        let mut profile = store.get("flat").expect("flat");
+        for id in ["active", "Active"] {
+            profile.id = id.to_string();
+            for refused in [store.create(&profile), store.save(&profile)] {
+                assert!(
+                    matches!(refused, Err(StoreError::ReservedId(_))),
+                    "{refused:?}"
+                );
+            }
+        }
+        assert_eq!(store.active_id().expect("pointer").as_deref(), Some("flat"));
     }
 
     #[test]

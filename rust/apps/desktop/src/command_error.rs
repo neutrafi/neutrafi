@@ -33,7 +33,7 @@ impl CommandError {
 impl From<StoreError> for CommandError {
     fn from(error: StoreError) -> Self {
         let code = match &error {
-            StoreError::InvalidId(_) => "profile.invalid_id",
+            StoreError::InvalidId(_) | StoreError::ReservedId(_) => "profile.invalid_id",
             StoreError::NotFound(_) => "profile.not_found",
             StoreError::Profile(_) => "profile.invalid",
             StoreError::Io(_) => "io",
