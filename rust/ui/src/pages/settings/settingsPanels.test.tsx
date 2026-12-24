@@ -210,6 +210,20 @@ describe('settings panels', () => {
     await waitFor(() => expect(document.documentElement.dataset.theme).toBe('dark'))
   })
 
+  it('shows the accent in the hex field after a typed colour gives way to a preset', async () => {
+    const user = userEvent.setup()
+    render(
+      <AppearanceProvider>
+        <SettingsPage />
+      </AppearanceProvider>,
+    )
+    const hex = screen.getByRole('textbox', { name: 'Custom accent hex' })
+    await user.clear(hex)
+    await user.type(hex, '#123456')
+    await user.click(screen.getByRole('button', { name: 'Amber accent' }))
+    expect(hex).toHaveValue('#C76A00')
+  })
+
   it('Appearance title bar and window buttons save and disable buttons for System', async () => {
     const user = userEvent.setup()
     render(

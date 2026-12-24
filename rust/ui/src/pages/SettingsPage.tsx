@@ -374,9 +374,7 @@ function AppearancePanel() {
                   setHexDraft(event.target.value)
                   if (isHexColour(event.target.value)) setAccent(event.target.value)
                 }}
-                onBlur={() => {
-                  if (hexDraft !== null && !isHexColour(hexDraft)) setHexDraft(null)
-                }}
+                onBlur={() => setHexDraft(null)}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') event.currentTarget.blur()
                 }}
