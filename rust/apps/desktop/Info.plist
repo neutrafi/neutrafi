@@ -5,7 +5,7 @@
   <key>NSAudioCaptureUsageDescription</key>
   <string>Neutrafi processes system playback locally to apply your global EQ. Audio stays in memory and is never uploaded.</string>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Neutrafi records your measurement microphone only while you run a speaker and room survey. Recordings stay on this Mac and are never uploaded.</string>
+  <string>Neutrafi records your measurement microphone only while you measure or run a hardware check. Recordings stay on this Mac and are never uploaded.</string>
   <key>NSLocalNetworkUsageDescription</key>
   <string>Remote lets your phone on the same network control Neutrafi and measure with its microphone.</string>
   <key>NSBonjourServices</key>
