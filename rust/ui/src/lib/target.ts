@@ -92,7 +92,7 @@ function lowShelf(sampleRate: number, shelfHz: number, gainDb: number, q: number
   const a = 10 ** (gainDb / 40)
   const w0 = (2 * Math.PI * shelfHz) / sampleRate
   const cos = Math.cos(w0)
-  const alpha = (Math.sin(w0) / (2 * q)) * Math.sqrt(2)
+  const alpha = Math.sin(w0) / (2 * q)
   const twoRootAAlpha = 2 * Math.sqrt(a) * alpha
   const b0 = a * (a + 1 - (a - 1) * cos + twoRootAAlpha)
   const b1 = 2 * a * (a - 1 - (a + 1) * cos)
@@ -107,7 +107,7 @@ function highShelf(sampleRate: number, shelfHz: number, gainDb: number, q: numbe
   const a = 10 ** (gainDb / 40)
   const w0 = (2 * Math.PI * shelfHz) / sampleRate
   const cos = Math.cos(w0)
-  const alpha = (Math.sin(w0) / (2 * q)) * Math.sqrt(2)
+  const alpha = Math.sin(w0) / (2 * q)
   const twoRootAAlpha = 2 * Math.sqrt(a) * alpha
   const b0 = a * (a + 1 + (a - 1) * cos + twoRootAAlpha)
   const b1 = -2 * a * (a - 1 + (a + 1) * cos)
