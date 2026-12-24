@@ -6,16 +6,18 @@
 use crate::format::kind_of;
 use crate::graph::{self, base_name, Graph, Meta, Removed, SinkEntry, Target};
 use crate::measurement::channel_count;
+use crate::routes;
 use crate::volume::read_props;
 use crate::{LinuxAudioError, OUTPUT_NODE_NAME};
 use pipewire::context::ContextRc;
 use pipewire::core::{CoreRc, PW_ID_CORE};
+use pipewire::device::{Device, DeviceChangeMask, DeviceListener};
 use pipewire::main_loop::MainLoopRc;
 use pipewire::metadata::{Metadata, MetadataListener};
 use pipewire::node::{Node, NodeChangeMask, NodeListener};
 use pipewire::port::{Port, PortListener};
 use pipewire::registry::{GlobalObject, Listener, RegistryRc};
-use pipewire::spa::param::ParamType;
+use pipewire::spa::param::{ParamInfoFlags, ParamType};
 use pipewire::spa::utils::dict::DictRef;
 use pipewire::types::ObjectType;
 use std::cell::RefCell;
@@ -34,6 +36,9 @@ pub enum Change {
     SinkRemoved { name: String, bluetooth: bool },
     /// The sink with this name said how many channels it has.
     SinkChannels(String),
+    /// What can be plugged in may have changed: a card sent its routes, or a
+    /// sink named its card.
+    Routes,
     /// An application stream appeared, or one of its ports reported a format.
     Stream(u32),
     /// An application stream went away.
@@ -55,11 +60,12 @@ struct Bound {
     _listener: MetadataListener,
 }
 
-/// Proxies kept for their listeners: one per sink (its Props) and one per
-/// output port (its formats). A proxy's listener stops when the proxy drops.
+/// Proxies kept for their listeners: one per sink (its Props), one per card (its
+/// routes) and one per output port (its formats). A proxy's listener stops when the proxy drops.
 #[derive(Default)]
 struct Held {
     nodes: Vec<(u32, Node, NodeListener)>,
+    cards: Vec<(u32, Rc<Device>, DeviceListener)>,
     ports: Vec<(u32, Port, PortListener)>,
 }
 
@@ -221,11 +227,14 @@ impl Conn {
         *self.observer.borrow_mut() = None;
     }
 
-    /// Runs the loop until the server has answered everything sent so far,
-    /// twice: once for the registry, once for the metadata values it sends.
+    /// Runs the loop until the server has answered everything sent so far, three
+    /// times: for the registry, for the metadata values and what the objects say
+    /// about themselves, and for the routes of the cards.
     pub fn settle(&self) -> Result<(), LinuxAudioError> {
-        self.sync_and_wait()?;
-        self.sync_and_wait()
+        for _ in 0..3 {
+            self.sync_and_wait()?;
+        }
+        Ok(())
     }
 
     /// Blocks, running the loop, until the server answers a sync.
@@ -271,6 +280,9 @@ fn on_global(shared: &Shared, global: &GlobalObject<&DictRef>) {
     };
     match global.type_ {
         ObjectType::Node => on_node(shared, global, props),
+        ObjectType::Device if props.get("media.class") == Some("Audio/Device") => {
+            on_card(shared, global);
+        }
         ObjectType::Port if props.get("port.direction") == Some("out") => {
             on_port(shared, global, props);
         }
@@ -297,6 +309,7 @@ fn on_node(shared: &Shared, global: &GlobalObject<&DictRef>, props: &DictRef) {
                 // The registry leaves the channels out; the node says them.
                 channels: 0,
                 bluetooth: false,
+                card: None,
                 serial: props
                     .get("object.serial")
                     .and_then(|value| value.parse().ok()),
@@ -341,11 +354,17 @@ fn bind_sink_props(shared: &Shared, global: &GlobalObject<&DictRef>) {
             let Some(props) = info.props() else { return };
             let channels = channel_count(props.get("audio.channels"), props.get("audio.position"));
             let bluetooth = props.get("device.api") == Some("bluez5");
+            let number = |key| props.get(key).and_then(|value| value.parse().ok());
+            let device = props.get("card.profile.device");
+            let card = number("device.id").zip(device.and_then(|value| value.parse().ok()));
             let changed = described
                 .borrow_mut()
-                .note_sink_info(id, channels, bluetooth);
+                .note_sink_info(id, channels, bluetooth, card);
             if let Some(name) = changed {
                 notify(&observer, Change::SinkChannels(name));
+            }
+            if card.is_some() {
+                notify(&observer, Change::Routes);
             }
         })
         .param(move |_seq, kind, _index, _next, param| {
@@ -358,6 +377,41 @@ fn bind_sink_props(shared: &Shared, global: &GlobalObject<&DictRef>) {
         })
         .register();
     shared.held.borrow_mut().nodes.push((id, node, listener));
+}
+
+/// Follows the routes of a card, which say what is plugged in. The card tells
+/// that its lists changed, and sends them when it is asked.
+fn on_card(shared: &Shared, global: &GlobalObject<&DictRef>) {
+    let Ok(card) = shared.registry.bind::<Device, _>(global) else {
+        return;
+    };
+    let card = Rc::new(card);
+    let (asked, id) = (Rc::downgrade(&card), global.id);
+    let (graph, observer) = (shared.graph.clone(), shared.observer.clone());
+    let listener = card
+        .add_listener_local()
+        .info(move |info| {
+            if !info.change_mask().contains(DeviceChangeMask::PARAMS) {
+                return;
+            }
+            let Some(card) = asked.upgrade() else { return };
+            for param in info.params() {
+                let readable = param.flags().contains(ParamInfoFlags::READ);
+                if readable && routes::PARAMS.contains(&param.id()) {
+                    card.enum_params(0, Some(param.id()), 0, u32::MAX);
+                }
+            }
+        })
+        .param(move |seq, kind, _index, _next, param| {
+            let Some(param) = param else { return };
+            graph
+                .borrow_mut()
+                .routes_mut(id)
+                .note(seq, kind, param.as_bytes());
+            notify(&observer, Change::Routes);
+        })
+        .register();
+    shared.held.borrow_mut().cards.push((id, card, listener));
 }
 
 /// Follows the format one output port negotiates.
@@ -470,6 +524,7 @@ fn on_remove(shared: &Shared, id: u32) {
     {
         let mut held = shared.held.borrow_mut();
         held.nodes.retain(|(node, _, _)| *node != id);
+        held.cards.retain(|(card, _, _)| *card != id);
         held.ports.retain(|(port, _, _)| *port != id);
     }
     let gone = {

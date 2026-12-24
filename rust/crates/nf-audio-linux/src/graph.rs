@@ -4,6 +4,7 @@
 //! choice are unit-tested without PipeWire.
 
 use crate::format::Kind;
+use crate::routes::Routes;
 use crate::volume::{Props, SinkVolume};
 use crate::{LinuxAudioError, SINK_NODE_NAME};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -41,6 +42,9 @@ pub struct SinkEntry {
     pub channels: u32,
     /// The node has said that BlueZ drives it.
     pub bluetooth: bool,
+    /// The registry id of the card it belongs to, and its device in the card's
+    /// profile, once the node has said.
+    pub card: Option<(u32, i32)>,
     /// `object.serial`: the id that `target.object` takes, as pipewire-pulse writes it.
     pub serial: Option<u64>,
     /// The channel volumes and mute the node reports, once its Props are read.
@@ -60,6 +64,7 @@ pub type Target = (String, String);
 #[derive(Debug, Default)]
 pub struct Graph {
     sinks: BTreeMap<u32, SinkEntry>,
+    routes: BTreeMap<u32, Routes>,
     streams: BTreeSet<u32>,
     stream_names: HashMap<u32, String>,
     formats: HashMap<u32, Kind>,
@@ -107,14 +112,39 @@ impl Graph {
 
     /// Records what sink `id` says about itself. Returns its base name when
     /// the number of channels changed.
-    pub fn note_sink_info(&mut self, id: u32, channels: u32, bluetooth: bool) -> Option<String> {
+    pub fn note_sink_info(
+        &mut self,
+        id: u32,
+        channels: u32,
+        bluetooth: bool,
+        card: Option<(u32, i32)>,
+    ) -> Option<String> {
         let sink = self.sinks.get_mut(&id)?;
         sink.bluetooth = bluetooth;
+        sink.card = card;
         if sink.channels == channels {
             return None;
         }
         sink.channels = channels;
         Some(base_name(&sink.name).to_owned())
+    }
+
+    /// The routes of card `id`, to update.
+    pub fn routes_mut(&mut self, id: u32) -> &mut Routes {
+        self.routes.entry(id).or_default()
+    }
+
+    /// Whether the sound can be heard on this sink: it is an output that is
+    /// plugged in, as far as its card can tell.
+    fn usable(&self, sink: &SinkEntry) -> bool {
+        let routes = |(id, device)| Some((self.routes.get(&id)?, device));
+        let plugged = sink.card.and_then(routes);
+        is_real(sink) && plugged.is_none_or(|(routes, device)| routes.available(device))
+    }
+
+    /// Whether there is a sink with this name that is plugged in.
+    pub fn has_usable(&self, name: &str) -> bool {
+        self.sink(name).is_some_and(|sink| self.usable(sink))
     }
 
     /// Merges a Props report of sink `id` into its volume. The mute alone
@@ -134,8 +164,9 @@ impl Graph {
         }
     }
 
-    /// Forgets a node by registry id: a sink, a stream, or neither.
+    /// Forgets an object by registry id: a sink, a stream, a card, or neither.
     pub fn remove(&mut self, id: u32) -> Option<Removed> {
+        self.routes.remove(&id);
         self.formats.remove(&id);
         self.targets.remove(&id);
         self.stream_names.remove(&id);
@@ -293,23 +324,27 @@ fn is_real(sink: &SinkEntry) -> bool {
 /// Picks the output target. `previous` (the configured default before
 /// Neutrafi took over) and then the current effective default win when they
 /// name a real sink that exists. Otherwise the highest `priority.session` real
-/// sink; ties go to the lowest registry id. `None` means no output exists.
+/// sink; ties go to the lowest registry id. An output that is not plugged in is
+/// taken only when no other is there, so that Neutrafi also starts while the
+/// only monitor sleeps. `None` means no output exists.
 /// The result is the stored base name; callers resolve it to the current node
 /// name only when talking to PipeWire.
 pub fn choose_target(graph: &Graph, previous: Option<String>) -> Option<String> {
-    let preferred = previous.into_iter().chain(graph.effective_name());
-    for name in preferred {
-        if let Some(sink) = graph.sink(&name) {
-            if is_real(sink) {
-                return Some(base_name(&sink.name).to_owned());
-            }
-        }
-    }
-    graph
-        .sinks()
-        .filter(|sink| is_real(sink))
-        .max_by(|a, b| a.priority.cmp(&b.priority).then(b.id.cmp(&a.id)))
-        .map(|sink| base_name(&sink.name).to_owned())
+    let preferred: Vec<String> = previous.into_iter().chain(graph.effective_name()).collect();
+    let choose = |allowed: &dyn Fn(&SinkEntry) -> bool| {
+        preferred
+            .iter()
+            .filter_map(|name| graph.sink(name))
+            .find(|sink| allowed(sink))
+            .or_else(|| {
+                graph
+                    .sinks()
+                    .filter(|sink| allowed(sink))
+                    .max_by(|a, b| a.priority.cmp(&b.priority).then(b.id.cmp(&a.id)))
+            })
+            .map(|sink| base_name(&sink.name).to_owned())
+    };
+    choose(&|sink| graph.usable(sink)).or_else(|| choose(&is_real))
 }
 
 /// Refuses Neutrafi's own sink as the output. The playback stream would then

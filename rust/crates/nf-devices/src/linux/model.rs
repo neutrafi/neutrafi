@@ -37,6 +37,18 @@ pub(super) struct Sink {
     pub(super) flags: Vec<String>,
     #[serde(default)]
     pub(super) properties: BTreeMap<String, serde_json::Value>,
+    #[serde(default)]
+    pub(super) ports: Vec<Port>,
+    #[serde(default)]
+    pub(super) active_port: Option<String>,
+}
+
+/// A connector of the sink, such as its headphone jack or its HDMI port.
+#[derive(Debug, Deserialize)]
+pub(super) struct Port {
+    pub(super) name: String,
+    #[serde(default)]
+    pub(super) availability: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -87,6 +99,20 @@ impl Sink {
         }
     }
 
+    /// False when nothing is plugged into the sink. WirePlumber never plays
+    /// there. The port in use decides; "availability unknown" counts as plugged in.
+    fn plugged_in(&self) -> bool {
+        let plugged_in = |port: &Port| port.availability != "not available";
+        match self
+            .ports
+            .iter()
+            .find(|port| self.active_port.as_ref() == Some(&port.name))
+        {
+            Some(active) => plugged_in(active),
+            None => self.ports.is_empty() || self.ports.iter().any(plugged_in),
+        }
+    }
+
     pub(super) fn into_device(self, default: Option<&str>) -> AudioDevice {
         let (channels, rate) = parse_sample_spec(&self.sample_specification);
         AudioDevice {
@@ -107,7 +133,7 @@ impl Sink {
             is_default_output: default
                 .is_some_and(|uid| uid == super::pw_format::base_name(&self.name)),
             is_default_input: false,
-            alive: true,
+            alive: self.plugged_in(),
             volume: self.device_volume(),
             mute: Some(self.device_mute()),
         }

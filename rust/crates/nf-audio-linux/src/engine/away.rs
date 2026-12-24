@@ -1,7 +1,8 @@
 //! An output that goes away for a moment gets the sound back. A restart of the
 //! session manager makes every device again, one after the other, and a
 //! Bluetooth headset is gone for about a second while it changes its profile.
-//! WirePlumber waits 2 s for such a headset too (`linking/rescan.lua`).
+//! WirePlumber waits 2 s for such a headset too (`linking/rescan.lua`). An output
+//! that is unplugged from a card counts as gone, also when its sink stays.
 //!
 //! The times here are kept as deadlines, which the loop of the session thread
 //! looks at. Nothing blocks it.
@@ -15,6 +16,9 @@ const RETURN_WINDOW: Duration = Duration::from_secs(5);
 /// How long nothing plays while the output probably comes back at once. A bit
 /// longer than the WirePlumber of Ubuntu 24.04 links no other output.
 const HOLD: Duration = Duration::from_millis(2200);
+/// How long the engine waits before it acts on the routes of a card. A card says
+/// "not plugged in" for a moment while it changes between two of its own ports.
+const ROUTES_SETTLE: Duration = Duration::from_millis(300);
 
 /// The output that was in use when it went away.
 pub(super) struct Away {
@@ -70,7 +74,7 @@ impl State {
             .or_else(|| self.previous.clone());
         let missing = wanted
             .clone()
-            .filter(|name| self.graph.borrow().sink(name).is_none());
+            .filter(|name| !self.graph.borrow().has_usable(name));
         self.set_away(missing.map(|name| Away::new(name, true)));
         if self.away.is_some() {
             return None;
@@ -86,13 +90,47 @@ impl State {
             .as_ref()
             .filter(|_| self.may_return())
             .map(|away| away.name.clone())
-            .filter(|name| self.graph.borrow().sink(name).is_some());
+            .filter(|name| self.graph.borrow().has_usable(name));
         if back.is_some() {
             self.set_away(None);
             self.retarget(back);
         } else if self.target.is_none() && !self.holding() {
             let next = choose_target(&self.graph.borrow(), self.previous.clone());
             self.retarget(next);
+        }
+    }
+
+    /// The user chose an output. One that is not plugged in gets the sound when
+    /// that happens soon; until then the sound stays where it is.
+    pub(super) fn play_choice(&mut self, name: String) {
+        if self.graph.borrow().has_usable(&name) {
+            self.set_away(None);
+            self.retarget(Some(name));
+        } else {
+            self.set_away(Some(Away::new(name, false)));
+        }
+    }
+
+    pub(super) fn routes_changed(&mut self) {
+        self.routes_at
+            .get_or_insert_with(|| Instant::now() + ROUTES_SETTLE);
+    }
+
+    /// Something was plugged in or out. An output that is not plugged in any
+    /// more counts as gone, unless there is no other one.
+    fn check_routes(&mut self) {
+        self.routes_at = None;
+        if self.recovering {
+            return self.routes_changed();
+        }
+        let unplugged = self.target.clone().filter(|name| {
+            let graph = self.graph.borrow();
+            !graph.has_usable(name)
+                && choose_target(&graph, self.previous.clone()).as_ref() != Some(name)
+        });
+        match unplugged {
+            Some(name) => self.target_removed(name, false),
+            None => self.look_for_output(),
         }
     }
 
@@ -118,7 +156,8 @@ impl State {
     /// When the engine has to act although nothing happens.
     pub(super) fn next_deadline(&self) -> Option<Instant> {
         let hold = self.away.as_ref().and_then(|away| away.hold_until);
-        let next = hold.into_iter().chain(self.relink_at).min();
+        let next = [hold, self.relink_at, self.routes_at];
+        let next = next.into_iter().flatten().min();
         next.filter(|_| !self.stopping)
     }
 
@@ -129,6 +168,9 @@ impl State {
         }
         if due(self.away.as_ref().and_then(|away| away.hold_until)) {
             self.end_hold();
+        }
+        if due(self.routes_at) {
+            self.check_routes();
         }
         if due(self.relink_at) {
             self.retarget(self.target.clone());

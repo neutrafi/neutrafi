@@ -1,5 +1,7 @@
 use super::*;
+use crate::routes::tests::route;
 use crate::volume::SinkVolume;
+use pipewire::spa::param::ParamType;
 
 fn sink(id: u32, name: &str, priority: i32) -> SinkEntry {
     SinkEntry {
@@ -10,6 +12,7 @@ fn sink(id: u32, name: &str, priority: i32) -> SinkEntry {
         rate: None,
         channels: 0,
         bluetooth: false,
+        card: None,
         serial: None,
         volume: None,
     }
@@ -197,6 +200,40 @@ fn target_falls_back_to_the_effective_default_then_priority() {
         choose_target(&graph, None).as_deref(),
         Some("fake-headphones")
     );
+}
+
+#[test]
+fn an_output_that_is_not_plugged_in_is_the_last_choice() {
+    let hdmi = SinkEntry {
+        card: Some((50, 3)),
+        ..sink(1, "hdmi", 1000)
+    };
+    let mut graph = graph_with(&[hdmi, sink(2, "speakers", 900)]);
+    let hdmi_or_speakers = |graph: &Graph| {
+        let configured = choose_target(graph, Some("hdmi".into()));
+        let by_priority = choose_target(graph, None);
+        assert_eq!(configured, by_priority);
+        configured.expect("an output")
+    };
+    assert_eq!(
+        hdmi_or_speakers(&graph),
+        "hdmi",
+        "its card is not known yet"
+    );
+    graph
+        .routes_mut(50)
+        .note(1, ParamType::Route, &route(3, false));
+    assert_eq!(hdmi_or_speakers(&graph), "speakers");
+    assert!(!graph.has_usable("hdmi") && graph.has_usable("speakers"));
+    graph.set(Meta::Default, KEY_EFFECTIVE, Some(r#"{"name":"hdmi"}"#));
+    assert_eq!(hdmi_or_speakers(&graph), "speakers");
+    graph.remove(2);
+    assert_eq!(hdmi_or_speakers(&graph), "hdmi", "nothing else is there");
+    graph.add_sink(sink(2, "speakers", 900));
+    graph
+        .routes_mut(50)
+        .note(2, ParamType::Route, &route(3, true));
+    assert_eq!(hdmi_or_speakers(&graph), "hdmi", "it is plugged in again");
 }
 
 #[test]

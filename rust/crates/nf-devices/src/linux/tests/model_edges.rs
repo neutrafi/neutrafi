@@ -30,6 +30,29 @@ fn unknown_or_missing_bus_maps_to_unknown_transport() {
 }
 
 #[test]
+fn an_output_with_nothing_plugged_in_is_not_connected() {
+    let speaker = r#"{"name": "speaker", "availability": "availability unknown"}"#;
+    let jack = r#"{"name": "jack", "availability": "not available"}"#;
+    let hdmi = r#"{"name": "hdmi", "availability": "available"}"#;
+    let table = [
+        // The port in use decides.
+        (format!("[{speaker}, {jack}]"), r#""speaker""#, true),
+        (format!("[{speaker}, {jack}]"), r#""jack""#, false),
+        (format!("[{hdmi}]"), r#""hdmi""#, true),
+        // With no port in use, one that can play is enough.
+        (format!("[{jack}, {hdmi}]"), "null", true),
+        (format!("[{jack}]"), "null", false),
+        // USB and network sinks have no ports.
+        ("[]".to_string(), "null", true),
+    ];
+    for (ports, active, expected) in table {
+        let json = format!(r#"{{"name": "out", "ports": {ports}, "active_port": {active}}}"#);
+        let sink: Sink = serde_json::from_str(&json).unwrap();
+        assert_eq!(sink.into_device(None).alive, expected, "{json}");
+    }
+}
+
+#[test]
 fn channel_volumes_fall_back_to_map_order_on_mismatch() {
     let volume: BTreeMap<String, ChannelVolume> = serde_json::from_str(
         r#"{"front-left": {"value": 10}, "front-right": {"value": 20}, "rear": {"value": 30}}"#,

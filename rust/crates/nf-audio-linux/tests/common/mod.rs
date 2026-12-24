@@ -3,6 +3,7 @@
 #![allow(clippy::panic)] // harness helpers panic with the graph on failure
 #![allow(dead_code)]
 
+pub mod card;
 pub mod client;
 pub mod loopback;
 pub mod meta;

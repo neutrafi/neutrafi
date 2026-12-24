@@ -89,7 +89,8 @@ The process callbacks run on PipeWire's data thread. They follow
    counts as having no previous value.
 3. Picks the target (`graph::choose_target`): `previous`, then the effective
    default, then the highest `priority.session` real `Audio/Sink`, ties to the
-   lowest node id. None means `NoOutput`.
+   lowest node id. None means `NoOutput`. A sink that is not plugged in is taken
+   only when there is no other.
 4. Writes the restore file (`{"previous":"<name>","pins":[]}`, or
    `"previous":"unset"` when no default was set) by writing a temp file and
    renaming it. This happens **before** the default is changed.
@@ -108,6 +109,13 @@ While running:
   that sink is there, otherwise to the highest-priority remaining real sink.
   With none left it keeps running silent and reports an empty target until a
   real sink appears, which it then uses.
+- A sink counts as unplugged by WirePlumber's own rule (`src/routes.rs`): the
+  route that its card uses for it is not available, or no route of it is.
+  "Unknown" counts as plugged in, and so does a sink without a card or without
+  routes. When the target is unplugged for 300 ms, the playback stream moves as
+  if the sink was removed, and the 5 s below apply. A choice of an unplugged
+  sink is saved as `previous`, and gets the sound when it is plugged in within
+  5 s.
 - A sink that comes back within 5 s gets the sound back (`src/engine/away.rs`).
   For a sink with `device.api = bluez5` nothing plays elsewhere for the first
   2 s, because a headset that changes its profile goes away and comes back.
@@ -252,8 +260,8 @@ cargo test -p nf-audio-linux
 
 Unit tests need no PipeWire. Integration tests (`tests/engine.rs`,
 `tests/volume.rs`, `tests/apps.rs`, `tests/recovery.rs`,
-`tests/output_return.rs`, `tests/route.rs`) start a **private**
-PipeWire and WirePlumber for each test:
+`tests/output_return.rs`, `tests/unplugged.rs`, `tests/route.rs`) start a
+**private** PipeWire and WirePlumber for each test:
 
 - A new temp folder holds the runtime, state and config directories. The
   harness sets `XDG_RUNTIME_DIR`, `PIPEWIRE_RUNTIME_DIR`, `XDG_STATE_HOME` and
@@ -262,6 +270,8 @@ PipeWire and WirePlumber for each test:
 - The daemon config defines `fake-speakers` (priority 1000) and
   `fake-headphones` (priority 900) as null sinks. WirePlumber runs with its
   hardware monitors off.
+- `tests/common/card.rs` is a sound card without hardware. It exports a SPA
+  device whose one route says plugged in, not plugged in or unknown.
 - Children are killed on drop, also when a test panics. The real desktop
   server is never contacted.
 - If `pipewire` or `wireplumber` is missing, each test prints why and passes.

@@ -98,6 +98,8 @@ struct State {
     /// did since it last streamed.
     relink_at: Option<Instant>,
     relinks: u32,
+    /// When the engine looks at what is plugged in, after a change.
+    routes_at: Option<Instant>,
     rate: u32,
     /// The device volume to mirror at start, from the device or the caller.
     initial_volume: Option<SinkVolume>,
@@ -295,8 +297,13 @@ fn on_change(state: &Rc<RefCell<State>>, change: Change) {
             st.reapply_moves();
             st.reconcile_all();
         }
-        Change::SinkAdded(_) if st.live && !st.recovering => st.look_for_output(),
-        Change::SinkAdded(_) => {}
+        Change::SinkAdded(_) => {
+            if st.live && !st.recovering {
+                st.look_for_output();
+            }
+            st.routes_changed();
+        }
+        Change::Routes => st.routes_changed(),
         Change::Stream(id) => st.reconcile(id),
         Change::StreamRemoved(id) => st.forget(id),
     }
@@ -346,6 +353,7 @@ impl State {
             away: None,
             relink_at: None,
             relinks: 0,
+            routes_at: None,
             rate: FALLBACK_RATE,
             initial_volume: setup.initial_volume,
             on_output: setup.on_output,
@@ -497,8 +505,7 @@ impl State {
             tracing::warn!(%err, "could not update the restore file");
             return;
         }
-        self.set_away(None);
-        self.retarget(Some(name));
+        self.play_choice(name);
         let neutrafi = self.graph.borrow().full_name(SINK_NODE_NAME);
         if let Err(err) = self.defaults.write_configured(Some(&neutrafi)) {
             tracing::warn!(%err, "could not set the default back to neutrafi");

@@ -13,6 +13,7 @@ mod format;
 mod graph;
 pub mod measurement;
 mod restore;
+mod routes;
 mod rt;
 mod session;
 mod streams;

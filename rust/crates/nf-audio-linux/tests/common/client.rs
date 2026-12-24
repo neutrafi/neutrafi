@@ -97,6 +97,14 @@ impl Client {
         self.create_node(props)
     }
 
+    /// Like [`Client::create_sink`], for the output of the test card `card`.
+    pub fn create_card_sink(&self, name: &str, priority: i32, card: u32) -> Node {
+        let mut props = sink_props(name, priority, "[ FL FR ]");
+        props.insert("device.id", card.to_string());
+        props.insert("card.profile.device", super::card::DEVICE.to_string());
+        self.create_node(props)
+    }
+
     fn create_node(&self, props: PropertiesBox) -> Node {
         let node: Node = self
             .core
