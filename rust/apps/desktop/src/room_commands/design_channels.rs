@@ -135,6 +135,11 @@ pub(super) fn design_from_input_with(
         }
         Some((channels.clone(), left.clone(), right.clone()))
     });
+    // A finished correction is played as it is, dips and all.
+    let nulls_of = |nulls: &Option<Vec<(f64, f64)>>| match fit_magnitude {
+        true => Some(Vec::new()),
+        false => nulls.clone(),
+    };
     let selection = match channel_selection {
         Some("left") => Some("left"),
         Some("right") => Some("right"),
@@ -165,6 +170,7 @@ pub(super) fn design_from_input_with(
                     frequencies: &frequencies,
                     measured_db: &measured_db,
                     target_db: &target_db,
+                    nulls: nulls_of(&chosen.nulls),
                 },
                 ChannelSpec {
                     sample_rate,
@@ -254,6 +260,7 @@ pub(super) fn design_from_input_with(
                 frequencies: &frequencies,
                 measured_db: &left_db,
                 target_db: &left_target,
+                nulls: nulls_of(&left.nulls),
             },
             ChannelSpec {
                 sample_rate,
@@ -268,6 +275,7 @@ pub(super) fn design_from_input_with(
                 frequencies: &frequencies,
                 measured_db: &right_db,
                 target_db: &right_target,
+                nulls: nulls_of(&right.nulls),
             },
             ChannelSpec {
                 sample_rate,
@@ -410,6 +418,7 @@ pub(super) fn design_from_input_with(
             frequencies: &frequencies,
             measured_db: &measured,
             target_db: &target_db,
+            nulls: nulls_of(&analysis.and_then(|summary| summary.nulls)),
         },
         ChannelSpec {
             sample_rate,
@@ -454,6 +463,8 @@ struct ChannelCurves<'a> {
     frequencies: &'a [f64],
     measured_db: &'a [f64],
     target_db: &'a [f64],
+    /// Narrow dips of the measurement, or `None` when nobody looked for them.
+    nulls: Option<Vec<(f64, f64)>>,
 }
 
 /// How one channel's correction is designed.
@@ -473,6 +484,7 @@ fn channel_design(
         frequencies,
         measured_db,
         target_db,
+        nulls,
     } = curves;
     let ChannelSpec {
         sample_rate,
@@ -495,6 +507,7 @@ fn channel_design(
         target_db: &design_target_db,
         sample_rate,
         caps: *caps,
+        nulls: nulls.as_deref(),
     })
     .map_err(design_error)?;
     let mut bands: Vec<RoomDesignBand> = design

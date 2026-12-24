@@ -151,10 +151,7 @@ export async function designForRoom(
   draft: SurveyDraft,
 ): Promise<RoomDesignResult> {
   return roomDesign({
-    // Simulated and WAV analyses have an IR cache entry; REW text is
-    // magnitude-only and must be designed from explicit points.
-    analysisId: room.irAvailable ? room.analysisId : undefined,
-    magnitude: room.irAvailable ? undefined : room.magnitude,
+    analysisId: room.analysisId,
     target: targetParamsFor(draft),
     caps: capsFor(draft),
     correctLevel: draft.correction.matchLevel,

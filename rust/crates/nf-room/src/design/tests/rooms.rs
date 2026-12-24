@@ -11,6 +11,8 @@ pub(super) struct Room {
     pub(super) measured: Vec<f64>,
     pub(super) target: Vec<f64>,
     pub(super) caps: FilterCaps,
+    /// Its narrow dips, found on the response smoothed to 1/24 octave.
+    pub(super) nulls: Vec<(f64, f64)>,
 }
 
 impl Room {
@@ -21,6 +23,7 @@ impl Room {
             target_db: &self.target,
             sample_rate: 48_000,
             caps: self.caps,
+            nulls: Some(&self.nulls),
         })
         .expect("design")
     }
@@ -28,25 +31,12 @@ impl Room {
     /// How far the bands go past a limit at any frequency, in dB.
     pub(super) fn excess(&self, bands: &[RoomBand]) -> f64 {
         let caps = &self.caps;
-        let (usable, measured): (Vec<f64>, Vec<f64>) = self
-            .frequencies
-            .iter()
-            .zip(&self.measured)
-            .filter(|(hz, _)| (caps.min_frequency_hz..=caps.max_frequency_hz).contains(*hz))
-            .unzip();
-        let nulls = narrow_null_mask(
-            &usable,
-            &measured,
-            caps.null_depth_db,
-            caps.null_width_octaves,
-        );
         let fine = log_frequencies(5.0, 23_900.0, 5_000);
         let played = predicted_correction_db(bands, 48_000, &fine).unwrap();
         fine.iter()
             .zip(played)
             .map(|(hz, db)| {
-                let next = usable.partition_point(|point| point < hz);
-                let null = (1..usable.len()).contains(&next) && nulls[next - 1] && nulls[next];
+                let null = (self.nulls.iter()).any(|(low, high)| (*low..=*high).contains(hz));
                 let inside = (caps.min_frequency_hz..=caps.max_frequency_hz).contains(hz);
                 let boost = if inside && !null {
                     caps.max_boost_db
@@ -109,6 +99,7 @@ pub(super) fn living_room() -> Room {
             max_frequency_hz: 350.0,
             ..FilterCaps::default()
         },
+        nulls: Vec::new(),
         frequencies,
     }
 }
@@ -149,18 +140,22 @@ pub(super) fn seeded_room(seed: u64) -> Room {
         })
         .collect();
     let ripple = random.between(0.0, 1.5);
+    let without_ripple = |hz: f64| {
+        let bumps: f64 = bumps
+            .iter()
+            .map(|(centre, db, octaves)| {
+                db / (1.0 + (2.0 * (hz / centre).log2() / octaves).powi(2))
+            })
+            .sum();
+        tilt * (hz / 1_000.0).log2() + bumps
+    };
     let raw: Vec<f64> = frequencies
         .iter()
-        .map(|hz| {
-            let bumps: f64 = bumps
-                .iter()
-                .map(|(centre, db, octaves)| {
-                    db / (1.0 + (2.0 * (hz / centre).log2() / octaves).powi(2))
-                })
-                .sum();
-            tilt * (hz / 1_000.0).log2() + bumps + random.between(-ripple, ripple)
-        })
+        .map(|hz| without_ripple(*hz) + random.between(-ripple, ripple))
         .collect();
+    let close = log_frequencies(20.0, 20_000.0, 480);
+    let fine: Vec<f64> = close.iter().map(|hz| without_ripple(*hz)).collect();
+    let fine = fractional_octave_smoothing(&close, &fine, 24.0).unwrap();
     let smooth = fractional_octave_smoothing(&frequencies, &raw, 6.0).unwrap();
     let at = |hz: f64| smooth[frequencies.partition_point(|point| *point < hz).min(191)];
     let measured = centred(&frequencies, at);
@@ -197,6 +192,7 @@ pub(super) fn seeded_room(seed: u64) -> Room {
             max_frequency_hz,
             ..FilterCaps::default()
         },
+        nulls: narrow_nulls(&close, &fine, &FilterCaps::default()),
         frequencies,
     }
 }

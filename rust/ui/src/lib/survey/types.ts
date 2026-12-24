@@ -313,6 +313,8 @@ export interface SurveyRoomCaptureRef {
 export interface SurveyRoomChannelSummary {
   channel: string
   magnitude: ResponsePoint[]
+  /** Narrow dips as ranges in Hz, which the design must not fill. */
+  nulls?: Array<[number, number]>
   levelDb: number | null
   directDelayMs: number | null
   snrDb: number | null
@@ -384,6 +386,8 @@ export interface SurveyRoomAnalysis {
     rt60S: number | null
   }>
   magnitude: ResponsePoint[]
+  /** The same for the whole curve; absent when each channel has its own. */
+  nulls?: Array<[number, number]>
   modes: Array<{ hz: number; gainDb: number; q: number }>
   irAvailable: boolean
   notes: string[]

@@ -73,6 +73,10 @@ pub struct RoomChannelSummary {
     pub channel: String,
     /// Averaged 1/6-octave magnitude for this channel.
     pub magnitude: Vec<RoomPoint>,
+    /// Narrow dips of this channel, as ranges in Hz. `magnitude` is too smooth
+    /// to show them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nulls: Option<Vec<(f64, f64)>>,
     /// Mean broadband IR level in dBFS.
     pub level_db: Option<f64>,
     /// Mean direct-arrival delay in milliseconds.
@@ -145,6 +149,10 @@ pub struct RoomAnalysis {
     pub rt60_bands: Vec<RoomRt60Band>,
     /// 1/6-octave smoothed magnitude, normalized to 0 dB at the mean of 500 Hz to 2 kHz.
     pub magnitude: Vec<RoomPoint>,
+    /// Narrow dips of `magnitude`, as in [`RoomChannelSummary`]. `None` when each
+    /// channel has its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nulls: Option<Vec<(f64, f64)>>,
     pub modes: Vec<RoomMode>,
     /// False for a REW text export: it carries magnitude but no impulse.
     pub ir_available: bool,

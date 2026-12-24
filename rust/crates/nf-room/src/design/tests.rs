@@ -6,6 +6,7 @@ use nf_eq::{BiquadCoeffs, FilterKind};
 use nf_target::{response_db, TargetParams};
 use proptest::prelude::*;
 
+mod nulls;
 mod rooms;
 mod together;
 use rooms::{living_room, seeded_room};

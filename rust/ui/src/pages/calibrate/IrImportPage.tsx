@@ -108,8 +108,7 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
       setErrors(problems)
     }
     roomDesign({
-      analysisId: analysis.irAvailable ? analysis.analysisId : undefined,
-      magnitude: analysis.irAvailable ? undefined : analysis.magnitude,
+      analysisId: analysis.analysisId,
       target: targetParams(DEFAULT_TARGET_VALUES),
       caps: strengthCaps('normal', 'calibrated'),
       correctLevel: false,

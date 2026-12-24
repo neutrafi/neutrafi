@@ -5,8 +5,7 @@
 use nf_correction::{CorrectionBank, CorrectionSettings, CorrectionSource, CorrectionStage};
 use nf_eq::{Channel, FilterKind, ParametricBand};
 use nf_room::{
-    analyze, design_filter, deviation_metrics, DesignRequest, FilterCaps, ShoeboxDimensions,
-    ShoeboxRoom, Vec3,
+    analyze, design_filter, deviation_metrics, DesignRequest, ShoeboxDimensions, ShoeboxRoom, Vec3,
 };
 use nf_target::TargetParams;
 
@@ -46,14 +45,8 @@ fn simulated_room_deviation_in_100_300_hz_decreases_through_the_stage() {
         .collect();
     let before = deviation_metrics(&frequencies, &measured, &target).expect("before metrics");
 
-    let design = design_filter(&DesignRequest {
-        frequencies_hz: &frequencies,
-        measured_db: &measured,
-        target_db: &target,
-        sample_rate: SAMPLE_RATE,
-        caps: FilterCaps::default(),
-    })
-    .expect("design");
+    let request = DesignRequest::new(&frequencies, &measured, &target, SAMPLE_RATE);
+    let design = design_filter(&request).expect("design");
     assert!(!design.bands.is_empty());
 
     let settings = CorrectionSettings {

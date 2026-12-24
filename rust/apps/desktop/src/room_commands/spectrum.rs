@@ -3,11 +3,38 @@
 #[allow(clippy::wildcard_imports)]
 use super::*;
 
+/// Points and smoothing of the curve that shows narrow dips.
+const FINE: (usize, f64) = (480, 24.0);
+
+/// Narrow dips, as ranges in Hz.
+type Nulls = Vec<(f64, f64)>;
+
 pub(super) fn smoothed_spectrum(
     spectrum: &MagnitudeSpectrum,
 ) -> Result<Vec<RoomPoint>, RoomCommandError> {
+    spectrum_curve(spectrum, MAGNITUDE_POINTS, 6.0)
+}
+
+/// The curve to find the dips of [`smoothed_spectrum`] on.
+pub(super) fn fine_spectrum(
+    spectrum: &MagnitudeSpectrum,
+) -> Result<Vec<RoomPoint>, RoomCommandError> {
+    spectrum_curve(spectrum, FINE.0, FINE.1)
+}
+
+/// The narrow dips of a fine curve, which the correction must not fill.
+pub(super) fn find_nulls(fine: &[RoomPoint]) -> Nulls {
+    let (hz, db): (Vec<f64>, Vec<f64>) = fine.iter().map(|point| (point.hz, point.db)).unzip();
+    nf_room::narrow_nulls(&hz, &db, &FilterCaps::default())
+}
+
+fn spectrum_curve(
+    spectrum: &MagnitudeSpectrum,
+    points: usize,
+    fraction: f64,
+) -> Result<Vec<RoomPoint>, RoomCommandError> {
     let curve = spectrum
-        .smoothed_log_curve(20.0, 20_000.0, MAGNITUDE_POINTS, 6.0)
+        .smoothed_log_curve(20.0, 20_000.0, points, fraction)
         .ok_or_else(|| {
             RoomCommandError::new("room.import.analysis", "magnitude curve unavailable")
         })?;
@@ -19,16 +46,29 @@ pub(super) fn smoothed_spectrum(
     Ok(points)
 }
 
-/// The same curve from the points of a file. They can be thousands of points
-/// with one spacing in Hz, which would leave the design few to go by in the bass.
-pub(super) fn smoothed_file(points: &[RoomPoint]) -> Result<Vec<RoomPoint>, RoomCommandError> {
+/// The same curve from the points of a file, and its narrow dips. They can be
+/// thousands of points with one spacing in Hz, which would leave the design few
+/// to go by in the bass.
+pub(super) fn smoothed_file(
+    points: &[RoomPoint],
+) -> Result<(Vec<RoomPoint>, Nulls), RoomCommandError> {
     let points: Vec<(f64, f64)> = points.iter().map(|point| (point.hz, point.db)).collect();
-    let curve = nf_room::smoothed_file_curve(&points, 20.0, 20_000.0, MAGNITUDE_POINTS, 6.0)
-        .ok_or_else(no_reference)?;
-    Ok(curve
-        .into_iter()
-        .map(|(hz, db)| RoomPoint { hz, db })
-        .collect())
+    let curve = |count, fraction| {
+        nf_room::smoothed_file_curve(&points, 20.0, 20_000.0, count, fraction)
+            .ok_or_else(no_reference)
+    };
+    let to_points = |curve: Vec<(f64, f64)>| -> Vec<RoomPoint> {
+        curve
+            .into_iter()
+            .map(|(hz, db)| RoomPoint { hz, db })
+            .collect()
+    };
+    let smooth = curve(MAGNITUDE_POINTS, 6.0)?;
+    let mut nulls = find_nulls(&to_points(curve(FINE.0, FINE.1)?));
+    // The file itself can be smoothed, so that no fine curve shows its dips.
+    let (hz, db): (Vec<f64>, Vec<f64>) = smooth.iter().copied().unzip();
+    nulls.extend(nf_room::smeared_nulls(&hz, &db, &FilterCaps::default()));
+    Ok((to_points(smooth), nulls))
 }
 
 fn no_reference() -> RoomCommandError {

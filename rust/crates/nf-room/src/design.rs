@@ -14,8 +14,9 @@
 //! * outside the design range, from 5 Hz to half the sample rate, the correction
 //!   adds at most [`SKIRT_BOOST_DB`];
 //! * a narrow, deep null in the measurement is never filled: the skirts of the
-//!   bands beside it add at most [`SKIRT_BOOST_DB`] there. The null detector
-//!   runs on the measured curve.
+//!   bands beside it add at most [`SKIRT_BOOST_DB`] there. The smoothing hides
+//!   most nulls, so the caller finds them on a finer curve of the same
+//!   measurement with [`narrow_nulls`].
 //!
 //! The last three hold at every frequency, not only at those of the request, to
 //! within 0.1 dB.
@@ -134,6 +135,10 @@ pub struct DesignRequest<'a> {
     pub sample_rate: u32,
     /// Design constraints.
     pub caps: FilterCaps,
+    /// The nulls of the measurement, as ranges in Hz. `None` when there is no
+    /// finer curve to find them on: then [`smeared_nulls`] looks for them in
+    /// `measured_db`.
+    pub nulls: Option<&'a [(f64, f64)]>,
 }
 
 impl<'a> DesignRequest<'a> {
@@ -150,6 +155,7 @@ impl<'a> DesignRequest<'a> {
             target_db,
             sample_rate,
             caps: FilterCaps::default(),
+            nulls: None,
         }
     }
 }
@@ -211,14 +217,15 @@ pub enum DesignError {
 mod candidates;
 mod filter;
 mod metrics;
+mod nulls;
 #[cfg(test)]
 mod tests;
 mod together;
 use candidates::{
-    build_candidates, dot, enforce_caps, narrow_null_mask, refine_gains, residual, Candidate,
-    PlacedBand,
+    build_candidates, dot, enforce_caps, refine_gains, residual, Candidate, PlacedBand,
 };
 use together::fit_together;
 
 pub use filter::design_filter;
 pub use metrics::{band_poles_inside_unit_circle, deviation_metrics, predicted_correction_db};
+pub use nulls::{narrow_nulls, smeared_nulls};

@@ -184,6 +184,8 @@ use save::save_room_profile_blocking;
 #[cfg(test)]
 use save::SaveRequest;
 use spectrum::detect_modes;
+use spectrum::find_nulls;
+use spectrum::fine_spectrum;
 #[cfg(test)]
 use spectrum::interpolate_curve;
 use spectrum::normalize_curve;

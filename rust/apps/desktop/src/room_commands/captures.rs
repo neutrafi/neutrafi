@@ -71,6 +71,7 @@ fn channel_summary(
     channel: &str,
     resolved: &[ResolvedCapture],
     curves: &[Vec<RoomPoint>],
+    fine_curves: &[Vec<RoomPoint>],
     indices: &[usize],
 ) -> Option<RoomChannelSummary> {
     if indices.is_empty() {
@@ -78,6 +79,8 @@ fn channel_summary(
     }
     let borrowed: Vec<&Vec<RoomPoint>> = indices.iter().map(|index| &curves[*index]).collect();
     let magnitude = average_curves(&borrowed)?;
+    let fine: Vec<&Vec<RoomPoint>> = indices.iter().map(|index| &fine_curves[*index]).collect();
+    let nulls = find_nulls(&average_curves(&fine)?);
     let mut points: Vec<&str> = indices
         .iter()
         .map(|index| resolved[*index].summary.point_id.as_str())
@@ -102,6 +105,7 @@ fn channel_summary(
     Some(RoomChannelSummary {
         channel: channel.to_string(),
         magnitude,
+        nulls: Some(nulls),
         level_db: mean_level(resolved, indices),
         direct_delay_ms: mean_delay(resolved, indices),
         snr_db: first.snr_db,
@@ -166,6 +170,7 @@ pub(super) fn analyze_captures_blocking(
     let sample_rate = resolved[0].summary.sample_rate;
     let mut analyses = Vec::with_capacity(resolved.len());
     let mut curves = Vec::with_capacity(resolved.len());
+    let mut fine_curves = Vec::with_capacity(resolved.len());
     for (handle, capture) in handles.iter().zip(&resolved) {
         if capture.summary.sample_rate != sample_rate {
             return Err(RoomCommandError::new(
@@ -197,6 +202,8 @@ pub(super) fn analyze_captures_blocking(
             normalize_curve(&mut curve)?;
         }
         curves.push(curve);
+        // Only for its dips, which are far narrower than any slope of a mic.
+        fine_curves.push(fine_spectrum(&analysis.magnitude)?);
         analyses.push(analysis);
     }
     let left_indices: Vec<usize> = resolved
@@ -228,12 +235,14 @@ pub(super) fn analyze_captures_blocking(
         if summed { "summed" } else { "left" },
         &resolved,
         &curves,
+        &fine_curves,
         &left_indices,
     );
     let right = channel_summary(
         if summed { "summed" } else { "right" },
         &resolved,
         &curves,
+        &fine_curves,
         &right_indices,
     );
     // Summed captures do not contain independent channel levels or delays.
@@ -298,6 +307,11 @@ pub(super) fn analyze_captures_blocking(
                 "the captures had no left or right channel",
             ))
         }
+    };
+    let nulls = match (&left, &right) {
+        (Some(_), Some(_)) if !summed => None,
+        (Some(only), _) | (_, Some(only)) => only.nulls.clone(),
+        (None, None) => None,
     };
     let seat = &resolved[0];
     let seat_analysis = &analyses[0];
@@ -373,6 +387,7 @@ pub(super) fn analyze_captures_blocking(
         }),
         rt60_bands,
         magnitude,
+        nulls,
         modes,
         ir_available: true,
         notes,

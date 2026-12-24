@@ -71,8 +71,9 @@ pub use analysis::{
 pub use bands::{band_levels, BandLevel, BandLevels};
 pub use convergence::{spatial_convergence, Convergence, ConvergenceError};
 pub use design::{
-    band_poles_inside_unit_circle, design_filter, deviation_metrics, predicted_correction_db,
-    DesignError, DesignRequest, DeviationMetrics, FilterCaps, FilterDesign, RoomBand,
+    band_poles_inside_unit_circle, design_filter, deviation_metrics, narrow_nulls,
+    predicted_correction_db, smeared_nulls, DesignError, DesignRequest, DeviationMetrics,
+    FilterCaps, FilterDesign, RoomBand,
 };
 pub use image_source::{
     add_white_noise, NoiseSpec, RoomError, ShoeboxDimensions, ShoeboxRoom, Vec3, WallAbsorption,

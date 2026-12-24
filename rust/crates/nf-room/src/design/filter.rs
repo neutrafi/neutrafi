@@ -1,7 +1,7 @@
 use super::{
-    build_candidates, deviation_metrics, dot, enforce_caps, fit_together, narrow_null_mask,
-    predicted_correction_db, refine_gains, residual, Candidate, DesignError, DesignRequest,
-    FilterCaps, FilterDesign, PlacedBand, RoomBand, SKIRT_BOOST_DB,
+    build_candidates, deviation_metrics, dot, enforce_caps, fit_together, predicted_correction_db,
+    refine_gains, residual, smeared_nulls, Candidate, DesignError, DesignRequest, FilterCaps,
+    FilterDesign, PlacedBand, RoomBand, SKIRT_BOOST_DB,
 };
 
 /// What the bands have to do, and the bands there are to choose from.
@@ -83,22 +83,21 @@ pub fn design_filter(request: &DesignRequest<'_>) -> Result<FilterDesign, Design
         .map(|index| request.target_db[*index])
         .collect();
 
-    let null_mask = narrow_null_mask(
-        &frequencies,
-        &measured,
-        caps.null_depth_db,
-        caps.null_width_octaves,
-    );
+    let nulls = match request.nulls {
+        Some(nulls) => nulls.to_vec(),
+        None => smeared_nulls(request.frequencies_hz, request.measured_db, &caps),
+    };
+    let in_null = |hz: f64| nulls.iter().any(|(low, high)| (*low..=*high).contains(&hz));
 
     // Total correction we are allowed to aim for. Clamping the goal first keeps
     // a single huge modal peak from dominating the fit.
     let goal: Vec<f64> = measured
         .iter()
         .zip(target.iter())
-        .enumerate()
-        .map(|(index, (measured, target))| {
+        .zip(&frequencies)
+        .map(|((measured, target), hz)| {
             let mut value = (target - measured).clamp(-caps.max_cut_db, caps.max_boost_db);
-            if null_mask[index] && value > 0.0 {
+            if in_null(*hz) && value > 0.0 {
                 value = 0.0;
             }
             value
@@ -112,16 +111,17 @@ pub fn design_filter(request: &DesignRequest<'_>) -> Result<FilterDesign, Design
         true => SKIRT_BOOST_DB.min(caps.max_boost_db),
         false => caps.max_boost_db,
     };
-    let checks = check_frequencies(frequencies[0].max(20.0), min_hz, max_hz, nyquist);
-    let max_boost_db: Vec<f64> = null_mask
+    let null_ends = nulls.iter().flat_map(|(low, high)| [*low, *high]);
+    let ends = null_ends.chain([min_hz, max_hz]);
+    let checks = check_frequencies(frequencies[0].max(20.0), ends, nyquist);
+    let max_boost_db: Vec<f64> = frequencies
         .iter()
-        .map(|null| boost_limit(*null))
-        .chain(checks.iter().map(|hz| {
-            let next = frequencies.partition_point(|point| point < hz);
-            let in_null =
-                (1..frequencies.len()).contains(&next) && null_mask[next - 1] && null_mask[next];
-            boost_limit(in_null || *hz <= min_hz || *hz >= max_hz)
-        }))
+        .map(|hz| boost_limit(in_null(*hz)))
+        .chain(
+            checks
+                .iter()
+                .map(|hz| boost_limit(in_null(*hz) || *hz <= min_hz || *hz >= max_hz)),
+        )
         .collect();
     let watched: Vec<f64> = frequencies.iter().copied().chain(checks).collect();
 
@@ -131,7 +131,7 @@ pub fn design_filter(request: &DesignRequest<'_>) -> Result<FilterDesign, Design
         return Err(DesignError::TooFewPoints(frequencies.len()));
     }
     // A band in a null would fill it.
-    candidates.retain(|candidate| !null_mask[candidate.frequency_index]);
+    candidates.retain(|candidate| !in_null(candidate.frequency_hz));
     let task = Task {
         goal,
         watched,
@@ -239,15 +239,15 @@ fn fit_one_by_one(task: &Task) -> Vec<PlacedBand<'_>> {
 }
 
 /// Frequencies where the limits are checked besides the design points: 96 per
-/// octave from 5 Hz to half the sample rate, and both ends of the design range.
-/// Band centres are 1/12 octave apart from `centre_hz` on, so each of them is
-/// one of these.
-fn check_frequencies(centre_hz: f64, min_hz: f64, max_hz: f64, nyquist: f64) -> Vec<f64> {
+/// octave from 5 Hz to half the sample rate, and the `ends` of every range that
+/// has a limit of its own. Band centres are 1/12 octave apart from `centre_hz`
+/// on, so each of them is one of these.
+fn check_frequencies(centre_hz: f64, ends: impl Iterator<Item = f64>, nyquist: f64) -> Vec<f64> {
     let (low, high) = (5.0, nyquist);
     let step = |hz: f64| (96.0 * (hz / centre_hz).log2()) as i32;
     (step(low)..=step(high))
         .map(|step| centre_hz * 2.0_f64.powf(f64::from(step) / 96.0))
-        .chain([min_hz, max_hz])
+        .chain(ends)
         .filter(|hz| *hz > low && *hz < high)
         .collect()
 }

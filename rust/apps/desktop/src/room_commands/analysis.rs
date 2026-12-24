@@ -13,6 +13,7 @@ fn build_analysis(
     let analysis = analyze(ir, sample_rate)
         .map_err(|error| RoomCommandError::new("room.import.analysis", error.to_string()))?;
     let magnitude = smoothed_spectrum(&analysis.magnitude)?;
+    let nulls = find_nulls(&fine_spectrum(&analysis.magnitude)?);
     let bands = rt60_bands(ir, sample_rate, &RT60_CENTERS_HZ)
         .map_err(|error| RoomCommandError::new("room.import.analysis", error.to_string()))?;
     let rt60_bands = bands
@@ -69,6 +70,7 @@ fn build_analysis(
         }),
         rt60_bands,
         magnitude,
+        nulls: Some(nulls),
         modes,
         ir_available,
         notes,
@@ -121,6 +123,7 @@ fn build_stereo_analysis(
     let left_summary = RoomChannelSummary {
         channel: "left".to_string(),
         magnitude: left_curve,
+        nulls: Some(find_nulls(&fine_spectrum(&left.magnitude)?)),
         level_db: None,
         direct_delay_ms: delay_ms(&left),
         snr_db: left.snr_db,
@@ -131,6 +134,7 @@ fn build_stereo_analysis(
     let right_summary = RoomChannelSummary {
         channel: "right".to_string(),
         magnitude: right_curve,
+        nulls: Some(find_nulls(&fine_spectrum(&right.magnitude)?)),
         level_db: None,
         direct_delay_ms: delay_ms(&right),
         snr_db: right.snr_db,
@@ -169,6 +173,7 @@ fn build_stereo_analysis(
         }),
         rt60_bands,
         magnitude,
+        nulls: None,
         modes,
         ir_available: true,
         notes: vec!["Stereo WAV: left and right are analysed and designed separately.".to_string()],
@@ -196,13 +201,13 @@ pub(super) fn analyze_rew_text(
         })
         .collect();
     // Fewer points are not a response; the design refuses them as they are.
-    let mut magnitude = match points.len() {
-        0..8 => points,
+    let (mut magnitude, nulls) = match points.len() {
+        0..8 => (points, Vec::new()),
         _ => smoothed_file(&points)?,
     };
     normalize_curve(&mut magnitude)?;
     let modes = detect_modes(&magnitude);
-    Ok(RoomAnalysis {
+    let summary = RoomAnalysis {
         analysis_id: next_id("analysis"),
         survey_id: String::new(),
         captures: Vec::new(),
@@ -218,6 +223,7 @@ pub(super) fn analyze_rew_text(
         rt60: None,
         rt60_bands: Vec::new(),
         magnitude,
+        nulls: Some(nulls),
         modes,
         ir_available: false,
         notes: vec![
@@ -226,7 +232,14 @@ pub(super) fn analyze_rew_text(
             "Import a mono or stereo WAV impulse response to see direct delay, RT60 and SNR."
                 .to_string(),
         ],
-    })
+    };
+    lock_cache()?.insert(CachedAnalysis {
+        sample_rate: summary.sample_rate,
+        samples: Vec::new(),
+        right_samples: None,
+        summary: summary.clone(),
+    });
+    Ok(summary)
 }
 
 fn import_error(error: nf_room::ImportError) -> RoomCommandError {
