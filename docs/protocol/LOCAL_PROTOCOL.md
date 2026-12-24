@@ -81,9 +81,9 @@ _neutrafi._tcp.local.
 ```
 
 Suggested instance label: `<desktop name>._neutrafi._tcp.local.` (UTF-8
-allowed). Default port: **47931**. The service is advertised only while
-Neutrafi is running and either pairing is armed or at least one paired phone
-may connect. It MUST NOT be advertised on the public internet.
+allowed). Default port: **47931**. The service is advertised while Remote is
+on, also before the first phone is paired. It MUST NOT be advertised on the
+public internet.
 
 The desktop listens on one private IPv4 address, and mDNS and the QR code hold
 that address. It is the address of the default route. A VPN tunnel, or a
@@ -353,9 +353,8 @@ Phone                                          Desktop
    the last state visible with controls disabled and shows "Desktop
    disconnected". With a stored pairing token and certificate pin, it retries
    automatically while in the foreground after 1, 2, 5 and 10 s, then every
-   20 s (respecting the 10 connections/min per address rate limit). It tries
-   immediately when the app returns to the foreground or the user presses
-   Reconnect, and never runs two attempts at once. Retrying stops when the
+   20 s. It tries immediately when the app returns to the foreground or the
+   user presses Reconnect, and never runs two attempts at once. Retrying stops when the
    user forgets the pairing, in the demo desktop, and after an explicit
    refusal of the token (`pairing_invalid` or `pairing_expired`), which
    clears the stored token and pin and returns to pairing. A network failure
@@ -1104,7 +1103,7 @@ file paths or PCM. `details` may include `retryAfterMs`, `field`, `surveyId` or
 | Limit | Value |
 |---|---|
 | WebSocket text message | 256 KiB |
-| WebSocket binary frame | 1 MiB (reserved) |
+| WebSocket binary frame | 256 KiB |
 | `capture_upload` decoded bytes | `min(maxChunkBytes, 128 KiB)` |
 | Capture duration | 30 s, and at most 1 % more than `durationMs` asks for |
 | Captures uploading at once per connection | 1; a chunk for another point drops the first |
@@ -1112,7 +1111,7 @@ file paths or PCM. `details` may include `retryAfterMs`, `field`, `surveyId` or
 | Points per survey | 64 |
 | `clientName` | 64 chars |
 | Token length | 16–512 chars |
-| JSON nesting | 16 |
+| JSON nesting | 128 |
 | Open mic streams per connection | 1 |
 | Mic stream data rate | 192 kB/s (48 kHz × 4 bytes) |
 
@@ -1154,7 +1153,7 @@ come back; `hello`, `auth` and the open connections (§11.1) are limited.
 | `auth_ok` | 10 s |
 | Idle keepalive (WebSocket ping) | 10 s interval; close after 30 s with no inbound frame (either direction for client ping/pong) |
 | Automatic reconnect delays | 1, 2, 5, 10 s, then every 20 s; immediate on foreground or Reconnect |
-| Capture chunk gap | 5 s (desktop aborts the point) |
+| Capture, from `capture_request` to its last chunk | 60 s, then the desktop cancels it with `capture_rejected` |
 | Pairing window | 120 s |
 | Session token | 600 s (renewable by pairing token) |
 | Mic stream answer | 5 s (desktop stops the stream with `reason: "no_answer"`) |
@@ -1168,7 +1167,7 @@ come back; `hello`, `auth` and the open connections (§11.1) are limited.
 
 | Threat | Mitigation |
 |---|---|
-| Someone on the LAN scans for the service | mDNS only while useful; pairing required; auth attempts limited. |
+| Someone on the LAN scans for the service | mDNS only while Remote is on; pairing required; auth attempts limited. |
 | Passive Wi-Fi eavesdropper | TLS 1.2+ (TLS 1.3 preferred), no plaintext mode. |
 | Active MITM with a different cert | SHA-256 pin from the QR/mDNS; mismatch is fatal. |
 | Guessing the 6-digit code | 20-bit code + 120 s window + 5 attempts + per-source rate limit + session invalidation. |
