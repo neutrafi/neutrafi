@@ -500,8 +500,8 @@ fn run_gui(hidden: bool) {
         .build(tauri::generate_context!())
         .expect("error while building Neutrafi")
         .run(|app, event| {
-            // `run` exits the process without returning, so flush the log here.
-            if matches!(event, tauri::RunEvent::Exit) {
+            let exits = matches!(event, tauri::RunEvent::Exit);
+            if exits {
                 // The default output goes back before the process ends.
                 #[cfg(any(target_os = "linux", target_os = "windows"))]
                 stop_on_exit(app);
@@ -509,9 +509,13 @@ fn run_gui(hidden: bool) {
                     control.flush_saved();
                 }
                 measure_commands::restore_rates_on_exit();
-                logging::shutdown();
             }
             tray::on_run_event(app, event);
+            // Last, so the log has the errors of every step above. `run` exits the
+            // process without returning, so flush it here.
+            if exits {
+                logging::shutdown();
+            }
         });
 }
 
