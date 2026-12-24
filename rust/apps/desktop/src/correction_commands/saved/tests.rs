@@ -61,9 +61,8 @@ fn cut(gain_db: f32) -> GlobalEq {
 
 /// The EQ the file holds for the output that plays in these tests.
 fn saved_in(path: &Path) -> GlobalEq {
-    SoundStore::new(path.to_path_buf()).load().outputs["desk"]
-        .eq
-        .clone()
+    let saved = SoundStore::new(path.to_path_buf()).load().expect("load");
+    saved.outputs["desk"].eq.clone()
 }
 
 #[test]
@@ -139,6 +138,38 @@ fn a_damaged_file_starts_flat_and_is_replaced_by_the_next_change() {
 }
 
 #[test]
+fn a_damaged_file_is_kept_aside_when_the_app_starts() {
+    let folder = Folder::new("kept");
+    for damaged in [&b"{\"on\": false}}"[..], &[0xff, 0xfe, 0x00][..]] {
+        std::fs::write(folder.file(), damaged).expect("write");
+        folder.launch().flush_saved();
+        let kept = std::fs::read(folder.0.join("sound.json.bad")).expect("kept");
+        assert_eq!(kept, damaged);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_that_cannot_be_read_is_not_written_over() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = Folder::new("unreadable");
+    let mut control = folder.launch();
+    control.set_eq(cut(-3.0));
+    control.flush_saved();
+    let mode = |mode| std::fs::Permissions::from_mode(mode);
+    std::fs::set_permissions(folder.file(), mode(0o000)).expect("lock the file");
+    if std::fs::read(folder.file()).is_ok() {
+        return; // root reads every file
+    }
+    let mut control = folder.launch();
+    assert_eq!(control.eq(), &GlobalEq::default());
+    control.set_eq(cut(-9.0));
+    control.flush_saved();
+    std::fs::set_permissions(folder.file(), mode(0o600)).expect("unlock the file");
+    assert_eq!(folder.launch().eq(), &cut(-3.0));
+}
+
+#[test]
 fn a_damaged_entry_loses_only_what_is_damaged() {
     let folder = Folder::new("entries");
     folder.room("den");
@@ -203,10 +234,12 @@ fn a_hundred_outputs_come_back() {
 fn a_failed_write_is_tried_again_at_quit() {
     let folder = Folder::new("failed");
     let blocked = folder.0.join("data");
-    std::fs::write(&blocked, "a file where the folder belongs").expect("write");
     let mut control = CorrectionControl::default();
     let store = SoundStore::new(blocked.join("sound.json"));
     control.restore(store, folder.profiles(), Some("desk"));
+    control.flush_saved();
+    std::fs::remove_dir_all(&blocked).expect("remove the folder");
+    std::fs::write(&blocked, "a file where the folder belongs").expect("write");
     control.set_eq(cut(-4.0));
     control.flush_saved();
     std::fs::remove_file(&blocked).expect("unblock");

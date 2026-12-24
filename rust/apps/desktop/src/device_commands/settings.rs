@@ -97,7 +97,7 @@ impl Default for DeviceSettings {
 
 /// Read a settings file. A missing one gives defaults. So does a damaged one,
 /// which is copied to `<name>.json.bad` first: the next save replaces it.
-fn load_json<T: Default + DeserializeOwned>(path: &Path) -> Result<T, SettingsError> {
+pub(crate) fn load_json<T: Default + DeserializeOwned>(path: &Path) -> Result<T, SettingsError> {
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(T::default()),

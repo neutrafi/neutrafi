@@ -4,6 +4,7 @@
 
 use super::{CorrectionControl, OutputSound};
 use crate::config::write_atomic;
+use crate::device_commands::{load_json, SettingsError};
 use crate::profile_store::ProfileStore;
 use nf_eq::GlobalEq;
 use nf_profile::TargetRef;
@@ -97,29 +98,11 @@ impl SoundStore {
         }))
     }
 
-    /// The saved sound. A file that is missing or cannot be read gives nothing
-    /// with the switch on, as on a fresh install.
-    fn load(&self) -> SavedSound {
-        let path = self.0.path.display();
-        let text = match std::fs::read_to_string(&self.0.path) {
-            Ok(text) => text,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                tracing::info!("No saved sound yet, so every output starts flat.");
-                return SavedSound::default();
-            }
-            Err(error) => {
-                tracing::warn!("Could not read {path}, so every output starts flat: {error}");
-                return SavedSound::default();
-            }
-        };
-        let saved: Value = match serde_json::from_str(&text) {
-            Ok(saved) => saved,
-            Err(error) => {
-                tracing::warn!("{path} is damaged, so every output starts flat: {error}");
-                return SavedSound::default();
-            }
-        };
-        SavedSound {
+    /// The saved sound. A file that is missing or damaged gives nothing with the
+    /// switch on, as on a fresh install. A damaged one is copied first.
+    fn load(&self) -> Result<SavedSound, SettingsError> {
+        let saved: Value = load_json(&self.0.path)?;
+        Ok(SavedSound {
             on: saved.get("on").and_then(Value::as_bool).unwrap_or(true),
             outputs: saved
                 .get("outputs")
@@ -128,7 +111,7 @@ impl SoundStore {
                 .flatten()
                 .map(|(output, saved)| (output.clone(), read_sound(output, saved)))
                 .collect(),
-        }
+        })
     }
 
     /// Queue `sound` for the next write. Never waits for the disk.
@@ -175,12 +158,19 @@ impl CorrectionControl {
     /// Bring back the sound of the last run, and keep it saved from now on.
     /// `output` is the one that plays, if any does.
     pub fn restore(&mut self, store: SoundStore, profiles: ProfileStore, output: Option<&str>) {
-        let saved = store.load();
+        let (saved, store) = match store.load() {
+            Ok(saved) => (saved, Some(store)),
+            // The file can be intact, so nothing may be written over it.
+            Err(error) => {
+                tracing::warn!("Every output starts flat, and changes are not saved: {error}");
+                (SavedSound::default(), None)
+            }
+        };
         self.settings.enabled = saved.on;
         self.others = saved.outputs;
         self.sound = self.others.remove("").unwrap_or_default();
         self.profiles = Some(profiles);
-        self.store = Some(store);
+        self.store = store;
         if !output.is_some_and(|output| self.play_on(output)) {
             self.load_correction();
         }

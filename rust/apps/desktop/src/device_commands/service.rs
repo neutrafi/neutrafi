@@ -69,7 +69,7 @@ impl From<DeviceError> for CommandError {
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, thiserror::Error)]
-pub(super) enum SettingsError {
+pub(crate) enum SettingsError {
     #[error("device settings I/O: {0}")]
     Io(#[from] io::Error),
     #[error("device settings JSON: {0}")]
