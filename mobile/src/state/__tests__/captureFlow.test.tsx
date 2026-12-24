@@ -242,6 +242,18 @@ describe('a capture that cannot start', () => {
     expect(harness.app.notice).toMatch(/went to the background/)
     act(() => harness.root.unmount())
   })
+
+  test('without microphone access tells the desktop and says how to go on', async () => {
+    const { harness, transports } = await mountConnected()
+    ;(audio.ensureMicPermission as jest.Mock).mockResolvedValue(false)
+    deliverCaptureRequest(transports[0], 'pt_001', 's-10')
+    await settle(30)
+    expect(transports[0].sent.at(-1)?.type).toBe('survey_leave')
+    expect(harness.app.surveyView).toBe('idle')
+    expect(harness.app.micBlocked).toBe(true)
+    expect(harness.app.notice).toMatch(/Turn it on in Settings, then join the survey again/)
+    act(() => harness.root.unmount())
+  })
 })
 
 describe('a refused join', () => {

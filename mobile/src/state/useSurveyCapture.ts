@@ -50,7 +50,7 @@ export interface SurveyCaptureDeps {
 const MIC_NEEDED_TO_JOIN =
   'Microphone access is off, so this phone cannot join the survey. Turn it on in Settings, then join again.'
 const MIC_NEEDED_TO_CAPTURE =
-  'Microphone access is off, so this spot was not measured. Turn it on in Settings.'
+  'Microphone access is off, so this spot was not measured. Turn it on in Settings, then join the survey again.'
 /** How long the phone waits for the desktop's first position guidance (a phone-side choice). */
 const DESKTOP_WAIT_MS = 30_000
 const DESKTOP_WAIT_TIMEOUT =
@@ -156,10 +156,11 @@ export function useSurveyCapture({
       const granted = await ensureMicPermission()
       if (!running()) return
       if (!granted) {
-        stopRecording()
+        // The desktop waits for this recording, so tell it that none will come.
+        session.endSurvey('desktop_ended')
+        resetSurvey()
         setMicBlocked(true)
         setNotice(MIC_NEEDED_TO_CAPTURE)
-        setSurveyView('position')
         return
       }
       setMicBlocked(false)
@@ -224,7 +225,6 @@ export function useSurveyCapture({
       setCaptureProgress,
       setNotice,
       setSurveyView,
-      stopRecording,
     ],
   )
 
