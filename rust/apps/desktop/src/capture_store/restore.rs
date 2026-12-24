@@ -6,6 +6,15 @@ use super::*;
 impl CaptureStore {
     /// Reload all valid recordings, reporting damaged or incomplete files individually.
     pub fn load_survey(&self, survey_id: &str) -> Result<RestoreResult, CaptureStoreError> {
+        self.load_beside(survey_id, survey_id)
+    }
+
+    /// [`Self::load_survey`] that also keeps the survey `beside` in memory.
+    fn load_beside(
+        &self,
+        survey_id: &str,
+        beside: &str,
+    ) -> Result<RestoreResult, CaptureStoreError> {
         if !valid_id(survey_id) {
             return Err(CaptureStoreError::Invalid(
                 survey_id.into(),
@@ -139,17 +148,16 @@ impl CaptureStore {
                                 .find(|v| v.summary.handle == stored.summary.handle)
                         })
                         .map_or(0, |v| v.samples.len());
-                    let total = inner.total_samples - old + stored.samples.len();
-                    if total > MAX_TOTAL_SAMPLES
-                        || (old == 0 && inner.total_captures() >= MAX_CAPTURES)
-                    {
+                    let keep = [survey_id, beside];
+                    let Ok(total) = self.make_room(&mut inner, &keep, old, stored.samples.len())
+                    else {
                         result.failures.push(RestoreFailure {
                             position: position.into(),
                             channel: channel.into(),
                             reason: "capture store is full".into(),
                         });
                         continue;
-                    }
+                    };
                     result.restored.push(stored.summary.clone());
                     let items = inner.surveys.entry(survey_id.into()).or_default();
                     if let Some(index) = items
@@ -202,7 +210,7 @@ impl CaptureStore {
         let Some(phone_id) = linked else {
             return Ok(result);
         };
-        let phone = self.load_survey(&phone_id)?;
+        let phone = self.load_beside(&phone_id, draft_id)?;
         result.failures.extend(phone.failures);
         for phone_summary in phone.restored {
             let Some(point_id) = survey_link::draft_point_id(&phone_summary.point_id) else {
@@ -239,7 +247,7 @@ impl CaptureStore {
                 channel: CaptureChannel::Both,
                 ..phone_summary
             };
-            if let Err(error) = self.adopt(draft_id, adopted.clone(), samples) {
+            if let Err(error) = self.adopt(draft_id, &phone_id, adopted.clone(), samples) {
                 result.failures.push(RestoreFailure {
                     position: point_id,
                     channel: CaptureChannel::Both.as_str().into(),
@@ -267,11 +275,12 @@ impl CaptureStore {
         Ok(result)
     }
 
-    /// Store a recording under `survey_id` in memory only, replacing any
-    /// recording with the same handle.
+    /// Store a recording of the survey `from` under `survey_id` in memory only,
+    /// replacing any recording with the same handle.
     fn adopt(
         &self,
         survey_id: &str,
+        from: &str,
         summary: CaptureSummary,
         samples: Vec<f64>,
     ) -> Result<(), CaptureStoreError> {
@@ -287,16 +296,8 @@ impl CaptureStore {
                     .find(|stored| stored.summary.handle == summary.handle)
             })
             .map_or(0, |stored| stored.samples.len());
-        let captures_after = inner.total_captures() + usize::from(existing == 0);
-        let samples_after = inner.total_samples - existing + samples.len();
-        if captures_after > MAX_CAPTURES || samples_after > MAX_TOTAL_SAMPLES {
-            return Err(CaptureStoreError::Full {
-                captures: captures_after,
-                samples: samples_after,
-                max_captures: MAX_CAPTURES,
-                max_samples: MAX_TOTAL_SAMPLES,
-            });
-        }
+        let samples_after =
+            self.make_room(&mut inner, &[survey_id, from], existing, samples.len())?;
         let stored = StoredCapture { summary, samples };
         let captures = inner.surveys.entry(survey_id.to_string()).or_default();
         if let Some(index) = captures

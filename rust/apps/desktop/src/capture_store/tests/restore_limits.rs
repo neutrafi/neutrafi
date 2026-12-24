@@ -16,23 +16,45 @@ fn fill(root: &Path, survey: &str, count: usize) {
 fn a_survey_that_would_exceed_the_capture_count_is_reported_not_restored() {
     let root = temp_root("capture-count");
     fill(&root, "survey-a", MAX_CAPTURES);
-    // A second store has an empty memory, so it can write one more survey to disk.
+    // A second store has an empty memory, so it can write one more spot to disk.
     CaptureStore::with_root(&root)
-        .insert(capture("survey-b", "p0", CaptureChannel::Left))
+        .insert(capture("survey-a", "q0", CaptureChannel::Left))
         .expect("disk write");
 
     let store = CaptureStore::with_root(&root);
     let full = store.load_survey("survey-a").unwrap();
     assert_eq!(full.restored.len(), MAX_CAPTURES);
-    assert!(full.failures.is_empty());
-
-    let refused = store.load_survey("survey-b").unwrap();
-    assert!(refused.restored.is_empty());
-    assert_eq!(refused.failures.len(), 1);
-    assert_eq!(refused.failures[0].position, "p0");
-    assert_eq!(refused.failures[0].channel, "left");
-    assert_eq!(refused.failures[0].reason, "capture store is full");
+    assert_eq!(full.failures.len(), 1);
+    assert_eq!(full.failures[0].position, "q0");
+    assert_eq!(full.failures[0].channel, "left");
+    assert_eq!(full.failures[0].reason, "capture store is full");
     assert_eq!(store.stats().captures, MAX_CAPTURES);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_new_survey_takes_the_memory_of_older_ones_which_stay_on_disk() {
+    let root = temp_root("many-surveys");
+    let store = CaptureStore::with_root(&root);
+    let measure = |survey: &str| {
+        for point in 0..30 {
+            store
+                .insert(capture(survey, &format!("p{point}"), CaptureChannel::Left))
+                .unwrap_or_else(|error| panic!("{survey}, spot {point}: {error}"));
+        }
+    };
+    for survey in ["survey-a", "survey-b", "survey-c"] {
+        measure(survey);
+    }
+    assert_eq!(store.survey_len("survey-c"), 30);
+    assert!(store.stats().captures <= MAX_CAPTURES);
+
+    // An analysis of the first one, and Refine, read its files.
+    let handles: Vec<String> = (0..30).map(|p| format!("survey-a/p{p}/left")).collect();
+    assert_eq!(store.resolve("survey-a", &handles).unwrap().len(), 30);
+    measure("survey-d");
+    let restored = store.restore_draft("survey-a").unwrap();
+    assert_eq!((restored.restored.len(), restored.failures.len()), (30, 0));
     fs::remove_dir_all(root).unwrap();
 }
 

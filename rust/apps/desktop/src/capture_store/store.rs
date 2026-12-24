@@ -23,6 +23,42 @@ impl CaptureStore {
             .map(|root| root.join("surveys").join(survey_id).join("captures"))
     }
 
+    /// Check the limits for a recording of `samples` samples that takes the place
+    /// of `existing` samples, or of none. Returns the total with it.
+    ///
+    /// Where the files are on disk, surveys other than `keep` leave the memory
+    /// first. Resuming or refining one reads it from there again.
+    pub(super) fn make_room(
+        &self,
+        inner: &mut Inner,
+        keep: &[&str],
+        existing: usize,
+        samples: usize,
+    ) -> Result<usize, CaptureStoreError> {
+        let after = |inner: &Inner| {
+            (
+                inner.total_captures() + usize::from(existing == 0),
+                inner.total_samples - existing + samples,
+            )
+        };
+        let full = |(captures, samples)| captures > MAX_CAPTURES || samples > MAX_TOTAL_SAMPLES;
+        if full(after(inner)) && self.root.is_some() {
+            inner.surveys.retain(|id, _| keep.contains(&id.as_str()));
+            let left = inner.surveys.values().flatten();
+            inner.total_samples = left.map(|stored| stored.samples.len()).sum();
+        }
+        let (captures, samples) = after(inner);
+        if full((captures, samples)) {
+            return Err(CaptureStoreError::Full {
+                captures,
+                samples,
+                max_captures: MAX_CAPTURES,
+                max_samples: MAX_TOTAL_SAMPLES,
+            });
+        }
+        Ok(samples)
+    }
+
     /// Validate, analyse and store one capture.
     ///
     /// Re-inserting the same `survey / position / channel` replaces the old IR.
@@ -138,16 +174,8 @@ impl CaptureStore {
             })
             .map(|stored| stored.samples.len())
             .unwrap_or(0);
-        let captures_after = inner.total_captures() + usize::from(existing_samples == 0);
-        let samples_after = inner.total_samples - existing_samples + capture.samples.len();
-        if captures_after > MAX_CAPTURES || samples_after > MAX_TOTAL_SAMPLES {
-            return Err(CaptureStoreError::Full {
-                captures: captures_after,
-                samples: samples_after,
-                max_captures: MAX_CAPTURES,
-                max_samples: MAX_TOTAL_SAMPLES,
-            });
-        }
+        let samples = capture.samples.len();
+        let samples_after = self.make_room(&mut inner, &[survey_id], existing_samples, samples)?;
         if let Some(dir) = self.capture_dir(survey_id) {
             persist(&dir, &summary, &capture.samples, metadata).map_err(|error| {
                 CaptureStoreError::Invalid(
