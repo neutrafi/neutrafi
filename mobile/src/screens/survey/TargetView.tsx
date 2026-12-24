@@ -60,6 +60,12 @@ function FineTuneSlider({
     if (next !== value) onValueChange(next)
   }
 
+  /** A scroll took the touch over, so the person did not set a value. */
+  const cancel = () => {
+    draggingRef.current = false
+    setDragging(false)
+  }
+
   const nudge = (delta: number) => {
     if (disabled) return
     const next = clampFineTune(value + delta)
@@ -96,7 +102,7 @@ function FineTuneSlider({
         onResponderGrant={(event) => begin(event.nativeEvent.locationX)}
         onResponderMove={(event) => move(event.nativeEvent.locationX)}
         onResponderRelease={finish}
-        onResponderTerminate={finish}
+        onResponderTerminate={cancel}
         onLayout={(event) => {
           const nextWidth = event.nativeEvent.layout.width
           widthRef.current = nextWidth

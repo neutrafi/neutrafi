@@ -91,6 +91,12 @@ function renderView(view: RemoteView, position?: PositionUpdate, captureProgress
     }
     throw new Error(`no onAccessibilityAction handler found for ${label}`)
   }
+  /** Calls a touch handler of the slider with this label, at `x` on a 120 pt track. */
+  const slide = (label: string, name: string, x = 0) => {
+    const slider = root.container.queryAll((node) => node.props.accessibilityLabel === label)[0]
+    const nativeEvent = { locationX: x, layout: { width: 120 } }
+    act(() => (slider.props[name] as (event: unknown) => void)({ nativeEvent }))
+  }
   const dotColor = (testID: string): string | undefined => {
     const target = root.container.queryAll((node) => node.props.testID === testID, {
       includeSelf: true,
@@ -99,7 +105,7 @@ function renderView(view: RemoteView, position?: PositionUpdate, captureProgress
     const style = target[0].props.style as Record<string, unknown> | undefined
     return typeof style?.backgroundColor === 'string' ? style.backgroundColor : undefined
   }
-  return { ...tree, sent, press, adjust, dotColor }
+  return { ...tree, sent, press, adjust, slide, dotColor }
 }
 
 function viewOf<V extends RemoteViewId>(
@@ -408,6 +414,20 @@ describe('remote survey screens', () => {
       action: 'pick_target',
       value: { targetId: 'natural_slope' },
     })
+  })
+
+  test('a scroll that starts on a slider sends no target', () => {
+    const data = { title: 'Choose your target', cards: [], fineTune: { bassDb: 1, trebleDb: 0 } }
+    const screen = renderView(viewOf('target', data, ['fine_tune']))
+    screen.slide('Bass', 'onLayout')
+    screen.slide('Bass', 'onResponderGrant', 110)
+    screen.slide('Bass', 'onResponderTerminate')
+    expect(screen.sent).toEqual([])
+    expect(screen.adjustables).toEqual(['Bass', 'Treble'])
+
+    screen.slide('Bass', 'onResponderGrant', 110)
+    screen.slide('Bass', 'onResponderRelease')
+    expect(screen.sent.map((action) => action.value)).toEqual([{ bassDb: 5, trebleDb: 0 }])
   })
 
   test('strength draws the choices and the range note when sent', () => {
