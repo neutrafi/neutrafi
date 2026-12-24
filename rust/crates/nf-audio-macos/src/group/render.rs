@@ -142,7 +142,8 @@ impl GroupRenderer {
     }
 
     /// `render` behind a panic guard. After a panic, or once panicked, each
-    /// destination gets the tap unprocessed at its trim and mute gain.
+    /// destination gets the tap unprocessed, at the software volume and at its
+    /// trim and mute gain.
     pub(super) fn render_guarded(&mut self, inputs: &[AudioBuffer], outputs: &[AudioBuffer]) {
         let finished = !self.panicked.load(Ordering::Relaxed)
             && catch_unwind(AssertUnwindSafe(|| {
@@ -159,8 +160,8 @@ impl GroupRenderer {
         }
     }
 
-    /// Uncorrected pass-through. Silence where the buffers do not match the
-    /// layout, as in `render`.
+    /// Uncorrected pass-through at the software volume. Silence where the
+    /// buffers do not match the layout, as in `render`.
     pub(super) fn pass_through(&self, inputs: &[AudioBuffer], outputs: &[AudioBuffer]) {
         silence(outputs);
         let Some(frames) = self.frames(inputs, outputs) else {
@@ -170,8 +171,9 @@ impl GroupRenderer {
         let tap = unsafe {
             std::slice::from_raw_parts(inputs[self.mapping.tap].data.cast::<f32>(), frames * 2)
         };
+        let volume = self.processor.volume();
         for (index, slots) in self.mapping.destinations.iter().enumerate() {
-            let gain = gain_target(self.gains[index].load(Ordering::Relaxed));
+            let gain = gain_target(self.gains[index].load(Ordering::Relaxed)) * volume;
             for (side, slot) in slots.iter().enumerate() {
                 let data = outputs[slot.buffer].data.cast::<f32>();
                 for frame in 0..frames {

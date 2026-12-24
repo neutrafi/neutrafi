@@ -63,3 +63,17 @@ pub(super) fn live_processor_applies_gain_in_place() {
         "input {input_peak} output {output_peak} expected {expected}"
     );
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_faulted_engine_still_gets_the_software_volume_and_mute() {
+    let mut control = correction_commands::CorrectionControl::default();
+    let runtime = control.prepare_session(48_000).expect("correction runtime");
+    let processor = LiveEqProcessor::new(runtime);
+    control.set_software_volume(0.1).unwrap();
+    assert!((processor.volume() - 0.01).abs() < 1e-6);
+    control.set_software_muted(true);
+    assert_eq!(processor.volume(), 0.0);
+    control.set_hardware_controls(true, true);
+    assert_eq!(processor.volume(), 1.0, "the output has its own");
+}

@@ -344,6 +344,12 @@ impl LiveChain {
         self.route.channels()
     }
 
+    /// The gain of the software volume and mute, for an engine that lets the sound
+    /// past the chain after a fault. Real-time safe.
+    pub fn volume(&self) -> f32 {
+        self.volume.target()
+    }
+
     /// Level at the start and the end of the block for what an engine receives on
     /// the channels after the front pair. They pass on beside a front pair, as
     /// surround sound does, and are silent beside any other pair.

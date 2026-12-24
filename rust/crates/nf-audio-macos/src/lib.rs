@@ -129,6 +129,11 @@ pub trait StereoProcessor: Send {
     fn channels(&self) -> [u16; 2] {
         [0, 1]
     }
+    /// The gain of the software volume and mute, for a block that goes past
+    /// `process` after a fault. Reads atomics only.
+    fn volume(&self) -> f32 {
+        1.0
+    }
 }
 
 struct CallbackContext {
@@ -136,8 +141,8 @@ struct CallbackContext {
     /// Where the last block went. A fault leaves the sound there.
     channels: [u16; 2],
     mixer: AppMixer,
-    /// Set when a callback panicked. Audio then passes through uncorrected
-    /// until the session is rebuilt.
+    /// Set when a callback panicked. Audio then passes through uncorrected, at
+    /// the software volume, until the session is rebuilt.
     faulted: AtomicBool,
 }
 
@@ -160,11 +165,13 @@ fn run_guarded(faulted: &AtomicBool, body: impl FnOnce()) -> bool {
     finished
 }
 
-/// Uncorrected pass-through: copy the input, or silence when there is none.
-fn pass_through(input: Option<&[f32]>, output: &mut [f32]) {
-    match input {
-        Some(input) => output.copy_from_slice(input),
-        None => output.fill(0.0),
+/// Uncorrected pass-through at `volume`, or silence when there is no input.
+fn pass_through(input: Option<&[f32]>, output: &mut [f32], volume: f32) {
+    let Some(input) = input else {
+        return output.fill(0.0);
+    };
+    for (out, sample) in output.iter_mut().zip(input) {
+        *out = sample * volume;
     }
 }
 
@@ -540,8 +547,8 @@ fn last_error(buffer: &[i8]) -> String {
 }
 
 /// Realtime: correct `input`, or a check sweep in its place, into `output`. A
-/// panic or an earlier fault passes it through unchanged. Panics never leave
-/// this function.
+/// panic or an earlier fault passes it through with only the software volume.
+/// Panics never leave this function.
 unsafe extern "C" fn callback(ctx: *mut c_void, input: *mut f32, output: *mut f32, frames: u32) {
     if ctx.is_null() || output.is_null() || frames == 0 {
         return;
@@ -566,7 +573,7 @@ unsafe extern "C" fn callback(ctx: *mut c_void, input: *mut f32, output: *mut f3
             }
         });
         if !finished {
-            pass_through(input, output);
+            pass_through(input, output, context.processor.volume());
         }
     }
 }

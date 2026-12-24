@@ -77,4 +77,9 @@ impl StereoProcessor for LiveEqProcessor {
     fn channels(&self) -> [u16; 2] {
         self.0.channels()
     }
+
+    #[cfg(target_os = "macos")]
+    fn volume(&self) -> f32 {
+        self.0.volume()
+    }
 }

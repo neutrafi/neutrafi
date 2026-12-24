@@ -14,7 +14,7 @@ const FRAMES: usize = 64;
 const RATE: f64 = 48_000.0;
 
 /// The processing step under test: an atomic gain, read every block like a
-/// published filter bank. Allocates nothing.
+/// published filter bank, that is the software volume too. Allocates nothing.
 struct Gain {
     level: Arc<AtomicU32>,
     calls: Arc<AtomicUsize>,
@@ -27,6 +27,10 @@ impl StereoProcessor for Gain {
         for (out, sample) in output[..frames * 2].iter_mut().zip(input) {
             *out = sample * gain;
         }
+    }
+
+    fn volume(&self) -> f32 {
+        f32::from_bits(self.level.load(Ordering::Relaxed))
     }
 }
 
@@ -154,8 +158,8 @@ fn mix_callback_does_not_allocate_across_blocks_or_layout_updates() {
 }
 
 #[test]
-fn a_panicking_process_block_passes_audio_through_and_faults() {
-    let mut harness = Harness::new(0.0);
+fn a_panicking_process_block_passes_audio_through_at_the_volume_and_faults() {
+    let mut harness = Harness::new(0.25);
     let mut input: Vec<f32> = (0..FRAMES * 2).map(|i| i as f32 * 0.01).collect();
     let mut output = vec![9.0_f32; FRAMES * 2];
     let ptr = harness.ptr();
@@ -165,15 +169,26 @@ fn a_panicking_process_block_passes_audio_through_and_faults() {
     // samples as `callback` requires.
     unsafe { callback(ptr, input.as_mut_ptr(), output.as_mut_ptr(), FRAMES as u32) };
     assert!(harness.faulted());
-    assert_eq!(output, input, "the panicked block passes through");
+    let at = |level: f32| {
+        input
+            .iter()
+            .map(|sample| sample * level)
+            .collect::<Vec<_>>()
+    };
+    let (quarter, half) = (at(0.25), at(0.5));
+    assert_eq!(output, quarter, "the panicked block passes through");
 
-    // Later blocks skip processing and keep passing audio through, even with
-    // a gain of zero that would otherwise silence them.
-    output.fill(9.0);
-    // SAFETY: as above: `ptr` is the harness's live context, and both buffers hold FRAMES * 2
-    // samples.
-    unsafe { callback(ptr, input.as_mut_ptr(), output.as_mut_ptr(), FRAMES as u32) };
-    assert_eq!(output, input, "faulted blocks pass through");
+    // Later blocks skip processing, and the volume and the mute still work.
+    for (level, expected) in [(0.5, half), (0.0, vec![0.0; FRAMES * 2])] {
+        harness.level.store(f32::to_bits(level), Ordering::Relaxed);
+        output.fill(9.0);
+        // SAFETY: as above: `ptr` is the harness's live context, and both buffers hold
+        // FRAMES * 2 samples.
+        assert_no_alloc(|| unsafe {
+            callback(ptr, input.as_mut_ptr(), output.as_mut_ptr(), FRAMES as u32)
+        });
+        assert_eq!(output, expected, "faulted blocks pass through at {level}");
+    }
     assert_eq!(harness.calls.load(Ordering::Relaxed), 0);
 }
 

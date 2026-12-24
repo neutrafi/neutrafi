@@ -234,6 +234,10 @@ impl StereoProcessor for Halve {
             *out = sample * 0.5;
         }
     }
+
+    fn volume(&self) -> f32 {
+        0.25
+    }
 }
 
 struct Buffers {
@@ -419,7 +423,7 @@ fn render_callback_does_not_allocate_across_blocks() {
 }
 
 #[test]
-fn a_panic_passes_the_tap_through_unprocessed_and_flags_it() {
+fn a_panic_passes_the_tap_through_unprocessed_at_the_volume_and_flags_it() {
     let (mut renderer, _, _) = renderer(&[1.0, 0.0]);
     let mut input = tap_input();
     let mut output = Buffers::new(&[2, 4], FRAMES, 9.0);
@@ -428,15 +432,18 @@ fn a_panic_passes_the_tap_through_unprocessed_and_flags_it() {
     fail_point::arm();
     renderer.render_guarded(&inputs, &outputs);
     assert!(renderer.panicked.load(Ordering::Relaxed));
-    // Unprocessed: the halving processor did not run, so the tap is intact.
+    // The halving processor did not run: only its volume, a quarter, applies.
     for frame in 0..FRAMES {
-        assert_eq!(output.storage[0][frame * 2], 0.2 * (frame + 1) as f32);
-        assert_eq!(output.storage[0][frame * 2 + 1], -0.4);
+        assert_eq!(
+            output.storage[0][frame * 2],
+            0.2 * (frame + 1) as f32 * 0.25
+        );
+        assert_eq!(output.storage[0][frame * 2 + 1], -0.1);
     }
     // The muted destination stays silent on the pass-through path.
     assert!(output.storage[1].iter().all(|sample| *sample == 0.0));
 
     // Later blocks keep passing through.
     renderer.render_guarded(&inputs, &outputs);
-    assert_eq!(output.storage[0][0], 0.2);
+    assert_eq!(output.storage[0][0], 0.2 * 0.25);
 }
