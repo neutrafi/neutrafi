@@ -99,6 +99,10 @@ The VST3 and AUv2 wrappers are for macOS only. The build script signs the bundle
 
 </Steps>
 
+<Callout type="warn" title="Save the project yourself">
+The Profile choice and a loaded correction file are saved with the project. The plugin cannot tell the DAW that one of them changed, so the DAW may close the project without asking you to save it. Save the project after such a change.
+</Callout>
+
 <Callout type="warn" title="Profile fallback">
 Invalid, missing or oversized Profiles leave the last good correction in place. The plugin never silently switches to flat.
 </Callout>
