@@ -99,6 +99,8 @@ struct FakePlatform {
     playing_on: Mutex<String>,
     enhancements_off: AtomicBool,
     fail_write: Arc<AtomicBool>,
+    /// How many of the next reads of a report fail.
+    fail_reads: Mutex<usize>,
     /// The outputs whose lock another Neutrafi holds.
     busy: Mutex<Vec<&'static str>>,
     /// Runs once, while the output is read.
@@ -129,6 +131,7 @@ impl FakePlatform {
             playing_on: Mutex::new(OUT_A.to_string()),
             enhancements_off: AtomicBool::new(false),
             fail_write: Arc::new(AtomicBool::new(false)),
+            fail_reads: Mutex::default(),
             busy: Mutex::default(),
             during_look: Mutex::new(None),
             setup_error: Mutex::new(None),
@@ -225,6 +228,15 @@ impl Platform for FakePlatform {
             return Err("disk full".to_string());
         }
         super::store::write_atomic(path, bytes)
+    }
+
+    fn read_state(&self, path: &Path) -> Result<Option<EffectState>, String> {
+        let mut left = self.fail_reads.lock().expect("fail reads");
+        if *left > 0 {
+            *left -= 1;
+            return Err("another program holds the file".to_string());
+        }
+        read_state_file(path)
     }
 
     fn audio_activity(&self, output_id: &str) -> bool {

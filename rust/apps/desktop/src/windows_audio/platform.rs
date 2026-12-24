@@ -2,7 +2,8 @@
 //! so its state machine and file handling are tested on Linux too.
 
 use super::model::{OutputInfo, SetupState};
-use super::store::write_atomic;
+use super::store::{read_state_file, write_atomic};
+use nf_audio_windows::state::EffectState;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -50,6 +51,9 @@ pub trait Platform: Send + Sync {
     fn try_lock(&self, path: &Path) -> LockAttempt;
     fn write_file(&self, path: &Path, bytes: &[u8]) -> Result<(), String> {
         write_atomic(path, bytes)
+    }
+    fn read_state(&self, path: &Path) -> Result<Option<EffectState>, String> {
+        read_state_file(path)
     }
     /// Whether an app plays on this output now.
     fn audio_activity(&self, output_id: &str) -> bool;

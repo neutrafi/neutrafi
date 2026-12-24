@@ -169,6 +169,60 @@ fn an_effect_that_ignores_new_settings_is_no_longer_live() {
     let _ = fs::remove_dir_all(dir);
 }
 
+/// A session whose effect plays with the settings on disk.
+fn live_session(platform: &Arc<FakePlatform>, dir: &Path) -> WindowsLiveSession {
+    let session = WindowsLiveSession::start_on(
+        platform.clone(),
+        platform.plays(-3.0),
+        platform.notify(),
+        Duration::from_secs(2),
+    )
+    .expect("start");
+    let paths = paths_for(dir, OUT_A);
+    let mut live = state(true, true, SettingsStatus::Accepted);
+    live.settings_stamp = crate::windows_audio::store::settings_stamp(&paths.settings);
+    fs::write(&paths.state, live.to_bytes().unwrap()).expect("state");
+    session
+}
+
+#[test]
+fn a_report_that_another_program_held_is_read_again_without_an_event() {
+    let _guard = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+    let dir = temp("held-report");
+    let platform = Arc::new(FakePlatform::new(&dir));
+    *platform.fail_reads.lock().unwrap() = usize::MAX;
+    let session = live_session(&platform, &dir);
+    assert!(wait_for(|| session.info().state.code() == "fault"));
+    // The last event about the file has come by now.
+    std::thread::sleep(Duration::from_millis(500));
+
+    *platform.fail_reads.lock().unwrap() = 0;
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(session.info().state.is_live(), "{:?}", session.info().state);
+    session.stop();
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn reading_the_report_again_tells_nobody_when_nothing_changed() {
+    let _guard = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+    let dir = temp("quiet-reads");
+    let platform = Arc::new(FakePlatform::new(&dir));
+    let session = live_session(&platform, &dir);
+    assert!(wait_for(|| session.info().state.is_live()));
+    std::thread::sleep(Duration::from_millis(500));
+    let before = platform.notifications.load(Ordering::SeqCst);
+
+    // One read fails: the last report still counts until the next read.
+    *platform.fail_reads.lock().unwrap() = 1;
+    assert!(wait_for(|| *platform.fail_reads.lock().unwrap() == 0));
+    std::thread::sleep(Duration::from_millis(700));
+    assert!(session.info().state.is_live(), "{:?}", session.info().state);
+    assert_eq!(platform.notifications.load(Ordering::SeqCst), before);
+    session.stop();
+    let _ = fs::remove_dir_all(dir);
+}
+
 #[test]
 fn a_second_neutrafi_leaves_the_settings_of_the_first_alone() {
     let _guard = SERIAL.lock().unwrap_or_else(|p| p.into_inner());

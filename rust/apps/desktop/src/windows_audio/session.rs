@@ -35,6 +35,8 @@ struct Core {
     /// Whether a locked report still counts.
     current: bool,
     state_error: Option<String>,
+    /// Whether the last read of the report failed.
+    unreadable: bool,
     /// See [`Inputs::not_loaded`].
     not_loaded: Option<bool>,
     activity_since: Option<Instant>,
@@ -54,6 +56,7 @@ impl Core {
             seen_at: None,
             current: false,
             state_error: None,
+            unreadable: false,
             not_loaded: None,
             activity_since: None,
             paths: None,
@@ -429,7 +432,7 @@ fn reload_state(shared: &Shared, watched: bool) {
     let Some(paths) = shared.lock_core().paths.clone() else {
         return;
     };
-    let read = read_state_file(&paths.state);
+    let read = shared.platform.read_state(&paths.state);
     let mut core = shared.lock_core();
     if core.paths.as_ref() != Some(&paths) {
         // The default output changed meanwhile, and its own file is read next.
@@ -447,16 +450,24 @@ fn reload_state(shared: &Shared, watched: bool) {
             core.effect = state;
             core.confirm(changed, shared.activity_grace, Instant::now());
             core.state_error = None;
+            core.unreadable = false;
         }
         Err(error) => {
-            core.effect = None;
-            core.state_error = Some(format!("Windows could not read the effect state: {error}."));
+            // Another program, such as a virus scanner, can hold the file for a moment. It is
+            // read again on the next tick, and only a second failure is shown. The last report
+            // stays: a report that comes back is not a new one, and its clips are not new.
+            if std::mem::replace(&mut core.unreadable, true) {
+                let text = format!("Windows could not read the effect state: {error}.");
+                core.state_error = Some(text);
+            }
         }
     }
 }
 
-/// Watches `state\` with `notify`, reads the file when it changes, and checks
-/// audio activity for the two-second "effect not loaded" case.
+/// Watches `state\` with `notify` and reads the file when it changes. It reads it on
+/// each tick too: no event comes when a program that held the file lets it go, or
+/// when the watch could not start. The tick also checks audio activity for the
+/// two-second "effect not loaded" case.
 struct StateWatcher {
     stop: Arc<AtomicBool>,
     wake: Sender<()>,
@@ -493,27 +504,20 @@ impl StateWatcher {
                 let _ = first_read.send(());
                 let _ = ready_tx.send(());
                 loop {
-                    if stop_thread.load(Ordering::Acquire) {
+                    let waited = receiver.recv_timeout(ACTIVITY_TICK);
+                    if waited == Err(mpsc::RecvTimeoutError::Disconnected)
+                        || stop_thread.load(Ordering::Acquire)
+                    {
                         break;
                     }
-                    match receiver.recv_timeout(ACTIVITY_TICK) {
-                        Ok(()) => {
-                            if stop_thread.load(Ordering::Acquire) {
-                                break;
-                            }
-                            let previous = changed_snapshot(&shared);
-                            reload_state(&shared, true);
-                            let after = changed_snapshot(&shared);
-                            if previous != after {
-                                shared.notify_changed();
-                            }
-                        }
-                        Err(mpsc::RecvTimeoutError::Timeout) => {
-                            if tick_activity(&shared, Instant::now()) {
-                                shared.notify_changed();
-                            }
-                        }
-                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                    let previous = changed_snapshot(&shared);
+                    reload_state(&shared, true);
+                    let mut changed = previous != changed_snapshot(&shared);
+                    if waited.is_err() {
+                        changed |= tick_activity(&shared, Instant::now());
+                    }
+                    if changed {
+                        shared.notify_changed();
                     }
                 }
             })
