@@ -24,7 +24,9 @@ function setSetup(state: SurveyState, action: ActionOf<'setSetup'>): SurveyState
     seat: seat ?? state.draft.seat,
   }
   const next = { ...state.draft.setup, ...setup }
-  return withDraft({ ...state, ...keptLevel(state, next) }, withSetup(draft, next))
+  // A phone takes over from a mic that vanished, so nothing waits for its replacement.
+  const pendingInput = next.micSource === 'phone' ? null : state.pendingInput
+  return withDraft({ ...state, ...keptLevel(state, next), pendingInput }, withSetup(draft, next))
 }
 
 function swapOutputChannels(state: SurveyState): SurveyState {

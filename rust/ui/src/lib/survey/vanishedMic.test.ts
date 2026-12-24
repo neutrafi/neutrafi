@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { MeasureInputDevice } from '@/lib/measureApi'
 import { STEP_INDEX } from './flow'
-import { surveyReducer } from './reducer'
+import { surveyReducer, type SurveyAction } from './reducer'
 import { createInitialState } from './selectors'
 import { createDraft } from './draft'
 
@@ -38,6 +38,18 @@ describe('a chosen mic that vanishes', () => {
     expect(state.pendingInput).toEqual({ from: 'UMIK-1', to: builtIn })
     expect(state.draft.setup.inputUid).toBe('umik')
     expect(state.draft.setup.input).toBe('UMIK-1')
+  })
+
+  it('does not matter to a survey that a phone records', () => {
+    const measuring = surveyAt(STEP_INDEX.measure, umik)
+    const devicesLoaded: SurveyAction = { type: 'devicesLoaded', devices: [builtIn] }
+    const usesPhone: SurveyAction = { type: 'setSetup', patch: { micSource: 'phone' } }
+    const phone = surveyReducer(surveyReducer(measuring, usesPhone), devicesLoaded)
+    expect(phone.pendingInput).toBeNull()
+    // Nor does the question stay when a phone takes over from the mic that vanished.
+    const paused = surveyReducer(measuring, devicesLoaded)
+    expect(paused.pendingInput).not.toBeNull()
+    expect(surveyReducer(paused, usesPhone).pendingInput).toBeNull()
   })
 
   it('confirming the replacement clears the pause', () => {
