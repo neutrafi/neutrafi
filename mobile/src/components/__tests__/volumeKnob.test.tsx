@@ -28,7 +28,58 @@ function mount(value: number, onChange: (next: number) => void, disabled: boolea
   return root
 }
 
+/** Sends touches to the dial that is on screen now. */
+function toucher(root: ReturnType<typeof createRoot>) {
+  return (name: string, y: number, previous: number, time: number) => {
+    const knob = nodes(root).find((node) => node.props.accessibilityLabel === 'Volume')
+    ;(knob!.props[name] as (event: unknown) => void)({
+      nativeEvent: {},
+      touchHistory: {
+        indexOfSingleActiveTouch: 0,
+        mostRecentTimeStamp: time,
+        numberActiveTouches: 1,
+        touchBank: [
+          {
+            touchActive: true,
+            currentPageX: 0,
+            currentPageY: y,
+            currentTimeStamp: time,
+            previousPageX: 0,
+            previousPageY: previous,
+            previousTimeStamp: time - 16,
+          },
+        ],
+      },
+    })
+  }
+}
+
 describe('VolumeKnob', () => {
+  it('starts a drag at the shown level when the desktop did not take the last one', () => {
+    jest.useFakeTimers()
+    const onChange = jest.fn()
+    const root = mount(30, onChange, false)
+    const touch = toucher(root)
+    act(() => {
+      touch('onResponderGrant', 0, 0, 1)
+      for (let move = 1; move <= 60; move += 1) {
+        touch('onResponderMove', -4 * move, -4 * (move - 1), 1 + move * 16)
+        jest.advanceTimersByTime(16)
+      }
+      touch('onResponderRelease', -240, -240, 1_000)
+      jest.advanceTimersByTime(1_000)
+    })
+    onChange.mockClear()
+    act(() => {
+      touch('onResponderGrant', 0, 0, 5_000)
+      touch('onResponderMove', -2, 0, 5_016)
+      jest.advanceTimersByTime(1_000)
+    })
+    expect(onChange.mock.calls).toEqual([[31]])
+    act(() => root.unmount())
+    jest.useRealTimers()
+  })
+
   it('steps with an accessibility action and ignores actions while disabled', () => {
     const onChange = jest.fn()
     const root = mount(50, onChange, false)

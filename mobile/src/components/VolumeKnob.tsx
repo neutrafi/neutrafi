@@ -52,6 +52,7 @@ export function VolumeKnob({
 }) {
   const { theme } = useTheme()
   const current = clampVolume(value)
+  /** The level on screen: a drag that the desktop did not take changes nothing here. */
   const valueRef = useRef(current)
   const startRef = useRef(current)
   const onChangeRef = useRef(onChange)
@@ -80,9 +81,7 @@ export function VolumeKnob({
         },
         onPanResponderMove: (_event, gesture) => {
           if (disabledRef.current) return
-          const next = applyKnobDrag(startRef.current, gesture.dy)
-          valueRef.current = next
-          sendRef.current(Math.round(next))
+          sendRef.current(Math.round(applyKnobDrag(startRef.current, gesture.dy)))
         },
         onPanResponderTerminationRequest: () => false,
       }),
