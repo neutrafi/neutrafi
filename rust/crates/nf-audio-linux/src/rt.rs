@@ -17,8 +17,9 @@ pub const MAX_FRAMES: usize = 8192;
 
 /// Bytes in one F32LE sample.
 pub const SAMPLE_BYTES: usize = 4;
-/// F32LE interleaved stereo: two channels of four bytes each.
-pub const BYTES_PER_FRAME: usize = 2 * SAMPLE_BYTES;
+/// The most frames that wait for the next block. More than that is not the odd
+/// frame of a resampler but a change of the block size.
+const CARRY_FRAMES: usize = 8;
 
 thread_local! {
     static IN_AUDIO_CALLBACK: Cell<bool> = const { Cell::new(false) };
@@ -98,6 +99,9 @@ pub struct Render {
     pair: [u16; 2],
     input: Box<[f32]>,
     output: Box<[f32]>,
+    /// The first `carried` frames are input the last block had no room for.
+    carry: [[f32; 2]; CARRY_FRAMES],
+    carried: usize,
 }
 
 impl Render {
@@ -108,12 +112,17 @@ impl Render {
             pair: [0, 1],
             input: vec![0.0; MAX_FRAMES * 2].into_boxed_slice(),
             output: vec![0.0; MAX_FRAMES * 2].into_boxed_slice(),
+            carry: [[0.0; 2]; CARRY_FRAMES],
+            carried: 0,
         }
     }
 
     /// Fills `output` (F32LE frames of `channels` device channels) from `input`
     /// (F32LE stereo frames, possibly fewer or more). The sound plays on the
     /// processor's two channels. Input the block lacks reads as silence.
+    /// A few frames too many wait for the next block: when the graph runs at
+    /// another rate, PipeWire resamples each stream on its own, so one block can
+    /// bring a frame more than the output takes and a later one a frame less.
     /// Blocks longer than `MAX_FRAMES` run in chunks. After a processor panic,
     /// or when `faulted` is already set, the input passes through unchanged.
     pub fn render(
@@ -125,16 +134,22 @@ impl Render {
     ) {
         let stride = channels * SAMPLE_BYTES;
         let frames = output.len() / stride;
-        if input.len() < frames * BYTES_PER_FRAME {
+        let input = input.as_chunks::<SAMPLE_BYTES>().0.as_chunks::<2>().0;
+        if self.carried + input.len() < frames {
             dropouts::note_underrun();
         }
+        let carry = self.carry;
+        let mut source = carry[..self.carried]
+            .iter()
+            .copied()
+            .chain(input.iter().map(|frame| frame.map(f32::from_le_bytes)));
         let mut start = 0;
         while start < frames {
             let n = (frames - start).min(MAX_FRAMES);
-            let from = (start * BYTES_PER_FRAME).min(input.len());
-            let to = ((start + n) * BYTES_PER_FRAME).min(input.len());
             let samples = n * 2;
-            read_f32le(&input[from..to], &mut self.input[..samples]);
+            for frame in self.input[..samples].as_chunks_mut::<2>().0 {
+                *frame = source.next().unwrap_or_default();
+            }
             let dst = &mut output[start * stride..(start + n) * stride];
             if faulted.load(Ordering::Relaxed) {
                 write_channels(&self.input[..samples], self.pair, channels, dst);
@@ -144,6 +159,7 @@ impl Render {
                     pair,
                     input: scratch_in,
                     output: scratch_out,
+                    ..
                 } = self;
                 let run = catch_unwind(AssertUnwindSafe(|| {
                     processor.process(&scratch_in[..samples], &mut scratch_out[..samples], n);
@@ -160,17 +176,13 @@ impl Render {
             }
             start += n;
         }
-    }
-}
-
-/// Reads little-endian f32 samples from `src` into `dst`. Samples `src` does
-/// not cover become zero.
-pub fn read_f32le(src: &[u8], dst: &mut [f32]) {
-    for (i, sample) in dst.iter_mut().enumerate() {
-        *sample = match src.get(i * 4..i * 4 + 4) {
-            Some(bytes) => f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
-            None => 0.0,
-        };
+        self.carried = 0;
+        if source.size_hint().0 <= CARRY_FRAMES {
+            for (slot, frame) in self.carry.iter_mut().zip(source) {
+                *slot = frame;
+                self.carried += 1;
+            }
+        }
     }
 }
 

@@ -38,7 +38,9 @@ app ──► neutrafi (Audio/Sink, capture stream, Input)
   output stream has the channels of the device, because the route in use picks
   the two that play. The rate is fixed when the session starts. PipeWire
   resamples if the graph runs at another rate, so the processor only sees the
-  prepared rate.
+  prepared rate. PipeWire resamples each stream on its own then, so a capture
+  block can be one frame longer or shorter than the playback block. The odd
+  frame waits for the next block.
 - The playback stream never targets `neutrafi` itself. `check_target`
   refuses that name with `NoOutput`, which removes the feedback loop.
 
@@ -282,7 +284,7 @@ cargo test -p nf-audio-linux
 Unit tests need no PipeWire. Integration tests (`tests/engine.rs`,
 `tests/volume.rs`, `tests/apps.rs`, `tests/app_pins.rs`, `tests/recovery.rs`,
 `tests/output_return.rs`, `tests/unplugged.rs`, `tests/slow_server.rs`,
-`tests/route.rs`) start a **private** PipeWire and WirePlumber for each test:
+`tests/clock_rate.rs`, `tests/route.rs`) start a **private** PipeWire and WirePlumber for each test:
 
 - A new temp folder holds the runtime, state and config directories. The
   harness sets `XDG_RUNTIME_DIR`, `PIPEWIRE_RUNTIME_DIR`, `XDG_STATE_HOME` and

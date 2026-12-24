@@ -5,6 +5,7 @@
 use pipewire::context::ContextRc;
 use pipewire::core::{CoreRc, PW_ID_CORE};
 use pipewire::main_loop::MainLoopRc;
+use pipewire::metadata::Metadata;
 use pipewire::node::Node;
 use pipewire::properties::{properties, PropertiesBox};
 use pipewire::registry::{Listener, RegistryRc};
@@ -248,6 +249,28 @@ const STEREO: [u32; 2] = [
     pipewire::spa::sys::SPA_AUDIO_CHANNEL_FL,
     pipewire::spa::sys::SPA_AUDIO_CHANNEL_FR,
 ];
+
+/// Writes one entry of the `settings` metadata, such as `clock.force-rate`.
+pub fn set_setting(key: &str, value: &str) {
+    let client = Client::connect();
+    let bound: Rc<RefCell<Option<Metadata>>> = Rc::new(RefCell::new(None));
+    let (slot, registry) = (bound.clone(), client.registry.clone());
+    let _listener = client
+        .registry
+        .add_listener_local()
+        .global(move |global| {
+            let name = global.props.and_then(|props| props.get("metadata.name"));
+            if global.type_ == ObjectType::Metadata && name == Some("settings") {
+                *slot.borrow_mut() = registry.bind(global).ok();
+            }
+        })
+        .register();
+    client.sync();
+    let settings = bound.borrow();
+    let settings = settings.as_ref().expect("the settings metadata");
+    settings.set_property(0, key, None, Some(value));
+    client.sync();
+}
 
 /// Plays a stereo 1 kHz sine at `amplitude` into the default output for
 /// `seconds`, on its own thread and loop.

@@ -7,6 +7,20 @@ use std::sync::{Arc, Mutex};
 static ALLOCATOR: nf_test_support::counting_alloc::CountingAlloc =
     nf_test_support::counting_alloc::CountingAlloc;
 
+/// F32LE interleaved stereo: two channels of four bytes each.
+const BYTES_PER_FRAME: usize = 2 * SAMPLE_BYTES;
+
+/// Reads little-endian f32 samples from `src` into `dst`. Samples `src` does
+/// not cover become zero.
+fn read_f32le(src: &[u8], dst: &mut [f32]) {
+    for (i, sample) in dst.iter_mut().enumerate() {
+        *sample = match src.get(i * 4..i * 4 + 4) {
+            Some(bytes) => f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
+            None => 0.0,
+        };
+    }
+}
+
 /// Multiplies every sample by a gain and records each block's frame count.
 struct Gain {
     gain: f32,
@@ -95,6 +109,46 @@ fn missing_input_frames_are_processed_as_silence() {
     let mut got = [0.0_f32; 4];
     read_f32le(&output, &mut got);
     assert_eq!(got, [0.5, 0.5, 0.0, 0.0]);
+}
+
+/// What a render without processing makes of blocks of a ramp, given as the
+/// frames that arrive and the frames the output takes.
+fn ramp_through(blocks: &[(usize, usize)]) -> Vec<f32> {
+    let mut render = Render::new(Box::new(Scale(1.0)), 48_000.0);
+    let faulted = AtomicBool::new(false);
+    let (mut played, mut next) = (Vec::new(), 1_usize);
+    for (arrive, take) in blocks {
+        let frames = next..next + arrive;
+        next = frames.end;
+        let input = bytes(&frames.flat_map(|at| [at as f32; 2]).collect::<Vec<_>>());
+        let mut output = vec![0_u8; take * BYTES_PER_FRAME];
+        nf_test_support::counting_alloc::assert_no_alloc(|| {
+            render.render(&faulted, &input, &mut output, 2);
+        });
+        let mut got = vec![0.0_f32; take * 2];
+        read_f32le(&output, &mut got);
+        played.extend(got.iter().step_by(2));
+    }
+    played
+}
+
+#[test]
+fn an_odd_frame_waits_for_the_block_that_lacks_one() {
+    let ramp = |to: usize| (1..=to).map(|at| at as f32).collect::<Vec<_>>();
+    assert_eq!(ramp_through(&[(5, 4), (3, 4), (4, 4), (4, 4)]), ramp(16));
+    // The first block that lacks a frame plays one of silence, no later one does.
+    let mut late = ramp(16);
+    late.insert(3, 0.0);
+    late.pop();
+    assert_eq!(ramp_through(&[(3, 4), (5, 4), (3, 4), (5, 4)]), late);
+    // More frames than the output has room for, twice over.
+    assert_eq!(ramp_through(&[(8, 2), (0, 2), (0, 4)]), ramp(8));
+}
+
+#[test]
+fn a_block_far_too_long_is_cut_and_adds_no_delay() {
+    let wanted = [1.0, 2.0, 12.0, 13.0];
+    assert_eq!(ramp_through(&[(11, 2), (2, 2)]), wanted);
 }
 
 #[test]
