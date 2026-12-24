@@ -94,6 +94,38 @@ fn setup_twice_keeps_the_first_backup_and_the_same_values() {
 }
 
 #[test]
+fn a_damaged_backup_is_replaced_and_does_not_stop_a_later_setup() {
+    let mut host = machine();
+    setup(&mut host, &paths(), None).expect("first setup");
+    host.put_file(&backup_path(REALTEK_ID), "{");
+
+    // A setup that fails puts the damaged file back too.
+    host.reset_call_counts();
+    host.fail_on("start_services", 1);
+    setup(&mut host, &paths(), None).expect_err("setup fails");
+    assert_eq!(host.file_text(&backup_path(REALTEK_ID)), Some("{"));
+
+    let report = setup(&mut host, &paths(), None).expect("second setup");
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    let guid = ids::render_guid(REALTEK_ID).expect("guid");
+    assert!(report.warnings[0].contains(guid.trim_matches(['{', '}'])));
+    let kept = |id: &str| {
+        let output = report.outputs.iter().find(|output| output.id == id);
+        output.expect("output").kept_backup
+    };
+    assert!(!kept(REALTEK_ID) && kept(USB_ID));
+
+    // The new backup is a good one, and it does not name our effect.
+    let again = setup(&mut host, &paths(), None).expect("third setup");
+    assert!(again.warnings.is_empty(), "{:?}", again.warnings);
+    remove(&mut host, &paths()).expect("remove");
+    let text = format!("{:?}", host.snapshot());
+    for (clsid, _) in ids::EFFECT_CLSIDS {
+        assert!(!text.contains(clsid), "{text}");
+    }
+}
+
+#[test]
 fn usb_output_with_no_values_gets_only_the_endpoint_list() {
     let mut host = machine();
     setup(&mut host, &paths(), None).expect("setup");

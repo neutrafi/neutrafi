@@ -131,7 +131,14 @@ fn run<H: Host>(
     let mut outputs = Vec::new();
     for target in targets {
         journal.step(&format!("set up {}", target.id));
-        outputs.push(set_up_output(host, paths, target, journal, log)?);
+        outputs.push(set_up_output(
+            host,
+            paths,
+            target,
+            &mut warnings,
+            journal,
+            log,
+        )?);
     }
 
     journal.step("start the audio services");
@@ -147,6 +154,7 @@ fn set_up_output<H: Host>(
     host: &mut H,
     paths: &EffectPaths,
     target: &Output,
+    warnings: &mut Vec<String>,
     journal: &mut Journal,
     log: &Log,
 ) -> Result<SetupOutput> {
@@ -174,9 +182,21 @@ fn set_up_output<H: Host>(
     } else {
         None
     };
-    let kept = match &earlier {
-        Some(text) => Some(BackupFile::parse(&backup_path, text)?)
-            .filter(|backup| !replaced_since(&backup.values, live)),
+    let kept = match earlier
+        .as_deref()
+        .map(|text| BackupFile::parse(&backup_path, text))
+    {
+        Some(Ok(backup)) => Some(backup).filter(|backup| !replaced_since(&backup.values, live)),
+        // One damaged file must not keep every output from its setup.
+        Some(Err(error)) => {
+            let warning = format!(
+                "{error}. It is replaced by a new one. If the maker's effects are missing after \
+                 a removal, reinstall the output's audio driver to get them back."
+            );
+            log.line(host, &warning)?;
+            warnings.push(warning);
+            None
+        }
         None => None,
     };
     let kept_backup = kept.is_some();
