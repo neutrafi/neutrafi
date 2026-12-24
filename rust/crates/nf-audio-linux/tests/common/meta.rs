@@ -109,9 +109,10 @@ impl Meta {
                                 (_, Some(key), None) => {
                                     state.defaults.remove(key);
                                 }
-                                (_, None, _) => {
-                                    state.defaults.clear();
-                                    state.targets.clear();
+                                (0, None, _) => state.defaults.clear(),
+                                // An application closed.
+                                (subject, None, _) => {
+                                    state.targets.remove(&subject);
                                 }
                             }
                             0
@@ -297,6 +298,14 @@ impl Meta {
         } else {
             self.sync();
         }
+    }
+
+    /// What pipewire-pulse writes when a mixer moves a stream: the node id of
+    /// the sink, then its serial.
+    pub fn move_stream(&self, stream: u32, node: &str, serial: &str) {
+        self.flush_bind();
+        self.write_raw(stream, "target.node", Some("Spa:Id"), Some(node));
+        self.set_target(stream, Some(serial));
     }
 
     pub fn set_target(&self, subject: u32, value: Option<&str>) {

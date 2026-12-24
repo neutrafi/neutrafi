@@ -113,14 +113,36 @@ fn targets_are_kept_per_node_and_cleared_with_the_default_object() {
 }
 
 #[test]
-fn points_elsewhere_ignores_follow_default_and_neutrafi() {
-    assert!(!points_elsewhere("", None));
-    assert!(!points_elsewhere("-1", None));
-    assert!(!points_elsewhere("neutrafi", None));
-    assert!(!points_elsewhere("42", Some(42)));
-    assert!(points_elsewhere("41", Some(42)));
-    assert!(points_elsewhere("41", None));
-    assert!(points_elsewhere("fake-headphones", Some(42)));
+fn a_stream_is_pinned_elsewhere_only_to_a_sink_that_is_there() {
+    let mut graph = Graph::default();
+    for (id, name, serial) in [(30, "neutrafi", 42), (31, "headphones", 41)] {
+        graph.add_sink(SinkEntry {
+            serial: Some(serial),
+            ..sink(id, name, 0)
+        });
+    }
+    let object = |value: &str| Some(("Spa:Id".to_string(), value.to_string()));
+    for (target, node, expected) in [
+        (None, None, false),
+        (object("41"), None, true),
+        (object("headphones"), None, true),
+        (object("42"), None, false),
+        (object("neutrafi"), None, false),
+        (object("neutrafi.5"), None, false),
+        (object("-1"), None, false),
+        (object(""), None, false),
+        // A sink that is gone: the session manager plays on the default.
+        (object("7"), None, false),
+        // The older key counts only without the newer one.
+        (None, Some("31"), true),
+        (None, Some("30"), false),
+        (None, Some("-1"), false),
+        (object("42"), Some("31"), false),
+    ] {
+        graph.set_target(9, target.clone());
+        graph.set_target_node(9, node);
+        assert_eq!(graph.pinned_elsewhere(9), expected, "{target:?} {node:?}");
+    }
 }
 
 #[test]
@@ -349,5 +371,4 @@ fn metadata_names_compare_by_base_name() {
     assert_eq!(graph.configured_name().as_deref(), Some("fake-speakers"));
     assert_eq!(graph.effective_name().as_deref(), Some("fake-headphones"));
     assert!(points_to_neutrafi("neutrafi.5", None));
-    assert!(!points_elsewhere("neutrafi.5", Some(42)));
 }

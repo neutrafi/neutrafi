@@ -24,3 +24,24 @@ fn a_stream_whose_format_is_not_known_yet_is_left_alone() {
     assert_eq!(step(None, true, false), Step::Keep);
     assert_eq!(step(None, true, true), Step::Keep);
 }
+
+#[test]
+fn a_pin_goes_back_to_the_serial_that_its_sink_has_now() {
+    let sink = SinkEntry {
+        id: 31,
+        name: "headset.1".into(),
+        description: String::new(),
+        priority: 0,
+        rate: None,
+        channels: 2,
+        bluetooth: true,
+        card: None,
+        serial: Some(90),
+        volume: None,
+    };
+    let target = |value: &str| ("Spa:Id".to_string(), value.to_string());
+    assert_eq!(target_on(&sink, Some(&target("57"))), Some(target("90")));
+    let by_name = target("headset");
+    assert_eq!(target_on(&sink, Some(&by_name)), Some(by_name.clone()));
+    assert_eq!(target_on(&sink, None), None);
+}

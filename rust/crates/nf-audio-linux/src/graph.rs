@@ -13,8 +13,11 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 pub const KEY_CONFIGURED: &str = "default.configured.audio.sink";
 /// Metadata key holding the sink the graph actually uses, as JSON.
 pub const KEY_EFFECTIVE: &str = "default.audio.sink";
-/// Per-node metadata key that pins a stream to a sink (pactl's move).
+/// Per-node metadata key that pins a stream to a sink, by its serial or name.
 pub const KEY_TARGET_OBJECT: &str = "target.object";
+/// The older key for the same, by the sink's node id. It counts only while a
+/// stream has no `target.object`. A mixer writes both.
+pub const KEY_TARGET_NODE: &str = "target.node";
 /// Settings metadata keys for the graph clock.
 pub const KEY_CLOCK_RATE: &str = "clock.rate";
 pub const KEY_CLOCK_QUANTUM: &str = "clock.quantum";
@@ -71,6 +74,7 @@ pub struct Graph {
     defaults: HashMap<String, String>,
     settings: HashMap<String, String>,
     targets: HashMap<u32, Target>,
+    target_nodes: HashMap<u32, String>,
 }
 
 impl Graph {
@@ -168,7 +172,7 @@ impl Graph {
     pub fn remove(&mut self, id: u32) -> Option<Removed> {
         self.routes.remove(&id);
         self.formats.remove(&id);
-        self.targets.remove(&id);
+        self.clear_stream(id);
         self.stream_names.remove(&id);
         if let Some(sink) = self.sinks.remove(&id) {
             return Some(Removed::Sink(sink));
@@ -204,13 +208,57 @@ impl Graph {
         self.targets.get(&subject)
     }
 
-    /// Forgets every property of one metadata object (a removal of all keys).
-    /// The default object also holds the per-node targets.
+    /// Stores or removes the `target.node` of one node.
+    pub fn set_target_node(&mut self, subject: u32, target: Option<&str>) {
+        match target {
+            Some(target) => self.target_nodes.insert(subject, target.to_owned()),
+            None => self.target_nodes.remove(&subject),
+        };
+    }
+
+    /// Forgets the targets of one node, as the server does when the node goes.
+    pub fn clear_stream(&mut self, id: u32) {
+        self.targets.remove(&id);
+        self.target_nodes.remove(&id);
+    }
+
+    /// The sink that a `target.object` value means, by serial or by name.
+    pub fn sink_at(&self, target: &str) -> Option<&SinkEntry> {
+        match target.trim().parse::<u64>() {
+            Ok(serial) => self.sinks.values().find(|sink| sink.serial == Some(serial)),
+            Err(_) => self.sink(target),
+        }
+    }
+
+    /// The sink that stream `id` is pinned to, when it is in the graph.
+    pub fn pinned_sink(&self, id: u32) -> Option<&SinkEntry> {
+        match self.targets.get(&id) {
+            Some((_, target)) => self.sink_at(target),
+            None => self.target_node_sink(id),
+        }
+    }
+
+    /// The sink that the older key of stream `id` names.
+    pub fn target_node_sink(&self, id: u32) -> Option<&SinkEntry> {
+        let node = self.target_nodes.get(&id)?;
+        self.sinks.get(&node.trim().parse().ok()?)
+    }
+
+    /// Whether stream `id` is pinned to an output other than Neutrafi. A pin to a
+    /// sink that is not there counts for nothing: the session manager plays such
+    /// a stream on the default, which is Neutrafi.
+    pub fn pinned_elsewhere(&self, id: u32) -> bool {
+        self.pinned_sink(id).is_some_and(is_real)
+    }
+
+    /// Forgets every property of one metadata object, which went away. The
+    /// default object also holds the per-node targets.
     pub fn clear(&mut self, meta: Meta) {
         match meta {
             Meta::Default => {
                 self.defaults.clear();
                 self.targets.clear();
+                self.target_nodes.clear();
             }
             Meta::Settings => self.settings.clear(),
         }
@@ -296,17 +344,6 @@ pub fn parse_name(value: &str) -> Option<String> {
 /// The metadata value that names a sink: `{"name":"..."}`.
 pub fn format_name(name: &str) -> String {
     serde_json::json!({ "name": name }).to_string()
-}
-
-/// True when a `target.object` value pins a stream to some sink other than
-/// Neutrafi. Empty, `-1` (pipewire-pulse's "follow the default"), Neutrafi's
-/// name and Neutrafi's serial all leave the stream where the default puts it.
-pub fn points_elsewhere(value: &str, neutrafi_serial: Option<u64>) -> bool {
-    let value = value.trim();
-    if value.is_empty() || value == "-1" || base_name(value) == SINK_NODE_NAME {
-        return false;
-    }
-    !matches!((value.parse::<u64>(), neutrafi_serial), (Ok(id), Some(serial)) if id == serial)
 }
 
 /// True when a `target.object` value still points at Neutrafi.

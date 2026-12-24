@@ -3,6 +3,7 @@
 //! no session behind.
 
 use crate::conn::Conn;
+use crate::engine::apps::target_on;
 use crate::engine::{self, Command, OutputCallback, Setup};
 use crate::graph::{base_name, choose_target, FALLBACK_QUANTUM, FALLBACK_RATE};
 use crate::rt::Shared;
@@ -190,8 +191,8 @@ pub fn available() -> bool {
 
 /// Undoes a takeover that a crash left behind. Does nothing while a Neutrafi
 /// sink exists. Restores the default, unless the user chose another output
-/// since the crash, and every stream pin whose stream still exists, then
-/// deletes the file. Returns whether it restored anything.
+/// since the crash, and the pin of every stream that still points at the sink
+/// that is gone, then deletes the file. Returns whether it restored anything.
 pub fn restore_after_crash(restore_file: &Path) -> Result<bool, LinuxAudioError> {
     let Some(saved) = restore::read(restore_file)? else {
         return Ok(false);
@@ -214,30 +215,26 @@ pub fn restore_after_crash(restore_file: &Path) -> Result<bool, LinuxAudioError>
         conn.defaults.write_configured(previous_name.as_deref())?;
     }
     for pin in &saved.pins {
-        let (exists, target) = {
+        let (target, sink) = {
             let graph = conn.graph.borrow();
-            let exists = graph.has_stream(pin.node)
-                && (pin.name.is_empty()
-                    || graph
-                        .stream_name(pin.node)
-                        .is_some_and(|name| base_name(name) == base_name(&pin.name)));
-            let target = pin.previous.as_ref().map(|(ty, value)| {
-                let value = if graph.sink(value).is_some() {
-                    graph.full_name(value)
-                } else {
-                    base_name(value).to_owned()
-                };
-                (ty.clone(), value)
-            });
-            (exists, target)
+            let same_name = pin.name.is_empty()
+                || graph
+                    .stream_name(pin.node)
+                    .is_some_and(|name| base_name(name) == base_name(&pin.name));
+            if !same_name || !graph.has_stream(pin.node) {
+                continue;
+            }
+            let sink = match &pin.previous {
+                Some((_, value)) => graph.sink_at(value),
+                None => graph.target_node_sink(pin.node),
+            };
+            let Some(sink) = sink else { continue };
+            (target_on(sink, pin.previous.as_ref()), sink.id)
         };
-        if !exists {
-            continue;
-        }
         let target = target
             .as_ref()
             .map(|(ty, value)| (ty.as_str(), value.as_str()));
-        conn.defaults.write_target(pin.node, target)?;
+        conn.defaults.write_target(pin.node, target, Some(sink))?;
         restored = true;
     }
     conn.sync_and_wait()?;

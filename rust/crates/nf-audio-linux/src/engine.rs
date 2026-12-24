@@ -5,7 +5,7 @@
 //! Control-side handles talk to it only through [`Command`] and the shared
 //! atomics.
 
-mod apps;
+pub mod apps;
 mod away;
 mod playback;
 mod recover;
@@ -116,6 +116,8 @@ struct State {
     /// True while the reconnected capture stream still has to publish the
     /// default again and finish the restart recovery.
     pending_reclaim: bool,
+    /// When the engine took over from a new session manager.
+    reclaimed_at: Option<Instant>,
     /// Set while a new capture stream waits to be streaming before its Props
     /// are written back.
     volume_rewrite: bool,
@@ -300,11 +302,14 @@ fn on_change(state: &Rc<RefCell<State>>, change: Change) {
         Change::SinkAdded(_) => {
             if st.live && !st.recovering {
                 st.look_for_output();
+                st.reapply_moves();
+                st.reconcile_all();
             }
             st.routes_changed();
         }
         Change::Routes => st.routes_changed(),
         Change::Stream(id) => st.reconcile(id),
+        Change::Unpinned(id) => st.follow_default(id),
         Change::StreamRemoved(id) => st.forget(id),
     }
     st.publish_streams();
@@ -362,6 +367,7 @@ impl State {
             live: false,
             recovering: false,
             pending_reclaim: false,
+            reclaimed_at: None,
             volume_rewrite: false,
             stopping: false,
             stopped: Rc::new(Cell::new(false)),

@@ -12,7 +12,7 @@ use crate::graph::choose_target;
 use std::time::{Duration, Instant};
 
 /// How long an output may be away and still get the sound back.
-const RETURN_WINDOW: Duration = Duration::from_secs(5);
+pub(super) const RETURN_WINDOW: Duration = Duration::from_secs(5);
 /// How long nothing plays while the output probably comes back at once. A bit
 /// longer than the WirePlumber of Ubuntu 24.04 links no other output.
 const HOLD: Duration = Duration::from_millis(2200);

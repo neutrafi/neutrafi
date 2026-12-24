@@ -147,7 +147,7 @@ fn on_global(
             let collected = collected.clone();
             let listener = proxy
                 .add_listener_local()
-                .property(move |_subject, key, _type, value| {
+                .property(move |subject, key, _type, value| {
                     let mut collected = collected.borrow_mut();
                     collected.events += 1;
                     let map = if is_default {
@@ -162,7 +162,9 @@ fn on_global(
                         (Some(key), None) => {
                             map.remove(key);
                         }
-                        (None, _) => map.clear(),
+                        (None, _) if subject == 0 => map.clear(),
+                        // An application closed; its keys are not kept here.
+                        (None, _) => {}
                     }
                     0
                 })

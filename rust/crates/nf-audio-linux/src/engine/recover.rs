@@ -18,6 +18,7 @@ use std::cell::RefCell;
 use std::io;
 use std::rc::Rc;
 use std::sync::atomic::Ordering;
+use std::time::Instant;
 
 /// Ends the session when the connection to PipeWire breaks, as it does when
 /// the sound server restarts. No answer ever comes after that, so a loop that
@@ -98,6 +99,7 @@ impl State {
     fn finish_reclaim(&mut self) {
         self.pending_reclaim = false;
         self.recovering = false;
+        self.reclaimed_at = Some(Instant::now());
         if self.stopping {
             return;
         }

@@ -191,8 +191,21 @@ are moved to `neutrafi`, including streams pinned to a device. This uses the
 same `default` metadata key as `pipewire-pulse`: `target.object` holds the
 sink's object serial with type `Spa:Id` on the stream's node id (`src/graph.rs`
 `KEY_TARGET_OBJECT`, `src/engine/apps.rs`). On stop each stream gets back its
-previous value (or is unpinned when it had none). A stream that goes away
-is forgotten, so its move is not written again.
+previous value. A stream that goes away is forgotten, so its move is not
+written again. A pin to a sink that is not in the graph is left alone: the
+session manager plays such a stream on the default, which is Neutrafi.
+
+- WirePlumber saves the output of each app by the app's name and gives it to the
+  app when it opens again. It routes by `target.object`, but it saves whichever of
+  `target.object` and `target.node` changed last. So every move writes
+  `target.object` = Neutrafi first and `target.node` = the user's sink last, and
+  the app keeps its own output also when it closes before Neutrafi does. An app
+  that opens while Neutrafi runs plays on that output for a moment, until its
+  format is known, and is then moved.
+- WirePlumber 0.4 restores a saved output as `target.node` alone, so the engine
+  reads both keys.
+- When the user removes the pin of a moved stream, `target.node` goes too, and
+  the stream follows the default.
 
 - Streams whose negotiated format is encoded (IEC958 or DSD) stay on their
   device and are not corrected. The classifier is `format::kind_of`. Float PCM
@@ -259,7 +272,7 @@ cargo test -p nf-audio-linux
 ```
 
 Unit tests need no PipeWire. Integration tests (`tests/engine.rs`,
-`tests/volume.rs`, `tests/apps.rs`, `tests/recovery.rs`,
+`tests/volume.rs`, `tests/apps.rs`, `tests/app_pins.rs`, `tests/recovery.rs`,
 `tests/output_return.rs`, `tests/unplugged.rs`, `tests/route.rs`) start a
 **private** PipeWire and WirePlumber for each test:
 

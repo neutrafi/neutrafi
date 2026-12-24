@@ -41,6 +41,8 @@ pub enum Change {
     Routes,
     /// An application stream appeared, or one of its ports reported a format.
     Stream(u32),
+    /// The `target.object` of a node was removed.
+    Unpinned(u32),
     /// An application stream went away.
     StreamRemoved(u32),
     /// The `default` metadata went away: the session manager restarted.
@@ -92,18 +94,29 @@ impl Defaults {
 
     /// Sets or clears the `target.object` of one node: where the session
     /// manager routes that stream. `target` is the metadata type and the value.
+    /// `saved` is the node id of the sink that the user gave the app. The session
+    /// manager routes by `target.object`, but it saves whichever of the two keys
+    /// changed last as the output of the app, for the next time it opens. So
+    /// `target.node` comes last, and goes away first, because writing the value
+    /// that is there already is no change.
     pub fn write_target(
         &self,
         subject: u32,
         target: Option<(&str, &str)>,
+        saved: Option<u32>,
     ) -> Result<(), LinuxAudioError> {
         self.with_default(|proxy| {
+            proxy.set_property(subject, graph::KEY_TARGET_NODE, None, None);
             proxy.set_property(
                 subject,
                 graph::KEY_TARGET_OBJECT,
                 target.map(|(ty, _)| ty),
                 target.map(|(_, value)| value),
             );
+            if let Some(sink) = saved {
+                let sink = sink.to_string();
+                proxy.set_property(subject, graph::KEY_TARGET_NODE, Some("Spa:Id"), Some(&sink));
+            }
         })
     }
 
@@ -148,6 +161,7 @@ fn pipewire_error(err: pipewire::Error) -> LinuxAudioError {
 /// Everything the registry callbacks share.
 #[derive(Clone)]
 struct Shared {
+    core: CoreRc,
     registry: RegistryRc,
     graph: Rc<RefCell<Graph>>,
     bound: Rc<RefCell<Vec<Bound>>>,
@@ -165,6 +179,7 @@ impl Conn {
         let core = context.connect_rc(None).map_err(unavailable)?;
         let registry = core.get_registry_rc().map_err(pipewire_error)?;
         let shared = Shared {
+            core: core.clone(),
             registry: registry.clone(),
             graph: Rc::new(RefCell::new(Graph::default())),
             bound: Rc::new(RefCell::new(Vec::new())),
@@ -330,6 +345,10 @@ fn on_node(shared: &Shared, global: &GlobalObject<&DictRef>, props: &DictRef) {
                 .graph
                 .borrow_mut()
                 .add_stream_named(global.id, base_name(name));
+            // PipeWire 1.0 sends no metadata of an object before the client has
+            // answered since it was announced. The saved output of an app comes
+            // right after its stream.
+            let _ = shared.core.sync(0);
             notify(&shared.observer, Change::Stream(global.id));
         }
         _ => {}
@@ -494,8 +513,21 @@ fn on_property(
             let target: Option<Target> =
                 value.map(|value| (ty.unwrap_or_default().to_owned(), value.to_owned()));
             graph.borrow_mut().set_target(subject, target);
+            if value.is_none() {
+                notify(observer, Change::Unpinned(subject));
+            }
             // A stream pinned (or unpinned) while Neutrafi runs is checked again.
             notify(observer, Change::Stream(subject));
+            return;
+        }
+        (Meta::Default, Some(graph::KEY_TARGET_NODE)) => {
+            graph.borrow_mut().set_target_node(subject, value);
+            notify(observer, Change::Stream(subject));
+            return;
+        }
+        // An application closed: only its own keys are gone.
+        (Meta::Default, None) if subject != 0 => {
+            graph.borrow_mut().clear_stream(subject);
             return;
         }
         (_, Some(key)) => graph.borrow_mut().set(meta, key, value),

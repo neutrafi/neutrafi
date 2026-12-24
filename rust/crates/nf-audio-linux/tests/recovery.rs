@@ -185,6 +185,15 @@ fn restore_after_crash_restores_default_and_live_stream_pins() {
                 != Some(headphones.to_string().as_str())
     });
     assert_eq!(restore_after_crash(&restore_path), Ok(false));
+
+    // The app that closed before gets its output too, when it opens again.
+    let gone_stop = Arc::new(AtomicBool::new(false));
+    let gone = client::hold_stream("neutrafi-test-gone", gone_stop.clone());
+    await_graph("the second app plays on its own output", |snap| {
+        snap.linked("neutrafi-test-gone", "fake-headphones")
+    });
+    gone_stop.store(true, Ordering::Relaxed);
+    gone.join().expect("gone stream");
     stop.store(true, Ordering::Relaxed);
     held.join().expect("held stream");
 }

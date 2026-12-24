@@ -459,6 +459,19 @@ impl Client {
     pub fn set_target(&self, subject: u32, value: Option<&str>) {
         super::meta::with(|meta| meta.set_target(subject, value));
     }
+
+    /// Moves the stream called `name` to `sink`, as a mixer does. `None` lets it
+    /// follow the default output again.
+    pub fn move_stream(&self, name: &str, sink: Option<&str>) {
+        let snap = snapshot();
+        let id = snap.id(name).expect("the stream is there");
+        let (node, serial) = sink.map_or(("-1".to_string(), "-1".to_string()), |sink| {
+            let node = snap.id(sink).expect("the sink is there");
+            let serial = snap.serial(sink).expect("the sink has a serial");
+            (node.to_string(), serial.to_string())
+        });
+        super::meta::with(|meta| meta.move_stream(id, &node, &serial));
+    }
 }
 
 /// A Props object holding the channel volumes and mute.
