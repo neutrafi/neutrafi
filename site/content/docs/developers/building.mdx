@@ -8,18 +8,17 @@ Everything lives under `rust/` (workspace, Tauri desktop app, React UI, plugin) 
 ## Rust workspace and desktop app
 
 ```sh
-cd rust
-cargo test --workspace
-cargo clippy --workspace --all-targets -- -D warnings
-cd ui
+cd rust/ui
 npm ci
-npm run typecheck && npm run lint && npm test && npm run build
+npm run build            # first: the desktop app embeds this bundle
+npm run typecheck && npm run lint && npm test
+(cd .. && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace)
 npm run tauri:dev        # desktop app in development
 npm run tauri:build      # release program, rust/target/release/neutrafi
 npm run tauri:build -- --bundles app   # macOS: Neutrafi.app in rust/target/release/bundle/macos
 ```
 
-`rust/scripts/test-all.sh` runs the full local gate: format, Rust tests, TypeScript, lint, component tests, Playwright E2E and a Tauri build. Install the browser once with `cd rust/ui && npx playwright install chromium`. `npm run dev` runs the UI in a browser against an in-memory mock, without Tauri.
+`rust/scripts/test-all.sh` runs the full local gate: the UI bundle, format, clippy, Rust tests, TypeScript, lint, component tests, Playwright E2E and a Tauri build. Install the browser once with `cd rust/ui && npx playwright install chromium`. `npm run dev` runs the UI in a browser against an in-memory mock, without Tauri.
 
 Starting live processing on macOS asks for System Audio Recording permission. The app bundle's `Info.plist` is `rust/apps/desktop/Info.plist`. A development build is not Developer ID signed and not notarized, and macOS may ask again for permission after a rebuild. On Windows and Linux, Neutrafi asks no permission for system audio or the microphone.
 
