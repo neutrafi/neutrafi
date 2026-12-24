@@ -19,7 +19,7 @@ export function NotHeardNotice({ effect }: { effect: string }) {
   const { canRun, perms, turn } = useMainSwitch()
 
   let reason: string
-  let fix: { label: string; run: () => void }
+  let fix: { label: string; run: () => void } | null
   if (perms === null) return null
   if (canRun && enabled && !audio.running && blockedByOutput(audio.effectState)) {
     // The message about the output is a sentence of its own, so what is missed comes first.
@@ -38,6 +38,10 @@ export function NotHeardNotice({ effect }: { effect: string }) {
   if (!enabled) {
     reason = SWITCH_IS_OFF
     fix = { label: TURN_SWITCH_ON, run: () => void turn(true) }
+  } else if (!audio.running && audio.measuring) {
+    // The audio starts again by itself; a start now is refused.
+    reason = 'A measurement is running'
+    fix = null
   } else if (!audio.running) {
     reason = error ? 'System audio did not start' : 'System audio is not running'
     fix = { label: error ? 'Retry' : 'Start', run: () => void start() }
@@ -51,8 +55,8 @@ export function NotHeardNotice({ effect }: { effect: string }) {
       <VolumeX aria-hidden="true" />
       <span>
         {canRun ? `${reason}, so ${effect}.` : `${SOUND_UNAVAILABLE} So ${effect}.`}{' '}
-        {canRun && error && !audio.running && `${error} `}
-        {canRun && (
+        {canRun && fix && error && !audio.running && `${error} `}
+        {canRun && fix && (
           <button
             type="button"
             disabled={busy}
