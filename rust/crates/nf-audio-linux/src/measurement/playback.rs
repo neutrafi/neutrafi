@@ -339,7 +339,13 @@ fn build(
         name,
         props(name, "Neutrafi sweep playback", &job.output),
     )?;
-    let listener = listen(&playback, job.timeline, status, render_process)?;
+    let listener = listen(
+        &playback,
+        job.channels,
+        job.timeline,
+        status,
+        render_process,
+    )?;
     connect(
         &playback,
         Direction::Output,

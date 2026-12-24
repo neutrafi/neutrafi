@@ -163,3 +163,26 @@ fn an_output_with_a_number_after_its_name_is_measured_by_its_base_name() {
     client.destroy(headset);
     drop(pipe);
 }
+
+#[test]
+fn a_volume_set_on_a_measurement_stream_does_not_change_the_next_one() {
+    let Some(pipe) = pipe::start() else { return };
+    loopback::wait_for_sinks();
+    install_platform(&PLATFORM);
+    let full = sweep_peak("fake-speakers", "fake-speakers");
+
+    let player = spawn(|| play_sweep(&sweep("fake-speakers", 3.0), PlaybackOptions::new()));
+    wait_for(WAIT, || {
+        client::snapshot().id("neutrafi-measure-playback").is_some()
+    })
+    .expect("the sweep stream");
+    Client::connect().set_node_volume("neutrafi-measure-playback", &[0.1, 0.1], false);
+    player.join().expect("player").expect("the sweep ends");
+
+    let next = sweep_peak("fake-speakers", "fake-speakers");
+    assert!(
+        (next / full - 1.0).abs() < 0.05,
+        "the next sweep peaks at {next}, not {full}"
+    );
+    drop(pipe);
+}

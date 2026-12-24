@@ -212,7 +212,13 @@ fn build(core: &CoreRc, status: &Arc<Status>, job: Job) -> Result<Keep, MeasureE
         job.output_channels as usize,
         Counters::default(),
     );
-    let playback_listener = listen(&playback, timeline, status.clone(), render_process)?;
+    let playback_listener = listen(
+        &playback,
+        job.output_channels,
+        timeline,
+        status.clone(),
+        render_process,
+    )?;
 
     let capture_name = "neutrafi-measure-input";
     let capture = stream(
@@ -234,7 +240,13 @@ fn build(core: &CoreRc, status: &Arc<Status>, job: Job) -> Result<Keep, MeasureE
         loopback: job.loopback,
         scratch: vec![0.0; MAX_FRAMES * record].into_boxed_slice(),
     };
-    let capture_listener = listen(&capture, capture_state, status.clone(), capture_process)?;
+    let capture_listener = listen(
+        &capture,
+        job.input_channels,
+        capture_state,
+        status.clone(),
+        capture_process,
+    )?;
     connect(
         &playback,
         Direction::Output,

@@ -28,6 +28,8 @@ pub(super) fn stream(
 /// back to another device: a missing device is an error, not a silent swap.
 /// Both streams of a measurement share one group, so PipeWire schedules them
 /// on one driver and the sweep and the recording start on the same cycle.
+/// The session manager must not put back a volume, a mute or a target that the
+/// user once set on such a stream: the level of every later sweep would be wrong.
 pub(super) fn props(name: &str, description: &str, target: &str) -> PropertiesBox {
     let group = format!("neutrafi-measure-{}", std::process::id());
     properties! {
@@ -40,6 +42,8 @@ pub(super) fn props(name: &str, description: &str, target: &str) -> PropertiesBo
         *keys::NODE_DONT_RECONNECT => "true",
         "node.dont-fallback" => "true",
         *keys::STREAM_DONT_REMIX => "true",
+        "state.restore-props" => "false",
+        "state.restore-target" => "false",
     }
 }
 
@@ -89,20 +93,38 @@ fn format_pod(channels: u32, rate: u32) -> Result<Vec<u8>, MeasureError> {
     streams::format_pod(rate, &streams::unnamed(channels)).map_err(backend)
 }
 
+/// Undoes a saved volume and mute that WirePlumber 0.4 has put on the stream: it
+/// compares `state.restore-props` with a Lua boolean, so the property does
+/// nothing there. It does so before it links the stream, so before it streams.
+fn full_level(stream: &Stream, channels: u32) {
+    let volumes = vec![1.0; channels as usize];
+    let level = stream
+        .set_control(spa::sys::SPA_PROP_channelVolumes, &volumes)
+        .and_then(|()| stream.set_control(spa::sys::SPA_PROP_mute, &[0.0]));
+    if let Err(err) = level {
+        tracing::warn!(%err, "could not set the level of a measurement stream");
+    }
+}
+
 /// Registers the state and data callbacks of `stream`, with `data` as the
 /// user data `process` receives. A stream that comes up counts once in
 /// `status`; an error or a lost device fails it.
 pub(super) fn listen<D: 'static>(
     stream: &StreamRc,
+    channels: u32,
     data: D,
     status: Arc<Status>,
     mut process: impl FnMut(&Stream, &mut D) + 'static,
 ) -> Result<StreamListener<D>, MeasureError> {
-    let mut seen = false;
+    let (mut seen, mut streamed) = (false, false);
     stream
         .add_local_listener_with_user_data(data)
-        .state_changed(move |_, _, _, new| match new {
+        .state_changed(move |stream, _, _, new| match new {
             StreamState::Paused | StreamState::Streaming => {
+                if new == StreamState::Streaming && !streamed {
+                    streamed = true;
+                    full_level(stream, channels);
+                }
                 if !seen {
                     seen = true;
                     status.set_up();
