@@ -143,6 +143,15 @@ describe('Change setup', () => {
     expect(screen.getByText(/The channels are fixed once a spot is measured\./)).toBeInTheDocument()
   })
 
+  it('refuses a phone that cannot record at the rate of the measured spots', () => {
+    const base = sheetState({ sampleRate: 96_000 })
+    const points = base.draft.points.map((point) => ({ ...point, captured: true }))
+    renderSheet({ ...base, draft: { ...base.draft, points } })
+    const phone = screen.getByRole('radio', { name: /Studio iPhone/ })
+    expect(phone).toBeDisabled()
+    expect(phone).toHaveTextContent('your spots are at 96 kHz')
+  })
+
   it('drops the calibration file when the phone becomes the mic', () => {
     const base = sheetState()
     const imported = {

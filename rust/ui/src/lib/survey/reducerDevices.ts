@@ -1,7 +1,7 @@
 import type { SurveyDraft, SurveyState } from './types'
 import { STEP_INDEX } from './flow'
 import { type ActionGroup, type ActionOf, OUTPUT_CHANGED, jumpTo } from './reducerShared'
-import { keptLevel, withSetup } from './surveyMic'
+import { keptLevel, withInput, withSetup } from './surveyMic'
 
 /** Microphone inputs, the output device and the OS permission. */
 
@@ -41,13 +41,7 @@ function devicesLoaded(state: SurveyState, action: ActionOf<'devicesLoaded'>): S
       }
     : current || vanished || !selected
       ? state.draft.setup
-      : {
-          ...state.draft.setup,
-          input: selected.name,
-          inputUid: selected.uid,
-          sampleRate: Math.round(selected.nominalSampleRate),
-          inputChannels: selected.inputChannels,
-        }
+      : withInput(state.draft, selected)
   // Mid-survey, a chosen output that vanished (or was replaced) waits for the person too.
   const outputVanished =
     !verify &&

@@ -150,7 +150,15 @@ function captureChannelDone(
             `${channelLabel(action.channel)} accepted · ${complete ? 'point complete' : 'measuring the other channel'}`,
         },
       },
-      { ...state.draft, points },
+      {
+        ...state.draft,
+        points,
+        // A phone records at its own rate, and every later spot needs the same one.
+        setup: {
+          ...state.draft.setup,
+          sampleRate: summary.sampleRate ?? state.draft.setup.sampleRate,
+        },
+      },
     ),
     busy: complete ? null : 'capture',
     progress: complete ? 100 : state.progress,

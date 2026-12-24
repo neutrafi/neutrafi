@@ -2,7 +2,8 @@ import { ApiError } from '@/lib/api'
 import { measureErrorCopy } from '@/lib/measureApi'
 import type { SurveyAction } from './reducer'
 import { normalizePermission } from './reducer'
-import { capturedPoints, pointChannelDone, requiredChannels } from './selectors'
+import { pointChannelDone, requiredChannels } from './selectors'
+import { withInput } from './surveyMic'
 import type { SurveyCapture, SurveyChannel, SurveyState } from './types'
 import type { SurveyProviders } from './engineTypes'
 
@@ -106,17 +107,7 @@ export function createDeviceSwaps(deps: Pick<CaptureTaskDeps, 'getState' | 'comm
     setInput(uid: string) {
       const device = getState().inputs.find((candidate) => candidate.uid === uid)
       if (!device) return
-      // Spots at two sample rates cannot be averaged, so the first one sets it.
-      const measured = capturedPoints(getState()).length > 0
-      commit({
-        type: 'setSetup',
-        patch: {
-          input: device.name,
-          inputUid: device.uid,
-          ...(measured ? {} : { sampleRate: Math.round(device.nominalSampleRate) }),
-          inputChannels: device.inputChannels,
-        },
-      })
+      commit({ type: 'setSetup', patch: withInput(getState().draft, device) })
       commit({ type: 'inputSwapResolved' })
     },
     keepInputWaiting() {

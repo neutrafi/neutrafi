@@ -1,3 +1,4 @@
+import type { MeasureInputDevice } from '@/lib/measureApi'
 import type { ImportedMicInfo, SurveyDraft, SurveySetup, SurveyState } from './types'
 
 /** A phone that has not given its id yet. */
@@ -10,6 +11,29 @@ const isPhone = (mic: string) => mic === UNKNOWN_PHONE || mic.startsWith(PHONE_W
 export function micKey(setup: SurveySetup): string {
   if (setup.micSource !== 'phone') return setup.inputUid
   return setup.phoneId ? `${PHONE_WITH_ID}${setup.phoneId}` : UNKNOWN_PHONE
+}
+
+const isMeasured = (draft: SurveyDraft) => draft.points.some((point) => point.captured)
+
+/** The rate every phone records at. */
+const PHONE_SAMPLE_RATE = 48_000
+
+/** The setup with `device` as its input. Spots at two rates cannot be averaged, so the first one sets it. */
+export function withInput(draft: SurveyDraft, device: MeasureInputDevice): SurveySetup {
+  return {
+    ...draft.setup,
+    input: device.name,
+    inputUid: device.uid,
+    inputChannels: device.inputChannels,
+    sampleRate: isMeasured(draft) ? draft.setup.sampleRate : Math.round(device.nominalSampleRate),
+  }
+}
+
+/** Why a phone cannot measure the spots that are left; null when it can. */
+export function phoneRateConflict(draft: SurveyDraft): string | null {
+  const rate = draft.setup.sampleRate || PHONE_SAMPLE_RATE
+  if (!isMeasured(draft) || rate === PHONE_SAMPLE_RATE) return null
+  return `A phone records at 48 kHz, and your spots are at ${rate / 1000} kHz. Start over to use the phone.`
 }
 
 /** The calibration file of the mic that measures `draft`; null for an uncalibrated mic. */
@@ -67,7 +91,7 @@ export function withSetup(draft: SurveyDraft, setup: SurveySetup): SurveyDraft {
   const earlierMics = { ...next.earlierMics, [from]: currentMicFile(draft) }
   const file = earlierMics[to] ?? null
   // Setup offers a phone's calibration itself, so only a phone that takes over is asked for it.
-  const takesOver = !isPhone(to) || isPhone(from) || draft.points.some((point) => point.captured)
+  const takesOver = !isPhone(to) || isPhone(from) || isMeasured(draft)
   return {
     ...next,
     setup: { ...next.setup, askMicFile: !(to in earlierMics) && takesOver },

@@ -18,7 +18,7 @@ import {
   type SurveyState,
   type TimingReference,
 } from '@/lib/survey'
-import { currentMicFile, micKey } from '@/lib/survey/surveyMic'
+import { currentMicFile, micKey, phoneRateConflict } from '@/lib/survey/surveyMic'
 
 interface ChangeSetupSheetProps {
   state: SurveyState
@@ -65,6 +65,7 @@ export function ChangeSetupSheet({
 
   const imported = draft.micId === 'imported' ? (draft.importedMic ?? null) : null
   const usesPhone = draft.setup.micSource === 'phone'
+  const phoneConflict = usesPhone ? null : phoneRateConflict(draft)
   const picksPhone = micSource === 'phone' && !usesPhone
   // A phone picked here starts with its own file.
   const activeSaved = picksPhone ? phoneFile : imported && savedMicFor(micImport.library, imported)
@@ -180,6 +181,7 @@ export function ChangeSetupSheet({
           role="radio"
           aria-checked={micSource === 'phone'}
           onClick={choosePhone}
+          disabled={phoneConflict !== null}
           className="nf-tile flex w-full items-start gap-3 !rounded-[14px] p-3.5 text-left"
         >
           <span className="nf-radio mt-0.5" data-checked={micSource === 'phone'} aria-hidden="true">
@@ -190,6 +192,11 @@ export function ChangeSetupSheet({
             <span className="mt-0.5 block font-mono text-[11px] text-[var(--nf-color-text-secondary)]">
               {`Neutrafi Remote · ${(usesPhone ? imported : phoneFile) ? 'calibration file found' : 'uncalibrated phone'}`}
             </span>
+            {phoneConflict && (
+              <span className="mt-0.5 block text-[11px] text-[var(--nf-color-text-secondary)]">
+                {phoneConflict}
+              </span>
+            )}
           </span>
         </button>
       </div>
