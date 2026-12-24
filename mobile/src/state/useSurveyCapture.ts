@@ -30,6 +30,7 @@ export interface SurveyCaptureDeps {
   /** The running recording; another value means the one that finishes was cancelled. */
   captureBackendRef: { current: CaptureBackend | null }
   captureMessagesRef: { current: Set<string> }
+  joinIdRef: { current: string | null }
   setCaptureProgress: Dispatch<SetStateAction<number>>
   clearCaptureTimer: () => void
   stopRecording: () => void
@@ -70,6 +71,7 @@ export function useSurveyCapture({
   setNotice,
   captureBackendRef,
   captureMessagesRef,
+  joinIdRef,
   setCaptureProgress,
   clearCaptureTimer,
   stopRecording,
@@ -96,9 +98,11 @@ export function useSurveyCapture({
       void logEvent('info', 'survey.join.finished')
       // A late message of the survey this phone left must not hide the new one.
       resetSurvey()
+      const id = nextId('m')
+      joinIdRef.current = id
       session.send(
         makeMessage(
-          nextId('m'),
+          id,
           'survey_join',
           session.mode === 'mock'
             ? { surveyId: MOCK_SURVEY_ID, role: 'phone_mic' }
@@ -121,7 +125,7 @@ export function useSurveyCapture({
       setMicBlocked(true)
       setNotice(MIC_NEEDED_TO_JOIN)
     })
-  }, [nextId, phase, session, onlineRef, resetSurvey, setNotice, setSurveyView])
+  }, [joinIdRef, nextId, phase, session, onlineRef, resetSurvey, setNotice, setSurveyView])
 
   const uploadNetworkCapture = useCallback(
     async (request: CaptureRequest) => {

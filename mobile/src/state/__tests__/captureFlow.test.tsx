@@ -214,6 +214,26 @@ describe('a recording on this phone', () => {
   })
 })
 
+describe('a refused join', () => {
+  beforeEach(() => jest.useFakeTimers())
+  afterEach(() => jest.useRealTimers())
+
+  test('is over at once, and its reason stays', async () => {
+    const { harness, transports } = await mountConnected()
+    act(() => harness.app.joinSurvey())
+    await settle()
+    expect(harness.app.surveyView).toBe('position')
+    const join = transports[0].sent.find((message) => message.type === 'survey_join')
+    deliverError(transports[0], 'permission_denied', join!.id)
+    expect(harness.app.surveyView).toBe('idle')
+    const reason = harness.app.notice
+    expect(reason).toBe('The desktop cancelled this capture.')
+    await advance(31_000)
+    expect(harness.app.notice).toBe(reason)
+    act(() => harness.root.unmount())
+  })
+})
+
 describe('desktop messages out of order', () => {
   beforeEach(() => jest.useFakeTimers())
   afterEach(() => jest.useRealTimers())

@@ -124,6 +124,8 @@ export function AppStateProvider({
   /** Ids of the messages sent for the current capture, to know which refusals are about it. */
   const captureMessages = useRef(new Set<string>())
   const autoStarted = useRef<CaptureRequest | null>(null)
+  /** Id of the last `survey_join`, to know a refusal of it. */
+  const joinId = useRef<string | null>(null)
 
   const nextId = useCallback((prefix: string) => `${prefix}-${(messageSeq.current += 1)}`, [])
 
@@ -253,13 +255,17 @@ export function AppStateProvider({
           // A stale `remote_action` just waits for the next `remote_view`.
           if (event.payload.code === 'stale_view') return
           setNotice(event.payload.message)
-          if (event.payload.code === 'survey_not_active') resetSurvey()
-          // The desktop cancelled the capture or refused a part of it.
-          else if (
+          if (
+            event.payload.code === 'survey_not_active' ||
+            event.payload.replyTo === joinId.current
+          ) {
+            resetSurvey()
+          } else if (
             event.payload.replyTo
               ? captureMessages.current.has(event.payload.replyTo)
               : event.payload.code === 'capture_rejected'
           ) {
+            // The desktop cancelled the capture or refused a part of it.
             stopRecording()
             setCaptureRequest(null)
             setSurveyView('position')
@@ -575,6 +581,7 @@ export function AppStateProvider({
     setNotice,
     captureBackendRef,
     captureMessagesRef: captureMessages,
+    joinIdRef: joinId,
     setCaptureProgress,
     clearCaptureTimer,
     stopRecording,
