@@ -5,7 +5,7 @@ import { ensureMicPermission } from '../protocol/audio'
 import { buildUploadChunks, createCaptureBackend, type CaptureBackend } from '../protocol/capture'
 import { demoPcm, pcmChunk } from '../protocol/pcm'
 import { setKeepAwake } from '../protocol/native'
-import { inBackground, onAppBackground } from './foreground'
+import { inBackground, onAppBackground, onAppForeground } from './foreground'
 import { shouldAutoCapture } from './remoteSurvey'
 import { MOCK_SURVEY_ID } from './appStateTypes'
 import type { Dispatch, SetStateAction } from 'react'
@@ -17,6 +17,7 @@ import type {
   ClientMessage,
   PositionGuidance,
   RemoteView,
+  RemoteViewId,
 } from '../protocol/types'
 
 /** Engine and state values the survey capture flow reads or changes. */
@@ -38,6 +39,8 @@ export interface SurveyCaptureDeps {
   captureTimerRef: { current: ReturnType<typeof setInterval> | null }
   captureRequest: CaptureRequest | null
   surveyView: SurveyView
+  /** The step the desktop shows on this phone, if any. */
+  remoteViewId: RemoteViewId | null
   requestViewRef: { current: RemoteView | null }
   autoStartedRef: { current: CaptureRequest | null }
   uploadedPointRef: { current: string | null }
@@ -79,6 +82,7 @@ export function useSurveyCapture({
   captureTimerRef,
   captureRequest,
   surveyView,
+  remoteViewId,
   requestViewRef,
   autoStartedRef,
   uploadedPointRef,
@@ -343,11 +347,21 @@ export function useSurveyCapture({
     return () => clearTimeout(timer)
   }, [waitingForDesktop, resetSurvey, session, setNotice])
 
-  // The screen stays awake while a sweep is recorded (D22); leaving the app turns it off.
+  // The screen stays awake while the joined survey can still locate or measure (D22): a
+  // phone that locks between two spots goes to the background and loses the survey. The
+  // last measurement is the check in the Apply step, just before `done`.
+  const measuring = surveyView !== 'idle' && surveyView !== 'ended' && remoteViewId !== 'done'
   useEffect(() => {
-    setKeepAwake(surveyView === 'capturing')
-  }, [surveyView])
-  useEffect(() => () => setKeepAwake(false), [])
+    if (!measuring) return
+    setKeepAwake(true)
+    const stopBackground = onAppBackground(() => setKeepAwake(false))
+    const stopForeground = onAppForeground(() => setKeepAwake(true))
+    return () => {
+      stopBackground()
+      stopForeground()
+      setKeepAwake(false)
+    }
+  }, [measuring])
 
   // Android gives silence to an app in the background and iOS suspends it, so a
   // live stream would tell the desktop that the clicks are not heard.

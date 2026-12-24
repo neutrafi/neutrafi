@@ -165,7 +165,8 @@ class PinnedWebSocketModule : Module() {
       streamers.remove(id)?.stop()
     }
 
-    // Keeps the screen awake during a survey capture (D22); window flags are set on the UI thread.
+    // Keeps the screen awake while a survey locates or measures (D22). Window flags are
+    // set on the UI thread.
     Function("keepAwake") { on: Boolean ->
       appContext.currentActivity?.let { activity ->
         activity.runOnUiThread {

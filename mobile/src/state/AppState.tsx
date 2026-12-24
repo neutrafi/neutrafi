@@ -589,6 +589,7 @@ export function AppStateProvider({
     captureTimerRef: captureTimer,
     captureRequest,
     surveyView,
+    remoteViewId: remote.view?.view ?? null,
     requestViewRef,
     autoStartedRef: autoStarted,
     uploadedPointRef: uploadedPoint,

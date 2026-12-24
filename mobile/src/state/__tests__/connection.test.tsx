@@ -467,7 +467,63 @@ describe('connection loss, offline state and reconnect', () => {
     act(() => harness.root.unmount())
   })
 
-  test('the screen stays awake only while a sweep is recorded', async () => {
+  test('the screen stays awake from joining until the survey is done', async () => {
+    const { harness, transports } = await mountConnected()
+    const { app } = harness
+    const keepAwake = native.setKeepAwake as jest.Mock
+    const awake = () => keepAwake.mock.lastCall?.[0]
+    const join = async () => {
+      act(() => app.joinSurvey())
+      await settle()
+    }
+    const show = (revision: number, view: 'measure' | 'listen' | 'done') =>
+      act(() =>
+        transports[0].deliverMessage(
+          makeMessage(`s-6${revision}`, 'remote_view', {
+            surveyId: 'srv_1',
+            revision,
+            view,
+            actions: [],
+            data: { title: 'Survey' },
+          }),
+        ),
+      )
+    keepAwake.mockClear()
+    await settle()
+    expect(keepAwake).not.toHaveBeenCalled()
+
+    await join()
+    expect(awake()).toBe(true)
+    show(1, 'measure')
+    expect(awake()).toBe(true)
+    // The check in the Apply step still needs this phone.
+    show(2, 'listen')
+    expect(awake()).toBe(true)
+    show(3, 'done')
+    expect(awake()).toBe(false)
+    show(4, 'measure')
+    expect(awake()).toBe(true)
+
+    const system = globalThis as {
+      __backgroundHandler?: (() => void) | null
+      __foregroundHandler?: (() => void) | null
+    }
+    act(() => system.__backgroundHandler?.())
+    expect(awake()).toBe(false)
+    act(() => system.__foregroundHandler?.())
+    expect(awake()).toBe(true)
+
+    act(() => app.leaveSurvey())
+    expect(awake()).toBe(false)
+    await join()
+    expect(awake()).toBe(true)
+    dropCurrent(transports)
+    await settle()
+    expect(awake()).toBe(false)
+    act(() => harness.root.unmount())
+  })
+
+  test('the screen stays awake while a sweep is recorded', async () => {
     const { harness, transports } = await mountConnected()
     const { app } = harness
     const keepAwake = native.setKeepAwake as jest.Mock

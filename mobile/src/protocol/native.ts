@@ -123,7 +123,7 @@ export function browseDesktops(timeoutMs: number): Promise<FoundService[]> {
   return nativeModule.browse(timeoutMs)
 }
 
-/** Keep the screen awake while a survey capture runs (no-op without the native module). */
+/** Keep the screen awake, or stop doing so (no-op without the native module). */
 export function setKeepAwake(on: boolean): void {
   nativeModule?.keepAwake?.(on)
 }
