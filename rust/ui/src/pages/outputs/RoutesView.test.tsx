@@ -136,4 +136,26 @@ describe('RoutesView compare pair', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'New group' }))
     expect(names(await screen.findByRole('dialog'))).toContain('Main Output')
   })
+
+  it('says why a route of an unplugged device cannot be saved, and takes another one', async () => {
+    const state = await outputsApi.getOutputsState()
+    // The desktop leaves an unplugged device out of the list.
+    state.devices = state.devices.filter((device) => device.id === 'out-builtin')
+    const save = vi.spyOn(outputsApi, 'saveRoute').mockResolvedValue(state)
+    render(<RoutesView state={state} onState={vi.fn()} onNotice={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Nearfields' }))
+    const device = screen.getByRole('combobox', { name: 'Device' })
+    expect(device).toHaveDisplayValue('Missing device · not connected')
+    expect(screen.getByRole('combobox', { name: 'Channels L' })).toHaveDisplayValue('3')
+    expect(screen.getByText('Choose a connected output.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+
+    fireEvent.change(device, { target: { value: 'out-builtin' } })
+    expect(screen.queryByText('Choose a connected output.')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith(expect.objectContaining({ deviceId: 'out-builtin' })),
+    )
+    save.mockRestore()
+  })
 })

@@ -78,8 +78,10 @@ export function RouteEditorSheet({
   const [error, setError] = useState<string | null>(null)
 
   const device = outputs.find((entry) => entry.id === draft.deviceId)
-  const maxChannel = device?.channels ?? 2
+  // Without its device, a route still shows the channels it has.
+  const maxChannel = device?.channels ?? Math.max(2, draft.leftChannel, draft.rightChannel)
   const nameError = draft.name.trim() === '' ? 'Give the route a name.' : null
+  const deviceError = device ? null : 'Choose a connected output.'
   const channelError =
     draft.leftChannel === draft.rightChannel
       ? 'Choose different channels for left and right.'
@@ -92,7 +94,7 @@ export function RouteEditorSheet({
         entry.leftChannel === draft.leftChannel &&
         entry.rightChannel === draft.rightChannel,
     )
-  const valid = !nameError && !channelError && Boolean(device)
+  const valid = !nameError && !deviceError && !channelError
   const lastRoute = routes.length <= 1
 
   const patch = (next: Partial<RouteDraft>) => {
@@ -184,6 +186,12 @@ export function RouteEditorSheet({
               patch({ deviceId: event.target.value, leftChannel: 1, rightChannel: 2 })
             }}
           >
+            {!device && (
+              <option value={draft.deviceId} disabled>
+                {devices.find((entry) => entry.id === draft.deviceId)?.name ?? 'Missing device'} ·
+                not connected
+              </option>
+            )}
             {outputs.map((entry) => (
               <option key={entry.id} value={entry.id}>
                 {entry.name} · {entry.channels} channels
@@ -342,7 +350,7 @@ export function RouteEditorSheet({
           role={error ? 'alert' : undefined}
           className="min-h-[18px] text-[12px] leading-[18px] text-[var(--nf-color-feedback-danger)]"
         >
-          {error ?? nameError ?? channelError}
+          {error ?? nameError ?? deviceError ?? channelError}
         </p>
       </div>
     </AccessibleDialog>
