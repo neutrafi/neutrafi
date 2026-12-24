@@ -23,7 +23,8 @@
 //! without EQ. Compare takes out the correction only, inside the correction
 //! stage, so the EQ is the same on both of its sides. The filters keep running
 //! while they are silent, and each change crossfades linearly over 10 ms, so
-//! coming back needs no warm-up and never clicks.
+//! coming back needs no warm-up and never clicks. The limiter ceiling of the
+//! profile holds for On and Compare only, and moves with that crossfade.
 //!
 //! Clicks: every EQ change runs the old and new engines side by side through a
 //! 10 ms linear crossfade, keeping the old engine's filter memory alive until
@@ -202,7 +203,25 @@ impl LiveChain {
         self.eq_fade_buffer = vec![0.0; self.scratch.len()];
         self.route.prepare(sample_rate, self.scratch.len(), on);
         self.dry.prepare(sample_rate, self.scratch.len());
-        self.dry.snap(self.listening());
+        self.snap_listening();
+    }
+
+    /// Jump to the sound and the ceiling the listener asks for, without a fade.
+    fn snap_listening(&mut self) {
+        let listening = self.listening();
+        self.dry.snap(listening);
+        self.limiter.set_ceiling_dbfs(self.ceiling_dbfs(listening));
+    }
+
+    /// The ceiling of the profile belongs to the profile's sound. The original
+    /// sound is held at the default, which only guards against overshoots.
+    fn ceiling_dbfs(&self, listening: Listening) -> f32 {
+        match listening {
+            Listening::On | Listening::Compare => {
+                f32::from_bits(self.limiter_ceiling_dbfs.load(Ordering::Relaxed))
+            }
+            Listening::Bypass | Listening::Off => DEFAULT_LIMITER_CEILING_DBFS,
+        }
     }
 
     /// What the listener asks for right now. The compare flag is written
@@ -270,7 +289,7 @@ impl LiveChain {
         self.adopt_published();
         self.correction
             .snap_headroom(self.headroom.active_db, self.headroom.bypass_db);
-        self.dry.snap(self.listening());
+        self.snap_listening();
     }
 
     /// Take the published sound at once, without a fade from the one before:
@@ -363,10 +382,10 @@ impl LiveChain {
     /// limiter and software volume. Either way the output is metered for
     /// clipping.
     fn process_wet(&mut self, input: &[f32], output: &mut [f32], frames: usize) {
-        let ceiling_dbfs = f32::from_bits(self.limiter_ceiling_dbfs.load(Ordering::Relaxed));
-        self.limiter.set_ceiling_dbfs(ceiling_dbfs);
         let count = frames * 2;
         if count > self.scratch.len() {
+            let ceiling_dbfs = self.ceiling_dbfs(self.listening());
+            self.limiter.fade_ceiling_dbfs(ceiling_dbfs);
             let mut input_over = false;
             for (out, sample) in output[..count].iter_mut().zip(&input[..count]) {
                 *out = *sample;
@@ -392,6 +411,7 @@ impl LiveChain {
         let mixed = self.route.mix_and_keep(&mut self.scratch[..count]);
         self.adopt_published();
         let listening = self.listening();
+        self.limiter.fade_ceiling_dbfs(self.ceiling_dbfs(listening));
         let _ = self.correction.process_interleaved_with_dry(
             &mut self.scratch[..count],
             self.dry.buffer(count),

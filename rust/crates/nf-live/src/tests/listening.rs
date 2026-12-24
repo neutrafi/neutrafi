@@ -267,3 +267,61 @@ fn coming_back_from_a_bypass_needs_no_warm_up() {
         assert!((out - want).abs() < 1.0e-5, "{index}: {out} against {want}");
     }
 }
+
+/// Stereo frames that hold `level`.
+fn steady(level: f32, frames: usize) -> Vec<f32> {
+    vec![level; frames * 2]
+}
+
+#[test]
+fn the_original_sound_ignores_the_ceiling_of_the_profile() {
+    let mut low = params(true);
+    low.eq = GlobalEq::default();
+    low.limiter_ceiling_dbfs = -6.0;
+    // -1 dBFS, far above that ceiling.
+    let input = sine(997.0, 0.891, 0, RATE as usize / 2);
+    for (name, original) in [("off", off(low.clone())), ("bypass", bypassed(low.clone()))] {
+        // From the start, and after the profile's sound played.
+        for start in [&original, &low] {
+            let (mut chain, mut publisher) = at_rate(start, RATE);
+            run(&mut chain, &steady(0.0, RATE as usize / 10));
+            publisher.publish(&original).expect("publish");
+            run(&mut chain, &steady(0.0, RATE as usize / 10));
+            let output = run(&mut chain, &input);
+            let latency = chain.latency_samples() * 2;
+            assert_eq!(first_change(&output, &input, latency), None, "{name}");
+        }
+    }
+    // Both sides of a comparison keep it, so only the correction differs.
+    for playing in [low.clone(), comparing(low)] {
+        let (mut chain, _publisher) = at_rate(&playing, RATE);
+        let output = run(&mut chain, &input);
+        assert!(peak(&output[RATE as usize / 2..]) < 0.502);
+    }
+}
+
+#[test]
+fn the_ceiling_moves_no_faster_than_the_sound_it_belongs_to() {
+    let mut low = params(true);
+    low.eq = GlobalEq::default();
+    low.limiter_ceiling_dbfs = -6.0;
+    let level = 0.9;
+    let second = RATE as usize;
+    let (mut chain, mut publisher) = at_rate(&off(low.clone()), RATE);
+    let original = run(&mut chain, &steady(level, second));
+    assert_eq!(original[original.len() - 1], level);
+    publisher.publish(&low).expect("on");
+    let on = run(&mut chain, &steady(level, second));
+    assert!((on[on.len() - 1] - 0.5).abs() < 0.002, "limited to -6 dB");
+    publisher.publish(&off(low)).expect("off");
+    let back = run(&mut chain, &steady(level, second));
+    assert_eq!(back[back.len() - 1], level);
+
+    // 10 ms from the default ceiling to -6 dB. The guards of the limiter bend
+    // that line a little where it starts.
+    let fade = RATE as f32 / 100.0;
+    let allowed = (0.966 - 0.501) / fade * 1.25;
+    let joined: Vec<f32> = [&original[original.len() - 4..], &on, &back].concat();
+    let step = largest_step(&joined);
+    assert!(step <= allowed, "a step of {step}, allowed {allowed}");
+}

@@ -1,4 +1,4 @@
-use super::safety_clip;
+use super::{gain::approach, safety_clip, PROCESS_FADE_MS};
 
 /// Default true-peak limiter ceiling in dBFS, matching the default
 /// `safety.limiterCeilingDbfs` of a profile. Used when no profile is active or
@@ -51,8 +51,9 @@ pub(super) const LIMITER_RING_MASK: usize = LIMITER_RING_LEN - 1;
 /// Stereo-linked true-peak limiter: 4x oversampled peak detection, a fixed
 /// lookahead delay, a smooth attack that reaches the target by the scheduled
 /// peak and a 100 ms release. Both channels share one gain. Its ceiling follows
-/// the active profile's limiter ceiling (default -0.3 dBTP); target and
-/// detection threshold are derived from it. All state is fixed size, so
+/// the sound that plays: the active profile's limiter ceiling, or the default
+/// of -0.3 dBTP for the original sound. Target and detection threshold are
+/// derived from it. All state is fixed size, so
 /// `process` never allocates, locks or logs.
 pub struct TruePeakLimiter {
     pub(super) taps: [[f32; LIMITER_DETECT_TAPS]; LIMITER_DETECT_PHASES],
@@ -63,6 +64,12 @@ pub struct TruePeakLimiter {
     pub(super) gain: f32,
     pub(super) release: f32,
     pub(super) frame: usize,
+    /// Linear ceiling right now, the one it moves to, and the step per frame.
+    pub(super) ceiling: f32,
+    pub(super) next_ceiling: f32,
+    pub(super) ceiling_step: f32,
+    /// Share of a crossfade that one frame is.
+    pub(super) fade_step: f32,
     /// Linear limiter target and detection threshold, derived from the ceiling.
     pub(super) target: f32,
     pub(super) detect_threshold: f32,
@@ -108,6 +115,10 @@ impl TruePeakLimiter {
             gain: 1.0,
             release: 0.0,
             frame: 0,
+            ceiling: 1.0,
+            next_ceiling: 1.0,
+            ceiling_step: 1.0,
+            fade_step: 1.0,
             target: 1.0,
             detect_threshold: 1.0,
             required: [1.0; LIMITER_RING_LEN],
@@ -119,11 +130,29 @@ impl TruePeakLimiter {
         limiter
     }
 
-    /// Set the limiter ceiling in dBFS from the active profile. The value is
-    /// clamped to -12..0 dBFS and a non-finite value falls back to -0.3; the
-    /// target and detection threshold follow it. Real-time safe: plain writes.
+    /// Set the limiter ceiling in dBFS at once. The value is clamped to
+    /// -12..0 dBFS and a non-finite value falls back to -0.3. Real-time safe:
+    /// plain writes.
     pub fn set_ceiling_dbfs(&mut self, dbfs: f32) {
-        let ceiling = limiter_ceiling_gain(dbfs);
+        self.next_ceiling = limiter_ceiling_gain(dbfs);
+        self.move_ceiling(self.next_ceiling);
+    }
+
+    /// Move to another ceiling over the length of the crossfade between the
+    /// sounds the two belong to, so the level never runs ahead of the fade.
+    /// Real-time safe: plain writes.
+    pub fn fade_ceiling_dbfs(&mut self, dbfs: f32) {
+        let next = limiter_ceiling_gain(dbfs);
+        if next != self.next_ceiling {
+            self.next_ceiling = next;
+            // At least one float step, so it always arrives.
+            self.ceiling_step = ((next - self.ceiling).abs() * self.fade_step).max(f32::EPSILON);
+        }
+    }
+
+    /// The target and the detection threshold follow the ceiling.
+    fn move_ceiling(&mut self, ceiling: f32) {
+        self.ceiling = ceiling;
         self.target = ceiling * LIMITER_TARGET_GUARD;
         self.detect_threshold = ceiling * LIMITER_DETECT_GUARD;
     }
@@ -139,6 +168,7 @@ impl TruePeakLimiter {
         }
         self.lookahead = limiter_lookahead_samples(rate);
         self.effective_lookahead = self.lookahead - LIMITER_DETECT_HALF;
+        self.fade_step = 1.0 / (rate as f32 * PROCESS_FADE_MS / 1_000.0).max(1.0);
         self.reset();
         self.release = if sample_rate.is_finite() && sample_rate > 0.0 {
             1.0 - (-1.0 / (0.1 * sample_rate as f32)).exp()
@@ -185,6 +215,9 @@ impl TruePeakLimiter {
     /// Process interleaved stereo samples in place. Real-time safe.
     pub fn process(&mut self, samples: &mut [f32]) {
         for frame in samples.as_chunks_mut::<2>().0 {
+            if self.ceiling != self.next_ceiling {
+                self.move_ceiling(approach(self.ceiling, self.next_ceiling, self.ceiling_step));
+            }
             let pos = self.pos;
             let left = limiter_sanitize(frame[0]);
             let right = limiter_sanitize(frame[1]);

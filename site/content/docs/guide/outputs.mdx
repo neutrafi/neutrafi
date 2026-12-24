@@ -90,7 +90,7 @@ The card at the top of Devices describes the output in use. It lists these steps
 - **Route** shows only when the route in use changes something. It lists the channels, the mode, the trim and the balance that are applied now.
 - **Output** shows the rate and bit depth the device receives, with the buffer size.
 
-A step with a warning edge changes the samples. The card's status uses the same words as Home, such as <Ui>On · Studio room</Ui>, <Ui>Bypassed · Original sound</Ui> and <Ui>Not running</Ui>. With Neutrafi switched off it reads <Ui>Off · Original sound</Ui>: the app is still in the audio path. The sound then passes with no filter, no EQ and no headroom cut. It reads <Ui>Direct to device</Ui> only when the Bit-perfect switch below takes Neutrafi out of the path.
+A step with a warning edge changes the samples. The card's status uses the same words as Home, such as <Ui>On · Studio room</Ui>, <Ui>Bypassed · Original sound</Ui> and <Ui>Not running</Ui>. With Neutrafi switched off it reads <Ui>Off · Original sound</Ui>: the app is still in the audio path. The sound then passes with no filter, no EQ and no headroom cut. The limiter still guards the peaks: it holds them below −0.3 dB, whatever ceiling the Profile has. It reads <Ui>Direct to device</Ui> only when the Bit-perfect switch below takes Neutrafi out of the path.
 
 <Clip name="outputs-path" caption="The signal path card lists each step from the app to the device. The Bit-perfect when Neutrafi is off switch sits below it; the clip turns it on and off." />
 
