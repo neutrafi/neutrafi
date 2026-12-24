@@ -1,7 +1,8 @@
 import { render, renderHook, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { resetMockBackend } from '@/lib/mock'
+import { clearStorage } from '@/lib/capturePersistence'
+import { resetMockBackend, saveMockCapture } from '@/lib/mock'
 import { saveMicLibrary } from '@/lib/micLibrary'
 import { MIC_BY_DEVICE_KEY } from '@/lib/deviceHints'
 import { CalibrateHub } from './CalibrateHub'
@@ -9,7 +10,13 @@ import * as api from '@/lib/api'
 import * as hostApi from '@/lib/hostApi'
 import { OutputViewProvider, useOutputView } from '@/hooks/useOutputView'
 import { newSound, type OutputEntry } from '@/lib/outputView'
-import { createDraft, saveRefineRecord, saveRoomProfile, type SavedRoomProfile } from '@/lib/survey'
+import {
+  createDraft,
+  saveRefineRecord,
+  saveRoomProfile,
+  type SavedRoomProfile,
+  type SurveyCapture,
+} from '@/lib/survey'
 import { ROOM_MEASUREMENT_UNAVAILABLE } from '@/lib/measureApi'
 
 function renderHub() {
@@ -117,6 +124,13 @@ function saveProfile(patch: Partial<SavedRoomProfile> = {}) {
   })
 }
 
+/** Keep a survey for Refine, as a finished measurement does. */
+function keepSurvey(profileId: string) {
+  const draft = createDraft({ id: `survey-${profileId}` })
+  saveRefineRecord(profileId, { draft })
+  saveMockCapture(draft.id, { handle: `${draft.id}/p0/left` } as SurveyCapture)
+}
+
 describe('CalibrateHub with two measured outputs', () => {
   beforeEach(() => window.localStorage.clear())
 
@@ -126,7 +140,7 @@ describe('CalibrateHub with two measured outputs', () => {
     // The TV room was saved last; the window shows the monitors.
     saveProfile({ name: 'Desk', profileId: 'room-desk', output: 'monitors' })
     saveProfile({ name: 'TV room', profileId: 'room-tv', output: 'speakers' })
-    for (const id of ['room-desk', 'room-tv']) saveRefineRecord(id, { draft: createDraft() })
+    for (const id of ['room-desk', 'room-tv']) keepSurvey(id)
     const monitors: OutputEntry = {
       id: 'monitors',
       name: 'Monitors',
@@ -157,11 +171,23 @@ describe('CalibrateHub Refine', () => {
     const user = userEvent.setup()
     const onNavigate = vi.fn()
     saveProfile()
-    saveRefineRecord('room-den', { draft: createDraft() })
+    keepSurvey('room-den')
     render(<CalibrateHub onNavigate={onNavigate} onDiscardDraft={async () => undefined} />)
 
     await user.click(screen.getByTestId('hub-refine'))
     expect(onNavigate).toHaveBeenCalledWith('survey-refine', 'room-den')
+  })
+
+  it('says why a room cannot be refined once its recordings are deleted', async () => {
+    saveProfile()
+    keepSurvey('room-den')
+    await clearStorage()
+    render(<CalibrateHub onNavigate={vi.fn()} onDiscardDraft={async () => undefined} />)
+
+    await waitFor(() => expect(screen.getByTestId('hub-refine')).toBeDisabled())
+    expect(screen.getByTestId('hub-refine')).toHaveAccessibleDescription(
+      'The recordings of this measurement were deleted, so it cannot be refined. Measure the room again.',
+    )
   })
 
   it('has no Refine when the profile kept no survey', () => {

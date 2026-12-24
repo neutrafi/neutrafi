@@ -22,8 +22,9 @@ export async function releaseRefine(profileId: string): Promise<void> {
   if (record) await deleteSurvey(record.draft.id)
 }
 
-export async function storageUsage(): Promise<number> {
-  return call<number>('capture_storage_usage')
+/** Bytes the saved recordings use: those of `surveyId` (0 once they are deleted), or all of them. */
+export async function storageUsage(surveyId?: string): Promise<number> {
+  return call<number>('capture_storage_usage', { surveyId })
 }
 
 export async function clearStorage(): Promise<void> {

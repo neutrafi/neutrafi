@@ -23,6 +23,7 @@ import { useOutputView } from '@/hooks/useOutputView'
 import { hasUnresumableDraft, loadRefineRecord, loadSavedDraft } from '@/lib/survey'
 import { NO_DESIGN_INPUT_REASON, verifyBlockReason } from '@/pages/calibrate/verify/verifyReadiness'
 import * as api from '@/lib/api'
+import { storageUsage } from '@/lib/capturePersistence'
 import { defaultMic, loadMicLibrary } from '@/lib/micLibrary'
 import { HUB_IR_IMPORT, hubRoomModel, mockDraft } from '@/pages/calibrate/calibrateMock'
 import type { HubStateTone } from '@/pages/calibrate/calibrateMock'
@@ -101,7 +102,24 @@ export function CalibrateHub({
   const curves = profile?.curves ?? null
   // Refine stays on the profile while its survey is kept.
   const refineRecord = profile?.profileId ? loadRefineRecord(profile.profileId) : null
-  const refinable = refineRecord !== null
+  const refineSurveyId = refineRecord?.draft.id ?? null
+  // Recordings are deleted after 30 days without use, or on request; the record stays.
+  const [recordingsGoneOf, setRecordingsGoneOf] = useState<string | null>(null)
+  useEffect(() => {
+    if (!refineSurveyId) return
+    let cancelled = false
+    void storageUsage(refineSurveyId)
+      .then((bytes) => {
+        if (!cancelled) setRecordingsGoneOf(bytes === 0 ? refineSurveyId : null)
+      })
+      .catch(() => {
+        // Refine itself names each recording it cannot read.
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [refineSurveyId, revision])
+  const recordingsGone = refineSurveyId !== null && recordingsGoneOf === refineSurveyId
   const baseVerifyBlocked = profile ? verifyBlockReason(profile, refineRecord, canMeasure) : null
   const verifyProfileId = profile?.profileId ?? null
   const [missingDesignFor, setMissingDesignFor] = useState<string | null>(null)
@@ -363,12 +381,23 @@ export function CalibrateHub({
                     {profile.activePoints} {profile.activePoints === 1 ? 'spot' : 'spots'} ·{' '}
                     {room.ageLabel}
                   </p>
+                  {recordingsGone && (
+                    <p
+                      id="hub-refine-reason"
+                      className="mt-0.5 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]"
+                    >
+                      The recordings of this measurement were deleted, so it cannot be refined.
+                      Measure the room again.
+                    </p>
+                  )}
                 </div>
-                {refinable && (
+                {refineRecord && (
                   <Button
                     variant="secondary"
                     size="sm"
                     data-testid="hub-refine"
+                    disabled={recordingsGone}
+                    aria-describedby={recordingsGone ? 'hub-refine-reason' : undefined}
                     onClick={() => onNavigate('survey-refine', profile.profileId)}
                   >
                     <Plus className="h-3.5 w-3.5" aria-hidden="true" />

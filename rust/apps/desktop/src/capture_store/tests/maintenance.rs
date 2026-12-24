@@ -57,6 +57,9 @@ fn storage_usage_counts_saved_recordings_and_phone_impulses() {
         .unwrap();
     let after_insert = store.storage_usage().unwrap();
     assert!(after_insert > 0);
+    assert_eq!(store.survey_usage("survey-a").unwrap(), after_insert);
+    assert_eq!(store.survey_usage("survey-gone").unwrap(), 0);
+    assert!(store.survey_usage("../room").is_err());
 
     // Phone impulses count only for a valid srv_ survey folder.
     std::fs::create_dir_all(root.join("surveys/srv_ok1")).unwrap();

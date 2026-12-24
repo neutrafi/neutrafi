@@ -3,6 +3,26 @@
 #[allow(clippy::wildcard_imports)]
 use super::*;
 
+/// Bytes of every file below `path`; 0 when it does not exist.
+fn size(path: &Path) -> Result<u64, std::io::Error> {
+    let entries = match std::fs::read_dir(path) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(e) => return Err(e),
+    };
+    let mut total = 0;
+    for entry in entries {
+        let entry = entry?;
+        let ty = entry.file_type()?;
+        if ty.is_dir() {
+            total += size(&entry.path())?;
+        } else if ty.is_file() {
+            total += entry.metadata()?.len();
+        }
+    }
+    Ok(total)
+}
+
 impl CaptureStore {
     /// Free every capture for a survey. Returns the number of released captures.
     pub fn release_survey(&self, survey_id: &str) -> usize {
@@ -133,26 +153,19 @@ impl CaptureStore {
         Ok(())
     }
 
+    /// Bytes used by the saved recordings of one survey; 0 once they are deleted.
+    pub fn survey_usage(&self, survey_id: &str) -> Result<u64, std::io::Error> {
+        if !valid_id(survey_id) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "invalid survey id",
+            ));
+        }
+        self.capture_dir(survey_id).map_or(Ok(0), |dir| size(&dir))
+    }
+
     /// Total bytes used by saved survey recordings.
     pub fn storage_usage(&self) -> Result<u64, std::io::Error> {
-        fn size(path: &Path) -> Result<u64, std::io::Error> {
-            let entries = match std::fs::read_dir(path) {
-                Ok(entries) => entries,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
-                Err(e) => return Err(e),
-            };
-            let mut total = 0;
-            for entry in entries {
-                let entry = entry?;
-                let ty = entry.file_type()?;
-                if ty.is_dir() {
-                    total += size(&entry.path())?;
-                } else if ty.is_file() {
-                    total += entry.metadata()?.len();
-                }
-            }
-            Ok(total)
-        }
         match &self.root {
             Some(root) => {
                 let surveys = root.join("surveys");

@@ -25,12 +25,17 @@ pub(super) fn capture_release_handles(
         .map_err(|e| CommandError::new("io", e.to_string()))
 }
 
+/// Bytes the saved recordings use: those of one survey, or all of them.
 #[tauri::command]
-pub(super) fn capture_storage_usage(state: State<'_, AppState>) -> Result<u64, CommandError> {
-    state
-        .captures
-        .storage_usage()
-        .map_err(|e| CommandError::new("io", e.to_string()))
+pub(super) fn capture_storage_usage(
+    state: State<'_, AppState>,
+    survey_id: Option<String>,
+) -> Result<u64, CommandError> {
+    match survey_id {
+        Some(id) => state.captures.survey_usage(&id),
+        None => state.captures.storage_usage(),
+    }
+    .map_err(|e| CommandError::new("io", e.to_string()))
 }
 
 #[tauri::command]

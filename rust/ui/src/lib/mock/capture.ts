@@ -38,6 +38,9 @@ export const captureCommands: Record<string, (args: Record<string, unknown>) => 
     delete all[String(args.surveyId)]
     writeMock(all)
   },
-  capture_storage_usage: () => new TextEncoder().encode(localStorage.getItem(KEY) ?? '').length,
+  capture_storage_usage: ({ surveyId }) => {
+    const kept = surveyId ? JSON.stringify(readMock()[String(surveyId)]) : localStorage.getItem(KEY)
+    return new TextEncoder().encode(kept ?? '').length
+  },
   capture_storage_clear: () => localStorage.removeItem(KEY),
 }
