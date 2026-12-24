@@ -8,11 +8,16 @@ use nf_remote_proto::{
     RemoteAction, RemoteView, SampleEncoding, SurveyEnded,
 };
 use serde_json::json;
-use std::time::Instant;
+use std::sync::PoisonError;
+use std::time::{Duration, Instant};
 use tokio::net::TcpStream;
 use tokio::sync::watch;
 use tokio_rustls::server::TlsStream;
 use tokio_tungstenite::WebSocketStream;
+
+/// How long the desktop takes no repeat of an action on the same revision. Not
+/// for good: one that changes nothing there brings no new revision.
+const REPEAT_PAUSE: Duration = Duration::from_secs(1);
 
 impl RemoteServer {
     pub(crate) async fn handle_phone_command(
@@ -301,11 +306,7 @@ impl RemoteServer {
                 Some(view) if !view.actions.contains(&action.action) => Err(
                     BackendError::not_available("That action is not available on this step."),
                 ),
-                Some(_) => self.inner.backend.remote_action(
-                    &action.survey_id,
-                    action.action,
-                    action.value.as_ref(),
-                ),
+                Some(_) => self.run_action(&action),
             }
         };
         if result
@@ -317,6 +318,33 @@ impl RemoteServer {
         }
         self.apply(websocket, connection, id, request_type, result)
             .await
+    }
+
+    /// Hand the action to the desktop, but not the second half of a double tap:
+    /// it was meant for a step that the first tap is about to change.
+    fn run_action(&self, action: &RemoteAction) -> Result<(), BackendError> {
+        let mut last = self
+            .inner
+            .last_action
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let used = last
+            .as_ref()
+            .is_some_and(|(done, at)| done == action && at.elapsed() < REPEAT_PAUSE);
+        if used {
+            return Err(BackendError::new(
+                ErrorCode::StaleView,
+                "The desktop already took this action on this step.",
+                true,
+            ));
+        }
+        self.inner.backend.remote_action(
+            &action.survey_id,
+            action.action,
+            action.value.as_ref(),
+        )?;
+        *last = Some((action.clone(), Instant::now()));
+        Ok(())
     }
 
     /// The phone's `ack` or `error` reply to a pending `mic_stream_request`.

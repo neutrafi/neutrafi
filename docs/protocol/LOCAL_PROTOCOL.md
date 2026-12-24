@@ -619,8 +619,9 @@ Since v1.3; only when `remote_actions` is in the session's capabilities.
 
 Replies: `ack`, or `error` with `invalid_argument` (unknown action, bad value),
 `not_available` (action not in the current `actions`), or `stale_view` (new
-code: `revision` is older than the current view; retryable; the phone redraws
-from the next `remote_view`). Rate: counts as a control command (§11.2).
+code: `revision` is older than the current view, or the desktop took the same
+action with the same value on it less than 1 s ago, as after a double tap;
+retryable; the phone redraws from the next `remote_view`). Rate: counts as a control command (§11.2).
 
 #### `mic_stream_stop`
 
@@ -1085,7 +1086,7 @@ Error codes:
 | `capture_rejected` | yes | Desktop refused the capture; see `message`. |
 | `message_too_large` | no | Frame or upload exceeds limits. |
 | `internal` | yes | Unexpected desktop failure; log a correlation id, never secrets. |
-| `stale_view` | yes | `remote_action.revision` is older than the current `remote_view`; the phone redraws from the next `remote_view` (v1.3). |
+| `stale_view` | yes | `remote_action.revision` is older than the current `remote_view`, or the same action just ran on it; the phone redraws from the next `remote_view` (v1.3). |
 
 `*` A client may retry once after `not_authenticated` by re-running `auth`
 with its stored pairing token; otherwise it must re-pair.

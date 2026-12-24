@@ -139,6 +139,7 @@ impl RemoteServer {
             seq: AtomicU64::new(0),
             message_seq: AtomicU64::new(0),
             survey_connections: AtomicU64::new(0),
+            last_action: Mutex::new(None),
             next_stream_no: AtomicU32::new(0),
             shutdown: AtomicBool::new(false),
             shutdown_notify: Notify::new(),

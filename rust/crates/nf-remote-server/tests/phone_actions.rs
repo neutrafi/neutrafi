@@ -132,6 +132,44 @@ async fn every_phone_remote_action_parses_and_reaches_the_backend() {
 }
 
 #[tokio::test]
+async fn a_double_tap_runs_an_action_once() {
+    use nf_remote_proto::{Capability, RemoteActionId, RemoteViewId};
+    let (server, backend, dir) = start_server("double-tap").await;
+    let (mut socket, _) = joined_phone(
+        &server,
+        vec![Capability::SurveyMic, Capability::RemoteActions],
+    )
+    .await;
+    let skip = |revision| remote_view(revision, RemoteViewId::Measure, vec![RemoteActionId::Skip]);
+    server.publish_remote_view(skip(1)).expect("view 1");
+    receive_type(&mut socket, "remote_view").await;
+
+    send(&mut socket, "t-1", remote_action(1, RemoteActionId::Skip)).await;
+    send(&mut socket, "t-2", remote_action(1, RemoteActionId::Skip)).await;
+    receive_ack(&mut socket, "remote_action").await;
+    let error = next_error(&mut socket).await;
+    assert_eq!(error.code, ErrorCode::StaleView);
+    assert_eq!(error.reply_to.as_deref(), Some("t-2"));
+    assert!(error.retryable);
+    assert_eq!(backend.stream_events.lock().unwrap().len(), 1);
+
+    // The step that follows takes an action at once.
+    server.publish_remote_view(skip(2)).expect("view 2");
+    send(&mut socket, "t-3", remote_action(2, RemoteActionId::Skip)).await;
+    receive_ack(&mut socket, "remote_action").await;
+    assert_eq!(backend.stream_events.lock().unwrap().len(), 2);
+
+    // An action that changed nothing brings no new view, so the phone must be
+    // able to go on from this one.
+    tokio::time::sleep(Duration::from_millis(1_100)).await;
+    send(&mut socket, "t-4", remote_action(2, RemoteActionId::Skip)).await;
+    receive_ack(&mut socket, "remote_action").await;
+    assert_eq!(backend.stream_events.lock().unwrap().len(), 3);
+    server.shutdown();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
 async fn a_phone_without_remote_actions_sees_no_views() {
     use nf_remote_proto::{Capability, RemoteActionId, RemoteViewId};
     let (server, backend, _dir) = start_server("remote-none").await;

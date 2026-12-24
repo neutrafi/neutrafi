@@ -17,7 +17,7 @@ use crate::pairing::PairingManager;
 use crate::rate::SlidingWindow;
 use crate::store::DeviceStore;
 use crate::tls::TlsIdentity;
-use nf_remote_proto::{PositionUpdate, RemoteView, State};
+use nf_remote_proto::{PositionUpdate, RemoteAction, RemoteView, State};
 
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
@@ -60,6 +60,8 @@ pub(crate) struct Inner {
     seq: AtomicU64,
     message_seq: AtomicU64,
     survey_connections: AtomicU64,
+    /// The last remote action that ran, and when.
+    last_action: Mutex<Option<(RemoteAction, Instant)>>,
     next_stream_no: AtomicU32,
     shutdown: AtomicBool,
     shutdown_notify: Notify,
