@@ -123,7 +123,8 @@ export function HomeScreen() {
   ) : null
 
   if (!snapshot) {
-    const paired = phase === 'ready'
+    // The first connection after a start runs in `connecting`, with a saved pairing.
+    const paired = phase === 'ready' || phase === 'connecting'
     const title =
       connection === 'connecting'
         ? 'Connecting to your desktop…'
@@ -155,7 +156,8 @@ export function HomeScreen() {
           {paired ? (
             <>
               <Body muted>
-                This phone is paired with {desktopLabel}, but it cannot reach it right now.
+                This phone is paired with {desktopLabel}
+                {connection === 'offline' ? ', but it cannot reach it right now' : ''}.
               </Body>
               {retryText(retryAt) ? <Meta>{retryText(retryAt)}</Meta> : null}
               {pairAgainButton}

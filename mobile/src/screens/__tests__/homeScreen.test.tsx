@@ -159,6 +159,15 @@ describe('HomeScreen', () => {
     expect(text(root)).toContain('Connecting')
   })
 
+  it('does not ask a paired phone to pair while its first connection opens', () => {
+    Object.assign(mockApp, { phase: 'connecting', connection: 'connecting' })
+    const root = mount()
+    expect(text(root)).toContain('Connecting to your desktop…')
+    expect(text(root)).toContain('This phone is paired with Studio desktop.')
+    expect(text(root)).not.toContain('Pair a desktop')
+    expect(text(root)).not.toContain('cannot reach')
+  })
+
   it('offers Pair again when the desktop has another certificate', () => {
     const reason = 'The desktop does not match the saved pairing certificate.'
     Object.assign(mockApp, { phase: 'ready', pairAgain: true, notice: reason })
