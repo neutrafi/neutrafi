@@ -122,4 +122,43 @@ describe('EqGraph edits', () => {
     render(<Graph band={{}} />).unmount()
     expect(onCommit).toHaveBeenCalledTimes(2)
   })
+
+  it('leaves a value outside the graph as it is until the pointer moves it', async () => {
+    const low = render(<Graph band={{ frequencyHz: 1234.5, gainDb: -22 }} />)
+    fireEvent.pointerDown(node(), at(400, 250))
+    await move(430, 250)
+    expect(shown().gainDb).toBe(-22)
+    expect(shown().frequencyHz).toBeGreaterThan(1235)
+    // One pixel is 0.15 dB, not the way to the edge of the graph.
+    await move(430, 249)
+    expect(shown().gainDb).toBeCloseTo(-21.9, 1)
+    await move(430, 299)
+    expect(shown().gainDb).toBe(-22)
+    low.unmount()
+
+    render(<Graph band={{ frequencyHz: 15, gainDb: 0 }} />)
+    fireEvent.pointerDown(node(), at(40, 150))
+    await move(40, 120)
+    expect(shown().frequencyHz).toBe(15)
+    expect(shown().gainDb).toBeCloseTo(4.4, 1)
+    // A band inside the graph still stops at its edge.
+    await move(40, -900)
+    expect(shown().gainDb).toBe(18)
+  })
+
+  it('does not jump when Alt is pressed or released in the middle of a drag', async () => {
+    render(<Graph band={{ frequencyHz: 1000, gainDb: 0, q: 1 }} />)
+    fireEvent.pointerDown(node(), at(400, 150))
+    await move(400, 90)
+    const gainDb = shown().gainDb
+    expect(gainDb).toBeCloseTo(8.7, 1)
+    await move(400, 90, true)
+    expect(shown()).toMatchObject({ q: 1, gainDb })
+    await move(400, 30, true)
+    expect(shown()).toMatchObject({ q: 2, gainDb })
+    await move(400, 30)
+    expect(shown()).toMatchObject({ q: 2, gainDb })
+    await move(400, 37)
+    expect(shown().gainDb).toBeCloseTo(gainDb - 1, 0)
+  })
 })

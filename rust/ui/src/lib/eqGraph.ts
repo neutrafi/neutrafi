@@ -101,11 +101,27 @@ export function yToGain(y: number, size: Size): number {
   return GRAPH.dbMax - t * (GRAPH.dbMax - GRAPH.dbMin)
 }
 
-export function roundFreq(hz: number): number {
+/**
+ * A frequency or gain dragged from `start` by a distance on the graph. A band
+ * inside the graph stops at its edge; one outside moves from where it is.
+ */
+export function dragFrequency(start: number, dx: number, size: Size): number {
+  if (dx === 0) return start
+  const hz = start * Math.pow(10, (dx / plotRect(size).width) * LOG_SPAN)
+  return roundFreq(clampNumber(hz, Math.min(start, GRAPH.fMin), Math.max(start, GRAPH.fMax)))
+}
+
+export function dragGain(start: number, dy: number, size: Size): number {
+  if (dy === 0) return start
+  const db = start - (dy / plotRect(size).height) * (GRAPH.dbMax - GRAPH.dbMin)
+  return roundGain(clampNumber(db, Math.min(start, GRAPH.dbMin), Math.max(start, GRAPH.dbMax)))
+}
+
+function roundFreq(hz: number): number {
   return hz >= 100 ? Math.round(hz) : Math.round(hz * 10) / 10
 }
 
-export function roundGain(db: number): number {
+function roundGain(db: number): number {
   return Math.round(db * 10) / 10
 }
 

@@ -12,19 +12,17 @@ import {
   bandAtPoint,
   canAddBand,
   clampField,
+  dragFrequency,
+  dragGain,
   freqToX,
   gainToY,
   KIND_NAMES,
   kindUsesGain,
   qFromWheel,
-  roundFreq,
-  roundGain,
   roundQ,
   stepFrequency,
   stepGain,
   stepQ,
-  xToFreq,
-  yToGain,
   type Size,
 } from '@/lib/eqGraph'
 import { modifierName } from '@/lib/shortcuts'
@@ -68,10 +66,12 @@ export function signedDb(db: number): string {
 interface Drag {
   index: number
   pointerId: number
-  offsetX: number
-  offsetY: number
-  startQ: number
+  /** Where the pointer and the band were when this drag, or its mode, began. */
+  startX: number
   startY: number
+  start: ParametricBand
+  /** Alt changes Q in place of frequency and gain. */
+  alt: boolean
   pinchStart: { dist: number; q: number } | null
 }
 
@@ -152,21 +152,22 @@ export function EqGraph({
     if (!move || !current) return
     const band = bandsRef.current[current.index]
     if (!band) return
-    const view = sizeRef.current
+    if (move.alt !== current.alt) {
+      Object.assign(current, { alt: move.alt, startX: move.x, startY: move.y, start: band })
+    }
+    const { start } = current
+    const dy = move.y - current.startY
     if (move.alt) {
-      const q = roundQ(
-        clampField('q', current.startQ * Math.pow(2, (current.startY - move.y) / 60)).value,
-      )
+      const q = roundQ(clampField('q', start.q * Math.pow(2, -dy / 60)).value)
       if (q !== band.q) onPreview(current.index, { q })
       return
     }
+    const view = sizeRef.current
     const patch: Partial<ParametricBand> = {}
-    const frequencyHz = roundFreq(
-      clampField('frequencyHz', xToFreq(move.x + current.offsetX, view)).value,
-    )
+    const frequencyHz = dragFrequency(start.frequencyHz, move.x - current.startX, view)
     if (frequencyHz !== band.frequencyHz) patch.frequencyHz = frequencyHz
     if (kindUsesGain(band.kind)) {
-      const gainDb = roundGain(clampField('gainDb', yToGain(move.y + current.offsetY, view)).value)
+      const gainDb = dragGain(start.gainDb, dy, view)
       if (gainDb !== band.gainDb) patch.gainDb = gainDb
     }
     if (Object.keys(patch).length > 0) onPreview(current.index, patch)
@@ -189,15 +190,13 @@ export function EqGraph({
     onSelect(index)
     if (drag.current) return
     const point = local(event)
-    const nodeX = freqToX(band.frequencyHz, size)
-    const nodeY = gainToY(kindUsesGain(band.kind) ? band.gainDb : 0, size)
     drag.current = {
       index,
       pointerId: event.pointerId,
-      offsetX: nodeX - point.x,
-      offsetY: nodeY - point.y,
-      startQ: band.q,
+      startX: point.x,
       startY: point.y,
+      start: band,
+      alt: event.altKey,
       pinchStart: null,
     }
     setDragging(index)
