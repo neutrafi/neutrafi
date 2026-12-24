@@ -12,9 +12,9 @@ use nf_eq::{response_frequencies, EqEngine, GlobalEq, MAX_CHANNELS};
 use nf_headphone::import_file;
 use nf_profile::{
     Correction, HeadphoneCorrection, HeadphoneCorrectionKind, LatencyMode, OutputBinding, Profile,
-    ProfileEq, ProvenanceEntry, Safety, PROFILE_KIND, SCHEMA_VERSION,
+    ProfileEq, ProvenanceEntry, Safety, TargetRef, PROFILE_KIND, SCHEMA_VERSION,
 };
-use nf_target::{sample, TargetParams};
+use nf_target::{sample, TargetParams, TargetPreset};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::fs;
@@ -506,7 +506,10 @@ fn build_imported_profile(
             channel_map,
         },
         correction: Correction::Headphone(correction),
-        eq: ProfileEq::default(),
+        // The Target belongs to the output; the app never plays this one.
+        eq: ProfileEq {
+            target: TargetRef::from_preset(TargetPreset::Flat),
+        },
         safety: Safety {
             headroom_db,
             auto_gain: true,

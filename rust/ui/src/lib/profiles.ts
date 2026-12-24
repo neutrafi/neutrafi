@@ -1,6 +1,5 @@
 import { DEFAULT_ROOM_TARGET } from './roomTargets'
 import {
-  DEFAULT_TARGET_VALUES,
   presetById,
   targetParams,
   targetShape,
@@ -165,7 +164,6 @@ export function makeHeadphoneProfile(
   correction: HeadphoneCorrection,
   now: Date = new Date(),
 ): Profile {
-  const values = { ...DEFAULT_TARGET_VALUES }
   return {
     schemaVersion: 1,
     kind: 'neutrafi.profile',
@@ -179,7 +177,8 @@ export function makeHeadphoneProfile(
     },
     correction: { mode: 'headphone', ...correction },
     eq: {
-      target: targetRef('preference', values),
+      // The Target belongs to the output; the app never plays this one.
+      target: targetRef('flat', presetById('flat').values),
     },
     safety: {
       headroomDb: Math.min(24, Math.max(3, suggestedCorrectionHeadroom(correction))),

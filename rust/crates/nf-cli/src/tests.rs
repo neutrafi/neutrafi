@@ -136,10 +136,8 @@ fn imported_profile_is_valid_and_uses_the_file_hash() {
     )
     .unwrap();
     profile.validate().unwrap();
-    assert_eq!(
-        profile.eq.target.preset,
-        nf_target::TargetPreset::Preference
-    );
+    // The app plays the Target of the output, so the import adds none.
+    assert_eq!(profile.eq.target.preset, nf_target::TargetPreset::Flat);
     assert_eq!(profile.safety.headroom_db, 5.5);
     assert_eq!(profile.provenance.len(), 1);
     assert!(profile.provenance[0]
