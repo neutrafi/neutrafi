@@ -612,26 +612,20 @@ fn parse_graphic_points(rest: &str, line_number: usize) -> Result<Vec<(f32, f32)
 }
 
 /// Map a frequency/gain curve onto the 10 graphic bands, so that they play the
-/// curve at each band centre: log-frequency interpolation, flat outside the
-/// curve's range (as Equalizer APO does), clamped to the graphic gain limit.
+/// curve at each band centre: log-frequency interpolation, the level of the
+/// nearest end outside the curve's range (as Equalizer APO does), clamped to
+/// the graphic gain limit.
 /// `points` must be sorted by frequency.
 ///
 /// Points at exactly the 10 centres are the band gains themselves, the way
 /// [`export`] writes them.
 pub fn graphic_bands_from_points(points: &[(f32, f32)]) -> Vec<f32> {
-    let mut bands = [0.0f32; GRAPHIC_BAND_COUNT];
-    let (Some(first), Some(last)) = (points.first(), points.last()) else {
-        return bands.to_vec();
-    };
-    for (index, center) in GRAPHIC_FREQUENCIES_HZ.iter().enumerate() {
-        let center = *center;
-        if center < first.0 || center > last.0 {
-            // Equalizer APO: flat outside the supplied point range.
-            continue;
-        }
-        let gain = interpolate_log(points, center);
-        bands[index] = gain.clamp(-MAX_GRAPHIC_GAIN_DB, MAX_GRAPHIC_GAIN_DB);
+    if points.is_empty() {
+        return vec![0.0; GRAPHIC_BAND_COUNT];
     }
+    let bands = GRAPHIC_FREQUENCIES_HZ.map(|center| {
+        interpolate_log(points, center).clamp(-MAX_GRAPHIC_GAIN_DB, MAX_GRAPHIC_GAIN_DB)
+    });
     if points
         .iter()
         .map(|point| point.0)

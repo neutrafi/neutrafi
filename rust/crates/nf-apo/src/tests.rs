@@ -211,14 +211,14 @@ fn our_own_export_gives_the_graphic_bands_back() {
 }
 
 #[test]
-fn graphic_eq_interpolates_log_frequency_and_is_flat_outside() {
-    let eq = parse("GraphicEQ: 100 0; 1000 6; 10000 0").expect("parse");
+fn graphic_eq_interpolates_log_frequency_and_holds_its_ends() {
+    let eq = parse("GraphicEQ: 100 0; 1000 6; 10000 3").expect("parse");
     // 250 and 500 are between 100 and 1000; log interpolation is positive.
     assert!((played_db(&eq, 250.0) - 2.388).abs() < 0.05);
     assert!((played_db(&eq, 500.0) - 4.194).abs() < 0.05);
     // 31 Hz and 16 kHz are outside the supplied range.
     assert!(played_db(&eq, 31.0).abs() < 0.05);
-    assert!(played_db(&eq, 16_000.0).abs() < 0.05);
+    assert!((played_db(&eq, 16_000.0) - 3.0).abs() < 0.05);
 }
 
 #[test]

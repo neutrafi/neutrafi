@@ -207,7 +207,7 @@ Channel: L | R | L R | all
 
 `Filter` types are `PK` (peaking), `LS` and `HS` (shelves), `LP` and `HP` (passes), `NO` (notch), `BP` (band-pass) and `AP` (all-pass).
 
-`GraphicEQ` accepts arbitrary points. Neutrafi sets its ten graphic bands so that together they play the curve's level at the ten band frequencies, within ±12 dB. Between them the sound can differ from the curve, so the import is an approximation of Equalizer APO's arbitrary-band engine. A `GraphicEQ` line with exactly the ten band frequencies sets the ten faders instead. Two `GraphicEQ` lines add up.
+`GraphicEQ` accepts arbitrary points. Neutrafi sets its ten graphic bands so that together they play the curve's level at the ten band frequencies, within ±12 dB. Below the first point and above the last one, the level of that point holds. Between the ten frequencies the sound can differ from the curve, so the import is an approximation of Equalizer APO's arbitrary-band engine. A `GraphicEQ` line with exactly the ten band frequencies sets the ten faders instead. Two `GraphicEQ` lines add up.
 
 Neutrafi exports each graphic band as a `Filter` line of its own, under the comment `# Graphic bands`. Equalizer APO then plays the same curve as Neutrafi. When you import such a file into Neutrafi, these lines set the ten faders again.
 

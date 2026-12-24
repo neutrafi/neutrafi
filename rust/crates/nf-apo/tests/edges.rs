@@ -248,18 +248,24 @@ fn graphic_points_are_clamped_to_the_graphic_gain_limit() {
 }
 
 #[test]
-fn graphic_band_sampling_is_flat_outside_the_curve_and_log_inside() {
+fn graphic_band_sampling_holds_the_ends_of_the_curve_and_is_log_inside() {
     assert_eq!(graphic_bands_from_points(&[]), vec![0.0; 10]);
 
     let points = [(100.0_f32, 0.0_f32), (10_000.0, 6.0)];
     let mut eq = GlobalEq::default();
     eq.graphic.bands_db = graphic_bands_from_points(&points);
-    // 31 and 62 Hz are below the curve, 16 kHz is above: all flat. 1 kHz is
-    // the log midpoint of 100 Hz..10 kHz: halfway between 0 and 6.
-    for (hz, expected) in [(31.0, 0.0), (62.0, 0.0), (16_000.0, 0.0), (1_000.0, 3.0)] {
+    // 31 and 62 Hz are below the curve, 16 kHz is above: each plays the level
+    // of the nearest end, as in Equalizer APO. 1 kHz is the log midpoint of
+    // 100 Hz..10 kHz: halfway between 0 and 6.
+    for (hz, expected) in [(31.0, 0.0), (62.0, 0.0), (16_000.0, 6.0), (1_000.0, 3.0)] {
         let played = played_db(&eq, hz);
         assert!((played - expected).abs() < 0.05, "{hz} Hz: {played}");
     }
+
+    // The usual label of the lowest band, just above ours at 31 Hz.
+    let eq = parse("GraphicEQ: 31.5 6; 63 6; 125 6; 250 0; 16000 0\n").expect("parse");
+    let played = played_db(&eq, 31.0);
+    assert!((played - 6.0).abs() < 0.05, "31 Hz: {played}");
 }
 
 #[test]
