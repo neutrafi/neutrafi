@@ -70,8 +70,8 @@ export interface EqWorkspaceProps {
   onAudition: (eq: GlobalEq | null) => Promise<void>
   onSaveHeadphoneProfile: (correction: HeadphoneCorrection) => Promise<unknown>
   targetPreset: TargetPresetId
-  /** Picking a target in the rail opens the Target view with that preset. */
-  onTarget: (id: TargetPresetId) => void
+  /** Picking a target in the rail opens the Target view with that preset. Absent, the rail has none. */
+  onTarget?: (id: TargetPresetId) => void
 }
 
 function messageOf(error: unknown): string {

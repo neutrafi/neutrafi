@@ -19,7 +19,8 @@ interface LibraryRailProps {
   error: string | null
   selectedId: string | null
   targetPreset: TargetPresetId
-  onTarget: (id: TargetPresetId) => void
+  /** Absent where the room correction holds the target, so these would not be heard. */
+  onTarget?: (id: TargetPresetId) => void
   onSelect: (entry: EqLibraryEntry) => void
   onImport: () => void
   onNewEq: () => void
@@ -71,29 +72,31 @@ export function LibraryRail({
       </label>
 
       <div className="-mx-1 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-1">
-        <Section title="Targets" empty={targets.length === 0 ? 'No match' : null}>
-          {targets.map((preset) => {
-            const active = preset.id === targetPreset
-            return (
-              <li key={preset.id} className="flex">
-                <button
-                  type="button"
-                  aria-current={active ? 'true' : undefined}
-                  onClick={() => onTarget(preset.id)}
-                  className={cn('nf-list-row', active && 'text-[var(--nf-color-text-primary)]')}
-                >
-                  <span className="min-w-0 flex-1 truncate">{preset.name}</span>
-                  {active && (
-                    <CircleCheck
-                      className="h-4 w-4 shrink-0 text-[var(--nf-color-text-primary)] opacity-90"
-                      aria-label="Active target"
-                    />
-                  )}
-                </button>
-              </li>
-            )
-          })}
-        </Section>
+        {onTarget && (
+          <Section title="Targets" empty={targets.length === 0 ? 'No match' : null}>
+            {targets.map((preset) => {
+              const active = preset.id === targetPreset
+              return (
+                <li key={preset.id} className="flex">
+                  <button
+                    type="button"
+                    aria-current={active ? 'true' : undefined}
+                    onClick={() => onTarget(preset.id)}
+                    className={cn('nf-list-row', active && 'text-[var(--nf-color-text-primary)]')}
+                  >
+                    <span className="min-w-0 flex-1 truncate">{preset.name}</span>
+                    {active && (
+                      <CircleCheck
+                        className="h-4 w-4 shrink-0 text-[var(--nf-color-text-primary)] opacity-90"
+                        aria-label="Active target"
+                      />
+                    )}
+                  </button>
+                </li>
+              )
+            })}
+          </Section>
+        )}
 
         <Section
           title="My EQ"

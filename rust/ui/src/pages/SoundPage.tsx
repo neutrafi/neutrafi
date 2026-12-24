@@ -44,6 +44,7 @@ export function SoundPage({
   ...workspace
 }: SoundPageProps) {
   const { shown, live } = useOutputView()
+  const roomProfile = activeProfile?.correction.mode === 'room' ? activeProfile : null
 
   return (
     <div className="nf-page">
@@ -104,14 +105,18 @@ export function SoundPage({
           key={snapshot.output}
           snapshot={snapshot}
           targetPreset={targetPreset}
-          onTarget={(id) => {
-            onTargetPreset(id)
-            onViewChange('target')
-          }}
+          onTarget={
+            roomProfile
+              ? undefined
+              : (id) => {
+                  onTargetPreset(id)
+                  onViewChange('target')
+                }
+          }
           {...workspace}
         />
-      ) : activeProfile?.correction.mode === 'room' && onRoomProfile ? (
-        <RoomTargetSection profile={activeProfile} onProfile={onRoomProfile} />
+      ) : roomProfile && onRoomProfile ? (
+        <RoomTargetSection profile={roomProfile} onProfile={onRoomProfile} />
       ) : (
         <div key={shown?.id} className="mt-5 flex flex-col gap-4">
           {targetError && (
