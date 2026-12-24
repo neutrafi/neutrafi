@@ -10,6 +10,8 @@
 //! it to the OS keychain/Keystore (protocol §12.2); that is an OS integration
 //! task, not a protocol change.
 
+#[cfg(unix)]
+use crate::store::make_private;
 use crate::store::{constant_time_eq, hex_lower, sha256_hex, write_private_file};
 use rcgen::{
     CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose, IsCa, KeyPair,
@@ -79,10 +81,10 @@ impl TlsIdentity {
         fs::create_dir_all(data_dir)?;
         let cert_path = data_dir.join(CERT_FILE);
         let key_path = data_dir.join(KEY_FILE);
-        let mut damage = None;
-        if let (Some(cert_der), Some(key_der)) =
-            (read_if_present(&cert_path)?, read_if_present(&key_path)?)
-        {
+        let found = (read_if_present(&cert_path)?, read_if_present(&key_path)?);
+        let mut damage = (found.0.is_some() != found.1.is_some())
+            .then(|| "the certificate or its key is missing".to_string());
+        if let (Some(cert_der), Some(key_der)) = found {
             let identity = Self {
                 fingerprint: sha256_hex(&cert_der),
                 cert_der,
@@ -90,6 +92,9 @@ impl TlsIdentity {
                 damage: None,
             };
             let Err(error) = identity.server_config() else {
+                // It works either way, so a failure must not stop Remote.
+                #[cfg(unix)]
+                let _ = make_private(&key_path);
                 return Ok(identity);
             };
             write_private_file(&cert_path.with_extension("der.bad"), &identity.cert_der)?;
@@ -302,3 +307,6 @@ pub enum TlsError {
 pub fn fingerprint_of(cert_der: &[u8]) -> String {
     hex_lower(&Sha256::digest(cert_der))
 }
+
+#[cfg(test)]
+mod tests;
