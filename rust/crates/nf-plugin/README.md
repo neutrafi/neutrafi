@@ -86,9 +86,9 @@ adopts a published `BankSet` and stores the meter atomics.
 input
   -> dedicated Correction stage (nf-correction; room or headphone bands)
        correction preamp + per-channel biquad cascade
-  -> EQ stage: preamp -> target bank
-       wet mixed with preamped post-correction dry
-       automatic headroom applied to each branch before the blend
+  -> EQ stage: preamp and automatic headroom -> target bank
+  -> Strength: blend with the uncorrected input, after its speaker delay and
+       at the same level
   -> mono fold-down
   -> solo L/R
   -> output trim
@@ -110,7 +110,7 @@ it fades back in.
 | `trim` | Output trim | −24…+12 dB, 0 | Applied after correction/monitoring |
 | `preamp` | Preamp / auto-headroom | −24…+12 dB, 0 | Manual preamp, applied in the EQ stage before its filters. Automatic headroom is separate (see below) |
 | `latmod` | Latency mode | ZeroLatency | `Balanced`/`LinearPhase` are reserved and currently use the same engine |
-| `drywet` | Dry/wet | 0…100 %, 100 | 100 % = fully corrected |
+| `drywet` | Dry/wet | 0…100 %, 100 | Strength in the editor. 100 % = fully corrected, 0 % = uncorrected |
 | `mono` | Mono check | off | `0.5 × (L + R)`, same fold-down as `CRealtime` |
 | `solo` | Solo | off | Off / Solo left / Solo right |
 | `target` | Target | Profile | Profile / Preference / Flat / Custom |
@@ -118,15 +118,14 @@ it fades back in.
 | `ttilt` | Target tilt | −6 dB | Tilt at 20 kHz, −12…+6 dB |
 | `ttreb` | Target treble | 0 dB | Custom 10 kHz shelf, −6…+6 dB |
 
-**Automatic headroom** cancels the composite peak of each played branch
+**Automatic headroom** cancels the composite peak of the corrected sound
 (correction cascade, correction graphic, target, stored graphic and parametric
 bands, and preamps) on a dense log grid from 10 Hz to Nyquist, per
-channel, so a full-scale input stays at or below 0 dBFS. The dry and the wet
-branch each get their own gain, measured on the control thread. It belongs to
-its EQ bank and fades in with it. The untouched input gets none, so bypassing
-may change the level. The gain is clamped to −48 dB. It is controlled by the
-profile's `safety.autoGain` (default on); off restores the pre-headroom output
-level. Only the correction stage's own preamp remains when it is off.
+channel, so a full-scale input stays at or below 0 dBFS. It is measured on the
+control thread, belongs to its EQ bank and fades in with it. The untouched
+input gets none, so bypassing may change the level. The gain is clamped to
+−48 dB. It is controlled by the profile's `safety.autoGain` (default on); off
+restores the pre-headroom output level. Only the correction stage's own preamp remains when it is off.
 
 Every processing control is also a host parameter; the editor is an additional
 front end. The plugin reports **no latency**, except when the profile delays one
@@ -138,29 +137,36 @@ them logs one warning during initialization and uses the same engine.
 
 ## Dry/wet topology
 
-`drywet` mixes the dry branch with the EQ-stage wet branch, after the
-dedicated Correction stage. The saved 0-100 value keeps the same meaning as in
-the first commit, but the signal it mixes changed when the Correction stage was
-split out (`5742325`):
+`drywet` blends the uncorrected input (dry) with everything the plugin adds
+(wet): correction, target and stored EQ. 0 % means the same in every profile mode.
 
-| Topology | Dry branch | Wet branch | Output |
-|---|---|---|---|
-| 1 (first commit to `5742325^`) | uncorrected input x preamp | whole merged chain (correction + EQ) | dry x (1 - w) + wet x w |
-| 2 (`5742325` onward, current) | corrected signal x preamp | EQ stage applied to the corrected signal | dry x (1 - w) + wet x w |
+The dry side is the input as the Correction stage hands it out without any filter:
+after the speaker delay and at the correction preamp. It also gets the EQ preamp
+and the automatic headroom of the wet side, but never a boost above full scale. So
 
-So at `drywet` below 100 %, topology 1 blended uncorrected and corrected audio,
-while topology 2 always applies the correction and only blends the EQ. Sessions
-saved with topology 1 and `drywet` < 100 therefore sound more corrected now.
-At 0 % topology 1 is the uncorrected input and topology 2 is the corrected
-signal; at 100 % the two differ only by the pre-split merged-gain approximation.
+- both sides are in time, and no comb filter appears between 0 and 100 %;
+- both ends are equally loud where no filter works, so automating it does not
+  jump in level;
+- both sides stay at or below full scale, and so does every blend of them.
 
-Every save writes the persisted field `processing-topology` (currently `2`).
+The speaker delay stays on at 0 %. To hear the original sound, use Bypass.
+
+The signal that `drywet` blends changed twice:
+
+| Topology | Dry branch | Wet branch |
+|---|---|---|
+| 1 (first commit to `5742325^`) | uncorrected input x preamp | whole merged chain (correction + EQ) |
+| 2 (from `5742325`) | corrected signal | EQ stage applied to the corrected signal |
+| 3 (current) | uncorrected input after the speaker delay, at the level of the wet branch | correction, then EQ stage |
+
+The output is dry x (1 - w) + wet x w in all of them. A session saved with
+topology 2 and `drywet` below 100 % sounds less corrected now.
+
+A new instance writes the persisted field `processing-topology` (currently `3`).
 Sessions saved before the field existed have no key; nice-plug leaves the field
-at its default, so they load as topology 2. Topology 1 cannot be recovered from
-saved state: the `profile-settings` and `correction-json` keys and the nice-plug
-state `version` (which is `P::VERSION`, `0.1.0` in every build) are the same
-before and after the split. No migration is attempted, so pre-split sessions
-with partial dry/wet keep rendering as topology 2.
+at its default. Topology 1 cannot be recovered from saved state: the
+`profile-settings` and `correction-json` keys and the nice-plug state `version`
+are the same before and after the split. No migration is attempted.
 
 ## Correction state
 

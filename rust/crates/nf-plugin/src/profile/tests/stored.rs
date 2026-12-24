@@ -93,7 +93,7 @@ fn a_boost_that_headroom_already_cancels_is_not_offered_again() {
     let banks = runtime
         .refresh(48_000, &json, None)
         .expect("valid stored correction");
-    assert!(banks.applied_headroom().active_db < -5.9);
+    assert!(banks.applied_headroom_db() < -5.9);
 
     let snapshot = runtime.editor_snapshot(48_000, Vec::new(), TargetSettings::default());
     assert!(

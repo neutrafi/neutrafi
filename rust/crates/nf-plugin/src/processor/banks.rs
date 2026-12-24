@@ -17,9 +17,9 @@ pub struct BankSet {
     /// Whether automatic headroom is applied. Off is the pre-headroom
     /// behaviour: only the correction stage's own preamp remains.
     pub(super) auto_headroom: bool,
-    /// Headroom measured on the composite response of each branch, computed
-    /// when the set is built. Applied only while `auto_headroom` is on.
-    pub(super) headroom: AutoHeadroom,
+    /// Headroom measured on the composite response, in dB (<= 0), computed when
+    /// the set is built. Applied only while `auto_headroom` is on.
+    pub(super) headroom_db: f32,
     /// Monotonic identity of this publish, used for one-compare adoption.
     pub(super) build_id: u64,
 }
@@ -27,17 +27,16 @@ pub struct BankSet {
 // Realtime payload: this size is copied on the audio thread through the triple
 // buffer. A size change needs a realtime review (REALTIME_AUDIO.md).
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(std::mem::size_of::<BankSet>() == 3216);
+const _: () = assert!(std::mem::size_of::<BankSet>() == 2808);
 
 impl BankSet {
     /// Bundle two already-compiled banks for publication.
     ///
     /// Automatic headroom is on. The composite peak search runs here, on the
-    /// control thread, so the audio thread only copies two gains.
+    /// control thread, so the audio thread only copies a gain.
     pub fn new(correction: CorrectionCoreBank, eq: EqBank) -> Self {
         // The EQ graphic stage must have been merged with exactly this
-        // correction's graphic gains, or the dry path disagrees with the summed
-        // path.
+        // correction's graphic gains, or it plays those of another one.
         debug_assert!(
             correction.merged_graphic_db() == eq.correction_graphic_db(),
             "EQ bank was not merged with this correction's graphic gains"
@@ -48,12 +47,12 @@ impl BankSet {
             correction.enabled() || correction.merged_graphic_db() == [0.0; GRAPHIC_BAND_COUNT],
             "a disabled correction still has graphic gains"
         );
-        let headroom = compute_auto_headroom(&correction, &eq);
+        let (peak_db, _) = played_peak(&correction, &eq);
         Self {
             correction,
             eq,
             auto_headroom: true,
-            headroom,
+            headroom_db: headroom_gain_db(peak_db),
             build_id: next_build_id(),
         }
     }
@@ -66,13 +65,13 @@ impl BankSet {
         self
     }
 
-    /// The headroom gains this set applies: the measured values when automatic
-    /// headroom is on, zero when it is off.
-    pub fn applied_headroom(&self) -> AutoHeadroom {
+    /// The automatic headroom this set applies, in dB: the measured value when it
+    /// is on, zero when it is off.
+    pub fn applied_headroom_db(&self) -> f32 {
         if self.auto_headroom {
-            self.headroom
+            self.headroom_db
         } else {
-            AutoHeadroom::default()
+            0.0
         }
     }
 
@@ -93,19 +92,14 @@ impl BankSet {
     }
 }
 
-/// Measure the automatic headroom for each branch from its composite response.
+/// Peak of everything a set plays, in dB and Hz, before automatic headroom.
 ///
-/// Each branch is searched per channel, so a per-channel band is only counted
-/// on the channel it plays on. The gain for a branch is the negative of its
-/// composite peak, clamped to [`nf_eq::headroom::MIN_AUTO_HEADROOM_DB`]. A branch with no
-/// overshoot gets exactly 0 dB.
-pub(super) fn compute_auto_headroom(correction: &CorrectionCoreBank, eq: &EqBank) -> AutoHeadroom {
-    let gain_for = |branch| {
-        let (peak_db, _) = branch_peak(correction, eq, branch);
-        headroom_gain_db(peak_db)
-    };
-    AutoHeadroom {
-        dry_db: gain_for(Branch::Dry),
-        active_db: gain_for(Branch::Active),
-    }
+/// The search runs per channel, so a per-channel band is only counted on the
+/// channel it plays on.
+pub(super) fn played_peak(correction: &CorrectionCoreBank, eq: &EqBank) -> (f32, f32) {
+    composite_peak(eq.sample_rate, |channel, frequency_hz| {
+        correction.preamp_db()
+            + correction.channel_filter_response_db(channel, frequency_hz)
+            + eq.channel_response_db(channel, frequency_hz)
+    })
 }

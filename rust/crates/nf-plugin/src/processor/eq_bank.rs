@@ -4,27 +4,6 @@
 use super::*;
 use nf_correction::CorrectionGainCap;
 
-/// Automatic headroom gains for the two processed branches, in dB (<= 0).
-///
-/// Each branch is headroomed against its own composite response, so each is
-/// level-safe on its own and as loud as it can safely be. The values are zero
-/// when automatic headroom is off.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct AutoHeadroom {
-    /// Dry branch: correction cascade and correction graphic only.
-    pub dry_db: f32,
-    /// Wet branch: cascade, correction, target and user gains, plus user
-    /// parametric stages.
-    pub active_db: f32,
-}
-
-/// The two processed branches the composite search covers.
-#[derive(Clone, Copy, Debug)]
-pub(super) enum Branch {
-    Dry,
-    Active,
-}
-
 /// The most stages a bank holds: the filters of a target (bass, tilt, treble
 /// and ear gain) and the parametric bands.
 pub(super) const MAX_STAGES: usize = 4 + MAX_PARAMETRIC_BANDS;
@@ -70,10 +49,7 @@ impl Stage {
 /// run on the control thread.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EqBank {
-    /// Correction gain only, one biquad per ISO centre. The dry branch.
-    pub(super) graphic_correction: [BiquadCoeffs; GRAPHIC_BAND_COUNT],
-    /// Correction, target and user gain summed into one biquad per centre. The
-    /// wet branch.
+    /// Correction and EQ gain summed into one biquad per ISO centre.
     pub(super) graphic_summed: [BiquadCoeffs; GRAPHIC_BAND_COUNT],
     pub(super) correction_graphic_db: [f32; GRAPHIC_BAND_COUNT],
     /// The target's filters and the parametric bands, applied after the graphic
@@ -162,17 +138,15 @@ impl EqBank {
             }
         }
 
-        let mut graphic_correction = [BiquadCoeffs::identity(); GRAPHIC_BAND_COUNT];
-        let mut graphic_summed = [BiquadCoeffs::identity(); GRAPHIC_BAND_COUNT];
-        for index in 0..GRAPHIC_BAND_COUNT {
-            let correction_db = correction_graphic_db[index];
-            let eq_db = eq_graphic_db[index];
-            graphic_correction[index] = graphic_coeffs(sample_rate, index, correction_db);
-            graphic_summed[index] = graphic_coeffs(sample_rate, index, correction_db + eq_db);
-        }
+        let graphic_summed = core::array::from_fn(|index| {
+            graphic_coeffs(
+                sample_rate,
+                index,
+                correction_graphic_db[index] + eq_graphic_db[index],
+            )
+        });
 
         Ok(Self {
-            graphic_correction,
             graphic_summed,
             correction_graphic_db: *correction_graphic_db,
             stages,
@@ -257,18 +231,16 @@ impl EqBank {
     }
 
     /// Response in dB for one channel, for the automatic headroom search: the
-    /// EQ preamp, the given graphic ladder and the user stages that apply to
-    /// that channel. Control-thread only.
-    pub(super) fn channel_response_db(
-        &self,
-        channel: usize,
-        frequency_hz: f32,
-        graphic: &[BiquadCoeffs; GRAPHIC_BAND_COUNT],
-    ) -> f32 {
+    /// EQ preamp, the graphic stage and the stages that apply to that channel.
+    /// Control-thread only.
+    pub(super) fn channel_response_db(&self, channel: usize, frequency_hz: f32) -> f32 {
         let sample_rate = self.sample_rate as f32;
-        let mut total = (preamp_db(self.preamp_linear)
-            + f64::from(graphic_db(graphic, sample_rate, frequency_hz)))
-            as f32;
+        let graphic_db: f32 = self
+            .graphic_summed
+            .iter()
+            .map(|coeffs| coeffs.response_db(frequency_hz, sample_rate))
+            .sum();
+        let mut total = (preamp_db(self.preamp_linear) + f64::from(graphic_db)) as f32;
         for stage in self.stages.iter().take(self.stage_count) {
             if stage.channel.applies_to(channel) {
                 total += stage.coeffs.response_db(frequency_hz, sample_rate);
@@ -276,18 +248,6 @@ impl EqBank {
         }
         total
     }
-}
-
-/// Sum of a graphic ladder's responses at one frequency, in dB.
-pub(super) fn graphic_db(
-    graphic: &[BiquadCoeffs; GRAPHIC_BAND_COUNT],
-    sample_rate: f32,
-    frequency_hz: f32,
-) -> f32 {
-    graphic
-        .iter()
-        .map(|coeffs| coeffs.response_db(frequency_hz, sample_rate))
-        .sum()
 }
 
 /// A linear preamp expressed in dB, with the same floor as `response_db`.

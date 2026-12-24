@@ -27,7 +27,7 @@ pub struct PluginParams {
     #[id = "latmod"]
     pub latency_mode: EnumParam<LatencyMode>,
 
-    /// Correction dry/wet, 0–100 %.
+    /// Strength, 0–100 %: 0 is the uncorrected sound.
     #[id = "drywet"]
     pub dry_wet: FloatParam,
 
@@ -98,9 +98,11 @@ pub struct PluginParams {
 /// * `2`: the dedicated Correction stage runs first, so the dry branch is the
 ///   corrected signal and the Correction is applied at every dry/wet value.
 ///
-/// Version 1 is not written by any current build, and it cannot be detected
-/// from saved state, so no migration is attempted.
-pub const PROCESSING_TOPOLOGY_VERSION: u32 = 2;
+/// * `3`: the dry branch is the uncorrected input again, after the speaker delay
+///   and at the level of the wet branch.
+///
+/// Version 1 cannot be detected from saved state, so no migration is attempted.
+pub const PROCESSING_TOPOLOGY_VERSION: u32 = 3;
 
 impl Default for PluginParams {
     fn default() -> Self {

@@ -8,7 +8,7 @@ fn merged_active_response_matches_single_stage_reference() {
     }
     for sample_rate in [44_100_u32, 48_000, 96_000] {
         let banks = merged_banks(sample_rate, CORRECTION_DB, &graphic_eq(EQ_DB));
-        let preamp_db = played_preamp_db(&banks, banks.applied_headroom().active_db);
+        let preamp_db = played_preamp_db(&banks, banks.applied_headroom_db());
         let mut processor = MonitorProcessor::new(sample_rate);
         processor.set_banks(banks);
         let mut worst = 0.0_f32;

@@ -319,7 +319,7 @@ mod profile_state_tests {
         let fields = params.serialize_fields();
         assert_eq!(
             fields.get("processing-topology").map(String::as_str),
-            Some("2"),
+            Some("3"),
             "every save must carry the topology version"
         );
     }

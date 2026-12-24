@@ -4,6 +4,7 @@ mod legacy;
 mod merged;
 mod response;
 mod smooth;
+mod strength;
 mod stress;
 mod untouched;
 
@@ -211,11 +212,10 @@ fn merged_banks(
     BankSet::new(correction, eq)
 }
 
-/// The preamp a branch plays, in dB: the correction and EQ preamps plus
-/// that branch's automatic headroom.
-fn played_preamp_db(banks: &BankSet, branch_headroom_db: f32) -> f32 {
-    20.0 * (banks.correction.preamp_linear() * banks.eq.preamp_linear()).log10()
-        + branch_headroom_db
+/// The level where no filter works, in dB: the correction and EQ preamps plus
+/// automatic headroom.
+fn played_preamp_db(banks: &BankSet, headroom_db: f32) -> f32 {
+    20.0 * (banks.correction.preamp_linear() * banks.eq.preamp_linear()).log10() + headroom_db
 }
 
 /// Correction gains and target+user gains used by the merged tests. The

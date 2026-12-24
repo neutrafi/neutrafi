@@ -182,7 +182,7 @@ impl ProfileRuntime {
                     &eq_bank,
                     &base_bank,
                     selected_target.as_ref(),
-                    banks.applied_headroom().active_db,
+                    banks.applied_headroom_db(),
                 );
                 self.last_good = None;
                 self.last_good_rate = sample_rate;
@@ -315,7 +315,7 @@ impl ProfileRuntime {
             &eq_bank,
             &eq_without_target,
             loaded.target.as_ref(),
-            banks.applied_headroom().active_db,
+            banks.applied_headroom_db(),
         );
         self.last_good = Some(loaded);
         self.last_good_rate = sample_rate;

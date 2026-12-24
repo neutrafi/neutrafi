@@ -275,8 +275,7 @@ fn solo_mutes_the_other_channel() {
 
 #[test]
 fn dry_wet_blends_without_clicks_in_the_static_case() {
-    let eq = peaking(1_000.0, 12.0);
-    let mut processor = processor_with(&eq);
+    let mut processor = processor_with(&peaking(1_000.0, 12.0));
     let mut left = [0.2_f32; 64];
     let mut right = [0.2_f32; 64];
     process_settled(
@@ -288,9 +287,12 @@ fn dry_wet_blends_without_clicks_in_the_static_case() {
             ..MonitorSettings::default()
         },
     );
-    assert!(left.iter().all(|sample| (*sample - 0.2).abs() <= 1e-6));
+    // The input at the level of the corrected side, whose headroom cancels the
+    // 12 dB boost, and nothing else.
+    let expected = 0.2 * 10.0_f32.powf(-12.0 / 20.0);
+    assert!(left.iter().all(|sample| (*sample - expected).abs() <= 1e-4));
 
-    let mut processor = processor_with(&eq);
+    let mut processor = processor_with(&peaking(1_000.0, 12.0));
     let mut left = [0.2_f32; 64];
     let mut right = [0.2_f32; 64];
     process_settled(
@@ -300,7 +302,7 @@ fn dry_wet_blends_without_clicks_in_the_static_case() {
         &MonitorSettings::default(),
     );
     assert!(
-        left.iter().any(|sample| (*sample - 0.2).abs() > 1e-3),
+        left.iter().any(|sample| (*sample - expected).abs() > 1e-2),
         "fully wet should apply the correction"
     );
 }

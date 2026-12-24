@@ -14,24 +14,22 @@ pub struct MonitorProcessor {
     /// one before it while an earlier change is still fading.
     latency_samples: u32,
     pub(super) eq: EqBank,
-    /// Automatic headroom of [`Self::eq`] as linear gains, `[dry, wet]`. Unity
-    /// when headroom is off or nothing overshoots. It belongs to its bank: a
-    /// change fades both together, so neither side ever plays without its cut.
+    /// Gains of the uncorrected and the corrected side of Strength,
+    /// `[dry, wet]`, see [`branch_gains`]. They belong to [`Self::eq`]: a change
+    /// fades both together, so neither side ever plays without its cut.
     pub(super) head: [f64; 2],
     /// Identity of the last adopted [`BankSet`]; 0 before the first publish and
     /// after a reset, so the caller adopts the published set again.
     pub(super) banks_build_id: u64,
     /// Target and parametric stages.
     pub(super) states: [[BiquadState; 2]; MAX_STAGES],
-    /// One filter ladder per graphic coefficient set in [`EqBank`].
-    pub(super) graphic_correction_states: [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
+    /// The graphic stage.
     pub(super) graphic_summed_states: [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
     /// Previous EQ bank and its filter memory, kept running during a layout
     /// change crossfade so no coefficient change clears state under a signal.
     pub(super) previous_eq: EqBank,
     pub(super) previous_head: [f64; 2],
     pub(super) previous_states: [[BiquadState; 2]; MAX_STAGES],
-    pub(super) previous_graphic_correction_states: [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
     pub(super) previous_graphic_summed_states: [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
     /// 0.0 = only previous EQ, 1.0 = only current EQ (no fade active).
     pub(super) eq_mix: f64,
@@ -63,12 +61,10 @@ impl MonitorProcessor {
             head: [1.0; 2],
             banks_build_id: 0,
             states: [[BiquadState::default(); 2]; MAX_STAGES],
-            graphic_correction_states: [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT],
             graphic_summed_states: [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT],
             previous_eq: EqBank::flat(sample_rate),
             previous_head: [1.0; 2],
             previous_states: [[BiquadState::default(); 2]; MAX_STAGES],
-            previous_graphic_correction_states: [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT],
             previous_graphic_summed_states: [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT],
             eq_mix: 1.0,
             eq_pending: None,
@@ -126,8 +122,7 @@ impl MonitorProcessor {
         if banks.correction.build_id() != self.correction.bank().build_id() {
             self.correction.set_bank(banks.correction);
         }
-        let headroom = banks.applied_headroom();
-        let head = [db_to_gain(headroom.dry_db), db_to_gain(headroom.active_db)];
+        let head = branch_gains(&banks);
         if !self.running || banks.eq.sample_rate() != self.eq.sample_rate() {
             self.eq = banks.eq;
             self.head = head;
@@ -145,7 +140,6 @@ impl MonitorProcessor {
 
     pub(super) fn reset_eq_states(&mut self) {
         self.states = [[BiquadState::default(); 2]; MAX_STAGES];
-        self.graphic_correction_states = [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT];
         self.graphic_summed_states = [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT];
     }
 
@@ -153,7 +147,6 @@ impl MonitorProcessor {
         self.previous_eq = self.eq;
         self.previous_head = self.head;
         self.previous_states = self.states;
-        self.previous_graphic_correction_states = self.graphic_correction_states;
         self.previous_graphic_summed_states = self.graphic_summed_states;
         self.eq = eq;
         self.head = head;
@@ -176,20 +169,8 @@ impl MonitorProcessor {
             }
         }
         for index in 0..GRAPHIC_BAND_COUNT {
-            let fits = |new: &BiquadCoeffs, old| {
-                new.closest_memory(std::iter::once((index, old))).is_some()
-            };
-            if fits(
-                &self.eq.graphic_correction[index],
-                &self.previous_eq.graphic_correction[index],
-            ) {
-                self.graphic_correction_states[index] =
-                    self.previous_graphic_correction_states[index];
-            }
-            if fits(
-                &self.eq.graphic_summed[index],
-                &self.previous_eq.graphic_summed[index],
-            ) {
+            let old = std::iter::once((index, &self.previous_eq.graphic_summed[index]));
+            if self.eq.graphic_summed[index].closest_memory(old).is_some() {
                 self.graphic_summed_states[index] = self.previous_graphic_summed_states[index];
             }
         }
@@ -224,11 +205,13 @@ impl MonitorProcessor {
     /// Process one stereo block in place.
     ///
     /// The dedicated correction stage runs first, followed by the target/EQ
-    /// stage and the level controls. With `bypass` on or Neutrafi off the
-    /// output is the input itself, delayed by the reported latency and nothing
-    /// else. The chain keeps running underneath, so its filters and delay lines
-    /// hold the current audio when it fades back in, and every change between
-    /// the two crossfades over [`BYPASS_CROSSFADE_MS`].
+    /// stage and the level controls. Strength blends the result with the input
+    /// as the correction stage leaves it without any filter: after its speaker
+    /// delay, so the two sides are in time and no comb appears. With `bypass`
+    /// on or Neutrafi off the output is the input itself, delayed by the
+    /// reported latency and nothing else. The chain keeps running underneath, so
+    /// its filters and delay lines hold the current audio when it fades back in,
+    /// and every change between the two crossfades over [`BYPASS_CROSSFADE_MS`].
     pub fn process_block(
         &mut self,
         left: &mut [f32],
@@ -263,63 +246,59 @@ impl MonitorProcessor {
         while frame < frames {
             let end = (frame + CHUNK_FRAMES).min(frames);
             let count = end - frame;
-            let mut raw_left = [0.0_f32; CHUNK_FRAMES];
-            let mut raw_right = [0.0_f32; CHUNK_FRAMES];
-            raw_left[..count].copy_from_slice(&left[frame..end]);
-            raw_right[..count].copy_from_slice(&right[frame..end]);
-
-            self.correction
-                .process_stereo(&mut left[frame..end], &mut right[frame..end], false);
+            let mut corrected = [0.0_f32; 2 * CHUNK_FRAMES];
+            let mut uncorrected = [0.0_f32; 2 * CHUNK_FRAMES];
+            for (pair, index) in corrected.as_chunks_mut::<2>().0.iter_mut().zip(frame..end) {
+                *pair = [left[index], right[index]];
+            }
+            // Only a wrong slice length fails, and both are whole frames.
+            let _ = self.correction.process_interleaved_with_dry(
+                &mut corrected[..2 * count],
+                &mut uncorrected[..2 * count],
+                false,
+                0.0,
+                0.0,
+            );
 
             for index_offset in 0..count {
                 let index = frame + index_offset;
-                let input_l = f64::from(sanitize(left[index]));
-                let input_r = f64::from(sanitize(right[index]));
+                let [input_l, input_r] = [0, 1]
+                    .map(|channel| f64::from(sanitize(corrected[2 * index_offset + channel])));
+                let mut dry_gain = self.head[0];
                 chain_mix = approach(chain_mix, chain_target, step);
 
-                let (new_dry_l, new_dry_r, new_wet_l, new_wet_r) = eq_frame(
+                let (mut wet_l, mut wet_r) = eq_frame(
                     &self.eq,
-                    EqStates {
-                        parametric: &mut self.states,
-                        graphic_correction: &mut self.graphic_correction_states,
-                        graphic_summed: &mut self.graphic_summed_states,
-                    },
+                    &mut self.states,
+                    &mut self.graphic_summed_states,
                     input_l,
                     input_r,
-                    self.head,
+                    self.head[1],
                 );
-                let (dry_l, dry_r, wet_l, wet_r) = if fading && eq_mix < 1.0 {
-                    let (old_dry_l, old_dry_r, old_wet_l, old_wet_r) = eq_frame(
+                if fading && eq_mix < 1.0 {
+                    let (old_wet_l, old_wet_r) = eq_frame(
                         &self.previous_eq,
-                        EqStates {
-                            parametric: &mut self.previous_states,
-                            graphic_correction: &mut self.previous_graphic_correction_states,
-                            graphic_summed: &mut self.previous_graphic_summed_states,
-                        },
+                        &mut self.previous_states,
+                        &mut self.previous_graphic_summed_states,
                         input_l,
                         input_r,
-                        self.previous_head,
+                        self.previous_head[1],
                     );
                     let alpha = eq_mix;
-                    (
-                        old_dry_l + alpha * (new_dry_l - old_dry_l),
-                        old_dry_r + alpha * (new_dry_r - old_dry_r),
-                        old_wet_l + alpha * (new_wet_l - old_wet_l),
-                        old_wet_r + alpha * (new_wet_r - old_wet_r),
-                    )
-                } else {
-                    (new_dry_l, new_dry_r, new_wet_l, new_wet_r)
-                };
+                    dry_gain = self.previous_head[0] + alpha * (dry_gain - self.previous_head[0]);
+                    wet_l = old_wet_l + alpha * (wet_l - old_wet_l);
+                    wet_r = old_wet_r + alpha * (wet_r - old_wet_r);
+                }
                 if fading {
                     eq_mix = (eq_mix + step).min(1.0);
                 }
 
-                let [out_l, out_r] = self.levels.mix([dry_l, dry_r], [wet_l, wet_r]);
-                let [raw_l, raw_r] = self.raw.next(
-                    [raw_left[index_offset], raw_right[index_offset]],
-                    delay_target,
-                    step,
-                );
+                let dry = [0, 1]
+                    .map(|channel| f64::from(uncorrected[2 * index_offset + channel]) * dry_gain);
+                let [out_l, out_r] = self.levels.mix(dry, [wet_l, wet_r]);
+                let [raw_l, raw_r] = self
+                    .raw
+                    .next([left[index], right[index]], delay_target, step);
                 let out_l = blend(raw_l, out_l, chain_mix);
                 let out_r = blend(raw_r, out_r, chain_mix);
                 peak_l = peak_l.max(out_l.abs());
@@ -374,51 +353,31 @@ impl RawPath {
     }
 }
 
-/// The filter memory one EQ bank runs on, borrowed from its owner.
-pub(super) struct EqStates<'a> {
-    pub(super) parametric: &'a mut [[BiquadState; 2]; MAX_STAGES],
-    pub(super) graphic_correction: &'a mut [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
-    pub(super) graphic_summed: &'a mut [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
+/// Gains of the uncorrected and the corrected side of Strength, `[dry, wet]`.
+///
+/// The corrected side plays its automatic headroom; its preamps are in the
+/// banks. The uncorrected side gets the same cut, so both ends of Strength are
+/// equally loud where no filter works, but never a boost over full scale.
+fn branch_gains(banks: &BankSet) -> [f64; 2] {
+    let headroom = db_to_gain(banks.applied_headroom_db());
+    [(banks.eq.preamp_gain() * headroom).min(1.0), headroom]
 }
 
-/// Run one stereo frame through one EQ bank, returning the dry and wet
-/// branch pair before the dry/wet blend. `head` holds their headroom gains.
+/// Run one stereo frame through one EQ bank: its preamp, the headroom gain, the
+/// graphic stage, then the target and the parametric bands.
 #[inline]
 pub(super) fn eq_frame(
     bank: &EqBank,
-    filters: EqStates<'_>,
+    states: &mut [[BiquadState; 2]; MAX_STAGES],
+    graphic_states: &mut [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
     input_l: f64,
     input_r: f64,
-    [head_dry, head_wet]: [f64; 2],
-) -> (f64, f64, f64, f64) {
-    let EqStates {
-        parametric: states,
-        graphic_correction: graphic_correction_states,
-        graphic_summed: graphic_summed_states,
-    } = filters;
-    // Dry branch: the corrected signal, which carries the correction's
-    // graphic gain at each centre but not the target or user gain.
-    let dry_l = run_graphic(
-        graphic_correction_states,
-        &bank.graphic_correction,
-        0,
-        input_l,
-    ) * head_dry;
-    let dry_r = run_graphic(
-        graphic_correction_states,
-        &bank.graphic_correction,
-        1,
-        input_r,
-    ) * head_dry;
-
-    // Wet branch: EQ preamp, then the merged graphic stage, which is the summed
-    // biquad per centre.
+    headroom: f64,
+) -> (f64, f64) {
     let wet_in_l = input_l * bank.preamp_gain();
     let wet_in_r = input_r * bank.preamp_gain();
-    let mut wet_l =
-        run_graphic(graphic_summed_states, &bank.graphic_summed, 0, wet_in_l) * head_wet;
-    let mut wet_r =
-        run_graphic(graphic_summed_states, &bank.graphic_summed, 1, wet_in_r) * head_wet;
+    let mut wet_l = run_graphic(graphic_states, &bank.graphic_summed, 0, wet_in_l) * headroom;
+    let mut wet_r = run_graphic(graphic_states, &bank.graphic_summed, 1, wet_in_r) * headroom;
     for (stage_index, state_pair) in states.iter_mut().enumerate().take(bank.stage_count()) {
         let stage = &bank.stages[stage_index];
         if stage.channel.applies_to(0) {
@@ -428,7 +387,7 @@ pub(super) fn eq_frame(
             wet_r = state_pair[1].process(wet_r, &stage.coeffs);
         }
     }
-    (dry_l, dry_r, wet_l, wet_r)
+    (wet_l, wet_r)
 }
 
 /// The raw sample at mix 0.0, bit for bit, the processed one at 1.0, and a
@@ -473,9 +432,9 @@ pub(super) fn run_graphic(
     value
 }
 
-/// Frames processed per stack chunk. The chunk holds the raw input while the
-/// chain overwrites the block; its fixed size keeps `process_block` free of
-/// heap scratch buffers.
+/// Frames processed per stack chunk. The chunk holds both sides of Strength as
+/// the correction stage makes them; its fixed size keeps `process_block` free
+/// of heap scratch buffers.
 pub(super) const CHUNK_FRAMES: usize = 64;
 
 /// Per-sample step of every crossfade. Matches the correction stage, so all of

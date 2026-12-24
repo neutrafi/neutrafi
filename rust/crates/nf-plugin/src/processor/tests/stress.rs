@@ -8,7 +8,7 @@ fn stress_merged_response_matches_single_stage_reference() {
         let summed = summed_db(&case.correction_db, &case.eq_db);
         for sample_rate in SAMPLE_RATES {
             let banks = merged_banks(sample_rate, case.correction_db, &graphic_eq(case.eq_db));
-            let preamp_db = played_preamp_db(&banks, banks.applied_headroom().active_db);
+            let preamp_db = played_preamp_db(&banks, banks.applied_headroom_db());
             let mut processor = MonitorProcessor::new(sample_rate);
             processor.set_banks(banks);
             let mut worst = 0.0_f32;
@@ -68,59 +68,44 @@ fn stress_output_peak_matches_the_analytic_composite_peak() {
     }
 }
 
-/// Every stress case, rate and played branch with automatic headroom on. A
-/// full-scale sine sweep must settle at or below 0 dBFS (1e-5 linear for
-/// f32), and the block transient peak must stay within +0.1 dB. Where a
-/// branch was headroomed, the settled peak must also land on 0 dBFS, so the
-/// cut is not over-cautious. Run with `--nocapture` for the table.
+/// Every stress case and rate at both ends of Strength, with automatic headroom
+/// on. A full-scale sine sweep must settle at or below 0 dBFS (1e-5 linear for
+/// f32), and the block transient peak must stay within the ceiling below. Where
+/// the corrected side was headroomed, its settled peak must also land on
+/// 0 dBFS, so the cut is not over-cautious. Run with `--nocapture` for the table.
 ///
 /// This is the heaviest sweep (24 rows of about 180 full-scale runs each), so
 /// it is ignored in debug builds to keep `cargo test` affordable. It runs in
 /// release: `cargo test --release -p nf-plugin --lib stress`.
 #[test]
 #[cfg_attr(debug_assertions, ignore = "heavy sweep; run with --release")]
-fn stress_headroom_keeps_every_branch_at_or_below_full_scale() {
-    // The block transient target is +0.1 dB. The measured worst case is the
-    // dry branch of the max-boost stack, at about +0.21 dB, in the first
-    // milliseconds of a block that starts from cleared filter state. The
-    // settled output is unaffected. The ceiling here is the measured value
-    // with a small margin, and the miss against +0.1 dB is reported.
+fn stress_headroom_keeps_both_ends_of_strength_at_or_below_full_scale() {
+    // Filters that start from cleared memory overshoot in the first
+    // milliseconds of a block. The settled output is unaffected.
     const TRANSIENT_CEILING_DB: f32 = 0.25;
     let transient_limit = 10.0_f32.powf(TRANSIENT_CEILING_DB / 20.0);
-    let branches = [
-        ("active", MonitorSettings::default(), Branch::Active),
-        (
-            "dry",
-            MonitorSettings {
-                dry_wet: 0.0,
-                ..MonitorSettings::default()
-            },
-            Branch::Dry,
-        ),
-    ];
     for case in stress_cases() {
         for sample_rate in SAMPLE_RATES {
             let banks = merged_banks(sample_rate, case.correction_db, &graphic_eq(case.eq_db));
-            let head = banks.applied_headroom();
-            for (name, settings, branch) in &branches {
-                // Each branch plays its own gain.
-                let (applied_db, own_db) = match branch {
-                    Branch::Dry => (head.dry_db, head.dry_db),
-                    Branch::Active => (head.active_db, head.active_db),
+            let headroom_db = banks.applied_headroom_db();
+            assert!(
+                headroom_db > MIN_AUTO_HEADROOM_DB,
+                "{}, {sample_rate} Hz: headroom hit the {MIN_AUTO_HEADROOM_DB} dB floor",
+                case.name
+            );
+            let (_, peak_hz) = played_peak(&banks.correction, &banks.eq);
+            for (name, dry_wet) in [("100 %", 1.0), ("0 %", 0.0)] {
+                let settings = MonitorSettings {
+                    dry_wet,
+                    ..MonitorSettings::default()
                 };
-                assert!(
-                    applied_db > MIN_AUTO_HEADROOM_DB,
-                    "{}, {sample_rate} Hz, {name}: headroom hit the {MIN_AUTO_HEADROOM_DB} dB floor",
-                    case.name
-                );
-                let (_, peak_hz) = branch_peak(&banks.correction, &banks.eq, *branch);
                 let mut processor = MonitorProcessor::new(sample_rate);
                 processor.set_banks(banks);
                 let mut worst_settled = 0.0_f32;
                 let mut worst_block = 0.0_f32;
                 for frequency in sweep_frequencies(sample_rate, peak_hz) {
                     let (block, settled, finite) =
-                        full_scale_peak(&mut processor, settings, sample_rate, frequency);
+                        full_scale_peak(&mut processor, &settings, sample_rate, frequency);
                     assert!(finite, "{}, {name}: non-finite output", case.name);
                     worst_settled = worst_settled.max(settled);
                     worst_block = worst_block.max(block);
@@ -128,8 +113,8 @@ fn stress_headroom_keeps_every_branch_at_or_below_full_scale() {
                 let settled_db = 20.0 * worst_settled.log10();
                 let block_db = 20.0 * worst_block.log10();
                 eprintln!(
-                    "{:<60} {:>6} Hz  {:<6}  own {:>7.2} dB  applied {:>7.2} dB  settled {:>8.4} dBFS  block {:>8.4} dBFS  peak at {:>7.1} Hz",
-                    case.name, sample_rate, name, own_db, applied_db, settled_db, block_db, peak_hz
+                    "{:<60} {:>6} Hz  {:<5}  headroom {:>7.2} dB  settled {:>8.4} dBFS  block {:>8.4} dBFS  peak at {:>7.1} Hz",
+                    case.name, sample_rate, name, headroom_db, settled_db, block_db, peak_hz
                 );
                 assert!(
                     worst_settled <= 1.0 + 1e-5,
@@ -141,11 +126,10 @@ fn stress_headroom_keeps_every_branch_at_or_below_full_scale() {
                     "{}, {sample_rate} Hz, {name}: block transient {block_db} dBFS",
                     case.name
                 );
-                // Each branch has its own gain, so each must land on 0 dBFS.
-                if own_db < -1.0e-3 {
+                if dry_wet == 1.0 && headroom_db < -1.0e-3 {
                     assert!(
                         settled_db > -0.05,
-                        "{}, {sample_rate} Hz, {name}: headroom {applied_db} dB is over-cautious, settled {settled_db} dBFS",
+                        "{}, {sample_rate} Hz: headroom {headroom_db} dB is over-cautious, settled {settled_db} dBFS",
                         case.name
                     );
                 }
@@ -164,8 +148,8 @@ fn a_correction_that_never_overshoots_gets_no_headroom() {
         .expect("room case");
     for sample_rate in SAMPLE_RATES {
         let banks = merged_banks(sample_rate, case.correction_db, &graphic_eq(case.eq_db));
-        let head = banks.applied_headroom();
-        let (_, peak_hz) = branch_peak(&banks.correction, &banks.eq, Branch::Active);
+        let headroom_db = banks.applied_headroom_db();
+        let (_, peak_hz) = played_peak(&banks.correction, &banks.eq);
         let mut processor = MonitorProcessor::new(sample_rate);
         processor.set_banks(banks);
         let mut worst = 0.0_f32;
@@ -180,22 +164,17 @@ fn a_correction_that_never_overshoots_gets_no_headroom() {
         }
         let settled_db = 20.0 * worst.log10();
         eprintln!(
-            "room case {sample_rate} Hz: active H {:.2} dB, active settled {settled_db:.3} dBFS",
-            head.active_db
+            "room case {sample_rate} Hz: headroom {headroom_db:.2} dB, settled {settled_db:.3} dBFS"
         );
-        assert!(
-            worst <= 1.0 + 1e-5,
-            "{sample_rate} Hz: active {settled_db} dBFS"
-        );
+        assert!(worst <= 1.0 + 1e-5, "{sample_rate} Hz: {settled_db} dBFS");
         // Its natural level is about -2.9 dBFS.
         assert!(
-            head.active_db > -1.0e-3,
-            "{sample_rate} Hz: active branch needs no headroom, got {} dB",
-            head.active_db
+            headroom_db > -1.0e-3,
+            "{sample_rate} Hz: it needs no headroom, got {headroom_db} dB"
         );
         assert!(
             settled_db > -3.5,
-            "{sample_rate} Hz: active branch settles at {settled_db} dBFS, expected about -2.9"
+            "{sample_rate} Hz: the output settles at {settled_db} dBFS, expected about -2.9"
         );
     }
 }
@@ -211,7 +190,7 @@ fn switching_bypass_never_overshoots() {
     for case in stress_cases() {
         for sample_rate in SAMPLE_RATES {
             let banks = merged_banks(sample_rate, case.correction_db, &graphic_eq(case.eq_db));
-            let (_, frequency) = branch_peak(&banks.correction, &banks.eq, Branch::Active);
+            let (_, frequency) = played_peak(&banks.correction, &banks.eq);
             let mut processor = MonitorProcessor::new(sample_rate);
             processor.set_banks(banks);
             let sr = f64::from(sample_rate);
@@ -263,12 +242,12 @@ fn headroom_covers_target_and_user_boosts_without_correction() {
     let boost = graphic_eq([MAX_GRAPHIC_GAIN_DB; GRAPHIC_BAND_COUNT]);
     for sample_rate in SAMPLE_RATES {
         let banks = merged_banks(sample_rate, [0.0; GRAPHIC_BAND_COUNT], &boost);
-        let applied_db = banks.applied_headroom().active_db;
+        let applied_db = banks.applied_headroom_db();
         assert!(
             applied_db < -6.0,
             "{sample_rate} Hz: a +12 dB target and user boost needs headroom, got {applied_db} dB"
         );
-        let (_, peak_hz) = branch_peak(&banks.correction, &banks.eq, Branch::Active);
+        let (_, peak_hz) = played_peak(&banks.correction, &banks.eq);
         let mut processor = MonitorProcessor::new(sample_rate);
         processor.set_banks(banks);
         let mut worst = 0.0_f32;
@@ -302,8 +281,8 @@ fn headroom_gain_ramps_without_steps() {
     let eq = EqBank::from_settings(48_000, &eq).expect("EQ bank");
     let on = BankSet::new(CorrectionCoreBank::flat(48_000), eq);
     let off = on.with_auto_headroom(false);
-    assert!(on.applied_headroom().active_db < -5.9);
-    assert_eq!(off.applied_headroom(), AutoHeadroom::default());
+    assert!(on.applied_headroom_db() < -5.9);
+    assert_eq!(off.applied_headroom_db(), 0.0);
 
     let mut processor = MonitorProcessor::new(48_000);
     processor.set_banks(on);
@@ -311,7 +290,7 @@ fn headroom_gain_ramps_without_steps() {
     let mut right = left.clone();
     processor.process_block(&mut left, &mut right, &MonitorSettings::default());
     let settled_on = left[left.len() - 1];
-    let headroomed_output = 0.5 * 10.0_f32.powf((6.0 + on.applied_headroom().active_db) / 20.0);
+    let headroomed_output = 0.5 * 10.0_f32.powf((6.0 + on.applied_headroom_db()) / 20.0);
     assert!(
         (settled_on - headroomed_output).abs() < 1e-5,
         "+6 dB preamp with the applied headroom should hold {headroomed_output}, got {settled_on}"

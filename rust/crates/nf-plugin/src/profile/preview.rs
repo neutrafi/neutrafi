@@ -62,7 +62,7 @@ impl CurvePreview {
         eq_bank: &EqBank,
         eq_without_target: &EqBank,
         target: Option<&TargetRef>,
-        headroom_active_db: f32,
+        headroom_db: f32,
     ) -> Self {
         let frequencies = graph_frequencies();
         // Correction view: the profile correction without the target. Result view: the complete correction + EQ chain, plus the
@@ -89,7 +89,7 @@ impl CurvePreview {
             .map(|frequency| {
                 (correction_bank.response_db(*frequency)
                     + eq_bank.response_db(*frequency)
-                    + headroom_active_db)
+                    + headroom_db)
                     .clamp(-120.0, 48.0)
             })
             .collect();

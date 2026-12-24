@@ -3,43 +3,6 @@
 
 use super::*;
 
-/// Response in dB of one branch on one channel at one frequency, with every
-/// gain that branch plays except automatic headroom itself.
-pub(super) fn branch_response_db(
-    correction: &CorrectionCoreBank,
-    eq: &EqBank,
-    branch: Branch,
-    channel: usize,
-    frequency_hz: f32,
-) -> f32 {
-    let correction_preamp = correction.preamp_db();
-    match branch {
-        // Dry: the correction cascade and the correction graphic, no EQ.
-        Branch::Dry => {
-            correction_preamp
-                + correction.channel_filter_response_db(channel, frequency_hz)
-                + graphic_db(&eq.graphic_correction, eq.sample_rate as f32, frequency_hz)
-        }
-        // Active: the cascade, then the EQ chain with the summed graphic.
-        Branch::Active => {
-            correction_preamp
-                + correction.channel_filter_response_db(channel, frequency_hz)
-                + eq.channel_response_db(channel, frequency_hz, &eq.graphic_summed)
-        }
-    }
-}
-
-/// Peak of one branch's composite response, in dB and Hz, over both channels.
-pub(super) fn branch_peak(
-    correction: &CorrectionCoreBank,
-    eq: &EqBank,
-    branch: Branch,
-) -> (f32, f32) {
-    composite_peak(eq.sample_rate, |channel, frequency_hz| {
-        branch_response_db(correction, eq, branch, channel, frequency_hz)
-    })
-}
-
 /// L/R solo state.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SoloMode {
@@ -56,7 +19,7 @@ pub struct MonitorSettings {
     pub bypass: bool,
     pub output_trim_db: f32,
     pub preamp_db: f32,
-    /// 0.0 = dry, 1.0 = fully corrected.
+    /// 0.0 = uncorrected, 1.0 = fully corrected.
     pub dry_wet: f32,
     pub mono: bool,
     pub solo: SoloMode,
