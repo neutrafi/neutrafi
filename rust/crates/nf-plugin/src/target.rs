@@ -17,8 +17,8 @@ use nice_plug::prelude::Enum;
 /// Which target curve the plugin should apply.
 #[derive(Enum, Debug, Default, PartialEq, Eq, Clone, Copy)]
 pub enum TargetMode {
-    /// Keep the target embedded in the desktop profile (the pre-editor
-    /// behaviour, and the safe default for sessions created elsewhere).
+    /// The target the desktop app plays while the plugin follows it, or the one
+    /// stored in a profile chosen by name.
     #[id = "profile"]
     #[name = "Profile"]
     #[default]
@@ -90,8 +90,8 @@ impl Default for TargetSettings {
 impl TargetSettings {
     /// Resolve to an `nf-profile` target reference.
     ///
-    /// `profile_target` is the target embedded in the loaded desktop profile,
-    /// if any. It is only used by [`TargetMode::Profile`]; the other modes
+    /// `profile_target` is the target that comes with the loaded desktop
+    /// profile, if any. It is only used by [`TargetMode::Profile`]; the other modes
     /// deliberately replace it. Returns `None` when there is nothing to add
     /// (Profile mode with no desktop profile).
     pub fn resolved(&self, profile_target: Option<&TargetRef>) -> Option<TargetRef> {

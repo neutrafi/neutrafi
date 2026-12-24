@@ -1,3 +1,4 @@
+mod app_target;
 mod channel;
 mod discovery;
 mod graphic;

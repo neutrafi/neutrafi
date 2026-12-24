@@ -107,8 +107,8 @@ Reply:
 | `activeProfileId` | string \| null | The active profile id, or `null` when none is selected. |
 
 The plugin treats this as authoritative while connected. The desktop never
-writes a `systemwide` flag into `active.json`, which stores only the active
-profile id. The plugin still parses an optional `systemwide` field from older
+writes a `systemwide` flag into `active.json`, which holds only the active
+profile id and the Target of the output that plays. The plugin still parses an optional `systemwide` field from older
 or hand-written pointers as its disconnected fallback, documented in
 `rust/crates/nf-plugin/src/profile.rs`.
 

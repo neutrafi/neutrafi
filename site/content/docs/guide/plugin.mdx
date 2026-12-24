@@ -75,7 +75,7 @@ The VST3 and AUv2 wrappers are for macOS only. The build script signs the bundle
 
 <Step>
 
-**Choose how the plugin gets Correction.** A new plugin instance starts in <Ui>Stored correction</Ui>, which applies the correction JSON saved in plugin state and does not follow the desktop. Use the profile picker in the editor header to choose <Ui>Follow desktop active</Ui> to follow `active.json`, or choose a named Profile. The choice is saved in plugin state.
+**Choose how the plugin gets Correction.** A new plugin instance starts in <Ui>Stored correction</Ui>, which applies the correction JSON saved in plugin state and does not follow the desktop. Use the profile picker in the editor header to choose <Ui>Follow desktop active</Ui> to use the Correction and the Target of the output that plays in the desktop app, or choose a named Profile. The choice is saved in plugin state.
 
 </Step>
 
@@ -109,7 +109,7 @@ Invalid, missing or oversized Profiles leave the last good correction in place. 
 
 <Step>
 
-**Check the warning banner.** Do not run the desktop app's correction and the plugin on the same Output without checking. Through its local control endpoint, the running desktop app reports whether its correction plays. While the plugin changes the sound too, it then shows a warning banner with a <Ui>Disable systemwide</Ui> action. The desktop never writes a `systemwide` flag into `active.json`, which stores only the active profile id; the plugin still parses an optional `systemwide` field from older or hand-written pointers.
+**Check the warning banner.** Do not run the desktop app's correction and the plugin on the same Output without checking. Through its local control endpoint, the running desktop app reports whether its correction plays. While the plugin changes the sound too, it then shows a warning banner with a <Ui>Disable systemwide</Ui> action. The desktop never writes a `systemwide` flag into `active.json`, which holds only the active profile id and the Target of the output that plays; the plugin still parses an optional `systemwide` field from older or hand-written pointers.
 
 </Step>
 
@@ -140,7 +140,7 @@ The header has the profile picker (including <Ui>Load file…</Ui> to load a cor
 
 - **Hold to bypass:** press and hold <Ui>Hold to bypass</Ui> to hear the original sound: no Correction, Target, trim or headroom. The footer shows <Ui>Bypassed · Original sound</Ui> in amber while held or bypassed. Focus the control and hold Space or Enter to do the same from the keyboard. Releasing within 600 ms brings everything back. After 600 ms the bypass stays on until the next press.
 - **Footer at narrow widths:** at the 600 px minimum width, the latency moves into the hover text of the status line when the status and latency do not fit side by side. Hover the status to read it.
-- **Target:** the <Ui>Target</Ui> picker offers <Ui>Profile</Ui>, <Ui>Preference</Ui>, <Ui>Flat</Ui> and <Ui>Custom</Ui>. <Ui>Profile</Ui> uses the target stored in the desktop Profile. <Ui>Bass</Ui> and <Ui>Tilt</Ui> appear for Preference and Custom; <Ui>Treble</Ui> appears for Custom. Custom plays these three and nothing else, so with all of them at 0 it is flat. A room Profile holds its own Target: the picker shows <Ui>Room</Ui> and is off, and no other Target applies.
+- **Target:** the <Ui>Target</Ui> picker offers <Ui>Profile</Ui>, <Ui>Preference</Ui>, <Ui>Flat</Ui> and <Ui>Custom</Ui>. With <Ui>Follow desktop active</Ui>, <Ui>Profile</Ui> uses the Target set in the desktop app for the output that plays, and a change there reaches the plugin within a second. With a named Profile it uses the target stored in that Profile, which is flat for an imported headphone correction. <Ui>Bass</Ui> and <Ui>Tilt</Ui> appear for Preference and Custom; <Ui>Treble</Ui> appears for Custom. Custom plays these three and nothing else, so with all of them at 0 it is flat. A room Profile holds its own Target: the picker shows <Ui>Room</Ui> and is off, and no other Target applies.
 - **Monitor:** <Ui>Strength</Ui> sets dry/wet from 0 to 100 %. The latency picker offers <Ui>Zero latency</Ui>, <Ui>Balanced</Ui> and <Ui>Linear phase</Ui>. <Ui>Balanced · Not available yet</Ui> and <Ui>Linear phase · Not available yet</Ui> are listed but disabled. If the host or an old project sets one of them, a note under the picker reads <Ui>Not available yet. Zero latency is used.</Ui>
 - **Output:** <Ui>OUTPUT TRIM</Ui> has a knob and a numeric field from −24 to +12 dB. <Ui>HEADROOM</Ui> has a numeric field from −24 to +12 dB; <Ui>Auto</Ui> sets it to cancel the largest boost that automatic headroom has not cancelled yet, within that range. <Ui>CLIP</Ui> shows <Ui>OK</Ui> or <Ui>CLIP</Ui>; <Ui>Reset</Ui> clears it.
 - **Appearance:** seven accent swatches (Graphite is the default, shown by its name and the <Ui>Default</Ui> chip), a 0–100 contrast slider and <Ui>Light</Ui> or <Ui>Dark</Ui> theme. Appearance is plugin state, not host automation.

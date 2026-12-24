@@ -67,7 +67,7 @@ UI against the surface); chart series and feedback colours stay fixed.
 **Double correction.** The running desktop app reports whether systemwide
 correction is active over its local control endpoint (`src/ipc.rs`, protocol
 in `docs/protocol/PLUGIN_IPC.md`). The desktop never writes a `systemwide`
-flag into `active.json`, which stores only the active profile id.
+flag into `active.json`, which holds only a profile id and a target.
 The plugin still parses an optional `systemwide` field from older or
 hand-written pointers. While connected, **Disable systemwide** turns
 Neutrafi off in the desktop app; without the endpoint the action opens the
@@ -235,6 +235,28 @@ below.
 | Windows | `%APPDATA%\com.neutrafi.eq\profiles\` |
 | Linux | `$XDG_DATA_HOME/com.neutrafi.eq/profiles/` (or `~/.local/share/...`; a relative `XDG_DATA_HOME` is ignored) |
 
+`active.json` says what the output that plays uses: the id of the profile with
+its correction (`flat` for none), and its Target.
+
+```json
+{
+  "id": "headphone-0a1b2c3d4e5f",
+  "target": {
+    "preset": "preference",
+    "params": { "bassDb": 7.5, "tiltDbAt20k": -4.0, "trebleDb": 1.5 },
+    "shape": { "earGainDb": 4.0 }
+  }
+}
+```
+
+`target` has the form and the limits of `eq.target` in a profile. The app writes
+the file again when the output that plays, its correction or its Target changes.
+The plugin plays this target while it follows the app and its own picker is on
+Profile. It then takes the place of the target stored in the profile, but it never
+applies to a room profile. When `target` is missing, unreadable or out of range, the
+profile plays alone, with the target it stores. A profile chosen by name always
+plays the target it stores.
+
 Set `NEUTRAFI_PROFILE_DIR` to override the directory for tests or local
 development. In follow/fixed mode the worker re-reads the pointer and profile
 every 300 ms (the editor spec's refresh budget), reads the whole store for the
@@ -252,7 +274,7 @@ correction stage and the plugin's EQ stage:
 | Room correction | `RoomRef.bands` (including per-channel bands) and `preampDb` become an `nf-correction` bank, identical to the desktop stage |
 | Headphone correction, parametric | Bands copied directly to `nf-correction` parametric bands, including per-channel bands |
 | Headphone correction, graphic/response | Sampled at the ten `nf-eq` graphic centres (31 Hz…16 kHz); outside the imported range the response stays 0 dB, matching `nf-profile`'s no-extrapolation rule |
-| `eq.target` | `nf-target` response fitted with the ten graphic bands into the EQ bank: exact at the band centres, approximate between them |
+| `eq.target`, or `target` in `active.json` | None for a room correction, which holds its own. Otherwise the `nf-target` response fitted with the ten graphic bands into the EQ bank: exact at the band centres, approximate between them |
 | `safety.headroomDb` | Not played, as on the desktop: it repeats a cut that the correction's preamp and the automatic headroom already make |
 | `headphone.preampDb` / `room.preampDb` | Carried by the correction stage; its automatic headroom uses whichever attenuation is larger |
 
@@ -275,7 +297,7 @@ unusable in a 44.1 kHz session.
 **Double correction.** The product decision is to warn and offer **Disable
 systemwide**, never to bypass the plugin silently.
 The desktop app reports systemwide status through its local endpoint;
-`active.json` itself stores only the active profile id and never a
+`active.json` itself holds only a profile id and a target, never a
 `systemwide` flag. The plugin still parses an optional `systemwide` (or
 `systemwideActive`) boolean from older or hand-written pointers and sets
 `ProfileStatus::systemwide_correction` when it is true. CLAP exposes no host

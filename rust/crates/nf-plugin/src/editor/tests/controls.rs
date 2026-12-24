@@ -98,6 +98,25 @@ fn target_column_shows_only_the_controls_its_mode_uses() {
 }
 
 #[test]
+fn the_target_column_names_the_app_while_the_plugin_follows_it() {
+    let (mut state, _commands) = test_state();
+    let mut snapshot = EditorSnapshot::default();
+    snapshot.status.selection.mode = ProfileMode::FollowActiveDesktop;
+    let dummy = DummyGui;
+    let setter = ParamSetter::new(&dummy);
+    let theme = Theme::resolve(state.appearance);
+    let texts = drawn_texts(400.0, 300.0, |ui| {
+        draw_target_column(ui, &mut state, &setter, &snapshot, &theme);
+    });
+    assert!(
+        texts
+            .iter()
+            .any(|text| text.contains("Using the Target set in Neutrafi.")),
+        "{texts:?}"
+    );
+}
+
+#[test]
 fn a_room_profile_offers_no_target_and_says_why() {
     let (mut state, _commands) = test_state();
     Arc::get_mut(&mut state.params)

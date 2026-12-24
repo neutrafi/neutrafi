@@ -316,6 +316,7 @@ impl CorrectionControl {
         self.stored(output).target = target;
         if output == self.output {
             self.play_eq();
+            self.tell_plugin();
         } else {
             self.sound_changed(Some(output));
         }
@@ -393,7 +394,7 @@ impl CorrectionControl {
         }
     }
 
-    /// The plug-in follows the correction that plays through a file.
+    /// The plug-in follows the correction and the target that play through a file.
     fn tell_plugin(&self) {
         let Some(profiles) = &self.profiles else {
             return;
@@ -403,8 +404,8 @@ impl CorrectionControl {
             .correction
             .as_deref()
             .filter(|_| self.correction_error.is_none());
-        if let Err(error) = profiles.publish_active(playing) {
-            tracing::warn!("Could not tell the plug-in which correction plays: {error}");
+        if let Err(error) = profiles.publish_active(playing, &self.sound.target) {
+            tracing::warn!("Could not tell the plug-in what plays: {error}");
         }
     }
 

@@ -354,6 +354,46 @@ fn the_plugin_is_told_the_correction_that_plays() {
 }
 
 #[test]
+fn the_plugin_is_told_the_target_of_the_output_that_plays() {
+    let bass = |bass_db| {
+        let params = nf_target::TargetParams {
+            bass_db,
+            ..TargetPreset::Preference.params()
+        };
+        TargetRef::with_params(TargetPreset::Preference, params)
+    };
+    let mut rig = Rig::new("plugin-target");
+    let file = rig.profiles.root().join("active.json");
+    let told = || {
+        let text = std::fs::read_to_string(&file).expect("pointer");
+        let pointer: serde_json::Value = serde_json::from_str(&text).expect("JSON");
+        serde_json::from_value::<TargetRef>(pointer["target"].clone()).expect("a target")
+    };
+    assert_eq!(told(), TargetRef::from_preset(TargetPreset::Flat));
+
+    rig.control.set_target_of(SPEAKERS, bass(3.0));
+    assert_eq!(told(), bass(3.0));
+    rig.control.set_target_of(HEADPHONES, bass(9.0));
+    assert_eq!(told(), bass(3.0), "not heard yet");
+    rig.control.play_on(HEADPHONES);
+    assert_eq!(told(), bass(9.0));
+    assert_eq!(rig.published().as_deref(), Some("flat"));
+
+    // The same target again is no change, so the file stays as it is.
+    let written = || {
+        let file = std::fs::metadata(&file).expect("pointer");
+        file.modified().expect("time")
+    };
+    let before = written();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    rig.control.set_target_of(HEADPHONES, bass(9.0));
+    assert_eq!(written(), before);
+
+    rig.control.forget_output(HEADPHONES);
+    assert_eq!(told(), TargetRef::from_preset(TargetPreset::Flat));
+}
+
+#[test]
 fn a_correction_that_cannot_be_read_is_left_out_and_says_why() {
     let mut rig = Rig::new("unreadable");
     rig.control

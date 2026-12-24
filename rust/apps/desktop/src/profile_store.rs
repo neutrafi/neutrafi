@@ -5,7 +5,7 @@
 //! ```text
 //! profiles/
 //!   flat.json
-//!   active.json        # { "id": "flat" }
+//!   active.json        # the profile and the target of the output that plays
 //! ```
 //!
 //! The store is deliberately small and synchronous. Tauri commands run these
@@ -19,7 +19,7 @@ use nf_profile::{
     PROFILE_KIND, SCHEMA_VERSION,
 };
 use nf_target::TargetPreset;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{self, Read};
@@ -27,8 +27,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
-/// File name of the active-profile pointer inside the profiles directory.
-pub const ACTIVE_FILE: &str = "active.json";
+mod active;
+use active::ACTIVE_FILE;
+
 /// The profile without a correction. An output with none uses it.
 pub const FLAT_ID: &str = "flat";
 /// Largest file a profile import reads. Real documents are a few KiB.
@@ -78,12 +79,6 @@ pub struct ProfileList {
     pub active_id: Option<String>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ActivePointer {
-    id: String,
-}
-
 /// Unreadable files already logged, with the version logged: modified time,
 /// length and error text.
 type WarnedFiles = HashMap<PathBuf, (Option<SystemTime>, u64, String)>;
@@ -115,7 +110,7 @@ impl ProfileStore {
         self.ensure_root()?;
         self.ensure_flat()?;
         if self.list()?.active_id.is_none() {
-            self.set_active(FLAT_ID)?;
+            self.publish_active(None, &TargetRef::from_preset(TargetPreset::Flat))?;
         }
         Ok(())
     }
@@ -220,39 +215,6 @@ impl ProfileStore {
             return Err(StoreError::NotFound(id.to_string()));
         }
         fs::remove_file(path)?;
-        Ok(())
-    }
-
-    /// Tell the plug-in, through `active.json`, which profile the output that
-    /// plays uses: the one that holds its correction, or Flat with `None`.
-    /// The outputs keep their corrections in `sound.json`; this is a copy.
-    pub fn publish_active(&self, id: Option<&str>) -> Result<(), StoreError> {
-        if id.is_none() {
-            self.ensure_root()?;
-            self.ensure_flat()?;
-        }
-        self.set_active(id.unwrap_or(FLAT_ID))
-    }
-
-    /// Raw pointer contents. A missing or malformed pointer counts as none.
-    pub fn active_id(&self) -> Result<Option<String>, StoreError> {
-        match fs::read_to_string(self.root.join(ACTIVE_FILE)) {
-            Ok(text) => Ok(serde_json::from_str::<ActivePointer>(&text)
-                .ok()
-                .map(|pointer| pointer.id)),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(StoreError::Io(error)),
-        }
-    }
-
-    fn set_active(&self, id: &str) -> Result<(), StoreError> {
-        validate_id(id)?;
-        if self.active_id().ok().flatten().as_deref() == Some(id) {
-            return Ok(());
-        }
-        self.ensure_root()?;
-        let text = serde_json::to_string_pretty(&ActivePointer { id: id.to_string() })?;
-        write_atomic(&self.root.join(ACTIVE_FILE), &format!("{text}\n"))?;
         Ok(())
     }
 
@@ -472,7 +434,9 @@ mod tests {
             .iter()
             .any(|row| row.id == "my-room"));
 
-        store.publish_active(Some("my-room")).expect("activate");
+        store
+            .publish_active(Some("my-room"), &TargetRef::default())
+            .expect("activate");
         assert_eq!(
             store.list().expect("list").active_id.as_deref(),
             Some("my-room")
@@ -485,7 +449,9 @@ mod tests {
         store.delete("my-room").expect("delete");
         assert!(matches!(store.get("my-room"), Err(StoreError::NotFound(_))));
         assert_eq!(store.list().expect("list").active_id, None);
-        store.publish_active(None).expect("no correction");
+        store
+            .publish_active(None, &TargetRef::default())
+            .expect("no correction");
         assert_eq!(
             store.list().expect("list").active_id.as_deref(),
             Some("flat")
@@ -532,7 +498,9 @@ mod tests {
         assert!(matches!(store.delete("flat"), Err(StoreError::InUse)));
 
         fs::remove_file(store.root().join("flat.json")).expect("remove outside the app");
-        store.publish_active(None).expect("no correction");
+        store
+            .publish_active(None, &TargetRef::default())
+            .expect("no correction");
         assert_eq!(store.get("flat").expect("flat again").name, "Flat");
         assert_eq!(store.active_id().expect("pointer").as_deref(), Some("flat"));
     }
@@ -646,7 +614,9 @@ mod tests {
         store.save(&profile).expect("save");
         profile.id = "second".to_string();
         store.create(&profile).expect("create");
-        store.publish_active(Some("second")).expect("activate");
+        store
+            .publish_active(Some("second"), &TargetRef::default())
+            .expect("activate");
 
         for (text, kept) in before {
             assert_eq!(fs::read_to_string(&kept).expect("read"), text, "{kept:?}");

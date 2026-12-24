@@ -16,7 +16,7 @@ pub fn load_active_profile_with_target(
 ) -> Result<LoadedProfile, ProfileLoadError> {
     let pointer = read_active_pointer(profiles_dir)?;
 
-    let mut loaded = load_profile_by_id_with_target(profiles_dir, &pointer.id, target)?;
+    let mut loaded = load_profile(profiles_dir, &pointer.id, target, pointer.target.as_ref())?;
     loaded.systemwide_correction = pointer.systemwide_correction();
     loaded.systemwide_device_uid = pointer.systemwide_device_uid.clone();
     Ok(loaded)
@@ -37,6 +37,17 @@ pub fn load_profile_by_id_with_target(
     id: &str,
     target: &TargetSettings,
 ) -> Result<LoadedProfile, ProfileLoadError> {
+    load_profile(profiles_dir, id, target, None)
+}
+
+/// Load one profile. `app_target` is the Target set in the app for the output
+/// that plays; without one the profile's own stored target takes its place.
+fn load_profile(
+    profiles_dir: &Path,
+    id: &str,
+    target: &TargetSettings,
+    app_target: Option<&TargetRef>,
+) -> Result<LoadedProfile, ProfileLoadError> {
     validate_profile_id(id)?;
     let path = profiles_dir.join(format!("{id}.json"));
     let text = read_capped(&path, MAX_PROFILE_JSON_BYTES)?;
@@ -52,7 +63,7 @@ pub fn load_profile_by_id_with_target(
     // holds one. Another one on top would count twice, as on the desktop.
     let selected_target = match &profile.correction {
         nf_profile::Correction::Room(_) => None,
-        _ => target.resolved(Some(&profile.eq.target)),
+        _ => target.resolved(Some(app_target.unwrap_or(&profile.eq.target))),
     };
     // Room and headphone corrections share the same dedicated stage; the
     // conversion (including graphic/response sampling and per-channel bands)
@@ -197,10 +208,21 @@ pub(super) fn finalize_eq(
 #[serde(rename_all = "camelCase")]
 pub(super) struct ActivePointer {
     pub(super) id: String,
+    /// The Target set in the app for the output that plays. `None` when the
+    /// file has none or a damaged one: the profile then plays alone.
+    #[serde(default, deserialize_with = "valid_target")]
+    pub(super) target: Option<TargetRef>,
     #[serde(default, alias = "systemwideActive", alias = "systemwideCorrection")]
     pub(super) systemwide: Option<bool>,
     #[serde(default, alias = "outputDeviceUid", alias = "systemwideOutput")]
     pub(super) systemwide_device_uid: Option<String>,
+}
+
+fn valid_target<'de, D: Deserializer<'de>>(source: D) -> Result<Option<TargetRef>, D::Error> {
+    let value = serde_json::Value::deserialize(source)?;
+    Ok(serde_json::from_value::<TargetRef>(value)
+        .ok()
+        .filter(|target| target.validate().is_ok()))
 }
 
 impl ActivePointer {

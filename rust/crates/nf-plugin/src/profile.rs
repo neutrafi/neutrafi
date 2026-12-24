@@ -14,8 +14,17 @@
 //! profiles/
 //!   studio-room.json
 //!   flat.json
-//!   active.json        # { "id": "studio-room" }
+//!   active.json        # what the output that plays uses
 //! ```
+//!
+//! ```json
+//! { "id": "studio-room", "target": { "preset": "flat" } }
+//! ```
+//!
+//! `target` is the Target set in the app for that output, as a `TargetRef`. It
+//! plays while the plugin follows the app, in place of the target stored in the
+//! profile, and never on a room profile. A missing or damaged `target` is left
+//! out and the profile plays alone.
 //!
 //! The directory is the platform app-data directory for the identifier in
 //! `rust/apps/desktop/tauri.conf.json` (`com.neutrafi.eq`), suffixed with
@@ -27,7 +36,7 @@
 //! The desktop pointer may record that systemwide correction is active:
 //!
 //! ```json
-//! { "id": "studio-room", "systemwide": true, "outputDeviceUid": "..." }
+//! { "id": "studio-room", "target": { "preset": "flat" }, "systemwide": true, "outputDeviceUid": "..." }
 //! ```
 //!
 //! The plugin sets [`ProfileStatus::systemwide_correction`] when
@@ -78,7 +87,7 @@ use nf_eq::{
     MIN_PREAMP_DB,
 };
 use nf_profile::{Profile, TargetRef};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::correction::parse_correction_json;
 use crate::params::PluginParams;

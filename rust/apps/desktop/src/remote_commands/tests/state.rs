@@ -38,7 +38,9 @@ fn more_profiles_than_the_phone_takes_keep_the_active_one() {
         profile.name = format!("Profile {index:03}");
         store.save(&profile).unwrap();
     }
-    store.publish_active(Some("p139")).unwrap();
+    store
+        .publish_active(Some("p139"), &nf_profile::TargetRef::default())
+        .unwrap();
     let (backend, _, _) = backend_with_correction(&root, store);
 
     let state = backend.state();

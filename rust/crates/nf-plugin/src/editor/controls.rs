@@ -217,10 +217,15 @@ pub(super) fn draw_target_column(
         );
     }
     if current_mode == TargetMode::Profile {
+        let source = if snapshot.status.selection.mode == ProfileMode::FollowActiveDesktop {
+            "Using the Target set in Neutrafi."
+        } else {
+            "Using the target stored in the desktop profile."
+        };
         ui.label(
-            RichText::new(
-                "Using the target stored in the desktop profile. Choose Preference, Flat or Custom to override it.",
-            )
+            RichText::new(format!(
+                "{source} Choose Preference, Flat or Custom to override it."
+            ))
             .size(10.5)
             .color(theme.text_tertiary),
         );
