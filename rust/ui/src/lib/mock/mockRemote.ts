@@ -200,7 +200,22 @@ export async function phoneCapture(request: PhoneCaptureRequest): Promise<Measur
   }
 }
 
-/** Browser-mock only: a phone joins the active survey. */
+/** Browser-mock only: a new phone sends the right code, so the desktop asks to allow it. */
+export function simulateRemotePhoneCode(): void {
+  mockState.remotePairing = null
+  mockState.remoteQuestion = { id: Date.now(), phoneName: 'Pixel 8', number: '204871' }
+  emitMockRemoteStatus()
+}
+
+/** The phone in the preview always shows the same number and joins at once. */
+export function answerRemotePairing(id: number, allow: boolean): void {
+  if (mockState.remoteQuestion?.id !== id) return
+  mockState.remoteQuestion = null
+  if (allow && mockState.remoteSurvey) mockState.remoteSurvey.phoneJoined = true
+  emitMockRemoteStatus()
+}
+
+/** Browser-mock only: a paired phone joins the active survey. */
 export function simulateRemotePhoneJoin(): void {
   if (!mockState.remoteSurvey) return
   mockState.remoteSurvey.phoneJoined = true
@@ -252,6 +267,7 @@ export function remoteStatus(): RemoteStatus {
     path: '/v1',
     mdns: true,
     pairing: currentRemotePairing() ?? undefined,
+    pairingQuestion: clone(mockState.remoteQuestion),
     connectedPhones: live.length,
     connectedDeviceIds: live,
   }

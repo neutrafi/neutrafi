@@ -6,10 +6,10 @@ import * as api from '@/lib/api'
 import { isTauri } from '@/lib/api'
 import { useHostPermissions } from '@/hooks/useHostPermissions'
 import { useModalFocus } from '@/hooks/useModalFocus'
-// eslint-disable-next-line no-restricted-imports -- browser preview simulates the paired phone joining
-import { simulateRemotePhoneJoin } from '@/lib/mock'
+// eslint-disable-next-line no-restricted-imports -- browser preview simulates the phone that types the code
+import { simulateRemotePhoneCode } from '@/lib/mock'
 import type { RemotePairing, RemoteSurveyStatus } from '@/types'
-import { cn } from '@/lib/utils'
+import { cn, formatCode } from '@/lib/utils'
 
 export interface PairingSheetProps {
   /**
@@ -33,10 +33,6 @@ export interface PairingSheetProps {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
-}
-
-function formatCode(code: string): string {
-  return `${code.slice(0, 3)} ${code.slice(3)}`
 }
 
 function formatRemaining(seconds: number): string {
@@ -252,11 +248,6 @@ export function PairingSheet({
     } catch (codeError) {
       setError(errorMessage(codeError))
     }
-  }
-
-  const simulateJoin = async () => {
-    simulateRemotePhoneJoin()
-    await refresh().catch((refreshError) => setError(errorMessage(refreshError)))
   }
 
   const errorNotice = error ? (
@@ -500,7 +491,7 @@ export function PairingSheet({
           </span>
           <div className="flex flex-wrap items-center gap-2">
             {surveyMode && !isTauri && survey && !phoneJoined ? (
-              <Button variant="secondary" size="sm" onClick={() => void simulateJoin()}>
+              <Button variant="secondary" size="sm" onClick={simulateRemotePhoneCode}>
                 <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
                 Simulate pairing
               </Button>

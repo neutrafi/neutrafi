@@ -30,6 +30,7 @@ export { mockCommandNames, mockInvoke } from './mockCommands'
 export { mockListen } from './mockEvents'
 export {
   simulateRemoteLinkExpired,
+  simulateRemotePhoneCode,
   simulateRemotePhoneJoin,
   simulateRemotePhoneLeave,
   simulateRemotePhoneReconnect,

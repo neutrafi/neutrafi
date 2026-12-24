@@ -220,6 +220,10 @@ export const remoteDisable = (remember = false): Promise<RemoteStatus> =>
 export const remotePairingStart = (): Promise<RemotePairing> =>
   call<RemotePairing>('remote_pairing_start')
 
+/** Allow the phone that waits, or not. Does nothing once the question has ended. */
+export const remotePairingAnswer = (id: number, allow: boolean): Promise<void> =>
+  call<void>('remote_pairing_answer', { id, allow })
+
 export const remoteDevicesList = (): Promise<RemoteDevices> =>
   call<RemoteDevices>('remote_devices_list')
 

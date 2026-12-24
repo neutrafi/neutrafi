@@ -111,6 +111,8 @@ danger. Status badges always include text.
   Shortcuts (recorded system-wide shortcuts plus the built-in keys), HUD, Remote
   devices, Plugin, Permissions, Privacy, Diagnostics and About panels, including
   the hardware check; all sections are implemented.
+- `PairingQuestion` — asks whether to let in a phone that sent the typed code. The
+  main window mounts it once, above every page and sheet.
 - `OnboardingHost`, `OnboardingWizard`, `HomeSetupChecklist` — first-run setup
   and the resumable Home checklist.
 - `/popover` (or `?view=popover`) renders the 360×520 tray console (360×560 on

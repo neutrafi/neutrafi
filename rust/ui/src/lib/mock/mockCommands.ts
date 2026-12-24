@@ -37,6 +37,7 @@ import type {
 } from '../../types'
 import { clone, fakeSha256, parseHeadphoneCorrection, parseMockApo } from './mockParse'
 import {
+  answerRemotePairing,
   phoneCapture,
   remoteDeviceRows,
   remoteStatus,
@@ -395,6 +396,7 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
       mockState.remoteOn = false
       mockState.remoteError = null
       mockState.remotePairing = null
+      mockState.remoteQuestion = null
       if (args?.remember === true) setMockRemotePreference(false)
       emitMockRemoteStatus()
       return remoteStatus() as T
@@ -403,6 +405,9 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
       emitMockRemoteStatus()
       return pairing
     }
+    case 'remote_pairing_answer':
+      answerRemotePairing(Number(args?.id), args?.allow === true)
+      return undefined as T
     case 'remote_devices_list':
       return { devices: remoteDeviceRows() } as T
     case 'remote_devices_revoke': {

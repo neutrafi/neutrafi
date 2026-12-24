@@ -77,6 +77,7 @@ const APP_COMMANDS: &[&str] = &[
     "remote_disable",
     "remote_status",
     "remote_pairing_start",
+    "remote_pairing_answer",
     "remote_survey_start",
     "remote_survey_resume",
     "remote_survey_stop",

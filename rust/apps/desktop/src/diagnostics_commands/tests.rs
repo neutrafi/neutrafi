@@ -531,6 +531,7 @@ fn phone_verdict_explains_each_remote_state_without_secrets() {
         path: None,
         mdns: false,
         pairing: None,
+        pairing_question: None,
         connected_phones: 0,
         connected_device_ids: Vec::new(),
         error: None,

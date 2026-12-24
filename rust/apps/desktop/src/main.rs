@@ -392,6 +392,7 @@ fn run_gui(hidden: bool) {
             remote_commands::remote_disable,
             remote_commands::remote_status,
             remote_commands::remote_pairing_start,
+            remote_commands::remote_pairing_answer,
             remote_commands::remote_survey_start,
             remote_commands::remote_survey_resume,
             remote_commands::remote_survey_stop,

@@ -92,6 +92,7 @@ fn a_phone_link_without_a_known_port_still_passes_with_unknown_port() {
         path: None,
         mdns: false,
         pairing: None,
+        pairing_question: None,
         connected_phones: 0,
         connected_device_ids: Vec::new(),
         error: None,

@@ -9,6 +9,7 @@ import type {
   Profile,
   RemoteDevice,
   RemotePairing,
+  RemotePairingQuestion,
   RemoteSurveySnapshot,
   TargetRef,
 } from '../../types'
@@ -55,6 +56,7 @@ export interface MockState {
   remoteOn: boolean
   remoteError: string | null
   remotePairing: RemotePairing | null
+  remoteQuestion: RemotePairingQuestion | null
   remoteDevices: RemoteDevice[]
   remoteSurvey: RemoteSurveySnapshot | null
   mockSavedDraftId: string | null
@@ -92,6 +94,7 @@ export const mockState: MockState = {
   remoteOn: false,
   remoteError: null,
   remotePairing: null,
+  remoteQuestion: null,
   remoteDevices: seedRemoteDevices(),
   remoteSurvey: null,
   mockSavedDraftId: null,

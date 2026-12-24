@@ -179,6 +179,7 @@ export function resetMockBackend(): void {
   mockState.remoteOn = false
   mockState.remoteError = null
   mockState.remotePairing = null
+  mockState.remoteQuestion = null
   mockState.remoteDevices = seedRemoteDevices()
   mockState.remoteSurvey = null
   mockState.diagnosticsVolume = 0.4

@@ -39,6 +39,7 @@ import { OutputsPage } from '@/pages/outputs/OutputsPage'
 import { PopoverPage } from '@/pages/PopoverPage'
 import { SettingsPage, type SettingsSection } from '@/pages/SettingsPage'
 import { WindowControls } from '@/components/WindowControls'
+import { PairingQuestion } from '@/components/remote/PairingQuestion'
 import { OnboardingHost } from '@/onboarding/OnboardingHost'
 import { NAVIGATE_EVENT, navigateTo, type NavigateDetail } from '@/onboarding/navigation'
 import { isPopoverRoute, onTrayEvent, TRAY_EVENTS } from '@/popover/trayApi'
@@ -262,6 +263,7 @@ function MainWindow() {
           notice={notice}
         />
         <WindowControls />
+        <PairingQuestion />
       </CorrectionProvider>
     </OutputViewProvider>
   )

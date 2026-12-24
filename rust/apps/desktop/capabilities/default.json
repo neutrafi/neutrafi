@@ -87,6 +87,7 @@
     "allow-remote-disable",
     "allow-remote-status",
     "allow-remote-pairing-start",
+    "allow-remote-pairing-answer",
     "allow-remote-survey-start",
     "allow-remote-survey-resume",
     "allow-remote-survey-stop",

@@ -327,6 +327,15 @@ export interface RemotePairing {
   expiresInSec: number
 }
 
+/** A phone that sent the right code and waits to be allowed. */
+export interface RemotePairingQuestion {
+  id: number
+  /** The name the phone gave itself. */
+  phoneName: string
+  /** Six digits the phone must show as well. */
+  number: string
+}
+
 export interface RemoteStatus {
   enabled: boolean
   running: boolean
@@ -337,6 +346,7 @@ export interface RemoteStatus {
   path?: string
   mdns: boolean
   pairing?: RemotePairing
+  pairingQuestion?: RemotePairingQuestion | null
   /** Authenticated phone connections open right now (sockets, not devices). */
   connectedPhones: number
   /** Paired device ids with at least one open authenticated connection. */

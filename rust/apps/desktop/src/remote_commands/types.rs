@@ -2,6 +2,7 @@ use super::{
     Deserialize, LinkError, PairedDevice, RemoteActionId, RestoreFailure, Serialize, ServerError,
     StoreError, SurveyError, SurveySnapshot, Value,
 };
+use nf_remote_server::PairingQuestion;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -26,6 +27,8 @@ pub struct RemoteStatus {
     pub path: Option<String>,
     pub mdns: bool,
     pub pairing: Option<RemotePairing>,
+    /// A phone that sent the right code and waits to be allowed.
+    pub pairing_question: Option<PairingQuestion>,
     /// Authenticated phone connections open right now (sockets, not devices).
     pub connected_phones: usize,
     /// Paired device ids with at least one open authenticated connection.

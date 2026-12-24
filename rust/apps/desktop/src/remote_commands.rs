@@ -91,6 +91,16 @@ pub fn remote_pairing_start(app: AppHandle) -> Result<RemotePairing, RemoteError
     Ok(pairing_view(&server, ticket))
 }
 
+/// Answer whether to let in the phone of `RemoteStatus::pairing_question`. An
+/// answer to a question that has ended does nothing.
+#[tauri::command]
+pub fn remote_pairing_answer(app: AppHandle, id: u64, allow: bool) -> Result<(), RemoteError> {
+    if let Some(server) = manager(&app)?.current() {
+        server.answer_pairing(id, allow);
+    }
+    Ok(())
+}
+
 /// Start a room survey that accepts the phone as a measurement microphone.
 ///
 /// The remote listener must already be on. This opens no pairing window: a

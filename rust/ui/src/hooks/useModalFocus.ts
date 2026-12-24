@@ -75,6 +75,8 @@ export function useModalFocus(
     return () => {
       window.removeEventListener('keydown', onKeyDown)
       openDialogs.splice(openDialogs.indexOf(dialog), 1)
+      // The control to go back to may have left the dialog below in the meantime.
+      if (document.activeElement === document.body) openDialogs.at(-1)?.focus()
     }
   }, [active, dialogRef])
 

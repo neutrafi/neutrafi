@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as api from '@/lib/api'
 import { resetMockBackend, simulateRemotePhoneJoin } from '@/lib/mock'
+import { PairingQuestion } from './PairingQuestion'
 import { PairingSheet } from './PairingSheet'
 
 describe('PairingSheet', () => {
@@ -30,8 +31,14 @@ describe('PairingSheet', () => {
 
   it('keeps the focus inside when the pressed button goes away', async () => {
     const user = userEvent.setup()
-    render(<PairingSheet variant="survey" onClose={() => {}} />)
+    render(
+      <>
+        <PairingSheet variant="survey" onClose={() => {}} />
+        <PairingQuestion />
+      </>,
+    )
     await user.click(await screen.findByRole('button', { name: 'Simulate pairing' }))
+    await user.click(await screen.findByRole('button', { name: 'Allow' }))
     expect(await screen.findByText('Pixel 8 connected')).toBeInTheDocument()
     const dialog = screen.getByRole('dialog', { name: 'Use your phone as the mic' })
     expect(dialog.contains(document.activeElement)).toBe(true)
