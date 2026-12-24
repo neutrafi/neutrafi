@@ -3,6 +3,8 @@ mod bind_errors;
 mod parse;
 #[cfg(target_os = "linux")]
 mod portal_retry;
+#[cfg(target_os = "linux")]
+mod portal_worker;
 mod state;
 use super::*;
 

@@ -160,16 +160,20 @@ pub(super) async fn run(
             }
         };
         host.supported(true);
-        retry = None;
         match bind(portal, current, &wanted).await {
             Ok(mut reported) => {
                 for key in wanted.keys() {
                     host.bound(key, reported.remove(key));
                 }
                 bound.clone_from(&wanted);
+                retry = None;
             }
-            // Nothing is bound, so the same set can be bound again.
+            // Nothing is bound, so the same set can be bound again. A user who
+            // refused is not asked again before the set changes.
             Err(error) => {
+                let refused = matches!(error, ashpd::Error::Response(_));
+                retry = (!refused).then(|| host.pause(retry));
+                let error = bind_error_text(error);
                 for key in wanted.keys() {
                     host.failed(key, error.clone());
                 }
@@ -247,7 +251,7 @@ pub(crate) async fn bind(
     portal: &GlobalShortcuts,
     session: &Session<GlobalShortcuts>,
     items: &BTreeMap<String, String>,
-) -> Result<BTreeMap<String, String>, String> {
+) -> Result<BTreeMap<String, String>, ashpd::Error> {
     let mut ids = BTreeMap::new();
     let mut shortcuts = Vec::new();
     for (key, command) in items {
@@ -263,9 +267,8 @@ pub(crate) async fn bind(
     }
     let request = portal
         .bind_shortcuts(session, &shortcuts, None, BindShortcutsOptions::default())
-        .await
-        .map_err(bind_error_text)?;
-    let response = request.response().map_err(bind_error_text)?;
+        .await?;
+    let response = request.response()?;
     Ok(response
         .shortcuts()
         .iter()
