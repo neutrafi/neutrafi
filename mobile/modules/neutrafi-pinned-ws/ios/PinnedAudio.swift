@@ -76,6 +76,12 @@ private final class MicWatch {
   }
 }
 
+private let micStopped =
+  "The microphone stopped, for example for a call. Join the survey again to continue."
+
+/// How much longer than its length a recording may take: a microphone starts late.
+private let lateStartMs = 3_000
+
 final class PinnedAudioRecorder {
   private let id: String
   private let targetFormat: AVAudioFormat?
@@ -84,7 +90,7 @@ final class PinnedAudioRecorder {
   private var watch: MicWatch?
   private var holdsSession = false
   private var converter: AVAudioConverter?
-  private var samples: [Float] = []
+  private var recording = CaptureBuffer(durationMs: 0)
   private var promise: Promise?
   private var finished = false
 
@@ -100,6 +106,7 @@ final class PinnedAudioRecorder {
 
   func record(durationMs: Int, promise: Promise, onFinish: @escaping () -> Void) {
     self.promise = promise
+    recording = CaptureBuffer(durationMs: durationMs)
     guard targetFormat != nil else {
       reject(code: "capture_failed", message: "Cannot create a 48 kHz mono float32 format.")
       onFinish()
@@ -127,14 +134,11 @@ final class PinnedAudioRecorder {
           self.converter = AVAudioConverter(from: inputFormat, to: target)
         }
         input.installTap(onBus: 0, bufferSize: 4_096, format: inputFormat) { [weak self] buffer, _ in
-          self?.append(buffer)
+          self?.append(buffer, onFinish: onFinish)
         }
         let watch = MicWatch(engine: engine) { [weak self] in
           self?.stopEngine()
-          self?.reject(
-            code: "capture_failed",
-            message: "The microphone stopped, for example for a call. Join the survey again to continue."
-          )
+          self?.reject(code: "capture_failed", message: micStopped)
           onFinish()
         }
         self.lock.lock()
@@ -146,8 +150,9 @@ final class PinnedAudioRecorder {
           self.stopEngine()
           return
         }
-        let delay = max(10, durationMs)
-        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(delay)) { [weak self] in
+        // The samples end the recording. This only ends one whose samples stay away.
+        let limit = durationMs + lateStartMs
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(limit)) { [weak self] in
           self?.finish(onFinish: onFinish)
         }
       } catch {
@@ -174,7 +179,7 @@ final class PinnedAudioRecorder {
     return finished
   }
 
-  private func append(_ buffer: AVAudioPCMBuffer) {
+  private func append(_ buffer: AVAudioPCMBuffer, onFinish: @escaping () -> Void) {
     guard let target = targetFormat, let converter else { return }
     let ratio = target.sampleRate / buffer.format.sampleRate
     let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio + 1_024)
@@ -197,10 +202,13 @@ final class PinnedAudioRecorder {
     let count = Int(converted.frameLength)
     let values = UnsafeBufferPointer(start: channel, count: count)
     lock.lock()
-    if !finished {
-      samples.append(contentsOf: values)
-    }
+    let full = !finished && recording.append(values)
     lock.unlock()
+    if full {
+      DispatchQueue.main.async { [weak self] in
+        self?.finish(onFinish: onFinish)
+      }
+    }
   }
 
   private func finish(onFinish: @escaping () -> Void) {
@@ -211,16 +219,18 @@ final class PinnedAudioRecorder {
       return
     }
     finished = true
-    let captured = samples
-    samples.removeAll()
+    let captured = recording
+    recording = CaptureBuffer(durationMs: 0)
     let pending = promise
     promise = nil
     lock.unlock()
 
-    if captured.isEmpty {
+    if captured.samples.isEmpty {
       pending?.reject("capture_empty", "No microphone samples were captured.")
+    } else if !captured.isFull {
+      pending?.reject("capture_failed", micStopped)
     } else {
-      let data = captured.withUnsafeBufferPointer { buffer -> Data in
+      let data = captured.samples.withUnsafeBufferPointer { buffer -> Data in
         guard let base = buffer.baseAddress else { return Data() }
         return Data(bytes: base, count: buffer.count * MemoryLayout<Float>.stride)
       }
