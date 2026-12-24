@@ -4,10 +4,16 @@ on:
   push:
     paths:
       - "rust/**"
+      # Tests here read the contract and the phone's message types.
+      - "docs/protocol/**"
+      - "mobile/src/protocol/**"
       - ".github/workflows/rust.yml"
   pull_request:
     paths:
       - "rust/**"
+      # Tests here read the contract and the phone's message types.
+      - "docs/protocol/**"
+      - "mobile/src/protocol/**"
       - ".github/workflows/rust.yml"
   workflow_dispatch:
 

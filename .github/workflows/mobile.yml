@@ -4,10 +4,12 @@ on:
   push:
     paths:
       - "mobile/**"
+      - "docs/protocol/**"
       - ".github/workflows/mobile.yml"
   pull_request:
     paths:
       - "mobile/**"
+      - "docs/protocol/**"
       - ".github/workflows/mobile.yml"
   workflow_dispatch:
 
