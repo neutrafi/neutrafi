@@ -80,6 +80,25 @@ describe('VolumeKnob', () => {
     jest.useRealTimers()
   })
 
+  it('is one element for a screen reader, beside the two buttons', () => {
+    const root = mount(50, jest.fn(), false)
+    const dial = nodes(root).find((node) => node.props.accessibilityLabel === 'Volume')!
+    expect(dial.props.accessible).toBe(true)
+    // iOS hides what is inside an accessible element.
+    const inside: unknown[] = []
+    const walk = (node: TestInstance) => {
+      for (const child of node.children) {
+        if (typeof child === 'string') continue
+        inside.push(child.props.accessibilityLabel)
+        walk(child as TestInstance)
+      }
+    }
+    walk(dial as unknown as TestInstance)
+    expect(inside).not.toContain('Volume up')
+    expect(nodes(root).some((node) => node.props.accessibilityLabel === 'Volume up')).toBe(true)
+    act(() => root.unmount())
+  })
+
   it('steps with an accessibility action and ignores actions while disabled', () => {
     const onChange = jest.fn()
     const root = mount(50, onChange, false)

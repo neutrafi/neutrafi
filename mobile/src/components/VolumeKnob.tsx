@@ -101,140 +101,144 @@ export function VolumeKnob({
   ]
 
   return (
-    <View
-      style={styles.wrap}
-      accessibilityRole="adjustable"
-      accessibilityLabel="Volume"
-      accessibilityValue={{
-        min: MIN_VOLUME,
-        max: MAX_VOLUME,
-        now: current,
-        text: `${current} percent`,
-      }}
-      accessibilityState={{ disabled }}
-      accessibilityActions={[
-        { name: 'increment', label: 'Volume up' },
-        { name: 'decrement', label: 'Volume down' },
-      ]}
-      onAccessibilityAction={(event) => {
-        if (disabledRef.current) return
-        const step = event.nativeEvent.actionName === 'increment' ? 1 : -1
-        onChange(stepVolume(current, step))
-      }}
-      {...panResponder.panHandlers}
-    >
-      <Svg width={SIZE} height={SIZE} viewBox={`0 0 ${SIZE} ${SIZE}`}>
-        <Defs>
-          <LinearGradient
-            id="knobArc"
-            x1={CENTER - RADIUS}
-            y1={CENTER + RADIUS}
-            x2={CENTER + RADIUS}
-            y2={CENTER - RADIUS}
-            gradientUnits="userSpaceOnUse"
-          >
-            <Stop offset="0" stopColor={theme.color.accent2} />
-            <Stop offset="1" stopColor={theme.color.accent} />
-          </LinearGradient>
-          <LinearGradient id="knobWell" x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0" stopColor={theme.color.shadow} stopOpacity={dark ? 0.38 : 0.07} />
-            <Stop offset="1" stopColor={theme.color.highlight} stopOpacity={dark ? 0.05 : 0.7} />
-          </LinearGradient>
-          <LinearGradient id="knobWellShade" x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0" stopColor={theme.color.shadow} stopOpacity={dark ? 0.55 : 0.14} />
-            <Stop offset="0.5" stopColor={theme.color.shadow} stopOpacity={0} />
-          </LinearGradient>
-        </Defs>
-        <Path
-          d={arcPath(ARC_RADIUS, KNOB_START_DEG, KNOB_END_DEG)}
-          stroke={theme.color.track}
-          strokeWidth={ARC_WIDTH}
-          fill="none"
-        />
-        <Path
-          d={valueArc}
-          stroke={alpha(theme.color.accent, 0.14 * glowK)}
-          strokeWidth={ARC_WIDTH + 12}
-          fill="none"
-          strokeLinecap="round"
-        />
-        <Path
-          d={valueArc}
-          stroke={alpha(theme.color.accent, 0.22 * glowK)}
-          strokeWidth={ARC_WIDTH + 5}
-          fill="none"
-          strokeLinecap="round"
-        />
-        <Path
-          d={valueArc}
-          stroke="url(#knobArc)"
-          strokeWidth={ARC_WIDTH}
-          fill="none"
-          strokeLinecap="round"
-        />
-        <Circle cx={CENTER} cy={CENTER} r={WELL_RADIUS} fill="url(#knobWell)" />
-        <Circle
-          cx={CENTER}
-          cy={CENTER}
-          r={WELL_RADIUS - 1.5}
-          fill="none"
-          stroke="url(#knobWellShade)"
-          strokeWidth={3}
-        />
-      </Svg>
-
+    <View style={styles.wrap}>
+      {/* The buttons are not inside the dial: iOS hides what an accessible view holds. */}
       <View
-        pointerEvents="none"
-        style={[
-          styles.disc,
-          {
-            backgroundImage: `linear-gradient(180deg, ${theme.illustration.knobTop}, ${theme.illustration.knobBottom})`,
-            borderTopColor: alpha(theme.color.highlight, dark ? 0.38 : 1),
-            borderLeftColor: alpha(theme.color.highlight, dark ? 0.2 : 0.6),
-            borderRightColor: alpha(theme.color.highlight, dark ? 0.2 : 0.6),
-            borderBottomColor: dark
-              ? alpha(theme.color.highlight, 0.04)
-              : alpha(theme.color.shadow, 0.08),
-            // Raised layer shadow plus a soft inner shade at the bottom.
-            boxShadow: `${theme.glass.bar.shadow}, inset 0px -3px 6px ${alpha(theme.color.shadow, dark ? 0.35 : 0.06)}`,
-          },
-        ]}
-      />
-
-      <Svg
-        pointerEvents="none"
+        accessible
         style={StyleSheet.absoluteFill}
-        width={SIZE}
-        height={SIZE}
-        viewBox={`0 0 ${SIZE} ${SIZE}`}
+        accessibilityRole="adjustable"
+        accessibilityLabel="Volume"
+        accessibilityValue={{
+          min: MIN_VOLUME,
+          max: MAX_VOLUME,
+          now: current,
+          text: `${current} percent`,
+        }}
+        accessibilityState={{ disabled }}
+        accessibilityActions={[
+          { name: 'increment', label: 'Volume up' },
+          { name: 'decrement', label: 'Volume down' },
+        ]}
+        onAccessibilityAction={(event) => {
+          if (disabledRef.current) return
+          const step = event.nativeEvent.actionName === 'increment' ? 1 : -1
+          onChange(stepVolume(current, step))
+        }}
+        {...panResponder.panHandlers}
       >
-        <Defs>
-          <LinearGradient id="knobSpecular" x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0" stopColor={theme.color.highlight} stopOpacity={dark ? 0.2 : 0.9} />
-            <Stop offset="1" stopColor={theme.color.highlight} stopOpacity={0} />
-          </LinearGradient>
-        </Defs>
-        <Ellipse
-          cx={CENTER}
-          cy={CENTER - DISC_RADIUS * 0.54}
-          rx={DISC_RADIUS * 0.62}
-          ry={DISC_RADIUS * 0.36}
-          fill="url(#knobSpecular)"
+        <Svg width={SIZE} height={SIZE} viewBox={`0 0 ${SIZE} ${SIZE}`}>
+          <Defs>
+            <LinearGradient
+              id="knobArc"
+              x1={CENTER - RADIUS}
+              y1={CENTER + RADIUS}
+              x2={CENTER + RADIUS}
+              y2={CENTER - RADIUS}
+              gradientUnits="userSpaceOnUse"
+            >
+              <Stop offset="0" stopColor={theme.color.accent2} />
+              <Stop offset="1" stopColor={theme.color.accent} />
+            </LinearGradient>
+            <LinearGradient id="knobWell" x1="0" y1="0" x2="0" y2="1">
+              <Stop offset="0" stopColor={theme.color.shadow} stopOpacity={dark ? 0.38 : 0.07} />
+              <Stop offset="1" stopColor={theme.color.highlight} stopOpacity={dark ? 0.05 : 0.7} />
+            </LinearGradient>
+            <LinearGradient id="knobWellShade" x1="0" y1="0" x2="0" y2="1">
+              <Stop offset="0" stopColor={theme.color.shadow} stopOpacity={dark ? 0.55 : 0.14} />
+              <Stop offset="0.5" stopColor={theme.color.shadow} stopOpacity={0} />
+            </LinearGradient>
+          </Defs>
+          <Path
+            d={arcPath(ARC_RADIUS, KNOB_START_DEG, KNOB_END_DEG)}
+            stroke={theme.color.track}
+            strokeWidth={ARC_WIDTH}
+            fill="none"
+          />
+          <Path
+            d={valueArc}
+            stroke={alpha(theme.color.accent, 0.14 * glowK)}
+            strokeWidth={ARC_WIDTH + 12}
+            fill="none"
+            strokeLinecap="round"
+          />
+          <Path
+            d={valueArc}
+            stroke={alpha(theme.color.accent, 0.22 * glowK)}
+            strokeWidth={ARC_WIDTH + 5}
+            fill="none"
+            strokeLinecap="round"
+          />
+          <Path
+            d={valueArc}
+            stroke="url(#knobArc)"
+            strokeWidth={ARC_WIDTH}
+            fill="none"
+            strokeLinecap="round"
+          />
+          <Circle cx={CENTER} cy={CENTER} r={WELL_RADIUS} fill="url(#knobWell)" />
+          <Circle
+            cx={CENTER}
+            cy={CENTER}
+            r={WELL_RADIUS - 1.5}
+            fill="none"
+            stroke="url(#knobWellShade)"
+            strokeWidth={3}
+          />
+        </Svg>
+
+        <View
+          pointerEvents="none"
+          style={[
+            styles.disc,
+            {
+              backgroundImage: `linear-gradient(180deg, ${theme.illustration.knobTop}, ${theme.illustration.knobBottom})`,
+              borderTopColor: alpha(theme.color.highlight, dark ? 0.38 : 1),
+              borderLeftColor: alpha(theme.color.highlight, dark ? 0.2 : 0.6),
+              borderRightColor: alpha(theme.color.highlight, dark ? 0.2 : 0.6),
+              borderBottomColor: dark
+                ? alpha(theme.color.highlight, 0.04)
+                : alpha(theme.color.shadow, 0.08),
+              // Raised layer shadow plus a soft inner shade at the bottom.
+              boxShadow: `${theme.glass.bar.shadow}, inset 0px -3px 6px ${alpha(theme.color.shadow, dark ? 0.35 : 0.06)}`,
+            },
+          ]}
         />
-        <Circle
-          cx={indicator.x}
-          cy={indicator.y}
-          r={DOT / 2 + 5}
-          fill={alpha(theme.color.accent, 0.18 * glowK)}
-        />
-        <Circle
-          cx={indicator.x}
-          cy={indicator.y}
-          r={DOT / 2 + 2}
-          fill={alpha(theme.color.accent, 0.35 * glowK)}
-        />
-        <Circle cx={indicator.x} cy={indicator.y} r={DOT / 2} fill={theme.color.accent} />
-      </Svg>
+
+        <Svg
+          pointerEvents="none"
+          style={StyleSheet.absoluteFill}
+          width={SIZE}
+          height={SIZE}
+          viewBox={`0 0 ${SIZE} ${SIZE}`}
+        >
+          <Defs>
+            <LinearGradient id="knobSpecular" x1="0" y1="0" x2="0" y2="1">
+              <Stop offset="0" stopColor={theme.color.highlight} stopOpacity={dark ? 0.2 : 0.9} />
+              <Stop offset="1" stopColor={theme.color.highlight} stopOpacity={0} />
+            </LinearGradient>
+          </Defs>
+          <Ellipse
+            cx={CENTER}
+            cy={CENTER - DISC_RADIUS * 0.54}
+            rx={DISC_RADIUS * 0.62}
+            ry={DISC_RADIUS * 0.36}
+            fill="url(#knobSpecular)"
+          />
+          <Circle
+            cx={indicator.x}
+            cy={indicator.y}
+            r={DOT / 2 + 5}
+            fill={alpha(theme.color.accent, 0.18 * glowK)}
+          />
+          <Circle
+            cx={indicator.x}
+            cy={indicator.y}
+            r={DOT / 2 + 2}
+            fill={alpha(theme.color.accent, 0.35 * glowK)}
+          />
+          <Circle cx={indicator.x} cy={indicator.y} r={DOT / 2} fill={theme.color.accent} />
+        </Svg>
+      </View>
 
       <View style={styles.controls} pointerEvents="box-none">
         <Pressable
