@@ -52,6 +52,7 @@ futures-channel = "0.3"
 futures-util = "0.3"
 gtk = "=0.19.0"
 nf-audio-linux = { path = "../../crates/nf-audio-linux" }
+tokio = { version = "1", features = ["rt", "signal"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 nf-audio-macos = { path = "../../crates/nf-audio-macos" }

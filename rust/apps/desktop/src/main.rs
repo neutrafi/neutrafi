@@ -37,6 +37,8 @@ mod remote_commands;
 mod report_bundle;
 mod room_commands;
 mod shortcuts;
+#[cfg(target_os = "linux")]
+mod signals;
 #[cfg(target_os = "windows")]
 mod snap_picker;
 #[cfg(test)]
@@ -181,6 +183,14 @@ fn run_gui(hidden: bool) {
                 .build(),
         )
         .setup(move |app| {
+            // No question during a survey here: a logout does not wait for an answer.
+            #[cfg(target_os = "linux")]
+            {
+                let handle = app.handle().clone();
+                if let Err(error) = signals::on_first(move || handle.exit(0)) {
+                    tracing::warn!("Neutrafi cannot give the sound back at a signal: {error}");
+                }
+            }
             // Before anything else touches audio: undo a takeover a crash left behind.
             #[cfg(target_os = "linux")]
             linux_audio::recover_after_crash(app.handle());
