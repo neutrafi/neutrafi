@@ -150,9 +150,7 @@ export function CalibratePage({
                   : null
             }
             refine={refine && { profileId: refine.profileId, ...refine.record }}
-            onExit={(keepDraft) => {
-              // A refine never touches the resumable draft of another survey.
-              if (!keepDraft && !refine) clearSavedDraft()
+            onExit={() => {
               setRevision((value) => value + 1)
               navigate('hub')
             }}

@@ -94,6 +94,17 @@ describe('RoomSurvey keyboard and focus', () => {
     expect(screen.getByRole('dialog', { name: 'Exit this measurement?' })).toBeInTheDocument()
   })
 
+  it('offers no draft for the demo room', async () => {
+    const user = userEvent.setup()
+    const { engine, onExit } = renderSurvey()
+    vi.spyOn(engine, 'getState').mockReturnValue({ ...engine.getState(), demo: true })
+    await user.click(screen.getByRole('button', { name: 'Exit measurement' }))
+    expect(screen.getByText('Nothing saved')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Keep draft and exit' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Exit demo' }))
+    expect(onExit).toHaveBeenCalledWith(false)
+  })
+
   it('leaves a saved filter without asking what to keep', async () => {
     const user = userEvent.setup()
     const { engine } = renderSurvey()

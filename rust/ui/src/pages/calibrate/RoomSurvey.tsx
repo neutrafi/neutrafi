@@ -34,6 +34,7 @@ import { useVerifyCheck } from '@/pages/calibrate/verify/useVerifyCheck'
 import type { VerifySetupIssue } from '@/pages/calibrate/verify/VerifyCheckStep'
 import { SurveyNotices } from '@/pages/calibrate/SurveyNotices'
 import { SurveyPhoneTile } from '@/pages/calibrate/SurveyPhoneTile'
+import { SurveyExitDialog } from '@/pages/calibrate/SurveyExitDialog'
 import { VerifyExitDialog } from '@/pages/calibrate/verify/VerifyExitDialog'
 import { cn } from '@/lib/utils'
 import { LiveTrackingProvider, useLiveTrackingSession } from '@/hooks/useLiveTracking'
@@ -448,7 +449,7 @@ export function RoomSurvey({
               role="status"
             >
               <span className="nf-badge-dot" aria-hidden="true" />
-              {verifyMode
+              {verifyMode || demo
                 ? 'Nothing saved'
                 : state.draftSaveFailed
                   ? 'Draft not saved'
@@ -649,44 +650,14 @@ export function RoomSurvey({
             }}
           />
         ) : (
-          <AccessibleDialog
-            title="Exit this measurement?"
-            description={
-              demo
-                ? 'You can keep the draft and continue later, or discard the spots measured so far.'
-                : 'The test sound stops and your music plays again. You can keep the draft and continue later, or discard the spots measured so far.'
-            }
+          <SurveyExitDialog
+            demo={demo}
             onClose={() => setCancelOpen(false)}
-            widthClass="max-w-[460px]"
-            footer={
-              <>
-                <Button variant="ghost" size="sm" onClick={() => setCancelOpen(false)}>
-                  Cancel
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => {
-                    setCancelOpen(false)
-                    engine.exitSurvey(true)
-                    onExit(true)
-                  }}
-                >
-                  Keep draft and exit
-                </Button>
-                <Button
-                  variant="destructive"
-                  size="sm"
-                  onClick={() => {
-                    setCancelOpen(false)
-                    engine.exitSurvey(false)
-                    onExit(false)
-                  }}
-                >
-                  Discard and exit
-                </Button>
-              </>
-            }
+            onExit={(keepDraft) => {
+              setCancelOpen(false)
+              engine.exitSurvey(keepDraft)
+              onExit(keepDraft)
+            }}
           />
         ))}
     </div>

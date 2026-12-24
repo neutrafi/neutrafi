@@ -7,10 +7,11 @@ import { createInitialState, pointChannelDone, requiredChannels } from './select
 import { type ActionGroup, type ActionOf, withDraft } from './reducerShared'
 
 /** A new survey, starting at setup. */
-function startSurvey(): SurveyState {
+function startSurvey(_state: SurveyState, action: ActionOf<'start'>): SurveyState {
   return {
     ...createInitialState(createDraft({ step: 'setup' })),
     status: 'active',
+    demo: action.demo,
   }
 }
 

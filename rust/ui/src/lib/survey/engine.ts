@@ -68,11 +68,13 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
   let keptForRefine = false
   /** The last draft save failed; the badge follows the last save, good or not. */
   let draftSaveFailed = false
+  /** The stored draft is another survey's while this one is a refine, a check or the demo. */
+  const ownsStoredDraft = () => !state.refine && !state.verify && !state.demo
   const persistDraft = () => {
     if (!persist) return
     // A refine, or a survey kept for refining, is never a draft to resume: the
     // hub's Discard would free the captures its refine record still needs.
-    if (state.refine || state.accepted || state.verify) return
+    if (!ownsStoredDraft() || state.accepted) return
     if (state.status === 'active') draftSaveFailed = !writeJson(DRAFT_STORAGE_KEY, state.draft)
   }
   const commit = (action: SurveyAction) => {
@@ -394,7 +396,7 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
     async startDemo() {
       clearTimer()
       captures.clear()
-      commit({ type: 'start' })
+      commit({ type: 'start', demo: true })
       if (!providers?.demo) {
         commit({ type: 'error', message: 'The demo room is unavailable.' })
         return
@@ -447,7 +449,7 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
       }
       captures.clear()
       commit({ type: 'exit', keepDraft })
-      if (!keepDraft) clearSavedDraft()
+      if (!keepDraft && ownsStoredDraft()) clearSavedDraft()
     },
     goToStep(index) {
       commit({ type: 'goto', index })
@@ -566,7 +568,7 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
         void providers?.release?.(state.draft).catch(() => undefined)
       }
       captures.clear()
-      if (!state.refine) clearSavedDraft()
+      if (ownsStoredDraft()) clearSavedDraft()
     },
     finish() {
       commit({ type: 'finishSurvey' })

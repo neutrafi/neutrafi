@@ -28,7 +28,7 @@ import type {
 } from './types'
 
 export type SurveyAction =
-  | { type: 'start' }
+  | { type: 'start'; demo?: boolean }
   | { type: 'verifyStart'; draft: SurveyDraft; profileId: string }
   | { type: 'resume'; draft?: SurveyDraft | null }
   | {

@@ -5,6 +5,7 @@ import {
   SURVEY_STEPS,
   activePoints,
   capturedPoints,
+  isDemoSurvey,
   replacedDeviceHold,
   spotProgress,
   stopRule,
@@ -95,6 +96,7 @@ export function filterApplied(state: SurveyState): boolean {
 }
 
 function draftNote(state: SurveyState): string {
+  if (isDemoSurvey(state)) return 'The demo saves no draft.'
   return state.draftSaveFailed
     ? 'Draft not saved. Keep this window open until the draft saves.'
     : 'Draft saved after every spot.'
