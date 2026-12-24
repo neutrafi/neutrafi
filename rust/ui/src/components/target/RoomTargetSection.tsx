@@ -114,6 +114,19 @@ export function RoomTargetSection({
     setEditing(false)
   }
 
+  const deleteSaved = async (name: string) => {
+    if (!correction) return
+    onProfile(
+      await api.profileSave({
+        ...profile,
+        correction: {
+          ...correction,
+          savedTargets: savedTargets.filter((saved) => saved.name !== name),
+        },
+      }),
+    )
+  }
+
   if (!correction) return null
   const cardName = (preset: RoomTarget['preset']) =>
     catalog?.find((card) => card.id === preset)?.name ?? roomPresetName(preset)
@@ -153,6 +166,7 @@ export function RoomTargetSection({
         predicted={preview?.corrected}
         savedTargets={savedTargets}
         onSaveAs={(name) => saveAs(name)}
+        onDeleteSaved={deleteSaved}
         onCustom={() => setEditing(true)}
       />
       <div

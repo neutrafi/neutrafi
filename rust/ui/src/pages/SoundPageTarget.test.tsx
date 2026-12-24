@@ -116,6 +116,32 @@ describe('SoundPage room target', () => {
     ])
   })
 
+  it('deletes the chosen saved target after a question', async () => {
+    const profile = roomProfile()
+    const flat = { ...DEFAULT_ROOM_TARGET, preset: 'studioFlat' as const }
+    if (profile.correction.mode === 'room') {
+      profile.correction.savedTargets = [
+        { name: 'Movie night', target: flat },
+        { name: 'Relaxed', target: { ...flat, dialogue: true } },
+      ]
+    }
+    vi.mocked(api.profileSave).mockReset()
+    vi.mocked(api.profileSave).mockImplementation(async (saved) => saved)
+    const onRoomProfile = renderPage(profile)
+    expect(screen.queryByRole('button', { name: 'Delete…' })).not.toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('button', { name: 'Movie night' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Delete…' }))
+    expect(screen.getByText('Delete “Movie night” from this room?')).toBeInTheDocument()
+    expect(api.profileSave).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }))
+
+    await waitFor(() => expect(onRoomProfile).toHaveBeenCalled())
+    const saved = vi.mocked(api.profileSave).mock.calls[0][0]
+    expect(
+      saved.correction.mode === 'room' && saved.correction.savedTargets?.map(({ name }) => name),
+    ).toEqual(['Relaxed'])
+  })
+
   it('refuses a seventeenth saved target', async () => {
     const profile = roomProfile()
     if (profile.correction.mode === 'room') {

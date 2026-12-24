@@ -47,6 +47,8 @@ export interface TargetLibraryProps {
   savedTargets?: SavedRoomTarget[]
   /** Save the current target by name; absent hides "Save as…". Rejects with a message to show. */
   onSaveAs?: (name: string) => Promise<void>
+  /** Delete a saved target; absent hides "Delete…". Rejects with a message to show. */
+  onDeleteSaved?: (name: string) => Promise<void>
   /** Open the Custom target editor; absent disables the button. */
   onCustom?: () => void
   /** "Compare with", when the caller keeps it (the survey carries it to Listen). */
@@ -69,6 +71,7 @@ export function TargetLibrary({
   predicted,
   savedTargets = [],
   onSaveAs,
+  onDeleteSaved,
   onCustom,
   compareChoice: keptChoice,
   onCompareChoice,
@@ -300,6 +303,7 @@ export function TargetLibrary({
                 target={target}
                 onTarget={onTarget}
                 onSaveAs={onSaveAs}
+                onDelete={onDeleteSaved}
               />
             )}
           </div>
@@ -317,17 +321,32 @@ function SavedTargets({
   target,
   onTarget,
   onSaveAs,
+  onDelete,
 }: {
   saved: SavedRoomTarget[]
   target: RoomTarget
   onTarget: (target: RoomTarget) => void
   onSaveAs?: (name: string) => Promise<void>
+  onDelete?: (name: string) => Promise<void>
 }) {
   const [naming, setNaming] = useState(false)
   const [name, setName] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  /** The saved target the question is about. */
+  const [deleting, setDeleting] = useState<string | null>(null)
   const full = saved.length >= MAX_SAVED_TARGETS
+  const chosen = saved.find((entry) => sameRoomTarget(entry.target, target))
+
+  const remove = async (entry: string) => {
+    setError(null)
+    try {
+      await onDelete?.(entry)
+      setDeleting(null)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    }
+  }
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
@@ -375,7 +394,27 @@ function SavedTargets({
             Save as…
           </Button>
         )}
+        {onDelete && chosen && !naming && !deleting && (
+          <Button variant="ghost" size="sm" onClick={() => setDeleting(chosen.name)}>
+            Delete…
+          </Button>
+        )}
       </div>
+      {deleting && (
+        <div className="nf-note mt-2 flex-col gap-2" data-tone="danger">
+          <p className="text-[12px] text-[var(--nf-color-text-primary)]">
+            Delete “{deleting}” from this room?
+          </p>
+          <div className="flex gap-1.5">
+            <Button size="xs" variant="destructive" onClick={() => void remove(deleting)}>
+              Delete
+            </Button>
+            <Button size="xs" variant="secondary" onClick={() => setDeleting(null)}>
+              Cancel
+            </Button>
+          </div>
+        </div>
+      )}
       {naming && (
         <form className="mt-2 flex items-center gap-2" onSubmit={(event) => void submit(event)}>
           <Input
