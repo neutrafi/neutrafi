@@ -7,6 +7,7 @@ async fn loopback_server(root: &std::path::Path) -> Arc<RemoteServer> {
     config.port = 0;
     config.bind = nf_remote_server::BindMode::Loopback;
     config.advertise = false;
+    config.pairing_window = std::time::Duration::from_secs(1);
     let (backend, _, _) = backend_with_correction(root, ProfileStore::new(root.to_path_buf()));
     RemoteServer::start(config, Arc::new(backend))
         .await
@@ -84,6 +85,21 @@ fn a_command_that_needs_remote_names_the_missing_network_while_remote_is_on() {
     let waiting = slot.running("Turn on Remote.").unwrap_err();
     assert_eq!(waiting.code, NO_NETWORK_CODE);
     assert_eq!(waiting.message, WAITING_FOR_NETWORK);
+}
+
+#[tokio::test]
+async fn a_phone_survey_starts_without_a_pairing_window() {
+    let (root, _) = temp_store();
+    let server = loopback_server(&root).await;
+    let surveys = SurveyHub::new(root.join("app-data"));
+    // As many windows as an hour allows, and the last one has ended.
+    while server.start_pairing().is_ok() {}
+    tokio::time::sleep(std::time::Duration::from_millis(1_100)).await;
+    start_survey(&server, &surveys, None, Some(3), None, None).expect("no code is needed");
+    assert!(surveys.is_active());
+    assert!(!server.pairing_armed());
+    server.shutdown();
+    let _ = fs::remove_dir_all(root);
 }
 
 #[tokio::test]

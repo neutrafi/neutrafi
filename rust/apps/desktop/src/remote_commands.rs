@@ -93,8 +93,8 @@ pub fn remote_pairing_start(app: AppHandle) -> Result<RemotePairing, RemoteError
 
 /// Start a room survey that accepts the phone as a measurement microphone.
 ///
-/// The remote listener must already be on. A pairing window is armed when one
-/// is not already open so the hand-off sheet has a code to show. `draft_id`
+/// The remote listener must already be on. This opens no pairing window: a
+/// paired phone needs no code, and the pairing sheet opens its own. `draft_id`
 /// ties the saved phone association to the wizard draft so it can be resumed.
 #[tauri::command]
 pub fn remote_survey_start(
@@ -108,19 +108,33 @@ pub fn remote_survey_start(
     let server = manager
         .listener
         .running("Turn on Remote before starting a phone survey.")?;
-    if server.pairing_status().is_none() {
-        server.start_pairing()?;
-    }
+    start_survey(
+        &server,
+        &manager.surveys,
+        name,
+        point_count,
+        output_route,
+        draft_id,
+    )?;
+    publish_state();
+    crate::device_commands::measuring_changed();
+    survey_status_for(&manager, &app)
+}
+
+fn start_survey(
+    server: &RemoteServer,
+    surveys: &SurveyHub,
+    name: Option<String>,
+    point_count: Option<usize>,
+    output_route: Option<Vec<u16>>,
+    draft_id: Option<String>,
+) -> Result<(), RemoteError> {
     let sweep = neutrafi_desktop::survey_session::SweepSettings {
         output_route,
         ..Default::default()
     };
-    manager
-        .surveys
-        .start_linked(name, point_count, sweep, draft_id, Some(server.pin()))?;
-    publish_state();
-    crate::device_commands::measuring_changed();
-    survey_status_for(&manager, &app)
+    surveys.start_linked(name, point_count, sweep, draft_id, Some(server.pin()))?;
+    Ok(())
 }
 
 /// Reattach the phone survey saved for `draft_id` after a desktop restart.
