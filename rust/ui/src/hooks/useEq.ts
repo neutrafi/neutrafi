@@ -117,6 +117,9 @@ export function useEq(viewed: string | null = null) {
     } catch (error) {
       if (request !== generation.current && edit.output === shown.current) return
       setToast({ text: messageOf(error), tone: 'error' })
+      // The editor shows an EQ that does not play: go back to the one that does.
+      const kept = await api.getState(edit.output || null).catch(() => null)
+      if (kept && request === generation.current && edit.output === shown.current) adopt(kept)
     }
   }, [adopt, clearTimer])
 

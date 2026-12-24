@@ -117,4 +117,17 @@ describe('useEq against the engine', () => {
     await waitFor(() => expect(result.current.toast).toEqual({ text: 'disk full', tone: 'error' }))
     failed.mockRestore()
   })
+
+  it('shows the EQ that plays again when an edit is refused', async () => {
+    mockState.settings = cut(-9)
+    const { result } = renderHook(() => useEq())
+    await waitFor(() => expect(result.current.snapshot.settings).toEqual(cut(-9)))
+    const refused = vi.spyOn(api, 'setSettings').mockRejectedValueOnce(new Error('disk full'))
+    act(() => result.current.setPreamp(-4))
+    expect(result.current.snapshot.settings.preampDb).toBe(-4)
+    await waitFor(() => expect(result.current.toast).toEqual({ text: 'disk full', tone: 'error' }))
+    await waitFor(() => expect(result.current.snapshot.settings).toEqual(cut(-9)))
+    expect(result.current.toast.tone).toBe('error')
+    refused.mockRestore()
+  })
 })
