@@ -33,19 +33,31 @@ import {
   well,
 } from '../components/ui'
 import { APP_VERSION, REAL_TRANSPORT_AVAILABLE } from '../config'
-import { browseForDesktops, type BrowseOutcome, type FoundDesktop } from '../protocol/discovery'
+import {
+  browseForDesktops,
+  mergeDesktops,
+  type BrowseOutcome,
+  type FoundDesktop,
+  type ListedDesktop,
+} from '../protocol/discovery'
 import { parsePairUri } from '../protocol/pairing'
 import { useApp } from '../state/AppState'
 import { rateText } from '../state/soundText'
 import { useTheme } from '../theme/ThemeProvider'
 
-/** How often the phone looks for a desktop that has opened pairing (a phone-side choice). */
+/** How often the phone looks for desktops on the network (a phone-side choice). */
 const SEARCH_AGAIN_MS = 5_000
+
+type Nearby =
+  | Exclude<BrowseOutcome, { kind: 'found' }>
+  | { kind: 'found'; desktops: ListedDesktop[] }
+  | 'searching'
 
 export function PairScreen() {
   const { theme } = useTheme()
   const {
     phase,
+    pairing,
     showPair,
     pairingError,
     notice,
@@ -65,15 +77,18 @@ export function PairScreen() {
   const [fingerprint, setFingerprint] = useState('')
   const [manualOpen, setManualOpen] = useState(false)
   const [scanError, setScanError] = useState<string | null>(null)
-  const [nearby, setNearby] = useState<BrowseOutcome | 'searching'>('searching')
+  const [nearby, setNearby] = useState<Nearby>('searching')
   const [chosenPin, setChosenPin] = useState<string | null>(null)
   const paired = phase === 'ready' && !pairAgain
   const runSearch = useCallback(() => {
     void browseForDesktops().then((next) =>
-      // One search that hears nothing does not take a listed desktop away.
-      setNearby((shown) =>
-        next.kind !== 'found' && shown !== 'searching' && shown.kind === 'found' ? shown : next,
-      ),
+      setNearby((shown) => {
+        const desktops = mergeDesktops(
+          shown !== 'searching' && shown.kind === 'found' ? shown.desktops : [],
+          next.kind === 'found' ? next.desktops : [],
+        )
+        return next.kind === 'found' || desktops.length > 0 ? { kind: 'found', desktops } : next
+      }),
     )
   }, [])
   const searchNearby = useCallback(() => {
@@ -83,17 +98,16 @@ export function PairScreen() {
   useEffect(() => {
     if (!paired && REAL_TRANSPORT_AVAILABLE) runSearch()
   }, [paired, runSearch])
-  // The desktop opens pairing while this screen waits, so look again until it has.
+  // Desktops open and close pairing while this screen waits, so keep looking.
+  useEffect(() => {
+    if (paired || pairing || !REAL_TRANSPORT_AVAILABLE) return
+    const timer = setInterval(runSearch, SEARCH_AGAIN_MS)
+    return () => clearInterval(timer)
+  }, [paired, pairing, runSearch])
   const open =
     nearby !== 'searching' && nearby.kind === 'found'
       ? nearby.desktops.filter((desktop) => desktop.pairingOpen)
       : []
-  const pairingOpen = open.length > 0
-  useEffect(() => {
-    if (paired || pairingOpen || !REAL_TRANSPORT_AVAILABLE) return
-    const timer = setInterval(runSearch, SEARCH_AGAIN_MS)
-    return () => clearInterval(timer)
-  }, [paired, pairingOpen, runSearch])
   const chooseDesktop = (desktop: FoundDesktop) => {
     setHost(desktop.host)
     setPort(String(desktop.port))

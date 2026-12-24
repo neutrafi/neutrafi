@@ -196,33 +196,95 @@ describe('PairScreen desktops on this network', () => {
     expect(two.asked).toBe(true)
   })
 
-  test('sees on its own that the desktop has opened pairing, then stops looking', async () => {
-    const studio = (pair: '0' | '1') => ({
-      name: 'studio-mac',
-      host: '192.168.1.24',
+  test('sees on its own that a desktop opens and closes pairing', async () => {
+    const service = (host: string, name: string, pair: '0' | '1') => ({
+      name,
+      host,
       port: 47931,
-      txt: { v: '1', name: 'Studio Mac', pair, fp: PIN },
+      txt: { v: '1', name, pair, fp: `sha256:${(host.endsWith('24') ? '9f' : '1a').repeat(32)}` },
     })
+    const studio = (pair: '0' | '1') => service('192.168.1.24', 'Studio Mac', pair)
+    const den = (pair: '0' | '1') => service('192.168.1.30', 'Den PC', pair)
     jest.useFakeTimers()
     browse.mockResolvedValue([studio('0')])
-    const { root, byLabel } = mountPair(sessionThatFails())
+    const session = sessionThatFails()
+    const { root, nodes, textShown, typeCode, pressConnect } = mountPair(session)
+    const search = async (...found: ReturnType<typeof studio>[]) => {
+      browse.mockResolvedValue(found)
+      act(() => jest.advanceTimersByTime(5_000))
+      await settle()
+    }
+    const listed = () =>
+      nodes().flatMap((node) => {
+        const label = node.props.accessibilityLabel
+        return typeof label === 'string' && / pairing (open|closed)$/.test(label) ? [label] : []
+      })
+    await settle()
+    expect(listed()).toEqual(['Studio Mac, pairing closed'])
+
+    await search(studio('1'))
+    expect(listed()).toEqual(['Studio Mac, pairing open'])
+
+    // A desktop that answers first does not move the others, and one lost answer hides nobody.
+    await search(den('0'), studio('1'))
+    expect(listed()).toEqual(['Studio Mac, pairing open', 'Den PC, pairing closed'])
+    await search()
+    await search(den('1'))
+    expect(listed()).toEqual(['Studio Mac, pairing open', 'Den PC, pairing open'])
+
+    // The window of the first closed: a typed code is for the second.
+    await search(den('1'), studio('0'))
+    expect(listed()).toEqual(['Studio Mac, pairing closed', 'Den PC, pairing open'])
+    typeCode('428137')
+    pressConnect()
+    await settle()
+    expect(session.connect).toHaveBeenCalledWith(expect.objectContaining({ host: '192.168.1.30' }))
+
+    await search(studio('0'))
+    await search(studio('0'))
+    await search(studio('0'))
+    expect(listed()).toEqual(['Studio Mac, pairing closed'])
+    await search()
+    await search()
+    await search()
+    expect(listed()).toEqual([])
+    expect(textShown('No desktops found on this network. Enter the address manually below.')).toBe(
+      true,
+    )
+    act(() => root.unmount())
+    jest.useRealTimers()
+  })
+
+  test('does not search while a code is being sent', async () => {
+    jest.useFakeTimers()
+    browse.mockResolvedValue([
+      {
+        name: 'studio-mac',
+        host: '192.168.1.24',
+        port: 47931,
+        txt: { v: '1', name: 'Studio Mac', pair: '1', fp: PIN },
+      },
+    ])
+    const session = sessionThatFails()
+    let refuse: (error: Error) => void = () => undefined
+    ;(session.connect as jest.Mock).mockReturnValue(
+      new Promise((_resolve, reject) => (refuse = reject)),
+    )
+    const { root, typeCode, pressConnect } = mountPair(session)
     const wait = async () => {
       act(() => jest.advanceTimersByTime(5_000))
       await settle()
     }
     await settle()
-    expect(byLabel('Studio Mac, pairing closed')).toBeDefined()
-
-    browse.mockResolvedValue([])
     await wait()
-    expect(byLabel('Studio Mac, pairing closed')).toBeDefined()
-
-    browse.mockResolvedValue([studio('1')])
+    expect(browse).toHaveBeenCalledTimes(2)
+    typeCode('428137')
+    pressConnect()
     await wait()
-    expect(byLabel('Studio Mac, pairing open')).toBeDefined()
-    const searches = browse.mock.calls.length
+    expect(browse).toHaveBeenCalledTimes(2)
+    await act(async () => refuse(new Error('Could not connect.')))
     await wait()
-    expect(browse).toHaveBeenCalledTimes(searches)
+    expect(browse).toHaveBeenCalledTimes(3)
     act(() => root.unmount())
     jest.useRealTimers()
   })

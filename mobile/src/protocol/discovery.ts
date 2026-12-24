@@ -22,6 +22,14 @@ export interface FoundDesktop {
 export type BrowseOutcome =
   { kind: 'found'; desktops: FoundDesktop[] } | { kind: 'none' } | { kind: 'refused' }
 
+/** How many searches in a row may miss a listed desktop before it leaves the list. */
+const MISSES_KEPT = 2
+
+/** A desktop on the list, and how many searches in a row have missed it. */
+export interface ListedDesktop extends FoundDesktop {
+  missed: number
+}
+
 function toFoundDesktop(service: FoundService): FoundDesktop | null {
   const { txt } = service
   if (txt.v !== '1') return null
@@ -54,6 +62,25 @@ export async function browseForDesktops(): Promise<BrowseOutcome> {
     const denied = (error as { code?: unknown } | null)?.code === 'local_network_denied'
     return denied ? { kind: 'refused' } : { kind: 'none' }
   }
+}
+
+/**
+ * The list after one more search. A desktop keeps its place, also when it is
+ * heard at another address, and new ones come last, so no row moves under a finger.
+ */
+export function mergeDesktops(shown: ListedDesktop[], found: FoundDesktop[]): ListedDesktop[] {
+  const left = [...found]
+  const take = (matches: (desktop: FoundDesktop) => boolean): FoundDesktop | undefined => {
+    const index = left.findIndex(matches)
+    return index < 0 ? undefined : left.splice(index, 1)[0]
+  }
+  const heard = shown.map((old) => take((now) => now.host === old.host && now.port === old.port))
+  const kept = shown.flatMap((old, index) => {
+    const now = heard[index] ?? take((other) => other.fingerprint === old.fingerprint)
+    if (now) return [{ ...now, missed: 0 }]
+    return old.missed < MISSES_KEPT ? [{ ...old, missed: old.missed + 1 }] : []
+  })
+  return [...kept, ...left.map((desktop) => ({ ...desktop, missed: 0 }))]
 }
 
 /**
