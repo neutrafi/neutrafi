@@ -114,6 +114,14 @@ pub(super) fn diff_array(user: &mut Item, old: &Item, new: &Item) -> bool {
         .iter()
         .filter_map(Value::as_inline_table)
         .collect();
+    // An entry that gains or loses a key, such as the id of an output, is another
+    // entry: the user's key must not stay with it.
+    let same_keys = old_entries.iter().zip(&new_entries).all(|(old, new)| {
+        old.len() == new.len() && old.iter().all(|(key, _)| new.contains_key(key))
+    });
+    if !same_keys {
+        return false;
+    }
     match user {
         Item::ArrayOfTables(tables) if tables.len() == old_entries.len() => {
             for index in 0..tables.len() {

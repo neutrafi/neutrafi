@@ -311,6 +311,24 @@ pub(super) fn excluded_apps_round_trip_and_validate() {
 }
 
 #[test]
+pub(super) fn a_reordered_priority_list_keeps_each_id_with_its_output() {
+    let temp = TempDir::new();
+    let path = temp.path.join("config.toml");
+    for text in [
+        "[outputs]\npriority = [{ name = \"HDMI\", id = \"out-hdmi\" }, { name = \"Desk Speakers\" }]\n",
+        "[[outputs.priority]]\nname = \"HDMI\"\nid = \"out-hdmi\"\n[[outputs.priority]]\nname = \"Desk Speakers\"\n",
+    ] {
+        fs::write(&path, text).unwrap();
+        let manager = ConfigManager::open(path.clone());
+        let mut outputs = manager.config().outputs;
+        outputs.priority.reverse();
+        manager.set_section("outputs", &outputs).expect("save");
+        let saved = ConfigManager::open(path.clone()).config().outputs.priority;
+        assert_eq!(saved, outputs.priority);
+    }
+}
+
+#[test]
 pub(super) fn priority_round_trip_and_validate() {
     let temp = TempDir::new();
     let path = temp.path.join("config.toml");
