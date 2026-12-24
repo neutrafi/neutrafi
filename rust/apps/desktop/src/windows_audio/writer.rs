@@ -241,8 +241,9 @@ mod tests {
         }
     }
 
-    fn wait_until(deadline_ms: u64, mut done: impl FnMut() -> bool) -> bool {
-        let deadline = Instant::now() + Duration::from_millis(deadline_ms);
+    /// Long enough for a computer that also builds or runs other tests.
+    fn wait_until(mut done: impl FnMut() -> bool) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(20);
         while Instant::now() < deadline {
             if done() {
                 return true;
@@ -289,7 +290,7 @@ mod tests {
                 .expect("changed");
         }
         let wanted = settings_bytes(&params(-20.0)).expect("wanted");
-        assert!(wait_until(500, || {
+        assert!(wait_until(|| {
             fs::read(&path).ok().as_deref() == Some(wanted.as_slice())
         }));
 
@@ -364,7 +365,7 @@ mod tests {
         let blocked = target(&path, &Arc::new(Mutex::new(-3.0)), notify);
         let status = Arc::clone(&blocked.status);
         tx.send(Command::Start(blocked)).expect("start");
-        assert!(wait_until(500, || status.lock().unwrap().error.is_some()));
+        assert!(wait_until(|| status.lock().unwrap().error.is_some()));
         // Another output is written all the same.
         let other = dir.join("other.json");
         let preamp = Arc::new(Mutex::new(-4.0));
@@ -373,13 +374,13 @@ mod tests {
             ..target(&other, &preamp, Arc::new(|| {}))
         }))
         .expect("start");
-        assert!(wait_until(500, || other.is_file()));
+        assert!(wait_until(|| other.is_file()));
         // Retrying the same failing write does not notify on every retry.
         thread::sleep(Duration::from_millis(250));
         assert_eq!(*notifications.lock().unwrap(), 1);
         assert!(status.lock().unwrap().error.is_some());
         fs::remove_dir(&path).expect("remove blocker");
-        assert!(wait_until(1000, || {
+        assert!(wait_until(|| {
             status.lock().unwrap().error.is_none() && path.is_file()
         }));
         let expected = settings_bytes(&params(-3.0)).expect("bytes");
