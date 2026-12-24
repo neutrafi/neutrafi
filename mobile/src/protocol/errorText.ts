@@ -16,7 +16,8 @@ const PLAIN_BY_CODE: Record<string, string> = {
     'The desktop does not match the saved pairing certificate. Pair this phone again from the desktop.',
 }
 
-function codeOf(error: unknown): string | undefined {
+/** The protocol or native code of an error, if it has one. */
+export function codeOf(error: unknown): string | undefined {
   const code = (error as { code?: unknown } | null)?.code
   return typeof code === 'string' ? code : undefined
 }

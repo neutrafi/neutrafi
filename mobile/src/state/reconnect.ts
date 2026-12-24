@@ -7,7 +7,8 @@
  */
 const RECONNECT_DELAYS_MS = [1_000, 2_000, 5_000, 10_000, 20_000] as const
 
-export type ReconnectResult = 'ok' | 'refused' | 'failed' | 'missing' | 'stopped'
+/** `blocked`: the desktop answers, but another try cannot succeed. */
+export type ReconnectResult = 'ok' | 'refused' | 'failed' | 'blocked' | 'missing' | 'stopped'
 
 export class Reconnector {
   private timer: ReturnType<typeof setTimeout> | null = null

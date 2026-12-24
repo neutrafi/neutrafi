@@ -80,6 +80,7 @@ export function HomeScreen() {
     profiles,
     notice,
     clearNotice,
+    pairAgain,
     setVolume,
     setMute,
     setNeutrafi,
@@ -122,6 +123,10 @@ export function HomeScreen() {
     if (!bypassed && gesture.current.latched) gesture.current = initialBypassGesture
   }, [bypassed])
 
+  const pairAgainButton = pairAgain ? (
+    <Button label="Pair again" height={48} onPress={openPair} />
+  ) : null
+
   if (!snapshot) {
     const paired = phase === 'ready'
     const title =
@@ -149,6 +154,7 @@ export function HomeScreen() {
             tone={connection === 'connected' ? 'live' : 'neutral'}
           />
         </View>
+        {notice ? <Notice text={notice} onDismiss={clearNotice} /> : null}
         <Card style={{ gap: 8 }}>
           <SectionTitle>{title}</SectionTitle>
           {paired ? (
@@ -157,8 +163,10 @@ export function HomeScreen() {
                 This phone is paired with {desktopLabel}, but it cannot reach it right now.
               </Body>
               {retryText(retryAt) ? <Meta>{retryText(retryAt)}</Meta> : null}
+              {pairAgainButton}
               <Button
                 label="Reconnect"
+                variant={pairAgain ? 'secondary' : 'primary'}
                 height={48}
                 onPress={() => void reconnect()}
                 style={{ marginTop: 4 }}
@@ -283,7 +291,13 @@ export function HomeScreen() {
               </Body>
             </View>
             {retryLine ? <Meta>{retryLine}</Meta> : null}
-            <Button label="Reconnect" height={44} onPress={() => void reconnect()} />
+            {pairAgainButton}
+            <Button
+              label="Reconnect"
+              variant={pairAgain ? 'secondary' : 'primary'}
+              height={44}
+              onPress={() => void reconnect()}
+            />
           </Card>
         </View>
       ) : null}

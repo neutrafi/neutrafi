@@ -51,6 +51,7 @@ export function PairScreen() {
     notice,
     clearNotice,
     pair,
+    pairAgain,
     forget,
     closePair,
     desktopName,
@@ -66,7 +67,7 @@ export function PairScreen() {
   const [scanError, setScanError] = useState<string | null>(null)
   const [nearby, setNearby] = useState<BrowseOutcome | 'searching'>('searching')
   const [chosenPin, setChosenPin] = useState<string | null>(null)
-  const paired = phase === 'ready'
+  const paired = phase === 'ready' && !pairAgain
   const runSearch = useCallback(() => {
     void browseForDesktops().then((next) =>
       // One search that hears nothing does not take a listed desktop away.

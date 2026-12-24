@@ -1200,7 +1200,9 @@ come back; `hello`, `auth` and the open connections (§11.1) are limited.
   `host`; IP SANs are included for the advertised addresses.
 * TLS 1.2 is the floor; TLS 1.3 is preferred. Weak ciphers are disabled.
 * The certificate is rotated only with an explicit **Re-pair** flow on the
-  desktop. A pin change must invalidate saved tokens on the phone.
+  desktop. When the pin does not match, the phone sends no token, stops trying
+  and offers to pair again. It keeps the saved pairing until then, because any
+  host at the saved address can present another certificate.
 
 ### 12.3 No connection without a pin
 

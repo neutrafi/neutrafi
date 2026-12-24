@@ -16,7 +16,8 @@ const mockApp = {
   desktopName: 'Studio desktop',
   activeProfile: null as { id: string; name: string; kind?: string } | null,
   profiles: [] as Array<{ id: string; name: string; kind: string; correctionEnabled: boolean }>,
-  notice: null,
+  notice: null as string | null,
+  pairAgain: false,
   clearNotice: jest.fn(),
   setVolume: jest.fn(),
   setMute: jest.fn(),
@@ -126,6 +127,8 @@ beforeEach(() => {
     activeProfile: null,
     profiles: [],
     retryAt: null,
+    notice: null,
+    pairAgain: false,
   })
 })
 
@@ -153,6 +156,19 @@ describe('HomeScreen', () => {
     const root = mount()
     expect(text(root)).toContain('Connecting to your desktop…')
     expect(text(root)).toContain('Connecting')
+  })
+
+  it('offers Pair again when the desktop has another certificate', () => {
+    const reason = 'The desktop does not match the saved pairing certificate.'
+    Object.assign(mockApp, { phase: 'ready', pairAgain: true, notice: reason })
+    for (const snapshot of [null, CONNECTED]) {
+      mockApp.snapshot = snapshot
+      const root = mount()
+      expect(text(root)).toContain(reason)
+      fire(root, 'Pair again')
+      act(() => root.unmount())
+    }
+    expect(mockApp.openPair).toHaveBeenCalledTimes(2)
   })
 
   it('offers Reconnect after a drop keeps the last desktop snapshot', () => {

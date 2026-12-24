@@ -97,4 +97,49 @@ describe('a reconnect that goes wrong', () => {
     expect(harness.app.connection).toBe('connected')
     act(() => harness.root.unmount())
   })
+
+  test('another certificate is named, ends the retries and keeps the pairing', async () => {
+    const { harness, transports, behavior } = await mountConnected()
+    dropCurrent(transports)
+    await settle()
+    behavior.deferOpen = true
+    await advance(1_000)
+    const mismatch = Object.assign(new Error('The certificate does not match.'), {
+      code: 'pin_mismatch',
+    })
+    await act(async () => transports[1].finishOpen(mismatch))
+    await settle(60)
+
+    expect(harness.app.notice).toMatch(/does not match the saved pairing certificate/)
+    expect(harness.app.pairAgain).toBe(true)
+    expect(harness.app.phase).toBe('ready')
+    expect(harness.app.connection).toBe('offline')
+    expect(harness.app.retryAt).toBeNull()
+    await advance(120_000)
+    expect(transports).toHaveLength(2)
+    expect(Object.fromEntries(stored)).toEqual(STORED)
+
+    // The right desktop at that address again: Reconnect is enough.
+    behavior.deferOpen = false
+    await act(async () => harness.app.reconnect())
+    await settle()
+    expect(harness.app.connection).toBe('connected')
+    expect(harness.app.pairAgain).toBe(false)
+    expect(harness.app.notice).toBeNull()
+    act(() => harness.root.unmount())
+  })
+
+  test('a desktop with another protocol version is named without asking to pair', async () => {
+    const { harness, transports, behavior } = await mountConnected()
+    behavior.authError = { code: 'unsupported_version', message: 'Version 2 is needed.' }
+    dropCurrent(transports)
+    await settle()
+    await advance(1_000)
+    await settle(60)
+    expect(harness.app.notice).toMatch(/different protocol versions/)
+    expect(harness.app.pairAgain).toBe(false)
+    expect(harness.app.retryAt).toBeNull()
+    expect(Object.fromEntries(stored)).toEqual(STORED)
+    act(() => harness.root.unmount())
+  })
 })

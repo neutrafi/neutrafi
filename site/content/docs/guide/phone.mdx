@@ -158,7 +158,7 @@ Neutrafi Remote is a remote, not a streaming client. The phone receives no deskt
 
 - The QR payload carries `fp=sha256:<64 hex>` for the desktop leaf certificate.
 - The phone computes SHA-256 over the DER-encoded leaf certificate. It compares it in constant time before the WebSocket handshake can complete.
-- A mismatch rejects with `pin_mismatch` and requires pairing again.
+- A mismatch ends the connection before the phone sends anything. The phone stops trying, says why and shows <Ui>Pair again</Ui> on Home. The saved pairing stays until you pair again, so <Ui>Reconnect</Ui> still works if only another computer had that address.
 - A paired phone finds a desktop that changed address by its pin. When the saved address fails, the phone searches the network once for a desktop with the same pin, and connects to its new address if it finds one. The pin decides which desktop it is, not the address. A desktop with another certificate is not used.
 - The phone stores its pairing token in the platform secure store: Keychain on iOS, Keystore-backed storage on Android. It is sent only to your desktop.
 

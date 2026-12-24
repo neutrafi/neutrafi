@@ -227,6 +227,26 @@ describe('PairScreen desktops on this network', () => {
     jest.useRealTimers()
   })
 
+  test('offers the code to a paired phone whose desktop has another certificate', async () => {
+    const data = (SecureStore as unknown as { __data: Map<string, string> }).__data
+    const saved = {
+      'neutrafi.remote.pairingToken': 'pt_saved',
+      'neutrafi.remote.host': '192.168.1.24',
+      'neutrafi.remote.certificatePin': PIN,
+    }
+    for (const [key, value] of Object.entries(saved)) data.set(key, value)
+    browse.mockResolvedValue([])
+    const session = sessionThatFails()
+    const mismatch = Object.assign(new Error('mismatch'), { code: 'pin_mismatch' })
+    ;(session.connect as jest.Mock).mockRejectedValue(mismatch)
+    const { root, textShown } = mountPair(session)
+    await settle()
+    await settle()
+    expect(textShown('Pair with your desktop')).toBe(true)
+    expect(Object.fromEntries(data)).toEqual(saved)
+    act(() => root.unmount())
+  })
+
   test('shows one plain line and keeps manual entry when nothing is found', async () => {
     browse.mockResolvedValue([])
     const { root, textShown, nodes } = mountPair(sessionThatFails())

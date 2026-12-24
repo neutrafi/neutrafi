@@ -11,7 +11,7 @@ import * as SecureStore from 'expo-secure-store'
 import { Platform } from 'react-native'
 import type { CaptureBackend } from '../protocol/capture'
 import { isPairingRefused, isPairingRefusedCode } from '../protocol/client'
-import { plainErrorText } from '../protocol/errorText'
+import { codeOf, plainErrorText } from '../protocol/errorText'
 import { makeMessage } from '../protocol/messages'
 import { findMovedDesktop } from '../protocol/discovery'
 import { assertLocalHost } from '../protocol/pairing'
@@ -91,6 +91,7 @@ export function AppStateProvider({
   const [showPair, setShowPair] = useState(false)
   const [pairing, setPairing] = useState(false)
   const [pairingError, setPairingError] = useState<string | null>(null)
+  const [pairAgain, setPairAgain] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
 
   const [surveyView, setSurveyView] = useState<SurveyView>('idle')
@@ -203,6 +204,7 @@ export function AppStateProvider({
           setResume(event.payload.resume ?? null)
           stateSeq.current = -1
           markOnline(true)
+          setPairAgain(false)
           setNotice(null)
           setPhase('ready')
           return
@@ -336,6 +338,13 @@ export function AppStateProvider({
       void logError('connection.failed', error)
       setPhase('ready')
       markOnline(false)
+      const code = codeOf(error)
+      if (code === 'pin_mismatch' || code === 'unsupported_version') {
+        // The pairing stays: any host at the saved address can show another certificate.
+        setPairAgain(code === 'pin_mismatch')
+        setNotice(plainErrorText(error))
+        return 'blocked'
+      }
       return 'failed'
     }
   }, [clearPairing, markOnline, session])
@@ -607,6 +616,7 @@ export function AppStateProvider({
     closePair,
     pairingError,
     pair,
+    pairAgain,
     forget,
     reconnect,
     surveyView,

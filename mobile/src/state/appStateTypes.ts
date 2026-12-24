@@ -48,6 +48,8 @@ export interface AppContextValue {
   closePair: () => void
   pairingError: string | null
   pair: (options: PairOptions) => Promise<PairResult>
+  /** The desktop has another certificate, so this phone must pair again; the old pairing is kept. */
+  pairAgain: boolean
   forget: () => Promise<void>
   /** Reconnect with the saved pairing; fall back to pairing if none or refused. */
   reconnect: () => Promise<void>
