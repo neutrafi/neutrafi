@@ -40,11 +40,62 @@ pub(super) async fn next(
     }
 }
 
+/// What the portal worker needs from the app around it.
+pub(super) trait Host {
+    /// Open the portal and listen for the shortcuts it reports.
+    async fn open(&self) -> Result<GlobalShortcuts, ashpd::Error>;
+    /// Tell the portal which app this is.
+    async fn register(&self) -> Result<(), String>;
+    /// Show whether the desktop has the portal.
+    fn supported(&self, supported: bool);
+    /// Show the trigger the desktop gave a shortcut.
+    fn bound(&self, key: &str, trigger: Option<String>);
+    /// Show why a shortcut is not bound.
+    fn failed(&self, key: &str, error: String);
+    /// The pause before the next try, after one of `last`.
+    fn pause(&self, last: Option<Duration>) -> Duration {
+        next_retry(last)
+    }
+}
+
+/// The running app.
+pub(super) struct Desktop {
+    pub(super) app: AppHandle,
+    pub(super) runtime: ShortcutRuntime,
+}
+
+impl Host for Desktop {
+    async fn open(&self) -> Result<GlobalShortcuts, ashpd::Error> {
+        let portal = GlobalShortcuts::new().await?;
+        spawn_listeners(self.app.clone(), self.runtime.clone());
+        Ok(portal)
+    }
+
+    async fn register(&self) -> Result<(), String> {
+        register(&self.app).await
+    }
+
+    fn supported(&self, supported: bool) {
+        if supported {
+            self.runtime.mark_supported(&self.app);
+        } else {
+            self.runtime.mark_unsupported(&self.app, NO_PORTAL);
+        }
+    }
+
+    fn bound(&self, key: &str, trigger: Option<String>) {
+        self.runtime.set_row_binding(&self.app, key, trigger);
+    }
+
+    fn failed(&self, key: &str, error: String) {
+        self.runtime.set_row_error(&self.app, key, Some(error));
+    }
+}
+
 /// Keep the shortcuts bound through the portal. At login the portal can start
 /// after Neutrafi, so a failure is tried again.
 pub(super) async fn run(
-    app: AppHandle,
-    runtime: ShortcutRuntime,
+    host: impl Host,
     mut receiver: UnboundedReceiver<BTreeMap<String, Desired>>,
 ) {
     let mut opened: Option<GlobalShortcuts> = None;
@@ -67,15 +118,12 @@ pub(super) async fn run(
         }
         let portal = match opened.take() {
             Some(portal) => opened.insert(portal),
-            None => match GlobalShortcuts::new().await {
-                Ok(portal) => {
-                    spawn_listeners(app.clone(), runtime.clone());
-                    opened.insert(portal)
-                }
+            None => match host.open().await {
+                Ok(portal) => opened.insert(portal),
                 Err(error) => {
                     tracing::warn!("global shortcuts portal unavailable: {error}");
-                    runtime.mark_unsupported(&app, NO_PORTAL);
-                    retry = Some(next_retry(retry));
+                    host.supported(false);
+                    retry = Some(host.pause(retry));
                     continue;
                 }
             },
@@ -90,13 +138,13 @@ pub(super) async fn run(
             bound.clear();
         }
         if wanted == bound {
-            runtime.mark_supported(&app);
+            host.supported(true);
             retry = None;
             continue;
         }
         if !registered {
             registered = true;
-            if let Err(error) = register(&app).await {
+            if let Err(error) = host.register().await {
                 tracing::warn!("shortcuts portal app registration failed: {error}");
             }
         }
@@ -104,26 +152,26 @@ pub(super) async fn run(
             Ok(current) => session.insert(current),
             Err(error) => {
                 tracing::warn!("could not create a shortcuts portal session: {error}");
-                runtime.mark_unsupported(&app, NO_PORTAL);
+                host.supported(false);
                 // A portal that starts later does not know the app yet.
                 registered = false;
-                retry = Some(next_retry(retry));
+                retry = Some(host.pause(retry));
                 continue;
             }
         };
-        runtime.mark_supported(&app);
+        host.supported(true);
         retry = None;
         match bind(portal, current, &wanted).await {
             Ok(mut reported) => {
                 for key in wanted.keys() {
-                    runtime.set_row_binding(&app, key, reported.remove(key));
+                    host.bound(key, reported.remove(key));
                 }
                 bound.clone_from(&wanted);
             }
             // Nothing is bound, so the same set can be bound again.
             Err(error) => {
                 for key in wanted.keys() {
-                    runtime.set_row_error(&app, key, Some(error.clone()));
+                    host.failed(key, error.clone());
                 }
             }
         }

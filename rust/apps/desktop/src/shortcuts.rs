@@ -346,7 +346,7 @@ impl ShortcutRuntime {
         let (sender, receiver) = futures_channel::mpsc::unbounded();
         self.lock().portal = Some(sender);
         let runtime = self.clone();
-        tauri::async_runtime::spawn(portal::run(app, runtime, receiver));
+        tauri::async_runtime::spawn(portal::run(portal::Desktop { app, runtime }, receiver));
     }
 
     #[cfg(target_os = "linux")]
