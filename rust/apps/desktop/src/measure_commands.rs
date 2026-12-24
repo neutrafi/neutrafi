@@ -24,6 +24,8 @@ use crate::CommandError;
 use hook::pump_events;
 pub(crate) use hook::{build_hook, check_output};
 pub(crate) use job::LevelJob;
+#[cfg(test)]
+pub(crate) use job::TEST_TURN;
 use job::{busy, clear_active, measure_error, next_job_id, ActiveJob, ACTIVE_JOB};
 pub(crate) use rates::{restore_rates_on_exit, RatesInUse};
 
@@ -195,6 +197,7 @@ fn start_job(app: AppHandle, request: StartRequest) -> Result<StartResponse, Com
         cancel: session.cancel_token(),
     });
     drop(active);
+    crate::device_commands::measuring_changed();
     let pump_id = job_id.clone();
     std::thread::Builder::new()
         .name("nf-measure-events".to_string())

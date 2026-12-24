@@ -166,7 +166,7 @@ pub(super) fn build_outputs_state(
         fallback: outputs_config.fallback.as_str().to_string(),
         priority: outputs_config.priority.clone(),
         return_when_reappears: outputs_config.return_when_reappears,
-        survey_active: false,
+        survey_active: crate::output_fallback::survey_running(),
         capabilities,
         routes_in_use: routes_in_use::of(settings, &devices),
     })

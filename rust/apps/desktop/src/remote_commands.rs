@@ -122,6 +122,7 @@ pub fn remote_survey_start(
         .surveys
         .start_linked(name, point_count, sweep, draft_id, Some(server.pin()))?;
     publish_state();
+    crate::device_commands::measuring_changed();
     survey_status_for(&manager, &app)
 }
 
@@ -170,6 +171,7 @@ pub fn remote_survey_resume(
             .map_err(|error| RemoteError::new(error.code(), error.to_string()))?;
     manager.surveys.resume(link, &restored.restored, &pin)?;
     publish_state();
+    crate::device_commands::measuring_changed();
     let status = survey_status_for(&manager, &app)?;
     let restored_positions = status.survey.as_ref().map_or(0, |survey| {
         survey.points.iter().filter(|point| point.captured).count()
@@ -202,6 +204,7 @@ pub fn remote_survey_stop(
             .map_err(|error| RemoteError::new("io", error.to_string()))?;
     }
     publish_state();
+    crate::device_commands::measuring_changed();
     survey_status_for(&manager, &app)
 }
 

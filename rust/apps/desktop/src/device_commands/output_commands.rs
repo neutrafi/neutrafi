@@ -2,6 +2,7 @@
 
 #[allow(clippy::wildcard_imports)]
 use super::*;
+use crate::device_commands::format_commands::refuse_in_a_measurement;
 
 #[tauri::command]
 pub async fn outputs_state(app: AppHandle) -> Result<OutputsState, CommandError> {
@@ -193,6 +194,46 @@ pub async fn outputs_set_return_when_reappears(
     .await
 }
 
+pub(super) fn change_sample_rate(
+    service: &DeviceService,
+    device_id: &str,
+    rate: f64,
+    measuring: bool,
+) -> Result<(), CommandError> {
+    if !cfg!(any(target_os = "macos", target_os = "linux")) {
+        return Err(CommandError::new(
+            "outputs.sample_rate_unsupported",
+            "Change this in the OS sound settings.",
+        ));
+    }
+    refuse_in_a_measurement(measuring)?;
+    let devices = service.backend().list_devices()?;
+    let device = output_device(&devices, device_id).ok_or_else(|| {
+        CommandError::new("outputs.device_not_found", "That output is not connected.")
+    })?;
+    if !device.alive {
+        return Err(CommandError::new(
+            "outputs.device_missing",
+            "That output is disconnected.",
+        ));
+    }
+    // On Linux, zero removes Neutrafi's rate and so needs no offered rate.
+    let system_default = cfg!(target_os = "linux") && rate == 0.0;
+    if !system_default
+        && !device
+            .available_sample_rates
+            .iter()
+            .any(|candidate| (candidate - rate).abs() < 0.5)
+    {
+        return Err(CommandError::new(
+            "outputs.sample_rate_invalid",
+            "That sample rate is not supported by this device.",
+        ));
+    }
+    service.backend().set_sample_rate(device_id, rate)?;
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn outputs_change_sample_rate(
     app: AppHandle,
@@ -200,37 +241,8 @@ pub async fn outputs_change_sample_rate(
     rate: f64,
 ) -> Result<OutputsState, CommandError> {
     output_command(app, move |service, _| {
-        if !cfg!(any(target_os = "macos", target_os = "linux")) {
-            return Err(CommandError::new(
-                "outputs.sample_rate_unsupported",
-                "Change this in the OS sound settings.",
-            ));
-        }
-        let devices = service.backend().list_devices()?;
-        let device = output_device(&devices, &device_id).ok_or_else(|| {
-            CommandError::new("outputs.device_not_found", "That output is not connected.")
-        })?;
-        if !device.alive {
-            return Err(CommandError::new(
-                "outputs.device_missing",
-                "That output is disconnected.",
-            ));
-        }
-        // On Linux, zero removes Neutrafi's rate and so needs no offered rate.
-        let system_default = cfg!(target_os = "linux") && rate == 0.0;
-        if !system_default
-            && !device
-                .available_sample_rates
-                .iter()
-                .any(|candidate| (candidate - rate).abs() < 0.5)
-        {
-            return Err(CommandError::new(
-                "outputs.sample_rate_invalid",
-                "That sample rate is not supported by this device.",
-            ));
-        }
-        service.backend().set_sample_rate(&device_id, rate)?;
-        Ok(())
+        let measuring = crate::output_fallback::survey_running();
+        change_sample_rate(service, &device_id, rate, measuring)
     })
     .await
 }

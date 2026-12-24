@@ -186,7 +186,7 @@ pub fn devices_watch_start(app: AppHandle) -> Result<(), CommandError> {
         Err(error) if error.is_unsupported() => return Ok(()),
         Err(error) => return Err(error.into()),
     };
-    let _ = WATCHER.set(());
+    let _ = WATCHER.set(app.clone());
     crate::output_fallback::initialize(service());
     let event_app = app.clone();
     let volume_app = app.clone();

@@ -14,6 +14,20 @@ mod types;
 use nf_devices::{sample_output, sample_process, DeviceBackend, FakeBackend};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+thread_local! {
+    /// The `survey_active` of the outputs at each `measuring_changed`.
+    static MEASURING_NOTES: std::cell::RefCell<Vec<bool>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// What a window reads when it hears that a measurement started or ended.
+pub(super) fn note_measuring() {
+    let service = service_with(vec![sample_output("dev-a", "Main Output")], Vec::new());
+    let config = crate::config::OutputsConfig::default();
+    let state = build_outputs_state(&service, &mut DeviceSettings::default(), &config);
+    let active = state.expect("state").survey_active;
+    MEASURING_NOTES.with_borrow_mut(|notes| notes.push(active));
+}
+
 struct TempDir {
     path: PathBuf,
 }

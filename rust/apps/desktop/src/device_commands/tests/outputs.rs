@@ -112,6 +112,15 @@ fn applying_a_route_switches_the_output() {
 }
 
 #[test]
+fn the_outputs_say_when_a_measurement_starts_and_ends() {
+    let _turn = crate::measure_commands::TEST_TURN.lock().expect("turn");
+    let job = crate::measure_commands::LevelJob::begin().expect("job");
+    assert_eq!(MEASURING_NOTES.take(), [true]);
+    drop(job);
+    assert_eq!(MEASURING_NOTES.take(), [false]);
+}
+
+#[test]
 fn an_unplugged_device_marks_its_routes_unavailable() {
     let service = service_with(vec![sample_output("dev-a", "Main Output")], Vec::new());
     let mut settings = DeviceSettings::default();

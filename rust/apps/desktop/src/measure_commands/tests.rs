@@ -171,6 +171,7 @@ impl Drop for Clicks {
 
 #[test]
 fn the_page_hears_of_the_end_only_when_the_next_sweep_can_start() {
+    let _turn = TEST_TURN.lock().expect("turn");
     let backend = Interface {
         latency: 0,
         acoustic: 0,

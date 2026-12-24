@@ -7,6 +7,10 @@ pub(super) static JOB_COUNTER: AtomicU64 = AtomicU64::new(1);
 
 pub(super) static ACTIVE_JOB: Mutex<Option<ActiveJob>> = Mutex::new(None);
 
+/// Tests that begin a job take turns, because the app has one at a time.
+#[cfg(test)]
+pub(crate) static TEST_TURN: Mutex<()> = Mutex::new(());
+
 pub(super) fn next_job_id() -> String {
     let counter = JOB_COUNTER.fetch_add(1, Ordering::Relaxed);
     format!("measure-{}-{counter}", std::process::id())
@@ -44,6 +48,8 @@ impl LevelJob {
             id: job.id.clone(),
             cancel: job.cancel.clone(),
         });
+        drop(active);
+        crate::device_commands::measuring_changed();
         Ok(job)
     }
 }
@@ -63,9 +69,10 @@ pub(super) fn measure_error(error: MeasureError) -> CommandError {
 }
 
 pub(super) fn clear_active(job_id: &str) {
-    if let Ok(mut active) = ACTIVE_JOB.lock() {
-        if active.as_ref().is_some_and(|job| job.id == job_id) {
-            *active = None;
-        }
+    let ended = ACTIVE_JOB
+        .lock()
+        .is_ok_and(|mut active| active.take_if(|job| job.id == job_id).is_some());
+    if ended {
+        crate::device_commands::measuring_changed();
     }
 }

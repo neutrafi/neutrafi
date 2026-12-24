@@ -286,8 +286,18 @@ const APPS_EVENT: &str = "apps://changed";
 
 static SERVICE: OnceLock<DeviceService> = OnceLock::new();
 static SETTINGS_LOCK: Mutex<()> = Mutex::new(());
-static WATCHER: OnceLock<()> = OnceLock::new();
+static WATCHER: OnceLock<AppHandle> = OnceLock::new();
 static VOLUME_COALESCER: OnceLock<Coalescer<BackendVolumeSink>> = OnceLock::new();
+
+/// A measurement started or ended. The windows and the tray read the outputs
+/// again, because the format of an output cannot change during one.
+pub(crate) fn measuring_changed() {
+    #[cfg(test)]
+    tests::note_measuring();
+    if let Some(app) = WATCHER.get() {
+        let _ = app.emit(DEVICE_EVENT, ());
+    }
+}
 
 #[cfg(test)]
 mod tests;
