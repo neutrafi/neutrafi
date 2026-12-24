@@ -98,7 +98,7 @@ fn automatic_gain(heard: &mut [f64]) {
     }
 }
 
-fn warnings(repeats: u16, mic: RoomMic) -> Vec<MeasureWarning> {
+fn measure(repeats: u16, mic: RoomMic) -> Result<MeasurementResult, MeasureError> {
     let config = MeasureConfig {
         output_uid: "speakers".to_string(),
         input_uid: "mic".to_string(),
@@ -111,7 +111,11 @@ fn warnings(repeats: u16, mic: RoomMic) -> Vec<MeasureWarning> {
     };
     let options = SessionOptions::new().with_backend(Box::new(mic));
     let session = MeasurementSession::start_with(config, options).expect("start");
-    session.wait().expect("measurement").warnings
+    session.wait()
+}
+
+fn warnings(repeats: u16, mic: RoomMic) -> Vec<MeasureWarning> {
+    measure(repeats, mic).expect("measurement").warnings
 }
 
 #[test]
@@ -138,6 +142,24 @@ fn takes_that_differ_in_level_or_shape_are_reported() {
     for process in [suppressed_later as fn(&mut [f64]), muffled_later] {
         let found = warnings(2, RoomMic::new(Scenario::living_room(), 40.0, process));
         assert!(found.contains(&MeasureWarning::TakesDisagree), "{found:?}");
+    }
+}
+
+#[test]
+fn an_output_that_plays_too_late_is_named_as_the_cause() {
+    for repeats in [1, 2] {
+        let late_by = |latency| {
+            let mut mic = RoomMic::new(Scenario::living_room(), 30.0, plain);
+            mic.latency = latency;
+            measure(repeats, mic).map(|result| result.warnings)
+        };
+        let found = late_by(28_800).expect("0.6 s late");
+        assert!(!found.contains(&MeasureWarning::TakesDisagree), "{found:?}");
+        assert!(!found.contains(&MeasureWarning::TooQuiet), "{found:?}");
+        for latency in [52_800, 96_000] {
+            let found = late_by(latency).map_err(|error| error.code());
+            assert_eq!(found, Err("measure.output_late"), "{latency}, {repeats}");
+        }
     }
 }
 

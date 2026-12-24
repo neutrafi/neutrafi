@@ -24,7 +24,7 @@ use super::MIN_DIRECT_DBFS;
 use crate::diagnostics::{assess, digital_silence, takes_disagree, MAX_NOISE_FLOOR_DBFS};
 use crate::drift::{estimate_drift, find_peak};
 use crate::ring::RingConsumer;
-use nf_room::sweep::Sweep;
+use nf_room::sweep::{Deconvolution, Sweep};
 use nf_room::{analyze, IrAnalysis};
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::Sender;
@@ -151,6 +151,9 @@ pub(super) fn capture_and_analyze(
     )));
     let mic_f64: Vec<f64> = mic.iter().map(|sample| f64::from(*sample)).collect();
     let deconvolution = sweep.deconvolve(&mic_f64)?;
+    if cut_by_delay(plan, &deconvolution) {
+        return Err(MeasureError::OutputLate);
+    }
     let aligned = deconvolution.aligned();
 
     let reference_peaks = loopback
@@ -283,6 +286,18 @@ pub(super) fn capture_and_analyze(
         recorded_input: mic,
         recorded_loopback: loopback,
     })
+}
+
+/// Whether the last sweep arrived so late that its end was not recorded: then
+/// its arrival lies after the valid response, far above everything in it.
+fn cut_by_delay(plan: &CapturePlan, deconvolution: &Deconvolution) -> bool {
+    let samples = deconvolution.samples();
+    let first = deconvolution.linear_offset();
+    let valid = first + deconvolution.valid_len();
+    let level = |start, end| find_peak(samples, start, end).map_or(0.0, |(_, _, peak)| peak);
+    plan.sweep_starts
+        .last()
+        .is_some_and(|start| level(valid, samples.len()) > 2.0 * level(first + start, valid))
 }
 
 /// How far the sweep's arrival stands above the RMS of its search window: 20 dB.

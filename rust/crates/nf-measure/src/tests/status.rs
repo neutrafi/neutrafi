@@ -22,6 +22,7 @@ fn every_error_maps_to_its_stable_code() {
         ),
         (MeasureError::RingOverflow, "measure.overflow"),
         (MeasureError::NoSignal, "measure.no_signal"),
+        (MeasureError::OutputLate, "measure.output_late"),
         (MeasureError::Unsupported("x".into()), "measure.unsupported"),
         (MeasureError::Backend("x".into()), "measure.backend"),
         (MeasureError::StillCorrected, "measure.still_corrected"),

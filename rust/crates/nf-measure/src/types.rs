@@ -21,6 +21,8 @@ pub enum MeasureError {
     RingOverflow,
     #[error("no direct sound detected; check the input and level")]
     NoSignal,
+    #[error("This output plays more than a second late, so the end of the sweep was not recorded. Choose another output, or connect the speakers with a cable.")]
+    OutputLate,
     #[error("unsupported: {0}")]
     Unsupported(String),
     #[error("backend: {0}")]
@@ -46,6 +48,7 @@ impl MeasureError {
             Self::CaptureTooShort { .. } => "measure.capture_short",
             Self::RingOverflow => "measure.overflow",
             Self::NoSignal => "measure.no_signal",
+            Self::OutputLate => "measure.output_late",
             Self::Unsupported(_) => "measure.unsupported",
             Self::Backend(_) => "measure.backend",
             Self::StillCorrected => "measure.still_corrected",
