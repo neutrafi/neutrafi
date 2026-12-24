@@ -420,6 +420,23 @@ unsafe extern "C" fn capture_sink_callback(ctx: *mut c_void, frames: *const f32,
 mod tests {
     use super::*;
 
+    unsafe extern "C" {
+        /// `ranges` are `AudioValueRange`s: the lowest and the highest rate.
+        fn nf_measure_add_rates(ranges: *const [f64; 2], count: u32, info: *mut FfiDeviceInfo);
+    }
+
+    #[test]
+    fn a_range_that_does_not_fit_adds_no_rate_past_the_list() {
+        let mut info = FfiDeviceInfo::default();
+        // 15 rates, then a range with two new ends: only one more fits.
+        let mut ranges: Vec<[f64; 2]> = (0..15).map(|n| [8_000.0 + f64::from(n); 2]).collect();
+        ranges.push([44_100.0, 48_000.0]);
+        // SAFETY: `ranges` is live for its length and `info` has the layout of the shim's record.
+        unsafe { nf_measure_add_rates(ranges.as_ptr(), ranges.len() as u32, &mut info) };
+        assert_eq!(info.sample_rate_count as usize, RATE_MAX);
+        assert_eq!(info.sample_rates[14..], [8_014.0, 44_100.0]);
+    }
+
     #[test]
     fn our_own_aggregate_devices_are_not_offered_as_inputs() {
         let named = |uid: &str| {

@@ -117,6 +117,28 @@ OSStatus nf_measure_device_for_uid(NSString *uid, AudioObjectID *device) {
                                       sizeof(CFStringRef), &ref, &size, device);
 }
 
+// Add both ends of each range to the rates of `info`, each rate once. A device
+// can offer more than fit. Not static, so that a test in Rust can call it.
+void nf_measure_add_rates(const AudioValueRange *ranges, uint32_t count, NFMeasureDeviceInfo *info) {
+    for (uint32_t index = 0; index < count; index++) {
+        double candidates[2] = {ranges[index].mMinimum, ranges[index].mMaximum};
+        for (int candidate = 0; candidate < 2; candidate++) {
+            double rate = candidates[candidate];
+            if (rate < 8000.0 || rate > 768000.0) continue;
+            bool duplicate = false;
+            for (uint32_t seen = 0; seen < info->sample_rate_count; seen++) {
+                if (fabs(info->sample_rates[seen] - rate) < 0.5) {
+                    duplicate = true;
+                    break;
+                }
+            }
+            if (!duplicate && info->sample_rate_count < NF_MEASURE_RATE_MAX) {
+                info->sample_rates[info->sample_rate_count++] = rate;
+            }
+        }
+    }
+}
+
 static void fill_sample_rates(AudioObjectID device, NFMeasureDeviceInfo *info) {
     info->sample_rate_count = 0;
     AudioObjectPropertyAddress address = {
@@ -132,25 +154,7 @@ static void fill_sample_rates(AudioObjectID device, NFMeasureDeviceInfo *info) {
     AudioValueRange *ranges = (AudioValueRange *)malloc(size);
     if (!ranges) return;
     if (AudioObjectGetPropertyData(device, &address, 0, NULL, &size, ranges) == noErr) {
-        uint32_t count = size / (UInt32)sizeof(AudioValueRange);
-        for (uint32_t index = 0; index < count && info->sample_rate_count < NF_MEASURE_RATE_MAX;
-             index++) {
-            double candidates[2] = {ranges[index].mMinimum, ranges[index].mMaximum};
-            for (int candidate = 0; candidate < 2; candidate++) {
-                double rate = candidates[candidate];
-                if (rate < 8000.0 || rate > 768000.0) continue;
-                bool duplicate = false;
-                for (uint32_t seen = 0; seen < info->sample_rate_count; seen++) {
-                    if (fabs(info->sample_rates[seen] - rate) < 0.5) {
-                        duplicate = true;
-                        break;
-                    }
-                }
-                if (!duplicate) {
-                    info->sample_rates[info->sample_rate_count++] = rate;
-                }
-            }
-        }
+        nf_measure_add_rates(ranges, size / (UInt32)sizeof(AudioValueRange), info);
     }
     free(ranges);
 }
