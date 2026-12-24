@@ -65,6 +65,30 @@ fn assert_one_gesture(edits: &[HostEdit], what: &str) {
 }
 
 #[test]
+fn the_target_picker_does_nothing_for_a_room_profile() {
+    let picker = Pos2::new(90.0, 10.0);
+    let option = Pos2::new(90.0, 55.0);
+    for room in [false, true] {
+        let (mut state, _commands) = test_state();
+        let host = RecordingGui::default();
+        let setter = ParamSetter::new(&host);
+        let theme = Theme::resolve(state.appearance);
+        let snapshot = EditorSnapshot {
+            room,
+            ..EditorSnapshot::default()
+        };
+        let mut pointer = Pointer::new();
+        for click in [picker, option] {
+            pointer.drag(click, click, |ui| {
+                draw_target_column(ui, &mut state, &setter, &snapshot, &theme);
+            });
+        }
+        let edits = host.edits();
+        assert_eq!(edits.is_empty(), room, "room {room}: {edits:?}");
+    }
+}
+
+#[test]
 fn dragging_a_slider_is_one_host_gesture() {
     let (state, _commands) = test_state();
     let host = RecordingGui::default();

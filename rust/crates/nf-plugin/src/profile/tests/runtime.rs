@@ -45,7 +45,7 @@ fn room_profile_loads_through_the_runtime_without_rejection() {
 }
 
 #[test]
-fn room_profile_in_profile_mode_does_not_apply_the_target_twice() {
+fn no_target_mode_adds_a_second_target_to_a_room_profile() {
     let temp = TempDir::new();
     let mut selected = profile("room-target", "Room target");
     selected.correction = Correction::Room(nf_profile::RoomRef {
@@ -74,21 +74,31 @@ fn room_profile_in_profile_mode_does_not_apply_the_target_twice() {
     selected.eq.target = TargetRef::from_preset(TargetPreset::Preference);
     write_profile(temp.path(), &selected);
 
-    let profile_mode = load_profile_by_id(temp.path(), "room-target").expect("room profile");
-    assert!(profile_mode.target.is_none());
-    assert_eq!(profile_mode.eq, profile_mode.eq_without_target);
-
-    let explicit = load_profile_by_id_with_target(
-        temp.path(),
-        "room-target",
-        &TargetSettings {
-            mode: TargetMode::Preference,
+    for mode in [
+        TargetMode::Profile,
+        TargetMode::Preference,
+        TargetMode::Flat,
+        TargetMode::Custom,
+    ] {
+        let target = TargetSettings {
+            mode,
             ..TargetSettings::default()
-        },
-    )
-    .expect("explicit target");
-    assert!(explicit.target.is_some());
-    assert_ne!(explicit.eq, explicit.eq_without_target);
+        };
+        let loaded = load_profile_by_id_with_target(temp.path(), "room-target", &target)
+            .expect("room profile");
+        assert_eq!(loaded.target, None, "{mode:?}");
+
+        let mut runtime = ProfileRuntime::new(ProfileSelection {
+            mode: ProfileMode::Fixed,
+            profile_id: Some("room-target".to_string()),
+        });
+        runtime
+            .refresh_with_target(48_000, "{}", Some(temp.path()), target)
+            .expect("room profile");
+        let snapshot = runtime.editor_snapshot(48_000, vec![], target);
+        assert!(snapshot.room);
+        assert_eq!(snapshot.target_label, "Room");
+    }
 }
 
 #[test]

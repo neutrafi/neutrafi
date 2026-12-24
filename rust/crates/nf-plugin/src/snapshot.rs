@@ -61,6 +61,8 @@ pub struct EditorSnapshot {
     pub max_boost_db: f32,
     /// A room, headphone or stored correction plays, not only a target.
     pub corrects: bool,
+    /// A room correction plays. It holds its own target, so no other applies.
+    pub room: bool,
 }
 
 impl Default for EditorSnapshot {
@@ -81,6 +83,7 @@ impl Default for EditorSnapshot {
             result_db: zeros,
             max_boost_db: 0.0,
             corrects: false,
+            room: false,
         }
     }
 }

@@ -80,7 +80,7 @@ fn target_column_shows_only_the_controls_its_mode_uses() {
         let setter = ParamSetter::new(&dummy);
         let theme = Theme::resolve(state.appearance);
         let texts = drawn_texts(400.0, 300.0, |ui| {
-            draw_target_column(ui, &mut state, &setter, &theme);
+            draw_target_column(ui, &mut state, &setter, &EditorSnapshot::default(), &theme);
         });
         for expected in present {
             assert!(
@@ -94,6 +94,30 @@ fn target_column_shows_only_the_controls_its_mode_uses() {
                 "{mode:?} should not show {unexpected:?}: {texts:?}"
             );
         }
+    }
+}
+
+#[test]
+fn a_room_profile_offers_no_target_and_says_why() {
+    let (mut state, _commands) = test_state();
+    Arc::get_mut(&mut state.params)
+        .expect("unique params")
+        .target_mode = EnumParam::new("Target", TargetMode::Custom);
+    let snapshot = EditorSnapshot {
+        room: true,
+        target_label: "Room".to_string(),
+        ..EditorSnapshot::default()
+    };
+    let dummy = DummyGui;
+    let setter = ParamSetter::new(&dummy);
+    let theme = Theme::resolve(state.appearance);
+    let texts = drawn_texts(400.0, 300.0, |ui| {
+        draw_target_column(ui, &mut state, &setter, &snapshot, &theme);
+    });
+    let shows = |wanted: &str| texts.iter().any(|text| text.contains(wanted));
+    assert!(shows("Room") && shows("holds its own Target"), "{texts:?}");
+    for unexpected in ["Bass", "Tilt", "Treble", "Preference", "Custom", "Flat"] {
+        assert!(!shows(unexpected), "shows {unexpected:?}: {texts:?}");
     }
 }
 

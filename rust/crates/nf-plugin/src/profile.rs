@@ -84,7 +84,7 @@ use crate::correction::parse_correction_json;
 use crate::params::PluginParams;
 use crate::processor::{BankSet, EqBank};
 use crate::snapshot::{graph_frequencies, EditorSnapshot};
-use crate::target::{TargetMode, TargetSettings};
+use crate::target::TargetSettings;
 
 /// File name of the active-profile pointer inside the profiles directory.
 pub const ACTIVE_FILE: &str = "active.json";

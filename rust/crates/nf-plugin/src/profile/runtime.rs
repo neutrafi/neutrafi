@@ -93,6 +93,13 @@ impl ProfileRuntime {
             // The stored document alone, without the selected target.
             None => snapshot.correction_db.iter().any(|gain| gain.abs() >= 0.1),
         };
+        snapshot.room = self
+            .last_good
+            .as_ref()
+            .is_some_and(|profile| profile.correction.source == CorrectionSource::Room);
+        if snapshot.room {
+            snapshot.target_label = "Room".to_string();
+        }
         snapshot
     }
 

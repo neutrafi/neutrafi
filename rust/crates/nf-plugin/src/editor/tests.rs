@@ -286,7 +286,7 @@ fn target_picker_resyncs_from_host_automation() {
     };
     let output = ctx.run_ui(input, |ui| {
         egui::CentralPanel::default().show(ui, |ui| {
-            draw_target_column(ui, &mut state, &setter, &theme);
+            draw_target_column(ui, &mut state, &setter, &EditorSnapshot::default(), &theme);
         });
     });
     output.drop_without_applying_deltas();

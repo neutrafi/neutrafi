@@ -56,7 +56,7 @@ pub(super) fn draw_controls(
                     |ui| {
                         ui.set_width(columns.target);
                         ui.spacing_mut().item_spacing.x = 6.0;
-                        changed |= draw_target_column(ui, state, setter, theme);
+                        changed |= draw_target_column(ui, state, setter, snapshot, theme);
                         #[cfg(test)]
                         check_column_bounds(ui, columns.target);
                     },
@@ -134,6 +134,7 @@ pub(super) fn draw_target_column(
     ui: &mut egui::Ui,
     state: &mut EditorState,
     setter: &ParamSetter,
+    snapshot: &EditorSnapshot,
     theme: &Theme,
 ) -> bool {
     sync_target_mode(state);
@@ -144,24 +145,31 @@ pub(super) fn draw_target_column(
         overline(ui, "TARGET", theme);
         ui.add_space(4.0);
         let mut selected = current_mode;
-        egui::ComboBox::from_id_salt("nf-target-picker")
-            .width((ui.available_width() - 46.0).clamp(84.0, 132.0))
-            .selected_text(RichText::new(selected.label()).size(10.0))
-            .show_ui(ui, |ui| {
-                for mode in [
-                    TargetMode::Profile,
-                    TargetMode::Preference,
-                    TargetMode::Flat,
-                    TargetMode::Custom,
-                ] {
-                    if ui
-                        .selectable_label(selected == mode, mode.label())
-                        .clicked()
-                    {
-                        selected = mode;
+        let label = if snapshot.room {
+            snapshot.target_label.as_str()
+        } else {
+            selected.label()
+        };
+        ui.add_enabled_ui(!snapshot.room, |ui| {
+            egui::ComboBox::from_id_salt("nf-target-picker")
+                .width((ui.available_width() - 46.0).clamp(84.0, 132.0))
+                .selected_text(RichText::new(label).size(10.0))
+                .show_ui(ui, |ui| {
+                    for mode in [
+                        TargetMode::Profile,
+                        TargetMode::Preference,
+                        TargetMode::Flat,
+                        TargetMode::Custom,
+                    ] {
+                        if ui
+                            .selectable_label(selected == mode, mode.label())
+                            .clicked()
+                        {
+                            selected = mode;
+                        }
                     }
-                }
-            });
+                });
+        });
         if selected != current_mode {
             state.target_mode_ui = selected;
             setter.begin_set_parameter(&state.params.target_mode);
@@ -170,6 +178,15 @@ pub(super) fn draw_target_column(
             changed = true;
         }
     });
+
+    if snapshot.room {
+        ui.label(
+            RichText::new("This room profile holds its own Target, so no other Target applies.")
+                .size(10.5)
+                .color(theme.text_tertiary),
+        );
+        return changed;
+    }
 
     if current_mode.uses_bass_tilt() {
         changed |= param_slider(

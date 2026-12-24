@@ -48,13 +48,11 @@ pub fn load_profile_by_id_with_target(
         });
     }
 
-    let selected_target = target.resolved(Some(&profile.eq.target));
-    // Room correction is designed toward the profile's own target, so in
-    // Profile mode the target is already in the correction bank. Adding it
-    // again in the EQ stage would count it twice.
-    let selected_target = match (&profile.correction, &target.mode) {
-        (nf_profile::Correction::Room(_), TargetMode::Profile) => None,
-        _ => selected_target,
+    // A room correction is designed toward a target of its own, so it already
+    // holds one. Another one on top would count twice, as on the desktop.
+    let selected_target = match &profile.correction {
+        nf_profile::Correction::Room(_) => None,
+        _ => target.resolved(Some(&profile.eq.target)),
     };
     // Room and headphone corrections share the same dedicated stage; the
     // conversion (including graphic/response sampling and per-channel bands)
