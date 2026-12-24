@@ -30,6 +30,8 @@ struct FakeRunner {
     dump: String,
     after_restart: Option<String>,
     restarted: AtomicBool,
+    /// systemd refuses the restart, as after several quick ones.
+    refuses_restart: AtomicBool,
     calls: Mutex<Vec<String>>,
 }
 
@@ -45,6 +47,7 @@ impl FakeRunner {
             dump,
             after_restart: None,
             restarted: AtomicBool::new(false),
+            refuses_restart: AtomicBool::new(false),
             calls: Mutex::new(Vec::new()),
         })
     }
@@ -61,6 +64,7 @@ impl FakeRunner {
             dump,
             after_restart: Some(after_restart),
             restarted: AtomicBool::new(false),
+            refuses_restart: AtomicBool::new(false),
             calls: Mutex::new(Vec::new()),
         })
     }
@@ -80,6 +84,11 @@ impl CommandRunner for FakeRunner {
             "wireplumber --version" => Ok(self.version.clone()),
             "systemctl --user show -p LoadState --value wireplumber.service" => {
                 Ok(self.service.clone())
+            }
+            "systemctl --user restart wireplumber.service"
+                if self.refuses_restart.load(Ordering::Acquire) =>
+            {
+                Err(DeviceError::Io("start request repeated".to_string()))
             }
             "systemctl --user restart wireplumber.service" => {
                 self.restarted.store(true, Ordering::Release);
@@ -325,6 +334,23 @@ fn default_keeps_the_other_settings_of_the_same_output() {
     let text = fs::read_to_string(conf_path(&home)).unwrap();
     assert!(text.contains("api.alsa.period-size = 256"));
     assert!(!text.contains("audio.format"));
+}
+
+#[test]
+fn a_restart_that_fails_leaves_the_settings_as_they_were() {
+    let home = TempHome::new("restart-fails");
+    let runner = FakeRunner::new("0.5.21", "loaded");
+    let backend = backend(&runner, &home);
+    runner.refuses_restart.store(true, Ordering::Release);
+    assert!(backend.set_depth(ALSA, 16).is_err());
+    assert!(!conf_path(&home).exists(), "no file was there before");
+
+    runner.refuses_restart.store(false, Ordering::Release);
+    backend.set_depth(ALSA, 16).unwrap();
+    let before = fs::read_to_string(conf_path(&home)).unwrap();
+    runner.refuses_restart.store(true, Ordering::Release);
+    assert!(backend.set_depth(ALSA, 32).is_err());
+    assert_eq!(fs::read_to_string(conf_path(&home)).unwrap(), before);
 }
 
 #[test]

@@ -154,7 +154,9 @@ impl LinuxBackend {
     }
 
     /// Writes one value of one output into Neutrafi's file, then restarts
-    /// WirePlumber. Every check that can refuse runs before the file changes.
+    /// WirePlumber. Every check that can refuse runs before the file changes. When
+    /// the restart fails the old file comes back, so that the change does not take
+    /// effect by surprise at the next login.
     fn write_rule(
         &self,
         uid: &str,
@@ -194,7 +196,11 @@ impl LinuxBackend {
         })
         .map_err(DeviceError::Invalid)?;
         write_or_remove(&path, &format_config::render(layout, &rules))?;
-        restart(runner)
+        if let Err(error) = restart(runner) {
+            write_or_remove(&path, &text)?;
+            return Err(error);
+        }
+        Ok(())
     }
 
     /// Reads again while the restarted sound server brings its outputs back.
