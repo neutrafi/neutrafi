@@ -124,7 +124,8 @@ fn capture(info: &PanicHookInfo<'_>) -> PanicFacts {
         thread,
         message,
         location,
-        // Forced, so a crash always has frames; release builds strip symbols.
+        // Forced, so a crash always has frames. Windows release builds have no
+        // names for them, because names are in a file that does not ship there.
         backtrace: Backtrace::force_capture(),
     }
 }
@@ -247,6 +248,28 @@ mod tests {
         assert!(saved.contains("Message: failed reading"));
         assert!(!saved.contains("s3cr3t"));
         assert!(!saved.contains("10.0.0.9"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Fails with `--release` when that profile strips the symbols.
+    #[test]
+    #[cfg_attr(windows, ignore = "release builds have no names on Windows")]
+    fn a_crash_file_names_the_functions_that_ran() {
+        let dir = temp_dir("names");
+        let facts = PanicFacts {
+            unix_secs: 1_800_000_000,
+            thread: "main".to_string(),
+            message: "boom".to_string(),
+            location: "src/x.rs:1:2".to_string(),
+            backtrace: Backtrace::force_capture(),
+        };
+        finish(&dir, facts);
+        let stamp = iso_utc(1_800_000_000).replace(':', "-");
+        let saved = fs::read_to_string(dir.join(format!("crash-{stamp}.txt"))).expect("crash file");
+        assert!(
+            saved.contains("a_crash_file_names_the_functions_that_ran"),
+            "{saved}"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 

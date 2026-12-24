@@ -98,5 +98,6 @@ debug = false
 [profile.release]
 lto = "thin"
 codegen-units = 1
-strip = true
+# Not `true`: a crash report names its functions from the symbols.
+strip = "debuginfo"
 

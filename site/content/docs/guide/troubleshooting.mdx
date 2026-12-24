@@ -565,7 +565,7 @@ The log folder is:
 - macOS: `~/Library/Logs/Neutrafi/`.
 - Windows: `%LOCALAPPDATA%\Neutrafi\logs\`.
 
-The files are `neutrafi.log.YYYY-MM-DD` for each day. A crash writes `crash-<UTC time>.txt` with the panic message, location and backtrace. <Ui>Export report…</Ui> puts these files into the report zip, redacted again, so you do not need to copy them by hand.
+The files are `neutrafi.log.YYYY-MM-DD` for each day. A crash writes `crash-<UTC time>.txt` with the panic message, location and backtrace. On Windows, the backtrace has no function names. <Ui>Export report…</Ui> puts these files into the report zip, redacted again, so you do not need to copy them by hand.
 
 <Steps>
 
