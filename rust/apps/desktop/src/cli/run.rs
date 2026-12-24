@@ -21,7 +21,7 @@ pub(crate) struct CliError {
 }
 
 impl CliError {
-    fn new(code: &str, message: impl Into<String>) -> Self {
+    pub(super) fn new(code: &str, message: impl Into<String>) -> Self {
         Self {
             code: code.to_string(),
             message: message.into(),
@@ -253,7 +253,10 @@ impl Cli {
                 Ok(()) => 0,
                 Err(error) => fail(format!("{error:#}")),
             },
-            Command::Effect { command } => command.run(),
+            Command::Effect { command } => match command.run() {
+                Ok(()) => 0,
+                Err(error) => emit_error(&error, json),
+            },
             Command::Quit => emit_quit(),
             command => run_cli_action(command.into_action().expect("action command"), json),
         }
