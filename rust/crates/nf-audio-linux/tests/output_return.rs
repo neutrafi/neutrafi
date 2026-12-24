@@ -173,3 +173,22 @@ fn a_choice_of_the_user_wins_over_the_output_that_comes_back() {
         Some("fake-headphones")
     );
 }
+
+/// WirePlumber destroys the output stream when it cannot link it at once. The
+/// one of Ubuntu 24.04 links nothing else for 2 s after a Bluetooth sink left.
+#[test]
+fn an_output_stream_that_the_session_manager_destroys_comes_back() {
+    let Some(pipe) = pipe::start() else { return };
+    wait_for_sinks();
+    let client = Client::connect();
+    let session = start_session(&pipe, 1.0);
+    let old = client::snapshot().serial("neutrafi-output");
+    let id = client::snapshot().id("neutrafi-output").expect("stream id");
+    let _ = client.registry.destroy_global(id);
+    client.sync();
+    await_graph("a new output stream plays", |snap| {
+        snap.serial("neutrafi-output") != old && snap.linked("neutrafi-output", "fake-speakers")
+    });
+    assert!(session.is_running());
+    session.stop();
+}

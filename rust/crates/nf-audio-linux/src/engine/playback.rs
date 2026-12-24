@@ -5,7 +5,15 @@ use crate::graph::{base_name, check_target};
 use crate::streams::{connect_with_format, playback_channels, playback_flags, target_props};
 use crate::LinuxAudioError;
 use pipewire::spa::utils::Direction;
+use pipewire::stream::StreamState;
 use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+
+/// How often a lost playback stream connects again, and how long it waits for
+/// that. Together they are longer than the 2 s after a Bluetooth output left,
+/// in which the WirePlumber of Ubuntu 24.04 destroys every such stream.
+const RELINKS: u32 = 6;
+const RELINK_AFTER: Duration = Duration::from_millis(500);
 
 impl State {
     /// Moves the playback stream to `next`, or leaves it idle for `None`.
@@ -15,6 +23,25 @@ impl State {
             if let Err(err) = self.connect_playback(&name) {
                 tracing::warn!(%err, "could not move the output");
             }
+        }
+    }
+
+    /// The session manager destroys the playback stream when it cannot link it at
+    /// that moment, for example because it does not know a new output yet. So the
+    /// stream connects again a few times before the session counts as ended. Its
+    /// own `disconnect` and `connect` do not get here: the state is borrowed then.
+    pub(super) fn on_playback_state(&mut self, new: &StreamState) {
+        match new {
+            StreamState::Streaming => self.relinks = 0,
+            StreamState::Error(_) | StreamState::Unconnected if self.live => {
+                if self.relinks < RELINKS {
+                    self.relinks += 1;
+                    self.relink_at = Some(Instant::now() + RELINK_AFTER);
+                } else {
+                    self.running.store(false, Ordering::Release);
+                }
+            }
+            _ => {}
         }
     }
 
@@ -86,6 +113,7 @@ impl State {
         if let Some(playback) = &self.playback {
             let _ = playback.disconnect();
         }
+        self.relink_at = None;
         self.target = None;
         self.publish(None, "");
     }

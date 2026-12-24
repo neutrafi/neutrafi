@@ -114,6 +114,10 @@ While running:
   `waits_for_output()` is true during that time, so the desktop fallback does
   not choose an output. A choice of the user ends the wait. A sink that was away
   for longer does not take the sound back.
+- The session manager destroys the playback stream when it cannot link it at
+  that moment. The stream then connects again every 500 ms, up to 6 times, before
+  `is_running` turns false. The WirePlumber of Ubuntu 24.04 does this to every
+  such stream for 2 s after a Bluetooth sink left.
 - Names kept across time (the restore file `previous`, pin names and
   `LiveInfo.target`) use the base name without WirePlumber's `.N` suffix.
   `Graph::sink` resolves a base name to the current full node name only when

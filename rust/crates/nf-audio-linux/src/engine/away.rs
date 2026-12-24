@@ -2,6 +2,9 @@
 //! session manager makes every device again, one after the other, and a
 //! Bluetooth headset is gone for about a second while it changes its profile.
 //! WirePlumber waits 2 s for such a headset too (`linking/rescan.lua`).
+//!
+//! The times here are kept as deadlines, which the loop of the session thread
+//! looks at. Nothing blocks it.
 
 use super::State;
 use crate::graph::choose_target;
@@ -9,8 +12,9 @@ use std::time::{Duration, Instant};
 
 /// How long an output may be away and still get the sound back.
 const RETURN_WINDOW: Duration = Duration::from_secs(5);
-/// How long nothing plays while the output probably comes back at once.
-const HOLD: Duration = Duration::from_secs(2);
+/// How long nothing plays while the output probably comes back at once. A bit
+/// longer than the WirePlumber of Ubuntu 24.04 links no other output.
+const HOLD: Duration = Duration::from_millis(2200);
 
 /// The output that was in use when it went away.
 pub(super) struct Away {
@@ -111,18 +115,29 @@ impl State {
         crate::measurement::live::set_waits(self.holding());
     }
 
-    /// How long the engine may sleep while nothing happens.
-    pub(super) fn hold_left(&self) -> Option<Duration> {
-        let until = self.away.as_ref()?.hold_until?;
-        (!self.stopping).then(|| until.saturating_duration_since(Instant::now()))
+    /// When the engine has to act although nothing happens.
+    pub(super) fn next_deadline(&self) -> Option<Instant> {
+        let hold = self.away.as_ref().and_then(|away| away.hold_until);
+        let next = hold.into_iter().chain(self.relink_at).min();
+        next.filter(|_| !self.stopping)
+    }
+
+    pub(super) fn act_on_deadlines(&mut self) {
+        let due = |at: Option<Instant>| at.is_some_and(|at| at <= Instant::now());
+        if self.stopping {
+            return;
+        }
+        if due(self.away.as_ref().and_then(|away| away.hold_until)) {
+            self.end_hold();
+        }
+        if due(self.relink_at) {
+            self.retarget(self.target.clone());
+        }
     }
 
     /// Ends a wait that took too long. The output can still get the sound back
     /// until the return window ends.
-    pub(super) fn end_hold_when_due(&mut self) {
-        if self.hold_left() != Some(Duration::ZERO) {
-            return;
-        }
+    fn end_hold(&mut self) {
         let away = self.away.take().map(|away| Away {
             hold_until: None,
             ..away

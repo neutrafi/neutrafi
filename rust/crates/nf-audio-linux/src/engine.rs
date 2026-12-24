@@ -34,7 +34,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// How long the output may take to link before the start fails.
 const START_TIMEOUT: Duration = Duration::from_secs(5);
@@ -94,6 +94,10 @@ struct State {
     target: Option<String>,
     /// The output in use before `target`, while it may still come back.
     away: Option<away::Away>,
+    /// When a playback stream that was lost connects again, and how often it
+    /// did since it last streamed.
+    relink_at: Option<Instant>,
+    relinks: u32,
     rate: u32,
     /// The device volume to mirror at start, from the device or the caller.
     initial_volume: Option<SinkVolume>,
@@ -196,14 +200,14 @@ pub fn run(
 /// Runs the loop until the capture stream streams. The sink ignores a volume
 /// written before that, so the mirror waits for it.
 fn await_streaming(conn: &Conn, state: &Rc<RefCell<State>>) {
-    let deadline = std::time::Instant::now() + STREAM_START_TIMEOUT;
+    let deadline = Instant::now() + STREAM_START_TIMEOUT;
     loop {
         let streaming = state
             .borrow()
             .capture
             .as_ref()
             .is_some_and(|c| matches!(c.state(), StreamState::Streaming));
-        if streaming || std::time::Instant::now() >= deadline {
+        if streaming || Instant::now() >= deadline {
             return;
         }
         conn.ml
@@ -212,15 +216,17 @@ fn await_streaming(conn: &Conn, state: &Rc<RefCell<State>>) {
     }
 }
 
-/// Runs the loop until `stopped` is set. It sleeps until something happens, or
-/// until the wait for an output that went away is over.
+/// Runs the loop until `stopped` is set. It sleeps until something happens or
+/// the engine has to act by itself.
 fn run_until(conn: &Conn, state: &Rc<RefCell<State>>, stopped: &Cell<bool>) {
     while !stopped.get() {
-        let left = state.borrow().hold_left();
+        let next = state.borrow().next_deadline();
         conn.ml
             .loop_()
-            .iterate(left.map_or(Timeout::Infinite, Timeout::Finite));
-        state.borrow_mut().end_hold_when_due();
+            .iterate(next.map_or(Timeout::Infinite, |at| {
+                Timeout::Finite(at.saturating_duration_since(Instant::now()))
+            }));
+        state.borrow_mut().act_on_deadlines();
     }
 }
 
@@ -338,6 +344,8 @@ impl State {
             previous: None,
             target: None,
             away: None,
+            relink_at: None,
+            relinks: 0,
             rate: FALLBACK_RATE,
             initial_volume: setup.initial_volume,
             on_output: setup.on_output,
@@ -442,11 +450,17 @@ impl State {
             .store(capture.as_raw_ptr(), Ordering::Release);
         let playback_listener = {
             let (watch, ml, running) = (watch.clone(), ml.clone(), self.running.clone());
+            let state = state.clone();
             playback_listener(
                 &playback,
                 Render::new(processor, f64::from(rate)),
                 self.shared.clone(),
-                move |new| on_stream_state(&watch, &ml, &running, Side::Playback, &new),
+                move |new| {
+                    on_stream_state(&watch, &ml, &running, Side::Playback, &new);
+                    if let Ok(mut state) = state.try_borrow_mut() {
+                        state.on_playback_state(&new);
+                    }
+                },
             )?
         };
         // Playback first, so it is active before capture triggers it.
@@ -593,8 +607,8 @@ enum Side {
     Playback,
 }
 
-/// Start progress and failures from a stream. After the start, a stream error
-/// stops the session's "running" flag.
+/// Start progress and failures from a stream. After the start, an error of the
+/// sink stops the session's "running" flag.
 fn on_stream_state(
     watch: &Rc<RefCell<Watch>>,
     ml: &MainLoopRc,
@@ -605,7 +619,9 @@ fn on_stream_state(
     let mut watch = watch.borrow_mut();
     match new {
         StreamState::Error(message) => {
-            running.store(false, Ordering::Release);
+            if !watch.done || matches!(side, Side::Capture) {
+                running.store(false, Ordering::Release);
+            }
             if !watch.done {
                 watch.error = Some(LinuxAudioError::PipeWire(message.clone()));
                 watch.done = true;
