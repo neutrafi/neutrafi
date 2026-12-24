@@ -13,7 +13,8 @@ use tauri::AppHandle;
 
 use nf_measure::{
     default_output_uid, level_check_with, list_input_devices, output_channel_count,
-    permission_status, request_permission, MeasurementSession, OutputRoute, SessionOptions,
+    permission_status, request_permission, MeasureConfig, MeasurementSession, OutputRoute,
+    SessionOptions,
 };
 use std::time::Duration;
 use tauri::Emitter;
@@ -26,7 +27,7 @@ pub(crate) use hook::{build_hook, check_output};
 pub(crate) use job::LevelJob;
 #[cfg(test)]
 pub(crate) use job::TEST_TURN;
-use job::{busy, clear_active, measure_error, next_job_id, ActiveJob, ACTIVE_JOB};
+use job::{measure_error, ACTIVE_JOB};
 pub(crate) use rates::{restore_rates_on_exit, RatesInUse};
 
 mod job;
@@ -174,48 +175,40 @@ fn start_job(app: AppHandle, request: StartRequest) -> Result<StartResponse, Com
     if keep_processing {
         config.output_uid = check_output(config.output_uid);
     }
-    // Wired live locating: the clicks stop for the sweep and restart after it.
-    let pause = crate::wired_tracking::pause_for_sweep(&app);
-    let hook = build_hook(
-        &app,
-        keep_processing.then_some(f64::from(config.sample_rate)),
-    )?;
-    let mut active = ACTIVE_JOB
-        .lock()
-        .map_err(|_| CommandError::internal("measurement lock poisoned"))?;
-    if active.is_some() {
-        return Err(busy());
-    }
-    let job_id = next_job_id();
-    let mut options = SessionOptions::new().with_hook(hook);
-    if let Some(channels) = route {
-        options = options.with_output_route(OutputRoute::Channels(channels));
-    }
-    let session = MeasurementSession::start_with(config, options).map_err(measure_error)?;
-    *active = Some(ActiveJob {
-        id: job_id.clone(),
-        cancel: session.cancel_token(),
-    });
-    drop(active);
-    crate::device_commands::measuring_changed();
-    let pump_id = job_id.clone();
+    let sample_rate = f64::from(config.sample_rate);
+    let (job, session, pause) = begin_session(config, || {
+        // Wired live locating: the clicks stop for the sweep and restart after it.
+        let pause = crate::wired_tracking::pause_for_sweep(&app);
+        let hook = build_hook(&app, keep_processing.then_some(sample_rate))?;
+        let mut options = SessionOptions::new().with_hook(hook);
+        if let Some(channels) = route {
+            options = options.with_output_route(OutputRoute::Channels(channels));
+        }
+        Ok((options, pause))
+    })?;
+    let job_id = job.id.clone();
     std::thread::Builder::new()
         .name("nf-measure-events".to_string())
         .spawn(move || {
-            pump_events(
-                app,
-                pump_id,
-                session,
-                capture_target,
-                capture_metadata,
-                pause,
-            );
+            pump_events(app, job, session, capture_target, capture_metadata, pause);
         })
         .map_err(|error| {
-            clear_active(&job_id);
             CommandError::internal(format!("cannot start measurement event pump: {error}"))
         })?;
     Ok(StartResponse { job_id })
+}
+
+/// Start a sweep as the active job. The job exists before `prepare`, which can
+/// take a moment to stop the clicks, so [`measure_cancel`] stops it even then.
+fn begin_session<P>(
+    config: MeasureConfig,
+    prepare: impl FnOnce() -> Result<(SessionOptions, P), CommandError>,
+) -> Result<(LevelJob, MeasurementSession, P), CommandError> {
+    let job = LevelJob::begin()?;
+    let (options, prepared) = prepare()?;
+    let options = options.with_cancel(job.cancel.clone());
+    let session = MeasurementSession::start_with(config, options).map_err(measure_error)?;
+    Ok((job, session, prepared))
 }
 
 /// Cancel the running measurement or level check. The worker still restores

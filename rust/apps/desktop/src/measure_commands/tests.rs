@@ -171,25 +171,11 @@ impl Drop for Clicks {
 
 #[test]
 fn the_page_hears_of_the_end_only_when_the_next_sweep_can_start() {
-    let _turn = TEST_TURN.lock().expect("turn");
-    let backend = Interface {
-        latency: 0,
-        acoustic: 0,
-        plan: None,
-        sink: None,
-    };
-    let session = MeasurementSession::start_with(
-        request().into_config().expect("config"),
-        nf_measure::SessionOptions::new().with_backend(Box::new(backend)),
-    )
-    .expect("start");
-    *ACTIVE_JOB.lock().expect("lock") = Some(ActiveJob {
-        id: "sweep".to_string(),
-        cancel: session.cancel_token(),
-    });
+    let _turn = TEST_TURN.lock().unwrap_or_else(|error| error.into_inner());
+    let job = LevelJob::begin().expect("begin");
     let clicking = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let mut heard = false;
-    hook::settle("sweep", Clicks(clicking.clone()), || {
+    hook::settle(job, Clicks(clicking.clone()), || {
         heard = true;
         assert!(!measuring(), "the old job still counts as busy");
         assert!(
@@ -198,6 +184,24 @@ fn the_page_hears_of_the_end_only_when_the_next_sweep_can_start() {
         );
     });
     assert!(heard);
+}
+
+#[test]
+fn stop_works_while_the_clicks_are_still_being_stopped() {
+    let _turn = TEST_TURN.lock().unwrap_or_else(|error| error.into_inner());
+    let begun = begin_session(request().into_config().expect("config"), || {
+        let answer = measure_cancel().expect("cancel");
+        assert!(answer.cancelled, "Stop finds no sweep to stop");
+        let interface = Interface {
+            latency: 0,
+            acoustic: 0,
+            plan: None,
+            sink: None,
+        };
+        Ok((SessionOptions::new().with_backend(Box::new(interface)), ()))
+    });
+    assert_eq!(begun.err().expect("no sweep").code, "measure.cancelled");
+    assert!(!measuring());
 }
 
 /// Level of a tone at `hz` after the live chain, in dB.

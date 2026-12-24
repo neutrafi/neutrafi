@@ -2,7 +2,7 @@ use super::dto::{
     BandSnrDto, CaptureSummaryDto, CaptureTargetRequest, DoneDto, ErrorDto, LevelDto, ProgressDto,
     SpectrumPointDto, TakeDto, WarningDto,
 };
-use super::job::{clear_active, measure_error};
+use super::job::{measure_error, LevelJob};
 use super::rates::{change_rate, runs_at_another_rate, RatesInUse};
 use crate::app_state::{AppState, LiveSession};
 use crate::capture_store::{CaptureStoreError, NewCapture};
@@ -251,12 +251,13 @@ pub(crate) fn build_hook(
 /// until the sweep is over.
 pub(super) fn pump_events(
     app: AppHandle,
-    job_id: String,
+    job: LevelJob,
     session: MeasurementSession,
     capture_target: Option<CaptureTargetRequest>,
     metadata: crate::capture_store::CaptureMetadata,
     pause: crate::wired_tracking::SweepPause,
 ) {
+    let job_id = job.id.clone();
     let ended = loop {
         match session.recv_timeout(Duration::from_millis(100)) {
             Ok(SessionEvent::Progress(progress)) => {
@@ -303,7 +304,7 @@ pub(super) fn pump_events(
         }
     };
     let _ = session.join();
-    settle(&job_id, pause, || {
+    settle(job, pause, || {
         let _ = match ended {
             Ok(payload) => app.emit("measure://done", payload),
             Err(error) => app.emit(
@@ -321,8 +322,8 @@ pub(super) fn pump_events(
 /// End a job, then announce it. The page starts the next sweep as soon as it
 /// hears of the end: an old job would still count as busy, and clicks that
 /// restart late would play over that sweep.
-pub(super) fn settle<P>(job_id: &str, pause: P, announce: impl FnOnce()) {
-    clear_active(job_id);
+pub(super) fn settle<P>(job: LevelJob, pause: P, announce: impl FnOnce()) {
+    drop(job);
     drop(pause);
     announce();
 }

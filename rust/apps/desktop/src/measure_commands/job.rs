@@ -25,10 +25,10 @@ pub(super) fn busy() -> CommandError {
     CommandError::new("measure.busy", "A measurement is already running")
 }
 
-/// A level check in progress, wired or on the phone. It counts as the active
-/// job, so [`super::measure_cancel`] stops it. Dropping it ends the job.
+/// A sweep or a level check in progress, wired or on the phone. It counts as the
+/// active job, so [`super::measure_cancel`] stops it. Dropping it ends the job.
 pub(crate) struct LevelJob {
-    id: String,
+    pub(super) id: String,
     pub(crate) cancel: CancelToken,
 }
 

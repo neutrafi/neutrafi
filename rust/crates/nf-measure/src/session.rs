@@ -113,6 +113,7 @@ pub struct SessionOptions {
     pub(super) route: Option<OutputRoute>,
     pub(super) hook: Option<Arc<dyn LiveTapHook>>,
     pub(super) backend: Option<Box<dyn MeasurementBackend>>,
+    cancel: Option<CancelToken>,
 }
 
 impl std::fmt::Debug for SessionOptions {
@@ -142,6 +143,12 @@ impl SessionOptions {
 
     pub fn with_backend(mut self, backend: Box<dyn MeasurementBackend>) -> Self {
         self.backend = Some(backend);
+        self
+    }
+
+    /// A token that can stop the measurement before the session exists.
+    pub fn with_cancel(mut self, cancel: CancelToken) -> Self {
+        self.cancel = Some(cancel);
         self
     }
 }
@@ -235,8 +242,11 @@ impl MeasurementSession {
             plan.record_channels,
             plan.total_frames.saturating_add(16_384),
         );
+        let control = options.cancel.take().unwrap_or_default().control;
+        if control.is_cancelled() {
+            return Err(MeasureError::Cancelled);
+        }
         let guard = HookGuard::suspend(hook)?;
-        let control = SessionControl::new();
         let (sender, events) = mpsc::channel();
         let _ = sender.send(SessionEvent::Progress(ProgressEvent::new(
             MeasureStage::Preparing,
