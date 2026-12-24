@@ -1,20 +1,6 @@
 use super::*;
-use crate::shim::double::{calls_after, mac, turn, PLAYER, RECORDER};
-use crate::{
-    set_excluded_bundles, GroupDestination, GroupSession, MacAudioSession, StereoProcessor,
-};
-
-struct Through;
-
-impl StereoProcessor for Through {
-    fn process(&mut self, input: &[f32], output: &mut [f32], _frames: usize) {
-        output.copy_from_slice(input);
-    }
-}
-
-fn session() -> MacAudioSession {
-    MacAudioSession::start(Box::new(Through)).expect("the double starts")
-}
+use crate::shim::double::{calls_after, mac, session, turn, Through, PLAYER, RECORDER};
+use crate::{set_excluded_bundles, GroupDestination, GroupSession};
 
 #[test]
 fn a_rebuild_mutes_the_apps_from_before_the_old_tap_stops_until_the_new_one_runs() {

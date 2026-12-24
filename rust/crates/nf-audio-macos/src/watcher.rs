@@ -110,15 +110,18 @@ pub(crate) fn spawn_watcher(
                             err.len(),
                         )
                     };
+                    // Not the rate: the processor is made for that of the start.
+                    // At another one `output_changed` asks for a new session.
+                    if code >= 0 {
+                        lock(&info).buffer_frames = actual.buffer_frames;
+                    }
                     if code == 0 {
-                        *lock(&info) = actual;
                         last = candidate;
                         break;
                     } else if code == 1 {
                         // The tap restarted unfiltered and without app taps,
                         // so audio keeps flowing. Try a smaller plan; if none
                         // applies, the next process/list change retries.
-                        *lock(&info) = actual;
                         stage(&TapPlan::default());
                         last = TapPlan::default();
                         tracing::warn!("live tap: rebuild fell back to an unfiltered tap");

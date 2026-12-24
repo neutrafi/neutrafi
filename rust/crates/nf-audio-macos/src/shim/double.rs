@@ -3,7 +3,7 @@
 
 use super::{FfiLiveProcess, ProcessFn, RenderFn};
 use crate::group::layout::{DeviceFacts, FfiLayout, StreamFacts};
-use crate::{lock, LiveInfo};
+use crate::{lock, LiveInfo, MacAudioSession, StereoProcessor};
 use std::ffi::{c_char, c_void};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -52,6 +52,19 @@ pub(crate) fn turn() -> MutexGuard<'static, ()> {
     let turn = lock(&TURN);
     *mac() = NEW;
     turn
+}
+
+/// Lets the sound through as it is.
+pub(crate) struct Through;
+
+impl StereoProcessor for Through {
+    fn process(&mut self, input: &[f32], output: &mut [f32], _frames: usize) {
+        output.copy_from_slice(input);
+    }
+}
+
+pub(crate) fn session() -> MacAudioSession {
+    MacAudioSession::start(Box::new(Through)).expect("the double starts")
 }
 
 pub(crate) fn mac() -> MutexGuard<'static, Mac> {

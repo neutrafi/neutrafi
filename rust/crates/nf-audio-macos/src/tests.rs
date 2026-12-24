@@ -1,8 +1,9 @@
 use super::*;
+use shim::double::{calls_after, mac, session, turn, RECORDER};
 
 #[test]
 fn exclusion_list_is_normalised_and_sorted() {
-    let _turn = shim::double::turn();
+    let _turn = turn();
     set_excluded_bundles(vec![
         "  COM.Cockos.REAPER ".to_string(),
         String::new(),
@@ -36,4 +37,19 @@ fn process_listing_and_exclusion_capability_agree() {
             .process_capability()
             .exclusions
     );
+}
+
+#[test]
+fn a_rebuild_at_another_rate_still_asks_for_a_new_session() {
+    let _turn = turn();
+    let session = session();
+    mac().rate_in_rebuild = Some(44_100.0);
+    mac().output.buffer_frames = 256;
+    set_excluded_bundles([RECORDER.0.to_string()]);
+    calls_after("unmute");
+    assert_eq!(session.info().buffer_frames, 256);
+    assert_eq!(session.info().sample_rate, 48_000.0, "of the processor");
+    assert!(session.output_changed());
+    drop(session);
+    set_excluded_bundles([]);
 }
