@@ -294,6 +294,48 @@ fn a_planted_backup_is_never_written_to_the_registry() {
     assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
 }
 
+#[test]
+fn removal_logs_nothing_in_a_folder_it_does_not_trust() {
+    let mut host = machine();
+    host.create_dir_all(&paths().logs_dir()).expect("folder");
+    let root = paths().data_dir.parent().expect("root").to_path_buf();
+    host.planted.insert(root, FolderKind::Link);
+    host.planted.insert(paths().data_dir, FolderKind::Foreign);
+    host.fail_on("remove_dir_all", 1);
+    let _ = remove(&mut host, &paths());
+    assert_eq!(host.file_text(&paths().log_file()), None);
+}
+
+#[test]
+fn removal_deletes_nothing_behind_a_link() {
+    let root = paths().data_dir.parent().expect("root").to_path_buf();
+    // The link leads to folders of an administrator, or a user made the folder around them.
+    for (kind, data) in [
+        (FolderKind::Link, FolderKind::Foreign),
+        (FolderKind::Link, FolderKind::Trusted),
+        (FolderKind::Foreign, FolderKind::Trusted),
+    ] {
+        let mut host = machine();
+        let victim = paths().data_dir.join("report.txt");
+        host.create_dir_all(&paths().data_dir).expect("folder");
+        host.put_file(&victim, "not ours");
+        host.planted.insert(root.clone(), kind);
+        host.planted.insert(paths().data_dir, data);
+        let report = remove(&mut host, &paths()).expect("remove");
+        assert!(host.file_text(&victim).is_some(), "{kind:?}, {data:?}");
+        assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    }
+}
+
+#[test]
+fn removal_leaves_a_folder_alone_that_appears_after_its_check() {
+    // Nothing was there, so there is nothing to delete: a folder there now is not ours.
+    let mut host = machine();
+    host.fail_on("remove_dir_all", 1);
+    let report = remove(&mut host, &paths()).expect("remove");
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+}
+
 /// A driver update writes its own effect values over ours in the same key.
 fn update_driver(host: &mut nf_audio_windows::fake::FakeHost) -> Vec<RegValue> {
     let values = vec![

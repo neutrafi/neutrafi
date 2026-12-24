@@ -1,13 +1,13 @@
 //! `remove`: restore every backed-up output, delete the registrations, the DLL
 //! copies and the data folder, then restart the audio services.
 
-use super::folders::is_safe;
+use super::folders::data_kind;
 use super::journal::Log;
 use super::register::registration_roots;
 use super::restore::{apply_plan, restore_output};
 use crate::backup::BackupFile;
 use crate::error::{EffectError, Result};
-use crate::host::Host;
+use crate::host::{FolderKind, Host};
 use crate::ids::{self, EffectPaths};
 use crate::plan::{plan_strip, replaced_since};
 use crate::value::RegValue;
@@ -50,14 +50,19 @@ fn restore_and_delete<H: Host>(
 ) -> Result<RemoveReport> {
     let mut report = RemoveReport::default();
     let mut failure = None;
-    let backups = if is_safe(host, &paths.data_dir)? && is_safe(host, &paths.backup_dir())? {
-        backup_files(host, paths)?
-    } else {
-        // Its files would be written to the registry with administrator rights.
+    // Everything below runs with administrator rights: what is in a folder of somebody else must
+    // not reach the registry, and nothing may be written or deleted where a link leads.
+    let kind = data_kind(host, paths)?;
+    let trusted = kind == FolderKind::Trusted;
+    if !trusted && kind != FolderKind::Missing {
         report.warnings.push(format!(
-            "{} was not made by an administrator; its backups are not used",
+            "{} was not made by an administrator; its backups are not used and it is not deleted",
             paths.data_dir.display()
         ));
+    }
+    let backups = if trusted {
+        backup_files(host, paths)?
+    } else {
         Vec::new()
     };
     for path in backups {
@@ -73,7 +78,9 @@ fn restore_and_delete<H: Host>(
     for root in registration_roots() {
         host.delete_key_tree(&root)?;
     }
-    note(host, log, "registrations deleted");
+    if trusted {
+        note(host, log, "registrations deleted");
+    }
 
     // Every output is restored and nothing names the effect any more. A file still in use,
     // such as the lock of a running app, must not make the uninstaller stop here.
@@ -83,11 +90,10 @@ fn restore_and_delete<H: Host>(
             report.warnings.extend(deleted.err().map(|e| e.to_string()));
         }
     }
-    let deleted = host.remove_dir_all(&paths.data_dir);
-    report.warnings.extend(deleted.err().map(|e| e.to_string()));
-    // `ProgramData\Neutrafi`, which setup made to hold the data folder.
-    if let Some(root) = paths.data_dir.parent() {
-        let deleted = host.remove_empty_dir(root);
+    if trusted {
+        let deleted = host.remove_dir_all(&paths.data_dir);
+        report.warnings.extend(deleted.err().map(|e| e.to_string()));
+        let deleted = host.remove_empty_dir(paths.root_dir());
         report.warnings.extend(deleted.err().map(|e| e.to_string()));
     }
     Ok(report)

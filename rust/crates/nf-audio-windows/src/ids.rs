@@ -140,6 +140,11 @@ impl EffectPaths {
         }
     }
 
+    /// `%ProgramData%\Neutrafi`, which holds nothing but the data folder.
+    pub fn root_dir(&self) -> &Path {
+        self.data_dir.parent().unwrap_or(&self.data_dir)
+    }
+
     /// The DLL the installer copies in. A build step produces it.
     pub fn dll_source(&self) -> PathBuf {
         self.effect_dir().join(DLL_NAME)

@@ -61,6 +61,24 @@ pub fn is_safe<H: Files>(host: &H, folder: &Path) -> Result<bool> {
     ))
 }
 
+/// What is at the data folder, judged together with the folder around it, whose owner decides
+/// where the path leads, and the folders in it that the removal reads and writes. `Trusted`
+/// also means that it is there: one that is missing now can be a link a moment later.
+pub fn data_kind<H: Files>(host: &H, paths: &EffectPaths) -> Result<FolderKind> {
+    for (folder, may_be_missing) in [
+        (paths.root_dir().to_path_buf(), false),
+        (paths.data_dir.clone(), false),
+        (paths.logs_dir(), true),
+        (paths.backup_dir(), true),
+    ] {
+        let kind = host.folder_kind(&folder)?;
+        if kind != FolderKind::Trusted && !(may_be_missing && kind == FolderKind::Missing) {
+            return Ok(kind);
+        }
+    }
+    Ok(FolderKind::Trusted)
+}
+
 fn create<H: Files>(host: &mut H, folder: &Path, access: &str) -> Result<()> {
     host.create_dir_all(folder)?;
     host.protect_folder(folder, access)
