@@ -41,7 +41,11 @@ jobs:
             fi
           fi
           changed="$(git diff --name-only "$base" "${{ github.sha }}")"
-          if grep -Eq '(^|/)(rust/apps/desktop/|rust/crates/nf-audio-macos/|rust/crates/nf-live/|rust/crates/nf-measure/|rust/crates/nf-devices/src/macos|rust/plugin-wrapper/)|\.(m|mm|plist|entitlements)$' <<< "$changed"; then
+          # Skip macOS only for files that cannot change its build. A list of files
+          # that can would miss the next one, as it did for Cargo.lock and build.rs.
+          relevant="$(grep -E '^(rust/|\.github/workflows/rust\.yml$)' <<< "$changed" \
+            | grep -Ev '^rust/(ui|crates/nf-audio-linux|crates/nf-audio-windows|crates/nf-windows-effect)/|\.md$' || true)"
+          if [ -n "$relevant" ]; then
             echo "macos=true" >> "$GITHUB_OUTPUT"
           else
             echo "macos=false" >> "$GITHUB_OUTPUT"
