@@ -9,6 +9,7 @@ import { createRoot } from 'react-dom/client'
 import App from './App'
 import { AppearanceProvider, applyStoredAppearance } from './components/AppearanceProvider'
 import { UiErrorBoundary } from './components/UiErrorBoundary'
+import { refuseStrayFileDrops } from './lib/fileDrops'
 import { applyGlass } from './lib/theme'
 import { installUiErrorHandlers } from './lib/uiErrors'
 import { OsdView } from './osd/OsdView'
@@ -17,6 +18,7 @@ import './styles.css'
 
 applyStoredAppearance()
 installUiErrorHandlers()
+refuseStrayFileDrops()
 
 // No WebKit "Reload" menu on the app's chrome; keep the context menu where it
 // helps: in fields and on selected text. Dev builds keep it for Inspect.

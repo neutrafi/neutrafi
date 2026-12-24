@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { EqWorkspace, type EqWorkspaceProps } from './EqWorkspace'
@@ -205,5 +205,16 @@ describe('EqWorkspace library state', () => {
     await user.click(screen.getByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(onEntry).toHaveBeenCalledWith(null))
     expect(onAudition).toHaveBeenLastCalledWith(null)
+  })
+
+  it('ends the drop highlight when the file lands in the open import sheet', async () => {
+    renderWorkspace()
+    await userEvent.click(screen.getByRole('button', { name: 'Import…' }))
+    const zone = screen.getByText('Drop an EQ file here')
+    const dataTransfer = { types: ['Files'], files: [new File(['Preamp: -3 dB'], 'mine.txt')] }
+    fireEvent.dragOver(zone, { dataTransfer })
+    fireEvent.drop(zone, { dataTransfer })
+    await screen.findByText(/mine\.txt/)
+    expect(screen.getByTestId('eq-workspace')).not.toHaveClass('ring-2')
   })
 })

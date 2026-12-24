@@ -315,4 +315,12 @@ describe('app commands per window', () => {
       ).toEqual([])
     })
   }
+
+  it('the page of the main window gets dropped files', () => {
+    const { app } = JSON.parse(readFileSync(join(DESKTOP_ROOT, 'tauri.conf.json'), 'utf8')) as {
+      app: { windows: { label: string; dragDropEnabled?: boolean }[] }
+    }
+    // Tauri's own handler is on by default and keeps the drop event from the page.
+    expect(app.windows.find(({ label }) => label === 'main')?.dragDropEnabled).toBe(false)
+  })
 })

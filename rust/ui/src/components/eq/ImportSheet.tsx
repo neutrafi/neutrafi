@@ -194,7 +194,11 @@ export function ImportSheet({ initial, onClose, onImport }: ImportSheetProps) {
       {status.kind === 'idle' && !pasting && (
         <div
           className="mt-4 flex flex-col items-center gap-1.5 rounded-card border-[1.5px] border-dashed border-[color-mix(in_srgb,var(--nf-color-text-primary)_25%,transparent)] bg-[var(--nf-ink-tint)] px-6 py-10 text-center"
-          onDragOver={(event) => event.preventDefault()}
+          onDragOver={(event) => {
+            event.preventDefault()
+            // The page behind marks itself as the drop zone otherwise, and never hears of the drop.
+            event.stopPropagation()
+          }}
           onDrop={onDrop}
         >
           <Upload

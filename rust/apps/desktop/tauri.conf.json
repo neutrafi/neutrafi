@@ -23,6 +23,7 @@
         "resizable": true,
         "fullscreen": false,
         "center": true,
+        "dragDropEnabled": false,
         "visible": false,
         "transparent": true,
       "titleBarStyle": "Overlay",
