@@ -1,7 +1,7 @@
 //! Undo journal for setup. Each change is recorded before it is made; a failure
 //! replays the journal in reverse, so the machine returns to its state before setup.
 
-use super::restore::{restore_output, write_exact};
+use super::restore::{restore_output, undo_create_fx, write_exact};
 use crate::error::Result;
 use crate::host::{Files, Host};
 use crate::value::RegValue;
@@ -14,8 +14,8 @@ pub enum Undo {
     RemoveFile(PathBuf),
     /// A file setup replaced, with its text before.
     WriteFile { path: PathBuf, text: String },
-    /// A key setup created.
-    DeleteKey(String),
+    /// An output's FxProperties that setup created, with the owner and DACL of the key around it.
+    CreatedFx { key: String, output_sddl: String },
     /// A registration key as it was: `None` when absent.
     Registry {
         key: String,
@@ -109,7 +109,7 @@ fn undo_one<H: Host>(host: &mut H, undo: &Undo) -> Result<()> {
     match undo {
         Undo::RemoveFile(path) => host.remove_file(path),
         Undo::WriteFile { path, text } => host.write_text(path, text),
-        Undo::DeleteKey(key) => host.delete_key_tree(key),
+        Undo::CreatedFx { key, output_sddl } => undo_create_fx(host, key, output_sddl),
         Undo::Registry { key, before: None } => host.delete_key_tree(key),
         Undo::Registry {
             key,

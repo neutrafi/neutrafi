@@ -11,6 +11,8 @@ use std::path::Path;
 
 pub const REALTEK_ID: &str = "{0.0.0.00000000}.{b0a636dc-770c-42ba-b8e9-e86babf5c3f1}";
 pub const USB_ID: &str = "{0.0.0.00000000}.{11111111-2222-3333-4444-555555555555}";
+/// An output that Windows gave no FxProperties key.
+pub const NEW_ID: &str = "{0.0.0.00000000}.{99999999-8888-7777-6666-555555555555}";
 pub const CAPTURE_ID: &str = "{0.0.1.00000000}.{66666666-7777-8888-9999-000000000000}";
 pub const INSTALL_DIR: &str = r"C:\Program Files\Neutrafi";
 pub const PROGRAM_DATA: &str = r"C:\ProgramData";

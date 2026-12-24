@@ -2,11 +2,11 @@
 
 mod support;
 
-use nf_audio_windows::host::{Files, FolderKind, Registry};
+use nf_audio_windows::host::{DeviceState, Files, FolderKind, Registry};
 use nf_audio_windows::ids::{self, index};
-use nf_audio_windows::value::RegData;
+use nf_audio_windows::value::{RegData, RegValue};
 use nf_audio_windows::{remove, setup, EffectError};
-use support::{machine, paths, realtek_values, REALTEK_ID, USB_ID};
+use support::{machine, paths, realtek_values, NEW_ID, REALTEK_ID, USB_ID};
 
 fn fx(id: &str) -> String {
     ids::fx_key(ids::render_guid(id).expect("render id"))
@@ -107,17 +107,29 @@ fn usb_output_with_no_values_gets_only_the_endpoint_list() {
 #[test]
 fn output_without_an_fx_key_gets_one_and_remembers_it_was_created() {
     let mut host = machine();
-    host.add_output(
-        "{0.0.0.00000000}.{99999999-8888-7777-6666-555555555555}",
-        "New",
-        nf_audio_windows::host::DeviceState::Active,
-        None,
-    );
-    let id = "{0.0.0.00000000}.{99999999-8888-7777-6666-555555555555}";
-    setup(&mut host, &paths(), Some(id)).expect("setup one");
-    assert!(host.read_values(&fx(id)).expect("read").is_some());
-    let backup = host.file_text(&backup_path(id)).expect("backup");
+    host.add_output(NEW_ID, "New", DeviceState::Active, None);
+    let output = fx(NEW_ID).replace(r"\FxProperties", "");
+    let access = host.security(&output).expect("access");
+    let report = setup(&mut host, &paths(), None).expect("setup");
+    assert_eq!(report.outputs.len(), 3);
+    assert!(host.read_values(&fx(NEW_ID)).expect("read").is_some());
+    let backup = host.file_text(&backup_path(NEW_ID)).expect("backup");
     assert!(backup.contains("\"key_existed\": false"), "{backup}");
+    assert_eq!(host.security(&output).expect("access"), access);
+}
+
+#[test]
+fn a_failed_setup_leaves_a_value_that_something_else_put_in_a_new_key() {
+    let mut host = machine();
+    host.add_output(NEW_ID, "New", DeviceState::Active, None);
+    let before = host.snapshot();
+    host.on_create_key = Some(RegValue::dword("{driver},1", 7));
+    host.fail_on("start_services", 1);
+    setup(&mut host, &paths(), Some(NEW_ID)).expect_err("setup fails");
+    let mut after = host.snapshot();
+    let (values, _) = after.remove(&fx(NEW_ID).to_ascii_lowercase()).expect("key");
+    assert_eq!(values, vec![RegValue::dword("{driver},1", 7)]);
+    assert_eq!(after, before);
 }
 
 #[test]
@@ -318,8 +330,9 @@ fn a_failure_at_any_step_restores_the_machine() {
     ];
     let mut cases = 0;
     for operation in operations {
-        for nth in 1..=60 {
+        for nth in 1..=80 {
             let mut host = machine();
+            host.add_output(NEW_ID, "New", DeviceState::Active, None);
             let initial = host.snapshot();
             host.fail_on(operation, nth);
             match setup(&mut host, &paths(), None) {

@@ -4,7 +4,7 @@
 use super::folders::prepare;
 use super::journal::{Journal, Log, Undo};
 use super::register::register;
-use super::restore::apply_plan;
+use super::restore::{apply_plan, create_fx, output_key};
 use crate::backup::BackupFile;
 use crate::error::{EffectError, Result};
 use crate::host::{Audio, Host, Output};
@@ -158,8 +158,12 @@ fn set_up_output<H: Host>(
 
     let existing = host.read_values(&key)?;
     if existing.is_none() {
-        host.create_key(&key)?;
-        journal.push(Undo::DeleteKey(key.clone()));
+        let output_sddl = host.security(output_key(&key))?;
+        journal.push(Undo::CreatedFx {
+            key: key.clone(),
+            output_sddl: output_sddl.clone(),
+        });
+        create_fx(host, &key, &output_sddl)?;
     }
 
     // A backup from an earlier setup is the original state, so it is kept as it is, unless a

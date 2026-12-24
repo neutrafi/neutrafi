@@ -11,6 +11,10 @@ use std::path::{Path, PathBuf};
 /// SDDL a key gets when the fake creates it.
 pub const DEFAULT_SDDL: &str = "O:BAG:SYD:PAI(A;CI;KA;;;BA)(A;CI;KR;;;BU)";
 
+/// SDDL of an output's own key, as Windows 11 has it: administrators set values there, but
+/// create no key.
+pub const OUTPUT_SDDL: &str = "O:SYG:SYD:AI(A;CIID;CCDCSWRPRC;;;BA)(A;CIID;KA;;;SY)";
+
 /// Every key with its values (sorted by name) and SDDL.
 pub type Snapshot = BTreeMap<String, (Vec<RegValue>, String)>;
 
@@ -42,6 +46,8 @@ pub struct FakeHost {
     pub service_events: Vec<&'static str>,
     /// Every key when the services last started: what the audio engine loaded.
     pub loaded: Option<Snapshot>,
+    /// What a driver puts in a key at the moment it is created.
+    pub on_create_key: Option<RegValue>,
     /// Ownership takes per key, lower case.
     pub ownership_takes: BTreeMap<String, u32>,
     fail_on: Option<(String, usize)>,
@@ -72,8 +78,11 @@ impl FakeHost {
             name: name.to_string(),
             state,
         });
+        let key = fx_key_of(id);
+        if let Some((output, _)) = key.rsplit_once('\\') {
+            self.put_key(output, Vec::new(), OUTPUT_SDDL);
+        }
         if let Some(values) = values {
-            let key = fx_key_of(id);
             self.put_key(&key, values, DEFAULT_SDDL);
         }
     }
@@ -172,6 +181,23 @@ impl FakeHost {
             .is_none_or(|sddl| sddl.contains(USERS_ACE))
     }
 
+    /// Refuses a change that the access list of a key does not give administrators. Only full
+    /// control, `KA`, counts here. A key that does not exist refuses nothing.
+    fn check_key_access(&self, key: &str, op: &'static str) -> Result<()> {
+        let sddl = self
+            .keys
+            .get(&key.to_ascii_lowercase())
+            .map(|key| &key.sddl);
+        if sddl.is_none_or(|sddl| sddl.contains(";KA;;;BA)")) {
+            return Ok(());
+        }
+        Err(EffectError::Registry {
+            op,
+            key: key.to_string(),
+            message: "Access is denied. (0x80070005)".to_string(),
+        })
+    }
+
     fn key_mut(&mut self, key: &str, op: &'static str) -> Result<&mut FakeKey> {
         self.keys
             .get_mut(&key.to_ascii_lowercase())
@@ -224,10 +250,15 @@ impl Registry for FakeHost {
 
     fn create_key(&mut self, key: &str) -> Result<()> {
         self.check("create_key")?;
+        if let Some((parent, _)) = key.rsplit_once('\\') {
+            self.check_key_access(parent, "create key")?;
+        }
+        let written = self.on_create_key.clone();
+        let written = written.map(|value| (value.name.to_ascii_lowercase(), value));
         self.keys
             .entry(key.to_ascii_lowercase())
             .or_insert_with(|| FakeKey {
-                values: BTreeMap::new(),
+                values: written.into_iter().collect(),
                 sddl: DEFAULT_SDDL.to_string(),
             });
         Ok(())
@@ -235,6 +266,7 @@ impl Registry for FakeHost {
 
     fn delete_key_tree(&mut self, key: &str) -> Result<()> {
         self.check("delete_key_tree")?;
+        self.check_key_access(key, "delete key")?;
         let lower = key.to_ascii_lowercase();
         let prefix = format!("{lower}\\");
         self.keys
@@ -255,7 +287,10 @@ impl Registry for FakeHost {
 
     fn take_ownership(&mut self, key: &str) -> Result<()> {
         self.check("take_ownership")?;
-        self.key_mut(key, "take ownership")?;
+        let sddl = &mut self.key_mut(key, "take ownership")?.sddl;
+        if let Some(group) = sddl.find("G:") {
+            sddl.replace_range(..group, "O:BA");
+        }
         *self
             .ownership_takes
             .entry(key.to_ascii_lowercase())
@@ -265,6 +300,10 @@ impl Registry for FakeHost {
 
     fn set_security(&mut self, key: &str, sddl: &str, _auto_inherit: bool) -> Result<()> {
         self.check("set_security")?;
+        // The owner may always change the access list.
+        if !self.security(key)?.starts_with("O:BA") {
+            self.check_key_access(key, "security write")?;
+        }
         self.key_mut(key, "set security")?.sddl = sddl.to_string();
         Ok(())
     }

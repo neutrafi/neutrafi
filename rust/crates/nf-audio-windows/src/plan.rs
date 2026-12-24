@@ -155,6 +155,20 @@ pub fn replaced_since(original: &[RegValue], live: &[RegValue]) -> bool {
         .any(missing)
 }
 
+/// Whether this is the user's audio enhancements switch, see [`ids::DISABLE_EFFECTS`].
+pub fn is_switch(value: &RegValue) -> bool {
+    value.name.eq_ignore_ascii_case(ids::DISABLE_EFFECTS)
+}
+
+/// The values of a key that setup created which something else put there: not setup, and not
+/// the audio enhancements switch, which Windows shows only because our effect is there.
+pub fn added_by_others(live: &[RegValue]) -> Vec<RegValue> {
+    let ours = plan_setup(&[]).writes;
+    let mut others = stripped(live);
+    others.retain(|value| !is_switch(value) && !ours.contains(value));
+    others
+}
+
 /// `values` without our effects, as `plan_strip` leaves them.
 pub fn stripped(values: &[RegValue]) -> Vec<RegValue> {
     let plan = plan_strip(values);

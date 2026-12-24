@@ -2,11 +2,11 @@
 
 mod support;
 
-use nf_audio_windows::host::{Files, FolderKind, Registry};
+use nf_audio_windows::host::{DeviceState, Files, FolderKind, Registry};
 use nf_audio_windows::ids;
 use nf_audio_windows::value::RegValue;
 use nf_audio_windows::{enhancements_off, remove, render_text, setup, status, EffectError};
-use support::{machine, paths, CAPTURE_ID, REALTEK_ID, USB_ID};
+use support::{machine, paths, CAPTURE_ID, NEW_ID, REALTEK_ID, USB_ID};
 
 fn fx(guid: &str) -> String {
     ids::fx_key(guid)
@@ -14,6 +14,7 @@ fn fx(guid: &str) -> String {
 
 const REALTEK_GUID: &str = "{b0a636dc-770c-42ba-b8e9-e86babf5c3f1}";
 const USB_GUID: &str = "{11111111-2222-3333-4444-555555555555}";
+const NEW_GUID: &str = "{99999999-8888-7777-6666-555555555555}";
 
 #[test]
 fn setup_then_remove_gives_back_identical_keys_owner_and_sddl() {
@@ -75,23 +76,42 @@ fn remove_leaves_no_empty_folder_in_program_data() {
 #[test]
 fn remove_deletes_a_key_that_setup_created() {
     let mut host = machine();
+    host.add_output(NEW_ID, "New", DeviceState::Active, None);
     let initial = host.snapshot();
-    host.add_output(
-        "{0.0.0.00000000}.{99999999-8888-7777-6666-555555555555}",
-        "New",
-        nf_audio_windows::host::DeviceState::Active,
-        None,
+    setup(&mut host, &paths(), Some(NEW_ID)).expect("setup");
+    assert!(host.read_values(&fx(NEW_GUID)).expect("read").is_some());
+    // Windows can give the key an access list that keeps administrators from deleting it.
+    let values = host.snapshot()[&fx(NEW_GUID).to_ascii_lowercase()]
+        .0
+        .clone();
+    host.put_key(&fx(NEW_GUID), values, nf_audio_windows::fake::OUTPUT_SDDL);
+    let backup = paths().backup_file(NEW_GUID);
+    let text = host.file_text(&backup).expect("backup").replace(
+        nf_audio_windows::fake::DEFAULT_SDDL,
+        nf_audio_windows::fake::OUTPUT_SDDL,
     );
-    let created = ids::fx_key("{99999999-8888-7777-6666-555555555555}");
-    setup(
-        &mut host,
-        &paths(),
-        Some("{0.0.0.00000000}.{99999999-8888-7777-6666-555555555555}"),
-    )
-    .expect("setup");
-    assert!(host.read_values(&created).expect("read").is_some());
+    host.put_file(&backup, &text);
     remove(&mut host, &paths()).expect("remove");
     assert_eq!(host.snapshot(), initial);
+}
+
+#[test]
+fn a_key_that_setup_created_stays_with_the_values_something_else_put_in_it() {
+    let mut host = machine();
+    host.add_output(NEW_ID, "New", DeviceState::Active, None);
+    let mut expected = host.snapshot();
+    setup(&mut host, &paths(), Some(NEW_ID)).expect("setup");
+    let key = fx(NEW_GUID);
+    let access = host.security(&key).expect("access");
+    let theirs = RegValue::dword("{driver},1", 7);
+    host.set_value(&key, &theirs).expect("driver");
+    let off = RegValue::dword(ids::DISABLE_EFFECTS, 1);
+    host.set_value(&key, &off).expect("switch");
+
+    remove(&mut host, &paths()).expect("remove");
+
+    expected.insert(key.to_ascii_lowercase(), (vec![theirs], access));
+    assert_eq!(host.snapshot(), expected);
 }
 
 #[test]
@@ -123,20 +143,13 @@ fn remove_keeps_an_audio_enhancements_choice_only_where_there_was_one() {
 
 #[test]
 fn a_key_that_setup_created_goes_with_the_audio_enhancements_choice() {
-    const NEW: &str = "{99999999-8888-7777-6666-555555555555}";
-    let id = format!("{{0.0.0.00000000}}.{NEW}");
     let mut host = machine();
-    host.add_output(
-        &id,
-        "New",
-        nf_audio_windows::host::DeviceState::Active,
-        None,
-    );
-    setup(&mut host, &paths(), Some(&id)).expect("setup");
+    host.add_output(NEW_ID, "New", DeviceState::Active, None);
+    setup(&mut host, &paths(), Some(NEW_ID)).expect("setup");
     let off = RegValue::dword(ids::DISABLE_EFFECTS, 1);
-    host.set_value(&fx(NEW), &off).expect("switch");
+    host.set_value(&fx(NEW_GUID), &off).expect("switch");
     remove(&mut host, &paths()).expect("remove");
-    assert_eq!(host.read_values(&fx(NEW)).expect("read"), None);
+    assert_eq!(host.read_values(&fx(NEW_GUID)).expect("read"), None);
 }
 
 #[test]

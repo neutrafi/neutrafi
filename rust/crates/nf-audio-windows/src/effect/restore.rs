@@ -3,7 +3,7 @@
 
 use crate::error::Result;
 use crate::host::Host;
-use crate::plan::Plan;
+use crate::plan::{added_by_others, Plan};
 use crate::sddl::{admin_writable, dacl_auto_inherited};
 use crate::value::{find, RegValue};
 
@@ -21,10 +21,56 @@ pub fn with_writable<H: Host, T>(
     let outcome = host
         .set_security(key, &temporary, false)
         .and_then(|()| write(host));
-    let restored = host.set_security(key, final_sddl, dacl_auto_inherited(final_sddl));
+    let restored = match host.read_values(key) {
+        // `write` deleted the key.
+        Ok(None) => Ok(()),
+        _ => host.set_security(key, final_sddl, dacl_auto_inherited(final_sddl)),
+    };
     let value = outcome?;
     restored?;
     Ok(value)
+}
+
+/// The output's own key, which holds its FxProperties. Administrators may not create a key
+/// there: Windows 11 only lets them read it and set its values.
+pub fn output_key(fx_key: &str) -> &str {
+    fx_key
+        .rsplit_once('\\')
+        .map_or(fx_key, |(output, _)| output)
+}
+
+/// Creates an output's FxProperties. `output_sddl` is the owner and DACL of its [`output_key`].
+pub fn create_fx<H: Host>(host: &mut H, key: &str, output_sddl: &str) -> Result<()> {
+    with_writable(host, output_key(key), output_sddl, output_sddl, |host| {
+        host.create_key(key)
+    })
+}
+
+/// Deletes an FxProperties that setup created. With values that something else put in it, it
+/// stays and keeps only those.
+pub fn delete_created_fx<H: Host>(host: &mut H, key: &str) -> Result<()> {
+    let Some(live) = host.read_values(key)? else {
+        return Ok(());
+    };
+    let others = added_by_others(&live);
+    let sddl = host.security(key)?;
+    with_writable(host, key, &sddl, &sddl, |host| {
+        if others.is_empty() {
+            host.delete_key_tree(key)
+        } else {
+            write_exact(host, key, &others)
+        }
+    })
+}
+
+/// Undoes [`create_fx`], also one that stopped half-way.
+pub fn undo_create_fx<H: Host>(host: &mut H, key: &str, output_sddl: &str) -> Result<()> {
+    let deleted = delete_created_fx(host, key);
+    let output = output_key(key);
+    if host.security(output)? != output_sddl {
+        host.set_security(output, output_sddl, dacl_auto_inherited(output_sddl))?;
+    }
+    deleted
 }
 
 /// Makes the key's values exactly `values`: writes each one, deletes the rest.

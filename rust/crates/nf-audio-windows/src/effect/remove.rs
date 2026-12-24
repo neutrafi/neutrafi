@@ -4,12 +4,12 @@
 use super::folders::data_kind;
 use super::journal::Log;
 use super::register::registration_roots;
-use super::restore::{apply_plan, restore_output};
+use super::restore::{apply_plan, delete_created_fx, restore_output};
 use crate::backup::BackupFile;
 use crate::error::{EffectError, Result};
 use crate::host::{FolderKind, Host};
 use crate::ids::{self, EffectPaths};
-use crate::plan::{plan_strip, replaced_since};
+use crate::plan::{is_switch, plan_strip, replaced_since};
 use crate::value::RegValue;
 use std::path::{Path, PathBuf};
 
@@ -145,15 +145,15 @@ fn restore_from<H: Host>(
     // Setup never writes the audio enhancements switch. One that was there before setup keeps
     // the value the user gave it since. Otherwise it goes, which means on: some outputs show it
     // in Windows only while our effect is there, and nobody could turn it back on.
-    let is_switch = |value: &RegValue| value.name.eq_ignore_ascii_case(ids::DISABLE_EFFECTS);
-    let mut values = backup.values;
-    if values.iter().any(is_switch) {
-        values.retain(|value| !is_switch(value));
-        values.extend(live.into_iter().flatten().filter(is_switch));
-    }
-    restore_output(host, &key, &values, &backup.security)?;
-    if !backup.key_existed {
-        host.delete_key_tree(&key)?;
+    if backup.key_existed {
+        let mut values = backup.values;
+        if values.iter().any(is_switch) {
+            values.retain(|value| !is_switch(value));
+            values.extend(live.into_iter().flatten().filter(is_switch));
+        }
+        restore_output(host, &key, &values, &backup.security)?;
+    } else {
+        delete_created_fx(host, &key)?;
     }
     host.remove_file(path)?;
     note(host, log, &format!("restored {}", backup.endpoint_id));
