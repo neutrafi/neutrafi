@@ -21,7 +21,7 @@ For each release:
 
 The repository is public, so CI runs on push and pull request and Dependabot opens grouped weekly update pull requests for Cargo, the UI and mobile npm trees, and `github-actions`. Actions are pinned to full commit SHAs, and `actionlint` and `zizmor` check `.github/workflows`.
 
-GitHub code security has secret scanning and push protection, Dependabot alerts and automated security fixes, private vulnerability reporting, and CodeQL default setup enabled. `cargo deny check` runs in CI on every Rust change.
+GitHub code security has secret scanning and push protection, Dependabot alerts and automated security fixes, and private vulnerability reporting enabled. CodeQL runs from `.github/workflows/codeql.yml`; its default setup stays off. `cargo deny check` runs in CI on every Rust change.
 
 Still to set on GitHub:
 
@@ -31,7 +31,7 @@ Still to set on GitHub:
 
 ## Desktop app
 
-Build the macOS app with `npm run tauri:build -- --bundles app` in `rust/ui`, and the Windows installer with `rust/scripts/build-windows-installer.ps1`. A public macOS build must be signed with a Developer ID Application identity and notarized with Apple, then stapled. A development build is not Developer ID signed and is not notarized. Upload only the tested signed artifact and its SHA-256 checksum after reviewing the release report. Release automation is not yet in place and nothing here publishes a release.
+Build the macOS app with `npm run tauri:build -- --bundles app` in `rust/ui`, and the Windows installer with `rust/scripts/build-windows-installer.ps1`. A public macOS build must be signed with a Developer ID Application identity and notarized with Apple, then stapled. A development build is not Developer ID signed and is not notarized. The bundle must hold the licence notices of every library in it: generate them from `rust/Cargo.lock` and `rust/ui/package-lock.json` and open them from Settings › About. That is not built yet, and MIT, BSD, ISC and Apache-2.0 require it. Upload only the tested signed artifact and its SHA-256 checksum after reviewing the release report. Release automation is not yet in place and nothing here publishes a release.
 
 ## Plugin
 

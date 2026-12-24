@@ -31,7 +31,7 @@ truth for CI.
 ### Integration
 
 - **Scope:** several crates or processes working together through their public
-  interfaces, for example `rust/crates/nf-remote-server/tests/integration.rs`
+  interfaces, for example `rust/crates/nf-remote-server/tests/sessions.rs`
   (a real WebSocket server on loopback), `nf-room/tests/chain.rs` and
   `nf-correction/tests/room_verification.rs`.
 - **May touch:** loopback sockets, temporary directories, in-memory fixtures.
