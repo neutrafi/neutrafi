@@ -247,6 +247,38 @@ fn restore_after_crash_keeps_an_output_the_user_chose_since() {
 }
 
 #[test]
+fn restore_after_crash_keeps_the_output_the_user_gave_an_app_since() {
+    let Some(pipe) = pipe::start() else { return };
+    wait_for_sinks();
+    let client = client::Client::connect();
+    client.set_configured(Some("fake-speakers"));
+    let stop = Arc::new(AtomicBool::new(false));
+    let held = client::hold_stream("neutrafi-test-moved", stop.clone());
+    await_graph("the test stream exists", |snap| {
+        snap.id("neutrafi-test-moved").is_some()
+    });
+    let snap = client::snapshot();
+    let id = snap.id("neutrafi-test-moved").expect("stream id");
+    let old = snap.serial("fake-speakers").expect("serial");
+    let path = common::session::restore_path(&pipe);
+    std::fs::create_dir_all(path.parent().expect("parent")).expect("dir");
+    let pin = serde_json::json!({
+        "node": id,
+        "name": "neutrafi-test-moved",
+        "previous": { "type": "Spa:Id", "value": old.to_string() },
+    });
+    let saved = serde_json::json!({ "previous": "fake-speakers", "pins": [pin] });
+    std::fs::write(&path, saved.to_string()).expect("write");
+    client.move_stream("neutrafi-test-moved", Some("fake-headphones"));
+
+    assert_eq!(restore_after_crash(&path), Ok(false));
+    let headphones = snap.serial("fake-headphones").expect("serial").to_string();
+    assert_eq!(client::snapshot().targets.get(&id), Some(&headphones));
+    stop.store(true, Ordering::Relaxed);
+    held.join().expect("held stream");
+}
+
+#[test]
 fn a_pipewire_restart_ends_the_session_and_a_new_one_can_start() {
     let Some(mut pipe) = pipe::start() else {
         return;

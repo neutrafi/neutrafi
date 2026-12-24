@@ -251,6 +251,15 @@ impl Graph {
         self.pinned_sink(id).is_some_and(is_real)
     }
 
+    /// Whether stream `id` has a target that means something: a sink that is there,
+    /// or "-1" for the default. A crash of Neutrafi leaves the serial of a sink that
+    /// is gone.
+    pub fn has_live_target(&self, id: u32) -> bool {
+        self.targets
+            .get(&id)
+            .is_some_and(|(_, value)| value.trim() == "-1" || self.sink_at(value).is_some())
+    }
+
     /// Forgets every property of one metadata object, which went away. The
     /// default object also holds the per-node targets.
     pub fn clear(&mut self, meta: Meta) {

@@ -146,6 +146,20 @@ fn a_stream_is_pinned_elsewhere_only_to_a_sink_that_is_there() {
 }
 
 #[test]
+fn the_serial_of_a_sink_that_is_gone_is_no_live_target() {
+    let mut graph = Graph::default();
+    graph.add_sink(SinkEntry {
+        serial: Some(41),
+        ..sink(31, "headphones", 0)
+    });
+    assert!(!graph.has_live_target(9));
+    for (value, expected) in [("41", true), ("-1", true), ("42", false)] {
+        graph.set_target(9, Some(("Spa:Id".into(), value.into())));
+        assert_eq!(graph.has_live_target(9), expected, "{value}");
+    }
+}
+
+#[test]
 fn points_to_neutrafi_recognizes_the_name_and_serial() {
     assert!(points_to_neutrafi("neutrafi", None));
     assert!(points_to_neutrafi("42", Some(42)));

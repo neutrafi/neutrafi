@@ -191,8 +191,9 @@ pub fn available() -> bool {
 
 /// Undoes a takeover that a crash left behind. Does nothing while a Neutrafi
 /// sink exists. Restores the default, unless the user chose another output
-/// since the crash, and the pin of every stream that still points at the sink
-/// that is gone, then deletes the file. Returns whether it restored anything.
+/// since the crash, and the pin of every stream that still exists and that the
+/// user has not moved since, then deletes the file. Returns whether it restored
+/// anything.
 pub fn restore_after_crash(restore_file: &Path) -> Result<bool, LinuxAudioError> {
     let Some(saved) = restore::read(restore_file)? else {
         return Ok(false);
@@ -221,7 +222,9 @@ pub fn restore_after_crash(restore_file: &Path) -> Result<bool, LinuxAudioError>
                 || graph
                     .stream_name(pin.node)
                     .is_some_and(|name| base_name(name) == base_name(&pin.name));
-            if !same_name || !graph.has_stream(pin.node) {
+            // The user has moved the app since the crash.
+            let moved = graph.has_live_target(pin.node);
+            if !graph.has_stream(pin.node) || !same_name || moved {
                 continue;
             }
             let sink = match &pin.previous {

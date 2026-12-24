@@ -146,7 +146,8 @@ While running:
 - If the restore file exists and no `neutrafi` node exists, restores the saved
   default and every stream pin whose stream node still exists and matches the
   stored base name, then deletes the file. A default the user chose since the
-  crash stays. Returns whether it restored anything. The file holds `pins`
+  crash stays, and so does the output of an app that the user moved since: its
+  target is a sink that is there, or "-1". Returns whether it restored anything. The file holds `pins`
   entries with the stream node id, base name and old `target.object` (type and
   value, or none). A stream that went away is skipped. Old files without `pins`
   still load.
