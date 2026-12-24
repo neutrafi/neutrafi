@@ -6,12 +6,16 @@
 
 mod common;
 
-use common::client;
+use common::client::{self, Client};
 use common::loopback;
 use common::pipe::{self, wait_for};
 use nf_audio_linux::measurement::PLATFORM;
 use nf_audio_linux::{LinuxAudioSession, SessionOptions, StereoProcessor};
-use nf_measure::{MeasureError, PermissionStatus};
+use nf_measure::{
+    install_platform, play_sweep, MeasureError, PermissionStatus, PlaybackOptions,
+    SweepPlaybackConfig,
+};
+use std::thread::{sleep, spawn};
 use std::time::Duration;
 
 const WAIT: Duration = Duration::from_secs(10);
@@ -112,5 +116,50 @@ fn while_live_runs_the_default_output_is_the_device_it_plays_to() {
         (PLATFORM.default_output_uid)().is_ok_and(|uid| uid == "fake-speakers")
     })
     .expect("the default output is a device again after the live session stops");
+    drop(pipe);
+}
+
+/// The highest sample that sink `node` gets while a sweep plays on `output_uid`.
+fn sweep_peak(output_uid: &str, node: &'static str) -> f32 {
+    let recorder = spawn(move || client::record_monitor(node, 3));
+    sleep(Duration::from_millis(500));
+    play_sweep(&sweep(output_uid, 1.0), PlaybackOptions::new()).expect("play the sweep");
+    let samples = recorder.join().expect("recorder");
+    samples.iter().fold(0.0, |peak, s| s.abs().max(peak))
+}
+
+fn sweep(output_uid: &str, seconds: f64) -> SweepPlaybackConfig {
+    let mut sweep = SweepPlaybackConfig {
+        output_uid: output_uid.to_string(),
+        ..SweepPlaybackConfig::default()
+    };
+    sweep.sweep_spec.duration_s = seconds;
+    sweep
+}
+
+/// PipeWire names a Bluetooth sink `bluez_output.<address>.1`. Every other part
+/// of Neutrafi knows it without the number.
+#[test]
+fn an_output_with_a_number_after_its_name_is_measured_by_its_base_name() {
+    let Some(pipe) = pipe::start() else { return };
+    loopback::wait_for_sinks();
+    install_platform(&PLATFORM);
+    let client = Client::connect();
+    let headset = client.create_sink("fake.1", 2000);
+    client.set_configured(Some("fake.1"));
+    wait_for(WAIT, || {
+        client::snapshot()
+            .defaults
+            .get("default.audio.sink")
+            .is_some_and(|value| value.contains("fake.1"))
+    })
+    .expect("the sink is the default output");
+
+    assert_eq!((PLATFORM.default_output_uid)().expect("the output"), "fake");
+    let channels = (PLATFORM.output_channel_count)("fake").expect("its channels");
+    assert_eq!(channels, 2);
+    let peak = sweep_peak("fake", "fake.1");
+    assert!(peak > 0.05, "the sweep does not play there: peak {peak}");
+    client.destroy(headset);
     drop(pipe);
 }

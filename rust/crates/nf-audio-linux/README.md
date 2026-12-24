@@ -302,7 +302,9 @@ never ran.
   node offers are not read. Transport: a `device.bus` of `usb`, `bluetooth` or
   `pci` maps to USB, Bluetooth or built-in; a `device.api` of `bluez5` is
   Bluetooth; a `node.virtual` node is virtual; anything else is unknown.
-- **Default output.** The default sink's `node.name`. While the default is
+- **Default output.** The default sink's `node.name`, without a duplicate suffix
+  such as the `.1` of a Bluetooth sink, as every other part names an output. The
+  streams target the full name. While the default is
   Neutrafi's own sink, the device the live engine plays to. The engine
   publishes that target in `publish`, and it is cleared when the engine stops.
   With no live target, the call fails with a message. A check of the saved

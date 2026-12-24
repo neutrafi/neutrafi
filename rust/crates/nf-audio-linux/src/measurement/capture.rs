@@ -48,7 +48,8 @@ impl PipeWireCapture {
 /// What the PipeWire thread needs to start one capture.
 struct Job {
     input_uid: String,
-    output_uid: String,
+    /// Full node name of the sink, which `target.object` needs.
+    output: String,
     input_channels: u32,
     output_channels: u32,
     mic: usize,
@@ -110,7 +111,7 @@ impl MeasurementBackend for PipeWireCapture {
         }
         let job = Job {
             input_uid: plan.input_uid.clone(),
-            output_uid: plan.output_uid.clone(),
+            output: output.name,
             input_channels: input.channels,
             output_channels: output.channels,
             mic: plan.input_channel as usize,
@@ -201,7 +202,7 @@ fn build(core: &CoreRc, status: &Arc<Status>, job: Job) -> Result<Keep, MeasureE
         props(
             playback_name,
             "Neutrafi room measurement output",
-            &job.output_uid,
+            &job.output,
         ),
     )?;
     let timeline = Timeline::new(

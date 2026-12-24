@@ -265,7 +265,7 @@ impl PlaybackBackend for PipeWirePlayback {
             timeline
         };
         let job = Job {
-            output_uid: plan.output_uid.clone(),
+            output: output.name,
             channels: output.channels,
             rate: plan.sample_rate,
             timeline,
@@ -321,7 +321,8 @@ impl Drop for Keep {
 
 /// Job for the playback thread.
 struct Job {
-    output_uid: String,
+    /// Full node name of the sink, which `target.object` needs.
+    output: String,
     channels: u32,
     rate: u32,
     timeline: Timeline,
@@ -336,7 +337,7 @@ fn build(
     let playback = stream(
         core,
         name,
-        props(name, "Neutrafi sweep playback", &job.output_uid),
+        props(name, "Neutrafi sweep playback", &job.output),
     )?;
     let listener = listen(&playback, job.timeline, status, render_process)?;
     connect(

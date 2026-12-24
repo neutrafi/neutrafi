@@ -5,7 +5,7 @@
 use super::backend;
 use super::live;
 use super::map::{self, NodeProps};
-use crate::graph::{parse_name, KEY_CLOCK_RATE, KEY_EFFECTIVE};
+use crate::graph::{base_name, parse_name, KEY_CLOCK_RATE, KEY_EFFECTIVE};
 use crate::SINK_NODE_NAME;
 use nf_measure::{InputDevice, MeasureError};
 use pipewire::context::ContextRc;
@@ -256,15 +256,17 @@ pub(super) fn list_input_devices() -> Result<Vec<InputDevice>, MeasureError> {
         .collect())
 }
 
-/// The default output's `node.name`. While Neutrafi's own sink is the default,
+/// The default output's `node.name` without a duplicate suffix, as every other
+/// part of Neutrafi names an output. While Neutrafi's own sink is the default,
 /// the device the live engine plays to.
 pub(super) fn default_output_uid() -> Result<String, MeasureError> {
     let listing = list()?;
     let sink = listing
         .default_sink
         .ok_or_else(|| MeasureError::Backend("there is no default output device".into()))?;
+    let sink = base_name(&sink);
     if sink != SINK_NODE_NAME {
-        return Ok(sink);
+        return Ok(sink.to_owned());
     }
     live::target().ok_or_else(|| {
         MeasureError::Backend(
@@ -292,11 +294,14 @@ pub(super) fn input_node(uid: &str) -> Result<NodeProps, MeasureError> {
         .ok_or_else(|| MeasureError::Backend(format!("input device not found: {uid}")))
 }
 
-/// The sink named `uid`, which may be Neutrafi's own.
+/// The sink named `uid`, which may be Neutrafi's own. `uid` can leave out the
+/// duplicate suffix that the node has; an exact name wins.
 pub(super) fn output_node(uid: &str) -> Result<NodeProps, MeasureError> {
-    list()?
-        .nodes
+    let mut nodes = list()?.nodes;
+    nodes.retain(|node| !node.source && base_name(&node.name) == base_name(uid));
+    nodes.sort_by_key(|node| node.name != uid);
+    nodes
         .into_iter()
-        .find(|node| node.name == uid && !node.source)
+        .next()
         .ok_or_else(|| MeasureError::Backend(format!("output device not found: {uid}")))
 }
