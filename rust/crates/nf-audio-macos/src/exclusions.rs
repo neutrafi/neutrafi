@@ -3,11 +3,11 @@
 //! plan into the shim.
 
 use crate::app_taps::{self, TapPlan};
-use crate::watcher::wake_watcher;
-use crate::{
-    c_string, last_error, list_processes, lock, mix_callback, nf_live_exclusions_supported,
-    nf_live_set_app_taps, nf_live_tap_description_probe, MacAudioError,
+use crate::shim::{
+    nf_live_exclusions_supported, nf_live_set_app_taps, nf_live_tap_description_probe,
 };
+use crate::watcher::wake_watcher;
+use crate::{c_string, last_error, list_processes, lock, mix_callback, MacAudioError};
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;

@@ -21,6 +21,7 @@
 //! rate or the default output), there is no delay alignment between devices,
 //! and drift compensation resamples the non-master devices.
 
+use crate::shim::{nf_group_create, nf_group_probe_device, nf_group_start, nf_group_stop};
 use crate::{
     excluded_bundles, exclusions_supported, last_error, resolve_bundles, LiveInfo, StereoProcessor,
     ACTIVE,
@@ -31,15 +32,12 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-mod layout;
+pub(crate) mod layout;
 mod render;
 #[cfg(test)]
 mod tests;
 
-use layout::{
-    check_devices, nf_group_create, nf_group_probe_device, plan_layout, read_layout,
-    unique_devices, DeviceFacts,
-};
+use layout::{check_devices, plan_layout, read_layout, unique_devices, DeviceFacts};
 use render::{render_callback, GroupRenderer};
 
 const MAX_STREAMS: usize = 64;
@@ -118,23 +116,9 @@ pub(crate) struct AudioBuffer {
 
 /// Mirrors Core Audio's `AudioBufferList` (a counted flexible array).
 #[repr(C)]
-struct AudioBufferList {
+pub(crate) struct AudioBufferList {
     count: u32,
     buffers: [AudioBuffer; 1],
-}
-
-unsafe extern "C" {
-    fn nf_group_start(
-        render: Option<
-            unsafe extern "C" fn(*mut c_void, *const AudioBufferList, *mut AudioBufferList),
-        >,
-        ctx: *mut c_void,
-        input_streams: u32,
-        tap_stream: u32,
-        err: *mut c_char,
-        err_len: usize,
-    ) -> i32;
-    fn nf_group_stop();
 }
 
 /// A running group. Dropping it stops playback.

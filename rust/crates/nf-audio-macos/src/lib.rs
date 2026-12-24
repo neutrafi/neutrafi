@@ -37,6 +37,7 @@ mod exclusions;
 mod group;
 pub mod measurement;
 mod output_channels;
+mod shim;
 mod tap;
 mod watcher;
 
@@ -63,13 +64,18 @@ pub use measurement::{
 pub use nf_room::SweepSpec;
 pub use tap::{TapDescriptionSpec, MAX_EXCLUDED_PROCESSES};
 
-use app_mix::{pass_main_only, AppMixShared, AppMixer, AudioBufferList, InputStream};
+use app_mix::{pass_main_only, AppMixShared, AppMixer, AudioBufferList};
 use app_taps::TapPlan;
 use audio_callback::AudioCallbackGuard;
 use check_sweep::CHECK;
 use exclusions::{current_plan, note_applied, resolve_bundles, stage, APP_TAPS_DEGRADED};
 pub use exclusions::{
     excluded_bundles, exclusions_supported, probe_tap_description, set_excluded_bundles,
+};
+use shim::{
+    nf_live_follow_buffer, nf_live_is_running, nf_live_list_processes, nf_live_output_changed,
+    nf_live_probe, nf_live_process_listener_start, nf_live_process_listener_stop,
+    nf_live_start_excluding, nf_live_stop, FfiLiveProcess,
 };
 use watcher::{process_list_changed, set_watcher_wake, spawn_watcher, wake_watcher};
 
@@ -82,8 +88,6 @@ use std::thread::JoinHandle;
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 
-const LIVE_BUNDLE_MAX: usize = 256;
-
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
@@ -95,24 +99,6 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 pub struct LiveInfo {
     pub sample_rate: f64,
     pub buffer_frames: u32,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct FfiLiveProcess {
-    object_id: u32,
-    pid: i32,
-    bundle_id: [c_char; LIVE_BUNDLE_MAX],
-}
-
-impl Default for FfiLiveProcess {
-    fn default() -> Self {
-        Self {
-            object_id: 0,
-            pid: 0,
-            bundle_id: [0; LIVE_BUNDLE_MAX],
-        }
-    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -207,61 +193,6 @@ mod callback_tests;
 
 #[cfg(test)]
 mod test_alloc;
-
-type LayoutFn = unsafe extern "C" fn(*const InputStream, u32, u32, u32, f64) -> i32;
-type MixFn = unsafe extern "C" fn(*mut c_void, *const AudioBufferList, *mut f32, u32) -> u32;
-
-unsafe extern "C" {
-    fn nf_live_probe(info: *mut LiveInfo, err: *mut c_char, err_len: usize) -> i32;
-    fn nf_live_start_excluding(
-        objects: *const u32,
-        count: u32,
-        process: Option<unsafe extern "C" fn(*mut c_void, *mut f32, *mut f32, u32)>,
-        ctx: *mut c_void,
-        info: *mut LiveInfo,
-        err: *mut c_char,
-        err_len: usize,
-    ) -> i32;
-    fn nf_live_rebuild(
-        objects: *const u32,
-        count: u32,
-        info: *mut LiveInfo,
-        err: *mut c_char,
-        err_len: usize,
-    ) -> i32;
-    fn nf_live_stop();
-    fn nf_live_set_app_taps(
-        objects: *const u32,
-        lengths: *const u32,
-        count: u32,
-        layout: Option<LayoutFn>,
-        mix: Option<MixFn>,
-    );
-    fn nf_live_is_running() -> bool;
-    fn nf_live_output_changed(rate: f64) -> bool;
-    fn nf_live_follow_buffer() -> u32;
-    fn nf_live_exclusions_supported() -> bool;
-    fn nf_live_tap_description_probe(
-        objects: *const u32,
-        count: u32,
-        err: *mut c_char,
-        err_len: usize,
-    ) -> i32;
-    fn nf_live_list_processes(
-        out: *mut FfiLiveProcess,
-        capacity: u32,
-        count: *mut u32,
-        err: *mut c_char,
-        err_len: usize,
-    ) -> i32;
-    fn nf_live_process_listener_start(
-        callback: Option<unsafe extern "C" fn(*mut c_void)>,
-        ctx: *mut c_void,
-        err: *mut c_char,
-        err_len: usize,
-    ) -> i32;
-    fn nf_live_process_listener_stop();
-}
 
 /// Replace the per-app levels and ducking settings. Gains, mute and ducking
 /// reach a running session immediately; a change to the set of apps that

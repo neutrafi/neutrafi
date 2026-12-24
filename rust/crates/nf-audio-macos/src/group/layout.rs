@@ -3,7 +3,7 @@
 //! and it is unit tested with fixed facts.
 
 use super::{GroupDestination, GroupError, MAX_FRAMES, MAX_STREAMS, RATE_TOLERANCE};
-use std::ffi::c_char;
+use crate::shim::nf_group_read_layout;
 
 /// What `group.m` reports about one device. `repr(C)` mirrors `NFGroupDevice`.
 #[repr(C)]
@@ -25,14 +25,14 @@ pub(crate) struct StreamFacts {
 }
 
 #[repr(C)]
-pub(super) struct FfiLayout {
-    sample_rate: f64,
-    buffer_frames: u32,
-    output_count: u32,
-    input_count: u32,
-    tap: StreamFacts,
-    outputs: [StreamFacts; MAX_STREAMS],
-    inputs: [StreamFacts; MAX_STREAMS],
+pub(crate) struct FfiLayout {
+    pub(crate) sample_rate: f64,
+    pub(crate) buffer_frames: u32,
+    pub(crate) output_count: u32,
+    pub(crate) input_count: u32,
+    pub(crate) tap: StreamFacts,
+    pub(crate) outputs: [StreamFacts; MAX_STREAMS],
+    pub(crate) inputs: [StreamFacts; MAX_STREAMS],
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -63,18 +63,6 @@ pub(crate) struct Mapping {
     pub(super) tap: usize,
     /// Left and right slot of every destination, in destination order.
     pub(super) destinations: Vec<[Slot; 2]>,
-}
-unsafe extern "C" {
-    pub(super) fn nf_group_probe_device(uid: *const c_char, out: *mut DeviceFacts) -> i32;
-    pub(super) fn nf_group_create(
-        uids: *const *const c_char,
-        count: u32,
-        excluded: *const u32,
-        excluded_count: u32,
-        err: *mut c_char,
-        err_len: usize,
-    ) -> i32;
-    pub(super) fn nf_group_read_layout(layout: *mut FfiLayout) -> i32;
 }
 
 /// Device UIDs in destination order, each once. The first is the clock master.
