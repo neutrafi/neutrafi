@@ -150,8 +150,17 @@ impl State {
     }
 
     /// Writes the default and the pins the engine still owns before the
-    /// change they undo. Atomic, on the loop thread only.
+    /// change they undo. During a stop the file stays as it is: see
+    /// `State::finish_stop`.
     pub(super) fn save_restore(&self) -> Result<(), LinuxAudioError> {
+        if self.stopping {
+            return Ok(());
+        }
+        self.write_restore()
+    }
+
+    /// Atomic, on the loop thread only.
+    pub(super) fn write_restore(&self) -> Result<(), LinuxAudioError> {
         let pins = self
             .moves
             .iter()

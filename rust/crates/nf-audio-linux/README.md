@@ -53,7 +53,13 @@ app ──► neutrafi (Audio/Sink, capture stream, Input)
 - `start` waits up to 5 s for both streams to reach `Paused` or `Streaming`.
   On timeout it sends `Stop`, returns `Unavailable` and does not join the
   thread (the thread exits on its own once it sees `Stop`).
-- `Drop` (and `stop`) sends `Stop` and joins the thread.
+- `Drop` (and `stop`) sends `Stop` and joins the thread. The thread ends after
+  5 s when the server does not answer, and the restore file stays for the next
+  start.
+- `probe` and `restore_after_crash` work on a thread of their own and give up on
+  it after 5 s. That thread stays connected until the server answers. PipeWire 1.0
+  stops sending metadata changes to every client when a client disconnects while
+  its request for the metadata is open.
 
 ## Realtime rules
 
@@ -134,7 +140,8 @@ While running:
 `stop` and `Drop`:
 
 - Disconnect the playback stream, restore `previous` (clearing the key when it
-  was unset), delete the restore file when no pins remain, and quit the loop.
+  was unset), and quit the loop. The restore file is deleted once the server has
+  answered and no pins remain.
 - A start that failed before step 4 leaves the default and the restore file
   alone. When the default cannot be written, because the session manager is
   down, the restore file stays for the next start.
@@ -274,8 +281,8 @@ cargo test -p nf-audio-linux
 
 Unit tests need no PipeWire. Integration tests (`tests/engine.rs`,
 `tests/volume.rs`, `tests/apps.rs`, `tests/app_pins.rs`, `tests/recovery.rs`,
-`tests/output_return.rs`, `tests/unplugged.rs`, `tests/route.rs`) start a
-**private** PipeWire and WirePlumber for each test:
+`tests/output_return.rs`, `tests/unplugged.rs`, `tests/slow_server.rs`,
+`tests/route.rs`) start a **private** PipeWire and WirePlumber for each test:
 
 - A new temp folder holds the runtime, state and config directories. The
   harness sets `XDG_RUNTIME_DIR`, `PIPEWIRE_RUNTIME_DIR`, `XDG_STATE_HOME` and

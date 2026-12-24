@@ -104,6 +104,17 @@ impl Pipe {
         }
     }
 
+    /// Stops one child with "STOP", so that it accepts and never answers, and
+    /// lets it go on with "CONT".
+    pub fn signal(&self, name: &str, signal: &str) {
+        let child = self.children.iter().find(|(child, _)| *child == name);
+        let pid = child.expect("the child runs").1.id();
+        let sent = Command::new("sh")
+            .args(["-c", &format!("kill -{signal} {pid}")])
+            .status();
+        assert!(sent.is_ok_and(|status| status.success()), "kill -{signal}");
+    }
+
     pub fn start_pipewire(&mut self) {
         let config = self.dir.join("config/pipewire/neutrafi-test.conf");
         let child = self.spawn(Command::new("pipewire").arg("-c").arg(config), "pipewire");

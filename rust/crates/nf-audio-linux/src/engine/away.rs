@@ -155,15 +155,21 @@ impl State {
 
     /// When the engine has to act although nothing happens.
     pub(super) fn next_deadline(&self) -> Option<Instant> {
+        if self.stopping {
+            return self.stop_by;
+        }
         let hold = self.away.as_ref().and_then(|away| away.hold_until);
         let next = [hold, self.relink_at, self.routes_at];
-        let next = next.into_iter().flatten().min();
-        next.filter(|_| !self.stopping)
+        next.into_iter().flatten().min()
     }
 
     pub(super) fn act_on_deadlines(&mut self) {
         let due = |at: Option<Instant>| at.is_some_and(|at| at <= Instant::now());
         if self.stopping {
+            if due(self.stop_by) {
+                tracing::warn!("PipeWire did not answer the stop");
+                self.stopped.set(true);
+            }
             return;
         }
         if due(self.away.as_ref().and_then(|away| away.hold_until)) {

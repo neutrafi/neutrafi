@@ -19,8 +19,30 @@ use std::time::Duration;
 /// Only one session may run in this process.
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 
-/// How long `start` waits for the session thread to report.
-const START_WAIT: Duration = Duration::from_secs(5);
+/// How long to wait for PipeWire: a server that hangs accepts the connection and
+/// never answers.
+const WAIT: Duration = Duration::from_secs(5);
+
+fn no_answer() -> LinuxAudioError {
+    LinuxAudioError::Unavailable("PipeWire did not answer in 5 s".into())
+}
+
+/// Runs `work` on a thread of its own and gives up on it after [`WAIT`]. The flag
+/// it gets is true from then on. The thread goes on until the answer comes. It
+/// must not disconnect before that: PipeWire 1.0 would then stop sending changes
+/// of the metadata to every client.
+fn answered<T: Send + 'static>(
+    work: impl FnOnce(&AtomicBool) -> Result<T, LinuxAudioError> + Send + 'static,
+) -> Result<T, LinuxAudioError> {
+    let (done, result) = mpsc::channel();
+    let given_up = Arc::new(AtomicBool::new(false));
+    let flag = given_up.clone();
+    std::thread::spawn(move || done.send(work(&flag)));
+    result.recv_timeout(WAIT).unwrap_or_else(|_| {
+        given_up.store(true, Ordering::Release);
+        Err(no_answer())
+    })
+}
 
 /// How a session starts. `restore_file` is where the previous default is kept.
 /// `initial_volume` is the device's volume to mirror when the engine cannot read
@@ -50,6 +72,10 @@ pub struct LinuxAudioSession {
 impl LinuxAudioSession {
     /// Reads the output the session would use, without changing anything.
     pub fn probe() -> Result<LiveInfo, LinuxAudioError> {
+        answered(|_| Self::read_output())
+    }
+
+    fn read_output() -> Result<LiveInfo, LinuxAudioError> {
         let conn = Conn::open()?;
         conn.settle()?;
         let graph = conn.graph.borrow();
@@ -115,7 +141,7 @@ impl LinuxAudioSession {
             .name("neutrafi-pipewire".into())
             .spawn(move || engine::run(setup, command_rx, ready_tx))
             .map_err(|err| LinuxAudioError::Unavailable(err.to_string()))?;
-        match ready_rx.recv_timeout(START_WAIT) {
+        match ready_rx.recv_timeout(WAIT) {
             Ok(Ok(_)) => Ok(Self {
                 shared,
                 info,
@@ -131,9 +157,7 @@ impl LinuxAudioSession {
                 // The session thread finishes on its own once its own timers
                 // give up; it restores the default when it does.
                 let _ = command_tx.send(Command::Stop);
-                Err(LinuxAudioError::Unavailable(
-                    "PipeWire did not answer in 5 s".into(),
-                ))
+                Err(no_answer())
             }
         }
     }
@@ -198,13 +222,23 @@ pub fn restore_after_crash(restore_file: &Path) -> Result<bool, LinuxAudioError>
     let Some(saved) = restore::read(restore_file)? else {
         return Ok(false);
     };
+    let path = restore_file.to_owned();
+    answered(move |given_up| restore_saved(saved, &path, given_up))
+}
+
+fn restore_saved(
+    saved: restore::Saved,
+    restore_file: &Path,
+    given_up: &AtomicBool,
+) -> Result<bool, LinuxAudioError> {
     // Never restore Neutrafi onto itself.
     let previous = saved
         .previous
         .filter(|name| base_name(name) != SINK_NODE_NAME);
     let conn = Conn::open()?;
     conn.settle()?;
-    if conn.graph.borrow().sink(SINK_NODE_NAME).is_some() {
+    // Too late: a session may have started since, and the file is its own then.
+    if given_up.load(Ordering::Acquire) || conn.graph.borrow().sink(SINK_NODE_NAME).is_some() {
         return Ok(false);
     }
     let configured = conn.graph.borrow().configured_name();

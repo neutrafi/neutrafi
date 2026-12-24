@@ -41,6 +41,9 @@ const START_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long the start waits for the capture stream to stream.
 const STREAM_START_TIMEOUT: Duration = Duration::from_secs(2);
 
+/// How long a stop waits for the server to have done it.
+const STOP_TIMEOUT: Duration = Duration::from_secs(5);
+
 /// Messages the control side sends to the session thread.
 pub enum Command {
     Stop,
@@ -122,6 +125,11 @@ struct State {
     /// are written back.
     volume_rewrite: bool,
     stopping: bool,
+    /// The stop ends then, also when the server does not answer.
+    stop_by: Option<Instant>,
+    /// The default is given back, and the server has done all of the stop.
+    given_back: bool,
+    confirmed: Rc<Cell<bool>>,
     stopped: Rc<Cell<bool>>,
     capture: Option<StreamRc>,
     playback: Option<StreamRc>,
@@ -172,6 +180,7 @@ pub fn run(
         Err(err) => {
             state.borrow_mut().shutdown();
             run_until(&conn, &state, &stopped);
+            state.borrow().finish_stop();
             let _ = ready.send(Err(err));
             drop(lost);
             conn.clear_observer();
@@ -189,6 +198,7 @@ pub fn run(
         })
     };
     run_until(&conn, &state, &stopped);
+    state.borrow().finish_stop();
     state.borrow_mut().set_away(None);
     if !state.borrow().stopping {
         state.borrow().publish(None, "");
@@ -370,6 +380,9 @@ impl State {
             reclaimed_at: None,
             volume_rewrite: false,
             stopping: false,
+            stop_by: None,
+            given_back: false,
+            confirmed: Rc::new(Cell::new(false)),
             stopped: Rc::new(Cell::new(false)),
             capture: None,
             playback: None,
@@ -522,6 +535,7 @@ impl State {
     /// the server has answered the sync that follows.
     fn shutdown(&mut self) {
         self.stopping = true;
+        self.stop_by = Some(Instant::now() + STOP_TIMEOUT);
         self.live = false;
         self.running.store(false, Ordering::Release);
         self.disconnect_playback();
@@ -541,6 +555,7 @@ impl State {
         }
         self.recover_sync = None;
         let (ml, stopped) = (self.ml.clone(), self.stopped.clone());
+        let confirmed = self.confirmed.clone();
         match self.core.sync(0) {
             Ok(pending) => {
                 self.sync = Some(
@@ -548,6 +563,7 @@ impl State {
                         .add_listener_local()
                         .done(move |id, seq| {
                             if id == PW_ID_CORE && seq == pending {
+                                confirmed.set(true);
                                 stopped.set(true);
                                 ml.quit();
                             }
@@ -559,9 +575,8 @@ impl State {
         }
     }
 
-    /// Restores the default the user had. The restore file goes away only once
-    /// nothing is left to restore; otherwise the next start needs it.
-    fn give_default_back(&self) {
+    /// Restores the default the user had.
+    fn give_default_back(&mut self) {
         let previous = self
             .previous
             .as_deref()
@@ -570,10 +585,22 @@ impl State {
             tracing::warn!(%err, "could not restore the default output");
             return;
         }
-        if self.moves.is_empty() {
-            if let Err(err) = restore::remove(&self.restore_file) {
-                tracing::warn!(%err, "could not remove the restore file");
-            }
+        self.given_back = true;
+    }
+
+    /// The restore file goes away only once the server has put everything back.
+    /// Otherwise the next start needs it.
+    fn finish_stop(&self) {
+        if !self.given_back || !self.confirmed.get() {
+            return;
+        }
+        let done = if self.moves.is_empty() {
+            restore::remove(&self.restore_file)
+        } else {
+            self.write_restore()
+        };
+        if let Err(err) = done {
+            tracing::warn!(%err, "could not finish the restore file");
         }
     }
 
