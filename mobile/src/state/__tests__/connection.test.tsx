@@ -68,6 +68,7 @@ jest.mock('../foreground', () => ({
       if (global.__backgroundHandler === handler) global.__backgroundHandler = null
     }
   },
+  inBackground: () => false,
 }))
 
 ;(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true

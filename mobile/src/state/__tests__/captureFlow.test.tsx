@@ -6,6 +6,7 @@ import * as capture from '../../protocol/capture'
 import * as audio from '../../protocol/audio'
 import { makeMessage, parseMessage } from '../../protocol/messages'
 import type { ErrorCode } from '../../protocol/types'
+import { inBackground } from '../foreground'
 import {
   advance,
   deliverCaptureRequest,
@@ -45,6 +46,7 @@ jest.mock('../../protocol/capture', () => ({
 jest.mock('../foreground', () => ({
   onAppForeground: () => () => undefined,
   onAppBackground: () => () => undefined,
+  inBackground: jest.fn(() => false),
 }))
 
 ;(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true
@@ -210,6 +212,34 @@ describe('a recording on this phone', () => {
     await settle(30)
     expect(harness.app.surveyView).toBe('idle')
     expect(transports[0].sent.map((message) => message.type)).not.toContain('capture_ready')
+    act(() => harness.root.unmount())
+  })
+})
+
+describe('a capture that cannot start', () => {
+  beforeEach(() => {
+    jest.useFakeTimers()
+    jest.clearAllMocks()
+    recorders.length = 0
+    ;(capture.createCaptureBackend as jest.Mock).mockImplementation(nextRecorder)
+  })
+
+  afterEach(() => {
+    ;(audio.ensureMicPermission as jest.Mock).mockResolvedValue(true)
+    jest.useRealTimers()
+  })
+
+  test('in the background leaves the survey and records nothing', async () => {
+    const { harness, transports } = await mountConnected()
+    ;(inBackground as jest.Mock).mockReturnValueOnce(true)
+    deliverCaptureRequest(transports[0], 'pt_001', 's-10')
+    await settle(30)
+    expect(recorders).toHaveLength(0)
+    const sent = transports[0].sent.map((message) => message.type)
+    expect(sent).not.toContain('capture_ready')
+    expect(sent.at(-1)).toBe('survey_leave')
+    expect(harness.app.surveyView).toBe('idle')
+    expect(harness.app.notice).toMatch(/went to the background/)
     act(() => harness.root.unmount())
   })
 })

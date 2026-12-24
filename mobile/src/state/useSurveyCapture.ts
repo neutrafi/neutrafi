@@ -5,7 +5,7 @@ import { ensureMicPermission } from '../protocol/audio'
 import { buildUploadChunks, createCaptureBackend, type CaptureBackend } from '../protocol/capture'
 import { demoPcm, pcmChunk } from '../protocol/pcm'
 import { setKeepAwake } from '../protocol/native'
-import { onAppBackground } from './foreground'
+import { inBackground, onAppBackground } from './foreground'
 import { shouldAutoCapture } from './remoteSurvey'
 import { MOCK_SURVEY_ID } from './appStateTypes'
 import type { Dispatch, SetStateAction } from 'react'
@@ -127,8 +127,28 @@ export function useSurveyCapture({
     })
   }, [joinIdRef, nextId, phase, session, onlineRef, resetSurvey, setNotice, setSurveyView])
 
+  const dismissSurvey = useCallback(() => {
+    resetSurvey()
+    setTabState('home')
+  }, [resetSurvey, setTabState])
+
+  const leaveSurvey = useCallback(() => {
+    session.endSurvey('desktop_ended')
+    dismissSurvey()
+  }, [dismissSurvey, session])
+
+  /** A capture cannot run in the background: leave, so the desktop stops waiting, and say why. */
+  const leaveInBackground = useCallback(() => {
+    leaveSurvey()
+    setNotice(CAPTURE_STOPPED_IN_BACKGROUND)
+  }, [leaveSurvey, setNotice])
+
   const uploadNetworkCapture = useCallback(
     async (request: CaptureRequest) => {
+      if (inBackground()) {
+        leaveInBackground()
+        return
+      }
       // In place before the permission prompt, so a cancel during it counts.
       const backend = createCaptureBackend()
       captureBackendRef.current = backend
@@ -196,6 +216,7 @@ export function useSurveyCapture({
       captureMessagesRef,
       captureTimerRef,
       clearCaptureTimer,
+      leaveInBackground,
       nextId,
       onlineRef,
       resetSurvey,
@@ -297,11 +318,6 @@ export function useSurveyCapture({
     setNotice(CAPTURE_CANCELLED)
   }, [resetSurvey, session, setNotice, setSurveyView, stopRecording])
 
-  const dismissSurvey = useCallback(() => {
-    resetSurvey()
-    setTabState('home')
-  }, [resetSurvey, setTabState])
-
   const nextPoint = useCallback(() => {
     setCaptureResult(null)
     setCaptureProgress(0)
@@ -313,11 +329,6 @@ export function useSurveyCapture({
     setCaptureProgress(0)
     session.redoPoint()
   }, [session, setCaptureProgress, setCaptureResult])
-
-  const leaveSurvey = useCallback(() => {
-    session.endSurvey('desktop_ended')
-    dismissSurvey()
-  }, [dismissSurvey, session])
 
   // Waiting for the desktop's guidance is not endless: after 30 s the phone
   // leaves the survey on the desktop and returns to the join screen with a reason.
@@ -348,15 +359,10 @@ export function useSurveyCapture({
     [session, setNotice],
   )
 
-  // A capture cannot finish in the background: stop it, leave the survey so the
-  // desktop stops waiting for this point, and tell the person why.
   useEffect(() => {
     if (surveyView !== 'capturing') return
-    return onAppBackground(() => {
-      leaveSurvey()
-      setNotice(CAPTURE_STOPPED_IN_BACKGROUND)
-    })
-  }, [surveyView, leaveSurvey, setNotice])
+    return onAppBackground(leaveInBackground)
+  }, [surveyView, leaveInBackground])
 
   return {
     joinSurvey,
