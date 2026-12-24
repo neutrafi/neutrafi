@@ -4,6 +4,7 @@ mod graphic;
 mod load;
 mod load_limits;
 mod misc;
+mod parity;
 mod republish;
 mod runtime;
 mod runtime_errors;
@@ -131,12 +132,9 @@ fn representative_graphic_profile(id: &str) -> Profile {
         .collect(),
         preamp_db: -1.5,
     });
-    // Correction only: the target is a separate stage. The
-    // desktop side has no EQ stage, so the safety headroom that the EQ
-    // stage would attenuate by is zero too.
+    // Correction only: the target is a separate stage.
     selected.eq.target = TargetRef::from_preset(TargetPreset::Flat);
     selected.eq.target.shape = Some(nf_target::TargetShape { ear_gain_db: 0.0 });
-    selected.safety.headroom_db = 0.0;
     selected
 }
 
@@ -164,7 +162,6 @@ fn legacy_compose_profile_eq(profile: &Profile, target: Option<&TargetRef>) -> G
     if let Some(target) = target {
         apply_target_to_eq(&mut eq, target);
     }
-    preamp_db -= f64::from(profile.safety.headroom_db);
     finalize_eq(eq, preamp_db, Vec::new())
         .expect("the legacy oracle composes")
         .0

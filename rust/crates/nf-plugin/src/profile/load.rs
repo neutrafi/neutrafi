@@ -99,7 +99,7 @@ pub fn compose_profile_eq(profile: &Profile) -> Result<(GlobalEq, Vec<String>), 
 ///
 /// The profile's correction is *not* included: it is compiled into the
 /// dedicated `nf-correction` bank instead. This function therefore only
-/// contains the target fit and the safety headroom.
+/// contains the target fit.
 ///
 /// Deterministic and allocation-light: it runs once per profile load on the
 /// background worker, never in `process()`.
@@ -112,10 +112,9 @@ pub fn compose_eq(
         apply_target_to_eq(&mut eq, target);
     }
 
-    // The profile's static safety headroom is attenuation only. `autoGain` is
-    // the desktop's instruction for recomputing that value when the profile
-    // changes; whichever value it stored is what the plugin applies.
-    finalize_eq(eq, -f64::from(profile.safety.headroom_db), Vec::new())
+    // `safety.headroomDb` is not a gain to play: it repeats what the correction's
+    // own preamp and the automatic headroom already cut.
+    finalize_eq(eq, 0.0, Vec::new())
 }
 
 /// Add a target response to an existing `nf-eq` document, fitted with the ten

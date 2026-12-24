@@ -186,11 +186,12 @@ fn compose_splits_correction_and_eq_stages() {
     assert_eq!(correction.bands[0].gain_db, -3.0);
     assert!((correction.preamp_db - -2.0).abs() < 1e-4);
 
-    // The EQ stage carries the target and safety headroom only.
+    // The EQ stage carries the target only: the desktop does not play the
+    // stored headroom either.
     let (eq, notes) = compose_profile_eq(&selected).expect("composition succeeds");
     assert!(notes.is_empty());
     assert!(eq.parametric.bands.is_empty());
-    assert!((eq.preamp_db - -3.0).abs() < 1e-4);
+    assert_eq!(eq.preamp_db, 0.0);
     // The target's bass shelf.
     assert!(eq.graphic.bands_db[0] > 0.0);
     eq.validate().expect("composed EQ is valid");

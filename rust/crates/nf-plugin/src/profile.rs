@@ -57,7 +57,8 @@
 //!   parametric reconstruction of the target stages.
 //! * The user's EQ is not part of a profile. The desktop keeps it with the
 //!   output, so the plugin never plays it.
-//! * `safety.headroomDb` becomes attenuation in the EQ bank preamp.
+//! * `safety.headroomDb` is not played, as on the desktop: it repeats a cut that
+//!   the correction's preamp and the automatic headroom already make.
 //! * A stored correction document contains the whole chain, so it is published
 //!   as a single EQ bank and the correction stage stays flat.
 #![allow(clippy::wildcard_imports)]

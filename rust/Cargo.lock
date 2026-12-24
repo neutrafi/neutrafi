@@ -3192,6 +3192,7 @@ dependencies = [
  "egui",
  "nf-correction",
  "nf-eq",
+ "nf-live",
  "nf-profile",
  "nf-target",
  "nf-test-support",

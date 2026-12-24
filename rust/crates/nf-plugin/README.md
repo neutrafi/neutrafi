@@ -253,7 +253,7 @@ correction stage and the plugin's EQ stage:
 | Headphone correction, parametric | Bands copied directly to `nf-correction` parametric bands, including per-channel bands |
 | Headphone correction, graphic/response | Sampled at the ten `nf-eq` graphic centres (31 Hz…16 kHz); outside the imported range the response stays 0 dB, matching `nf-profile`'s no-extrapolation rule |
 | `eq.target` | `nf-target` response fitted with the ten graphic bands into the EQ bank: exact at the band centres, approximate between them |
-| `safety.headroomDb` | Subtracted from the EQ bank preamp (attenuation only) |
+| `safety.headroomDb` | Not played, as on the desktop: it repeats a cut that the correction's preamp and the automatic headroom already make |
 | `headphone.preampDb` / `room.preampDb` | Carried by the correction stage; its automatic headroom uses whichever attenuation is larger |
 
 The user's EQ is not part of a profile: the desktop keeps it with the output, so

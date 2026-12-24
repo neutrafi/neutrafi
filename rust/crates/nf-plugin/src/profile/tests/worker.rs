@@ -179,7 +179,7 @@ fn an_unchanged_profile_is_not_republished() {
     assert_eq!(runtime.status().state, ProfileRuntimeState::Loaded);
 
     let mut changed = profile("steady", "Steady");
-    changed.safety.headroom_db = 6.0;
+    changed.eq.target = TargetRef::from_preset(TargetPreset::Flat);
     write_profile(temp.path(), &changed);
     assert!(
         runtime.refresh(48_000, "{}", Some(temp.path())).is_some(),

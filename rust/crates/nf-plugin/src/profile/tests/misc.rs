@@ -78,7 +78,9 @@ fn runtime_snapshot_carries_the_curves_and_target_label() {
     assert_eq!(snapshot.correction_db.len(), crate::snapshot::GRAPH_POINTS);
     assert_eq!(snapshot.result_db.len(), crate::snapshot::GRAPH_POINTS);
     assert!(snapshot.target_db[0] > 1.0);
-    assert!(snapshot.correction_db[0].abs() > 0.1);
+    // The band of the correction, at its own frequency.
+    let deepest = snapshot.correction_db.iter().copied().fold(0.0, f32::min);
+    assert!((deepest + 3.0).abs() < 0.05, "{deepest}");
     assert!(snapshot.corrects);
 }
 
