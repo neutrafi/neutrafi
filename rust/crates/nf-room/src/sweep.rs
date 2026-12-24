@@ -36,7 +36,7 @@ use std::f64::consts::PI;
 pub enum SweepError {
     #[error("start frequency must be finite and > 0 Hz (got {0})")]
     InvalidStart(f64),
-    #[error("end frequency must be finite and greater than the start (got {0})")]
+    #[error("the sweep must end above its start and below half the sample rate (got {0} Hz)")]
     InvalidEnd(f64),
     #[error(
         "duration must be finite and between {MIN_DURATION_S} and {MAX_DURATION_S} s (got {0})"

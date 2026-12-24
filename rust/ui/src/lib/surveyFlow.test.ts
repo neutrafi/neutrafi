@@ -58,6 +58,18 @@ describe('one adaptive survey flow', () => {
     expect(continueHint(state, false)).toBe(ROOM_MEASUREMENT_UNAVAILABLE)
   })
 
+  it('holds Setup for a microphone that is too slow for the sweep', () => {
+    const at = (sampleRate: number) =>
+      continueHint(apply(start(), { type: 'setSetup', patch: { sampleRate } }))
+    expect(at(16_000)).toContain('This microphone runs at 16 kHz.')
+    expect(at(32_000)).toContain('Choose another microphone.')
+    expect(at(44_100) ?? '').not.toContain('kHz')
+    // A phone records at its own rate.
+    const patch = { sampleRate: 16_000, micSource: 'phone' as const }
+    const phone = continueHint(apply(start(), { type: 'setSetup', patch }))
+    expect(phone ?? '').not.toContain('kHz')
+  })
+
   it('keeps Levels for a phone microphone', () => {
     let state = start()
     state = apply(state, { type: 'setSetup', patch: { micSource: 'phone' } })

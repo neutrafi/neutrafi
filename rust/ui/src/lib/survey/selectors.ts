@@ -239,6 +239,11 @@ function setupHint(state: SurveyState, measurementAvailable: boolean): string | 
   }
   if (!state.draft.name.trim()) return 'Name the profile before continuing.'
   if (!phone && !state.draft.setup.inputUid) return 'Choose a microphone input.'
+  const rate = state.draft.setup.sampleRate
+  // The sweep ends at 20 kHz, which has to be below half the rate.
+  if (!phone && rate > 0 && rate <= 40_000) {
+    return `This microphone runs at ${rate / 1000} kHz. Measuring needs 44.1 kHz or more. Choose another microphone.`
+  }
   if (!state.draft.setup.outputUid) return 'Choose a playback output.'
   if ((state.draft.setup.outputChannels ?? 0) < 2)
     return 'Choose an output with at least two channels.'
