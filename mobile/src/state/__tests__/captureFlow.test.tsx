@@ -10,6 +10,7 @@ import { inBackground } from '../foreground'
 import {
   advance,
   deliverCaptureRequest,
+  joinSurvey,
   mountConnected,
   settle,
   type FakeTransport,
@@ -97,6 +98,7 @@ const uploadedPoints = (transport: FakeTransport) =>
 async function recording(pointId = 'pt_001') {
   const mounted = await mountConnected()
   const transport = mounted.transports[0]
+  await joinSurvey(mounted.harness, transport)
   deliverCaptureRequest(transport, pointId, 's-10')
   await settle(30)
   expect(mounted.harness.app.surveyView).toBe('capturing')
@@ -202,6 +204,7 @@ describe('a recording on this phone', () => {
   test('never starts when the survey is left during the permission prompt', async () => {
     let answer!: (granted: boolean) => void
     const { harness, transports } = await mountConnected()
+    await joinSurvey(harness, transports[0])
     ;(audio.ensureMicPermission as jest.Mock).mockReturnValue(
       new Promise<boolean>((resolve) => (answer = resolve)),
     )
@@ -229,8 +232,20 @@ describe('a capture that cannot start', () => {
     jest.useRealTimers()
   })
 
+  test('without a join does not touch the microphone, whatever the desktop shows', async () => {
+    const { harness, transports } = await mountConnected()
+    ;(audio.ensureMicPermission as jest.Mock).mockClear()
+    deliverCaptureRequest(transports[0], 'pt_001', 's-10')
+    await settle(30)
+    expect(audio.ensureMicPermission).not.toHaveBeenCalled()
+    expect(recorders).toHaveLength(0)
+    expect(harness.app.captureRequest).toBeNull()
+    act(() => harness.root.unmount())
+  })
+
   test('in the background leaves the survey and records nothing', async () => {
     const { harness, transports } = await mountConnected()
+    await joinSurvey(harness, transports[0])
     ;(inBackground as jest.Mock).mockReturnValueOnce(true)
     deliverCaptureRequest(transports[0], 'pt_001', 's-10')
     await settle(30)
@@ -245,6 +260,7 @@ describe('a capture that cannot start', () => {
 
   test('without microphone access tells the desktop and says how to go on', async () => {
     const { harness, transports } = await mountConnected()
+    await joinSurvey(harness, transports[0])
     ;(audio.ensureMicPermission as jest.Mock).mockResolvedValue(false)
     deliverCaptureRequest(transports[0], 'pt_001', 's-10')
     await settle(30)

@@ -630,10 +630,10 @@ Joins an in-progress survey. `surveyId` is optional: when omitted the desktop
 assigns its active survey, if exactly one is running. Joining is refused with
 `survey_not_active` when none is running, and with `permission_denied` when
 the desktop's survey does not accept a phone mic. A successful join is
-`ack`ed and followed by `position_guidance`. The phone must not start
-streaming until it receives `capture_request`. The desktop leads the survey:
-a join never brings a `capture_request`; the desktop sends one when it wants
-a recording (§8.2).
+`ack`ed and followed by `position_guidance`, whose `surveyId` names the survey
+the phone is in. The phone must not start streaming until it receives
+`capture_request`. The desktop leads the survey: a join never brings a
+`capture_request`; the desktop sends one when it wants a recording (§8.2).
 
 #### `survey_leave`
 
@@ -870,6 +870,10 @@ request. The phone records after a tap, or at once while the desktop's current `
 desktop sends any pending `remote_view` before the `capture_request`, so the
 view the phone holds is the one the request belongs to.
 
+The phone opens its microphone only for a survey that it joined itself on this
+connection and has not left. It MUST ignore a `capture_request` for any other
+survey, whatever `remote_view` it holds.
+
 The phone SHOULD show a countdown and record with the platform's low-latency
 capture path. It MUST NOT clip: if the signal clips, the phone MUST stop and
 report `capture_result.accepted: false` style local failure, or wait for
@@ -963,7 +967,9 @@ Since v1.3; only when `mic_stream` is in the session's capabilities.
 
 Only the phone that joined the survey last receives it. It answers with `ack`,
 then sends binary frames. It answers `error permission_denied` when the mic
-permission is off.
+permission is off, and `error survey_not_active`, without opening the
+microphone, for a survey that it has not joined itself on this connection or
+that it has left.
 
 #### `mic_stream_stop`
 
@@ -1400,4 +1406,4 @@ remote support.
 | 1.8 | 2026-12-22 | The main switch is named Neutrafi: `state.correctionEnabled` is now `state.neutrafiEnabled` and `set_correction` is now `set_neutrafi`. Nothing used the old names outside this repository, so there is no alias. New: required `state.plays`, the words for what is in the sound now (§7.1, §7.2). |
 | 1.8 | 2026-12-24 | Behaviour only, no field change: a phone that signs in again replaces its older connection (§6), `capture_request` and `mic_stream_request` go to the phone that joined last (§7.2), and a double tap runs a `remote_action` once (§7.1). |
 | 1.8 | 2026-12-24 | Additive: `mapDepthM` in the data of the `measure` view, so that the rings and the live dot stay on the map when the seat is far from the speakers (§7.2). Phones need no change. |
-| 1.9 | 2026-12-24 | Pairing with the typed code shows a check number on both screens and needs a yes on both. New messages `pairing_commitment`, `pairing_nonce`, `pairing_reveal` and `pairing_confirm`; a right code is no longer answered with `auth_ok` (§6.1). §3.3, §4.3 and §12 no longer say that the pin from mDNS stops a device in the middle. Nothing is released, so there is no way back to the old flow. |
+| 1.9 | 2026-12-24 | Pairing with the typed code shows a check number on both screens and needs a yes on both. New messages `pairing_commitment`, `pairing_nonce`, `pairing_reveal` and `pairing_confirm`; a right code is no longer answered with `auth_ok` (§6.1). §3.3, §4.3 and §12 no longer say that the pin from mDNS stops a device in the middle. A phone opens its microphone only for a survey that it joined itself (§7.2). Nothing is released, so there is no way back to the old flow. |

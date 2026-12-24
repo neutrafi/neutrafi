@@ -164,6 +164,12 @@ export class NetworkSession implements RemoteSession {
   private leaveSeq = 0
   /** Id of the `survey_leave` the desktop has not answered yet. */
   private leaving: string | null = null
+  /**
+   * Id of the `survey_join` this phone sent, and the survey the desktop's first
+   * guidance then named; null when the phone is in no survey. Only that survey
+   * may open the microphone (§7.2).
+   */
+  private join: { id: string; surveyId?: string } | null = null
   private streamUnsubscribe: (() => void) | null = null
   private closeUnsubscribe: (() => void) | null = null
 
@@ -226,9 +232,10 @@ export class NetworkSession implements RemoteSession {
     this.leaving = null
     this.unsubscribe = client.onEvent((event) => {
       if (this.leaving && this.isFromLeftSurvey(event)) return
+      this.followJoin(event)
+      if (event.type === 'capture_request' && !this.hasJoined(event.payload.surveyId)) return
       if (event.type === 'mic_stream_request') void this.startMicStream(event)
       else if (event.type === 'mic_stream_stop') this.stopMicStream(event.payload)
-      else if (event.type === 'survey_ended') this.closeMicStream()
       for (const handler of this.handlers) handler(event)
     })
     this.closeUnsubscribe = client.onClose((reason) => this.handleClosed(client, reason))
@@ -273,6 +280,7 @@ export class NetworkSession implements RemoteSession {
   disconnect(): void {
     this.transport?.stopMicStream?.()
     this.stream = null
+    this.join = null
     this.streamUnsubscribe?.()
     this.streamUnsubscribe = null
     this.closeUnsubscribe?.()
@@ -289,6 +297,7 @@ export class NetworkSession implements RemoteSession {
     const transport = this.transport
     this.transport?.stopMicStream?.()
     this.stream = null
+    this.join = null
     this.client = null
     this.transport = null
     this.streamUnsubscribe?.()
@@ -340,6 +349,7 @@ export class NetworkSession implements RemoteSession {
   }
 
   send(message: ClientMessage): void {
+    if (message.type === 'survey_join') this.join = { id: message.id }
     this.sendNow(message)
   }
 
@@ -361,8 +371,7 @@ export class NetworkSession implements RemoteSession {
   }
 
   endSurvey(_reason: SurveyEndReason): void {
-    // The desktop drops the stream with the survey and does not ask to stop it.
-    this.closeMicStream()
+    this.leaveJoined()
     this.leaveSeq += 1
     this.leaving = `m-leave-${this.leaveSeq}`
     // Best effort: an older desktop answers unknown_message and learns of the
@@ -383,12 +392,46 @@ export class NetworkSession implements RemoteSession {
     )
   }
 
+  /** Learn which survey a join brought this phone into, and when that is over. */
+  private followJoin(event: ServerEvent): void {
+    if (!this.join) return
+    if (event.type === 'position_guidance') this.join.surveyId ??= event.payload.surveyId
+    else if (
+      event.type === 'survey_ended' ||
+      (event.type === 'error' &&
+        (event.payload.replyTo === this.join.id || event.payload.code === 'survey_not_active'))
+    ) {
+      this.leaveJoined()
+    }
+  }
+
+  private hasJoined(surveyId: string): boolean {
+    return this.join?.surveyId === surveyId
+  }
+
+  /** The desktop drops the stream with the survey and does not ask to stop it. */
+  private leaveJoined(): void {
+    this.join = null
+    this.closeMicStream()
+  }
+
   /** Answer the desktop's `mic_stream_request` (v1.3): start streaming, then ack. */
   private async startMicStream(message: MicStreamRequestMessage): Promise<void> {
     const client = this.client
     const transport = this.transport
     if (!client || !transport) return
     const request = message.payload
+    if (!this.hasJoined(request.surveyId)) {
+      this.replyNow(
+        makeMessage(this.nextStreamMessageId(), 'error', {
+          code: 'survey_not_active',
+          message: 'The phone has not joined this survey.',
+          retryable: true,
+          replyTo: message.id,
+        }),
+      )
+      return
+    }
     // Set before the microphone opens, so a stop that arrives meanwhile is seen.
     const stream = { surveyId: request.surveyId, streamNo: request.streamNo }
     this.stream = stream

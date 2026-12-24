@@ -8,6 +8,7 @@ import { encodeMessage, makeMessage, parseMessage } from '../../protocol/message
 import { NetworkSession } from '../../protocol/session'
 import type { ErrorCode, Message } from '../../protocol/types'
 import { codeStep, PHONE_NONCE } from '../../protocol/__tests__/codeDesktop'
+import { joinAnswer } from '../../protocol/__tests__/surveyDesktop'
 import { AppStateProvider, useApp } from '../AppState'
 
 export interface Behavior {
@@ -241,6 +242,13 @@ export async function mountConnected(stored = STORED): Promise<{
 /** A recorder that never finishes, so the capture stays in progress. */
 export function pendingBackend(cancel: () => void = jest.fn()) {
   return { record: jest.fn(() => new Promise<Float32Array>(() => undefined)), cancel }
+}
+
+/** Tap Join, and let the desktop take this phone into the survey `srv_1`. */
+export async function joinSurvey(harness: Harness, transport: FakeTransport): Promise<void> {
+  act(() => harness.app.joinSurvey())
+  await settle()
+  act(() => joinAnswer(transport.sent).forEach((message) => transport.deliverMessage(message)))
 }
 
 export function deliverCaptureRequest(transport: FakeTransport, pointId: string, id: string): void {

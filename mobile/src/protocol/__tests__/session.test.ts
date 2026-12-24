@@ -4,6 +4,7 @@ import { captureReadyMessage, makeMessage } from '../messages'
 import type { Message } from '../types'
 import { PHONE_NONCE } from './codeDesktop'
 import { FakeTransport, StreamingTransport } from './fakeTransport'
+import { joinAnswer } from './surveyDesktop'
 
 function streamRequest(id: string, streamNo: number): Message {
   return makeMessage(id, 'mic_stream_request', {
@@ -15,6 +16,12 @@ function streamRequest(id: string, streamNo: number): Message {
     frameSamples: 960,
     maxSeconds: 120,
   })
+}
+
+/** The person taps Join, and the desktop lets the phone into `srv_1`. */
+function joinSurvey(session: NetworkSession, transport: FakeTransport): void {
+  session.send(makeMessage('m-join', 'survey_join', { role: 'phone_mic' }))
+  for (const message of joinAnswer(transport.sent)) transport.deliver(message)
 }
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -262,6 +269,7 @@ describe('NetworkSession mic stream', () => {
       },
     })
 
+    joinSurvey(session, transport)
     transport.deliver(streamRequest('s-10', 3))
     await flush()
     expect(transport.started).toEqual([[3, 960, 120]])
@@ -283,6 +291,7 @@ describe('NetworkSession mic stream', () => {
     transport.startMicStream = () => new Promise<void>((resolve) => (started = resolve))
     const session = new NetworkSession(() => transport)
     await session.connect(paired)
+    joinSurvey(session, transport)
     transport.deliver(streamRequest('s-20', 8))
     await flush()
     transport.deliver(
@@ -300,6 +309,7 @@ describe('NetworkSession mic stream', () => {
     const transport = new StreamingTransport()
     const session = new NetworkSession(() => transport)
     await session.connect(paired)
+    joinSurvey(session, transport)
     transport.deliver(streamRequest('s-30', 1))
     await flush()
     session.endSurvey('desktop_ended')
@@ -317,6 +327,7 @@ describe('NetworkSession mic stream', () => {
       }),
     )
 
+    joinSurvey(session, transport)
     transport.deliver(streamRequest('s-31', 2))
     await flush()
     transport.deliver(
@@ -331,6 +342,7 @@ describe('NetworkSession mic stream', () => {
     transport.failStart = Object.assign(new Error('denied'), { code: 'permission_denied' })
     const session = new NetworkSession(() => transport)
     await session.connect(paired)
+    joinSurvey(session, transport)
     transport.deliver(streamRequest('s-12', 4))
     await flush()
     expect(transport.sent.at(-1)).toMatchObject({
@@ -344,6 +356,7 @@ describe('NetworkSession mic stream', () => {
     const transport = new StreamingTransport()
     const session = new NetworkSession(() => transport)
     await session.connect(paired)
+    joinSurvey(session, transport)
     transport.deliver(streamRequest('s-13', 5))
     await flush()
     const failed = jest.fn()
@@ -368,6 +381,7 @@ describe('NetworkSession mic stream', () => {
     const session = new NetworkSession(() => transport)
     await session.connect(paired)
     expect(session.interruptMicStream()).toBe(false)
+    joinSurvey(session, transport)
     transport.deliver(streamRequest('s-16', 8))
     await flush()
     expect(session.interruptMicStream()).toBe(true)
@@ -390,6 +404,7 @@ describe('NetworkSession mic stream', () => {
         capabilities: ['control', 'survey_mic', 'remote_actions', 'switch_output', 'phone_log'],
       },
     })
+    joinSurvey(session, transport)
     transport.deliver(streamRequest('s-15', 7))
     await flush()
     expect(transport.sent.at(-1)).toMatchObject({

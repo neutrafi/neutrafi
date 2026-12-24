@@ -18,6 +18,7 @@ import {
   STORED,
   advance,
   deliverCaptureRequest,
+  joinSurvey,
   dropCurrent,
   mountConnected,
   pendingBackend,
@@ -363,6 +364,7 @@ describe('connection loss, offline state and reconnect', () => {
     ;(capture.createCaptureBackend as jest.Mock).mockReturnValue(backend)
 
     const transport = transports[0]
+    await joinSurvey(harness, transport)
     deliverCaptureRequest(transport, 'pt_001', 's-10')
     await settle(30)
     expect(backend.record).toHaveBeenCalled()
@@ -530,6 +532,7 @@ describe('connection loss, offline state and reconnect', () => {
     const backend = pendingBackend()
     ;(capture.createCaptureBackend as jest.Mock).mockReturnValue(backend)
     const transport = transports[0]
+    await joinSurvey(harness, transport)
     deliverCaptureRequest(transport, 'pt_002', 's-20')
     await settle(30)
     expect(app.surveyView).toBe('capturing')
@@ -545,6 +548,7 @@ describe('connection loss, offline state and reconnect', () => {
     const backend = pendingBackend(cancelled)
     ;(capture.createCaptureBackend as jest.Mock).mockReturnValue(backend)
     const transport = transports[0]
+    await joinSurvey(harness, transport)
     deliverCaptureRequest(transport, 'pt_003', 's-30')
     await settle(30)
     expect(app.surveyView).toBe('capturing')
