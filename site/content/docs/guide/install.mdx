@@ -132,6 +132,12 @@ Quit Neutrafi, run `git pull` in the `neutrafi` folder and repeat the steps for 
 
 <Step>
 
+**Undo what stays on your system.** Switch <Ui>Open at login</Ui> off in <Ui>Settings</Ui> › <Ui>General</Ui>. On Linux, if you changed the format of an output, set each changed <Ui>Format</Ui> control back to <Ui>Default</Ui> on the Outputs page. The output keeps the format without Neutrafi too. You can also [undo it by hand](/docs/guide/outputs#linux-the-sound-server-settings).
+
+</Step>
+
+<Step>
+
 **Quit Neutrafi.** Choose <Ui>Quit Neutrafi</Ui> in the tray menu. Your sound then plays without it.
 
 </Step>
@@ -144,7 +150,7 @@ Quit Neutrafi, run `git pull` in the `neutrafi` folder and repeat the steps for 
 
 <Step>
 
-**Delete your data, if you want.** Profiles and room measurements are in the folder `com.neutrafi.eq`: in `~/Library/Application Support` on macOS, `%APPDATA%` on Windows and `~/.local/share` on Linux. The app window keeps microphone files and small choices in `~/Library/WebKit/com.neutrafi.eq` on macOS and `%LOCALAPPDATA%\com.neutrafi.eq` on Windows. Your preferences are in the [config folder](/docs/guide/config-file#file-location).
+**Delete your data, if you want.** Profiles and room measurements are in the folder `com.neutrafi.eq`: in `~/Library/Application Support` on macOS, `%APPDATA%` on Windows and `~/.local/share` on Linux. The app window keeps microphone files and small choices in `~/Library/WebKit/com.neutrafi.eq` on macOS and `%LOCALAPPDATA%\com.neutrafi.eq` on Windows. Your preferences are in the [config folder](/docs/guide/config-file#file-location), and the logs in the [log folder](/docs/guide/troubleshooting#find-the-log-files). On Linux with Wayland, shortcuts also leave the file `~/.local/share/applications/com.neutrafi.eq.desktop`.
 
 </Step>
 
