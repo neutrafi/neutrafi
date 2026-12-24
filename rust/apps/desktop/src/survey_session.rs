@@ -67,6 +67,7 @@ mod views;
 
 pub use active::ActiveSurvey;
 use active::SurveyPoint;
+use active_capture::measure;
 pub use config::CAPTURE_MAX_CHUNK_BYTES;
 use config::CLIP_LEVEL;
 pub use config::DEFAULT_CAPTURE_TAIL_MS;

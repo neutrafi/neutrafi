@@ -241,3 +241,60 @@ fn a_saved_measurement_is_not_offered_again_after_a_quit() {
     assert_eq!(SurveyHub::new(&root).resume_hint("dev_owner"), None);
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[test]
+fn the_survey_can_be_read_while_a_recording_is_computed() {
+    let root = restart_root("busy");
+    let hub = SurveyHub::new(&root);
+    let store = Arc::new(crate::capture_store::CaptureStore::with_root(&root));
+    hub.set_capture_sink(Arc::new(move |capture| {
+        crate::capture_store::store_phone_capture(&store, capture)
+    }));
+    let settings = SweepSettings {
+        duration_s: 1.0,
+        fade_s: 0.005,
+        tail_ms: 500,
+        ..SweepSettings::default()
+    };
+    hub.start_with_sweep(None, Some(3), settings.clone())
+        .unwrap();
+    let (request, reply) = hub
+        .request_capture(ask("p0", CaptureChannel::Left))
+        .unwrap();
+    let sweep = Sweep::new(settings.spec()).unwrap();
+    let marked = nf_room::timing::marked_sweep(&sweep);
+    let capture = CapturedPoint {
+        survey_id: request.survey_id.clone(),
+        point_id: request.point_id.clone(),
+        sample_rate_hz: CAPTURE_SAMPLE_RATE_HZ,
+        samples: simulate_phone_capture(&marked.samples, request.duration_ms, 60.0, 40.0, 7),
+        sha256: "0".repeat(64),
+    };
+
+    let working = AtomicBool::new(true);
+    let (total, longest_wait) = std::thread::scope(|scope| {
+        let reader = scope.spawn(|| {
+            let mut longest = std::time::Duration::ZERO;
+            while working.load(Ordering::SeqCst) {
+                let asked = std::time::Instant::now();
+                assert!(hub.snapshot().is_some());
+                longest = longest.max(asked.elapsed());
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            longest
+        });
+        let started = std::time::Instant::now();
+        let outcome = hub.capture_complete(capture);
+        let total = started.elapsed();
+        working.store(false, Ordering::SeqCst);
+        assert!(outcome.expect("accepted").result.accepted);
+        (total, reader.join().unwrap())
+    });
+    println!("computed in {total:?}, the longest read took {longest_wait:?}");
+    assert!(reply.recv().unwrap().is_ok());
+    assert!(
+        longest_wait < total / 2,
+        "a read took {longest_wait:?} of {total:?}"
+    );
+    let _ = std::fs::remove_dir_all(root);
+}

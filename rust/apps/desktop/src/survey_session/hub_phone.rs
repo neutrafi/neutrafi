@@ -108,11 +108,20 @@ impl SurveyHub {
 
     /// Accept a complete capture.
     pub fn capture_complete(&self, capture: CapturedPoint) -> Result<CaptureOutcome, BackendError> {
-        let mut slot = self
-            .current
-            .lock()
-            .map_err(|_| BackendError::internal("The room survey state is unavailable."))?;
-        let survey = slot.as_mut().ok_or_else(BackendError::survey_not_active)?;
-        survey.capture_complete(capture)
+        let lock = || {
+            self.current
+                .lock()
+                .map_err(|_| BackendError::internal("The room survey state is unavailable."))
+        };
+        let sweep = lock()?
+            .as_ref()
+            .ok_or_else(BackendError::survey_not_active)?
+            .sweep_for(&capture)?;
+        // Without the lock: the window asks for the survey all the time.
+        let measured = measure(&sweep, &capture);
+        lock()?
+            .as_mut()
+            .ok_or_else(BackendError::survey_not_active)?
+            .capture_measured(&capture, measured)
     }
 }
