@@ -130,10 +130,16 @@ export function EqGraph({
     }, COMMIT_DELAY_MS)
   }, [onCommit])
 
+  const onCommitRef = useRef(onCommit)
+  useEffect(() => {
+    onCommitRef.current = onCommit
+  })
   useEffect(
     () => () => {
-      if (commitTimer.current !== null) window.clearTimeout(commitTimer.current)
       if (frame.current !== null) cancelAnimationFrame(frame.current)
+      if (commitTimer.current !== null) window.clearTimeout(commitTimer.current)
+      // Nothing else sends an edit that is only previewed.
+      if (commitTimer.current !== null || drag.current) onCommitRef.current()
     },
     [],
   )
