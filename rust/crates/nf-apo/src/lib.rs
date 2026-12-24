@@ -160,6 +160,7 @@ pub fn parse(input: &str) -> Result<GlobalEq, ApoError> {
 /// Parse a configuration for import: skippable directives are reported, every
 /// filter is kept (even past the band budget), malformed lines are errors.
 pub fn parse_report(input: &str) -> Result<ApoReport, ApoError> {
+    let input = strip_mark(input);
     let mut eq = GlobalEq::default();
     eq.graphic.bands_db = vec![0.0; GRAPHIC_BAND_COUNT];
     eq.parametric.bands.clear();
@@ -330,6 +331,11 @@ pub fn export(eq: &GlobalEq) -> String {
         output.push_str("# Flat / no active EQ\n");
     }
     output
+}
+
+/// `text` without the byte order mark that some editors put at the start.
+pub fn strip_mark(text: &str) -> &str {
+    text.strip_prefix('\u{feff}').unwrap_or(text)
 }
 
 fn strip_comment(line: &str) -> &str {

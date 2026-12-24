@@ -159,8 +159,9 @@ pub fn detect_eq_format(text: &str) -> Result<EqFileFormat, ImportError> {
 /// Parse an EQ file for the import sheet. `source` is the file name (or a
 /// label for pasted text); the SHA-256 covers the text exactly as given.
 pub fn import_eq_text(text: &str, source: &str) -> Result<EqImport, ImportError> {
-    let format = detect_eq_format(text)?;
     let sha256 = sha256_hex(text.as_bytes());
+    let text = nf_apo::strip_mark(text);
+    let format = detect_eq_format(text)?;
     let model_name = source
         .rsplit_once('.')
         .map_or(source, |(stem, _)| stem)

@@ -154,6 +154,32 @@ fn a_first_row_that_is_no_header_is_refused_not_dropped() {
 }
 
 #[test]
+fn a_byte_order_mark_changes_nothing_but_the_hash() {
+    let dir = scratch_dir("a_byte_order_mark_changes_nothing_but_the_hash");
+    for plain in [
+        "20,1.5\n1000,0\n20000,-3\n",
+        "Preamp: -6 dB\nFilter 1: ON PK Fc 1000 Hz Gain 2 dB Q 1\n",
+        "GraphicEQ: 31 1; 16000 0\n",
+    ] {
+        let marked = format!("\u{feff}{plain}");
+        let path = dir.join("marked.txt");
+        std::fs::write(&path, &marked).expect("write");
+        let mut correction = import_file(&path, "Model").expect(plain);
+        assert_eq!(
+            correction.file_sha256,
+            nf_headphone::sha256_hex(marked.as_bytes())
+        );
+        correction.file_sha256 = SHA.to_string();
+        correction.source = "model.txt".to_string();
+        assert_eq!(correction, import(plain).expect(plain));
+
+        let eq = import_eq_text(&marked, "a.txt").expect(plain);
+        let expected = import_eq_text(plain, "a.txt").expect(plain);
+        assert_eq!((eq.format, eq.eq), (expected.format, expected.eq));
+    }
+}
+
+#[test]
 fn table_rows_must_have_exactly_two_columns() {
     let (line, message) = line_error(import("20,0\n100,1,2\n"));
     assert_eq!(line, 2);

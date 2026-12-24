@@ -99,6 +99,7 @@ pub fn import_text(
             "source label must not be empty".to_string(),
         ));
     }
+    let text = nf_apo::strip_mark(text);
     let kind = detect_format(text)?;
     let correction = match kind {
         HeadphoneCorrectionKind::Parametric => parse_parametric(text, model_name, source, sha256)?,

@@ -364,3 +364,11 @@ fn both_names_of_a_shelf_are_read() {
         parse(SHELVES).expect("LS and HS")
     );
 }
+
+#[test]
+fn a_byte_order_mark_is_no_part_of_the_first_command() {
+    assert_eq!(
+        parse(&format!("\u{feff}{SHELVES}")).expect("with a mark"),
+        parse(SHELVES).expect("without")
+    );
+}
