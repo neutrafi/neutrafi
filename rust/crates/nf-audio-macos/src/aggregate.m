@@ -3,6 +3,7 @@
 #include <unistd.h>
 #include "aggregate.h"
 #include "live_private.h"
+#include "measurement_private.h"
 
 static NSDictionary *combined_parts(AudioObjectID device) {
     AudioObjectPropertyAddress address = {
@@ -89,6 +90,19 @@ NSArray<NSNumber *> *nf_process_array(const uint32_t *objects, uint32_t count) {
         if (objects[index] != 0) [processes addObject:@(objects[index])];
     }
     return processes;
+}
+
+void nf_copy_buffer_frames(AudioObjectID output, AudioObjectID aggregate) {
+    UInt32 wanted = nf_measure_buffer_frame_size(output);
+    if (wanted == 0 || wanted > NF_MEASURE_MAX_FRAMES) return;
+    AudioObjectPropertyAddress address = {
+        kAudioDevicePropertyBufferFrameSize, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain
+    };
+    if (AudioObjectSetPropertyData(aggregate, &address, 0, NULL, sizeof(wanted), &wanted) != noErr) return;
+    for (int attempt = 0; attempt < 25; attempt++) {
+        if (nf_measure_buffer_frame_size(aggregate) == wanted) return;
+        usleep(20 * 1000);
+    }
 }
 
 void nf_wait_for_call(const atomic_bool *called) {

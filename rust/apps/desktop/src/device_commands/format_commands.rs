@@ -123,8 +123,10 @@ pub async fn outputs_set_buffer_frames(
     .await
 }
 
-/// The macOS engine plays through a device of its own, which has to take the new size too.
+/// The macOS engines play through a device of their own, which has to take the new size too.
 fn follow_buffer(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    group_engine::follow_group_buffer();
     #[cfg(target_os = "macos")]
     if let Ok(live) = app.state::<AppState>().live.lock() {
         if let Some(session) = live.as_ref() {

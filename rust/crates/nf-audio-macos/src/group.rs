@@ -22,14 +22,16 @@
 //! and drift compensation resamples the non-master devices.
 
 use crate::mute::MuteGuard;
-use crate::shim::{nf_group_create, nf_group_probe_device, nf_group_start, nf_group_stop};
+use crate::shim::{
+    nf_group_create, nf_group_follow_buffer, nf_group_probe_device, nf_group_start, nf_group_stop,
+};
 use crate::{
-    excluded_bundles, exclusions_supported, last_error, resolve_bundles, LiveInfo, StereoProcessor,
-    ACTIVE,
+    excluded_bundles, exclusions_supported, last_error, lock, resolve_bundles, LiveInfo,
+    StereoProcessor, ACTIVE,
 };
 use std::ffi::{c_char, c_void, CString};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -129,7 +131,7 @@ pub struct GroupSession {
     gains: Arc<[AtomicU32]>,
     fault: Arc<AtomicBool>,
     panicked: Arc<AtomicBool>,
-    info: LiveInfo,
+    info: Mutex<LiveInfo>,
     stopped: AtomicBool,
 }
 
@@ -205,6 +207,8 @@ impl GroupSession {
         if created != 0 {
             return Err(GroupError::CoreAudio(last_error(&err)));
         }
+        // SAFETY: the shim takes no pointers. The aggregate exists and no IOProc runs yet.
+        unsafe { nf_group_follow_buffer() };
 
         // The aggregate settles its rate and publishes the tap stream
         // asynchronously; poll until the layout validates or time runs out.
@@ -263,16 +267,26 @@ impl GroupSession {
             gains,
             fault,
             panicked,
-            info: LiveInfo {
+            info: Mutex::new(LiveInfo {
                 sample_rate: layout.sample_rate,
                 buffer_frames: layout.buffer_frames,
-            },
+            }),
             stopped: AtomicBool::new(false),
         })
     }
 
     pub fn info(&self) -> LiveInfo {
-        self.info
+        *lock(&self.info)
+    }
+
+    /// Play with the buffer size now set on the first output, without a restart.
+    /// Call it with no stop in progress.
+    pub fn follow_buffer(&self) {
+        // SAFETY: the shim takes no pointers, and only a running group has the ids it uses.
+        let frames = unsafe { nf_group_follow_buffer() };
+        if frames > 0 {
+            lock(&self.info).buffer_frames = frames;
+        }
     }
 
     /// Set one destination's trim and mute; the IOProc ramps to it within one

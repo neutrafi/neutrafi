@@ -21,6 +21,8 @@ pub(crate) struct Mac {
     pub(crate) audible: Vec<u32>,
     running: bool,
     group_outputs: u32,
+    /// The buffer size of the aggregate: its own until it follows the output.
+    group_frames: u32,
 }
 
 const NEW: Mac = Mac {
@@ -34,6 +36,7 @@ const NEW: Mac = Mac {
     audible: Vec::new(),
     running: false,
     group_outputs: 0,
+    group_frames: 0,
 };
 
 static MAC: Mutex<Mac> = Mutex::new(NEW);
@@ -211,7 +214,9 @@ pub(crate) unsafe fn nf_group_create(
     _err: *mut c_char,
     _len: usize,
 ) -> i32 {
-    mac().group_outputs = count;
+    let mut mac = mac();
+    mac.group_outputs = count;
+    mac.group_frames = 512;
     0
 }
 
@@ -225,7 +230,7 @@ pub(crate) unsafe fn nf_group_read_layout(layout: *mut FfiLayout) -> i32 {
     // SAFETY: the caller passes a live record, as to the shim.
     let layout = unsafe { &mut *layout };
     layout.sample_rate = mac.output.sample_rate;
-    layout.buffer_frames = 512;
+    layout.buffer_frames = mac.group_frames;
     layout.output_count = mac.group_outputs;
     layout.input_count = 1;
     layout.tap = stream;
@@ -243,6 +248,12 @@ pub(crate) unsafe fn nf_group_start(
     _len: usize,
 ) -> i32 {
     mac().call("group start")
+}
+
+pub(crate) unsafe fn nf_group_follow_buffer() -> u32 {
+    let mut mac = mac();
+    mac.group_frames = mac.output.buffer_frames;
+    mac.group_frames
 }
 
 pub(crate) unsafe fn nf_group_stop() {

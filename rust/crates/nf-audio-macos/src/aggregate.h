@@ -24,6 +24,10 @@ OSStatus nf_process_pid(AudioObjectID process, UInt32 *pid);
 // `objects` without the zeros, as a tap description takes them.
 NSArray<NSNumber *> *nf_process_array(const uint32_t *objects, uint32_t count);
 
+// The aggregate keeps a buffer size of its own, so a size chosen for `output`
+// reaches the sound only when it is set here too. A refusal leaves the old size.
+void nf_copy_buffer_frames(AudioObjectID output, AudioObjectID aggregate);
+
 // Wait until an IOProc set `called`, at most two seconds. A tap mutes its apps
 // only while it is read, so a start is over with the first call.
 void nf_wait_for_call(const atomic_bool *called);

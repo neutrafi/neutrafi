@@ -54,6 +54,8 @@ typedef struct {
 
 static AudioObjectID g_tap = kAudioObjectUnknown;
 static AudioObjectID g_aggregate = kAudioObjectUnknown;
+// The device of the first destination, the clock master.
+static AudioObjectID g_main = kAudioObjectUnknown;
 static AudioDeviceIOProcID g_proc = NULL;
 static NFGroupRenderFn g_render = NULL;
 static void *g_ctx = NULL;
@@ -252,6 +254,7 @@ int nf_group_create(const char *const *uids,
             } mutableCopy];
             if (index == 0) {
                 master = uid;
+                g_main = device;
             } else {
                 entry[@kAudioSubDeviceDriftCompensationKey] = @YES;
                 entry[@kAudioSubDeviceDriftCompensationQualityKey] =
@@ -338,6 +341,14 @@ int nf_group_read_layout(NFGroupLayout *layout) {
         layout->input_count = (uint32_t)inputs;
     }
     return 0;
+}
+
+// Play with the buffer size now set on the main device. Returns the size in use,
+// or 0 without a group. Call it with no start or stop in progress.
+uint32_t nf_group_follow_buffer(void) {
+    if (g_aggregate == kAudioObjectUnknown) return 0;
+    nf_copy_buffer_frames(g_main, g_aggregate);
+    return buffer_frames(g_aggregate);
 }
 
 // Create and start the IOProc. Only the tap's input stream is enabled, so a

@@ -46,6 +46,14 @@ pub(crate) fn group_sound() -> Option<(nf_audio_macos::LiveInfo, bool)> {
         .map(|playback| (playback.session.info(), playback.session.panicked()))
 }
 
+/// Play a running group with the buffer size its first output has now.
+#[cfg(target_os = "macos")]
+pub(super) fn follow_group_buffer() {
+    if let Some(playback) = group_playback().as_ref() {
+        playback.session.follow_buffer();
+    }
+}
+
 /// The id, name and sample rate of the running group, for the phone. Blocking.
 #[cfg(target_os = "macos")]
 pub(crate) fn running_group(app: &AppHandle) -> Option<(String, String, f64)> {

@@ -69,5 +69,6 @@ unsafe extern "C" {
         err: *mut c_char,
         err_len: usize,
     ) -> i32;
+    pub(crate) fn nf_group_follow_buffer() -> u32;
     pub(crate) fn nf_group_stop();
 }

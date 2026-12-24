@@ -2,6 +2,7 @@ use super::layout::*;
 use super::*;
 use crate::dropouts;
 use crate::fail_point;
+use crate::shim::double::{mac, turn};
 use crate::test_alloc::assert_no_alloc;
 
 fn destination(uid: &str, left: u32, right: u32) -> GroupDestination {
@@ -224,6 +225,18 @@ fn layout_validation_fails_closed() {
         check(&huge),
         Err(GroupError::UnsupportedLayout(_))
     ));
+}
+
+#[test]
+fn a_group_plays_with_the_buffer_chosen_for_its_first_output() {
+    let _turn = turn();
+    mac().output.buffer_frames = 128;
+    let destinations = vec![destination("speakers", 1, 2), destination("box", 1, 2)];
+    let group = GroupSession::start(destinations, Box::new(Halve)).expect("the double starts");
+    assert_eq!(group.info().buffer_frames, 128, "at the start");
+    mac().output.buffer_frames = 1024;
+    group.follow_buffer();
+    assert_eq!(group.info().buffer_frames, 1024, "while it plays");
 }
 
 struct Halve;
