@@ -15,8 +15,8 @@ pub struct ProfileRuntime {
     pub(super) last_good: Option<LoadedProfile>,
     /// The host rate the correction that plays now was built for.
     pub(super) last_good_rate: u32,
-    /// Whether the stored correction plays now instead of a profile.
-    pub(super) stored_plays: bool,
+    /// The stored correction that plays now instead of a profile.
+    pub(super) stored: Option<GlobalEq>,
     pub(super) preview: CurvePreview,
     pub(super) revision: u64,
     pub(super) file_load_error: Option<String>,
@@ -33,7 +33,7 @@ impl ProfileRuntime {
             selection,
             last_good: None,
             last_good_rate: 0,
-            stored_plays: false,
+            stored: None,
             preview: CurvePreview::flat(),
             revision: 0,
             file_load_error: None,
@@ -141,65 +141,29 @@ impl ProfileRuntime {
 
         match self.selection.mode {
             ProfileMode::StoredCorrection => {
-                let base = match parse_correction_json(fallback_correction_json) {
-                    Ok(eq) => eq,
+                let played = parse_correction_json(fallback_correction_json)
+                    .map_err(|error| error.to_string())
+                    .and_then(|base| {
+                        self.play_stored(base, sample_rate, target)
+                            .map_err(|error| error.to_string())
+                    });
+                match played {
+                    Ok(banks) => Some(banks),
                     Err(error) => {
+                        let rebuilt = self.rebuild_kept(sample_rate, target);
                         self.status = self.base_status(ProfileRuntimeState::Error);
                         self.status.detail = format!(
                             "The stored correction is invalid ({error}); keeping the last good setting"
                         );
-                        return None;
+                        rebuilt
                     }
-                };
-                let selected_target = target.resolved(None);
-                let compile = |target| {
-                    EqBank::from_settings_with_correction(
-                        sample_rate,
-                        &base,
-                        target,
-                        &[0.0; GRAPHIC_BAND_COUNT],
-                    )
-                };
-                let (eq_bank, base_bank) = match (compile(selected_target.as_ref()), compile(None))
-                {
-                    (Ok(eq_bank), Ok(base_bank)) => (eq_bank, base_bank),
-                    (Err(error), _) | (_, Err(error)) => {
-                        self.status = self.base_status(ProfileRuntimeState::Error);
-                        self.status.detail = format!("The stored correction is invalid ({error})");
-                        return None;
-                    }
-                };
-
-                self.status = self.base_status(ProfileRuntimeState::StoredCorrection);
-                self.status.detail = if selected_target.is_some() {
-                    "Using the correction stored in the plugin state with the selected target"
-                        .to_string()
-                } else {
-                    "Using the correction stored in the plugin state".to_string()
-                };
-                let flat_correction = CorrectionCoreBank::flat(sample_rate);
-                // Stored documents have no safety block, so automatic headroom
-                // keeps its default (on).
-                let banks = BankSet::new(flat_correction, eq_bank);
-                self.latency_samples = banks.correction.latency_samples() as u32;
-                self.preview = CurvePreview::compute(
-                    &flat_correction,
-                    &eq_bank,
-                    &base_bank,
-                    selected_target.as_ref(),
-                    banks.applied_headroom_db(),
-                );
-                self.last_good = None;
-                self.last_good_rate = sample_rate;
-                self.stored_plays = true;
-                Some(banks)
+                }
             }
             ProfileMode::FollowActiveDesktop | ProfileMode::Fixed => {
                 match self.load_selected(profiles_dir, &target) {
                     Ok(loaded) => self.play_profile(loaded, sample_rate),
                     Err(error) => {
-                        let rebuilt =
-                            self.rebuild_kept(sample_rate, fallback_correction_json, target);
+                        let rebuilt = self.rebuild_kept(sample_rate, target);
                         self.fail(error);
                         rebuilt
                     }
@@ -236,25 +200,58 @@ impl ProfileRuntime {
 
     /// The correction that stays on after a failed load, built again when the
     /// host rate is no longer the one its filters were made for.
-    fn rebuild_kept(
-        &mut self,
-        sample_rate: u32,
-        stored_correction_json: &str,
-        target: TargetSettings,
-    ) -> Option<BankSet> {
+    fn rebuild_kept(&mut self, sample_rate: u32, target: TargetSettings) -> Option<BankSet> {
         if self.last_good_rate == sample_rate {
             return None;
         }
         if let Some(kept) = self.last_good.clone() {
             return self.play_profile(kept, sample_rate);
         }
-        if !self.stored_plays {
-            return None;
-        }
-        let selected = std::mem::take(&mut self.selection);
-        let banks = self.refresh_with_target(sample_rate, stored_correction_json, None, target);
-        self.selection = selected;
-        banks
+        let stored = self.stored.clone()?;
+        self.play_stored(stored, sample_rate, target).ok()
+    }
+
+    /// Build the banks of a stored correction.
+    fn play_stored(
+        &mut self,
+        base: GlobalEq,
+        sample_rate: u32,
+        target: TargetSettings,
+    ) -> Result<BankSet, nf_eq::EqError> {
+        let selected_target = target.resolved(None);
+        let compile = |target| {
+            EqBank::from_settings_with_correction(
+                sample_rate,
+                &base,
+                target,
+                &[0.0; GRAPHIC_BAND_COUNT],
+            )
+        };
+        let eq_bank = compile(selected_target.as_ref())?;
+        let base_bank = compile(None)?;
+
+        self.status = self.base_status(ProfileRuntimeState::StoredCorrection);
+        self.status.detail = if selected_target.is_some() {
+            "Using the correction stored in the plugin state with the selected target".to_string()
+        } else {
+            "Using the correction stored in the plugin state".to_string()
+        };
+        let flat_correction = CorrectionCoreBank::flat(sample_rate);
+        // Stored documents have no safety block, so automatic headroom
+        // keeps its default (on).
+        let banks = BankSet::new(flat_correction, eq_bank);
+        self.latency_samples = banks.correction.latency_samples() as u32;
+        self.preview = CurvePreview::compute(
+            &flat_correction,
+            &eq_bank,
+            &base_bank,
+            selected_target.as_ref(),
+            banks.applied_headroom_db(),
+        );
+        self.last_good = None;
+        self.last_good_rate = sample_rate;
+        self.stored = Some(base);
+        Ok(banks)
     }
 
     /// Build the banks of `loaded`, unless they play already.
@@ -324,7 +321,7 @@ impl ProfileRuntime {
         );
         self.last_good = Some(loaded);
         self.last_good_rate = sample_rate;
-        self.stored_plays = false;
+        self.stored = None;
         Some(banks)
     }
 
@@ -354,7 +351,7 @@ impl ProfileRuntime {
                 "{error}; keeping the last good profile \"{}\"",
                 last_good.name
             ),
-            None if self.stored_plays => format!("{error}; keeping the stored correction"),
+            None if self.stored.is_some() => format!("{error}; keeping the stored correction"),
             None => format!("{error}; no previous profile, staying flat"),
         };
         None

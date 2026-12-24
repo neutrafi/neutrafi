@@ -81,3 +81,22 @@ fn a_kept_correction_is_rebuilt_for_a_new_host_rate() {
     assert_eq!(rebuilt.sample_rate(), 44_100);
     assert_eq!(runtime.selection, follow);
 }
+
+#[test]
+fn a_damaged_stored_correction_keeps_the_last_good_one_at_a_new_host_rate() {
+    let good = GlobalEq {
+        preamp_db: -6.0,
+        ..GlobalEq::default()
+    };
+    let good = serde_json::to_string(&good).expect("stored correction");
+    let mut runtime = ProfileRuntime::new(ProfileSelection::default());
+    runtime.refresh(48_000, &good, None).expect("stored");
+
+    assert!(runtime.refresh(48_000, "damaged", None).is_none());
+    let rebuilt = runtime
+        .refresh(96_000, "damaged", None)
+        .expect("the filters of the kept correction sit an octave too high");
+    assert_eq!(rebuilt.sample_rate(), 96_000);
+    assert!((rebuilt.eq.preamp_linear() - 0.501).abs() < 1e-3);
+    assert_eq!(runtime.status().state, ProfileRuntimeState::Error);
+}
