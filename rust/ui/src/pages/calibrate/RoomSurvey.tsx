@@ -147,6 +147,8 @@ export function RoomSurvey({
   const headingRef = useRef<HTMLHeadingElement>(null)
   const completedRef = useRef(false)
   const [cancelOpen, setCancelOpen] = useState(false)
+  // The save began behind the question: there is no draft left to keep or to discard.
+  if (cancelOpen && (state.busy === 'save' || state.savedProfile)) setCancelOpen(false)
   // Phone calibration takes on Setup are lost when Setup is left, so leaving asks first.
   const [takesUnsaved, setTakesUnsaved] = useState(false)
   const [leaveAsk, setLeaveAsk] = useState<(() => void) | null>(null)
@@ -158,8 +160,10 @@ export function RoomSurvey({
     [engine, takesUnsaved],
   )
   const requestExit = useCallback(() => {
-    const { stepIndex, savedProfile, busy } = engine.getState()
-    if (!verifyMode && stepIndex === STEP_INDEX.apply && savedProfile && busy === null) {
+    const { savedProfile, busy } = engine.getState()
+    // A save takes a moment and cannot be taken back.
+    if (busy === 'save') return
+    if (!verifyMode && savedProfile) {
       // The filter is saved and on: there is nothing to keep or to discard.
       engine.acceptVerification()
       engine.finish()
@@ -427,7 +431,12 @@ export function RoomSurvey({
   return (
     <div className="flex min-h-[calc(100vh-52px)] flex-col" data-testid="room-survey">
       <div className="flex flex-wrap items-center gap-3 px-5 pt-3">
-        <Button variant="secondary" size="sm" onClick={requestExit}>
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={requestExit}
+          disabled={state.busy === 'save'}
+        >
           <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
           Exit measurement
         </Button>
@@ -442,7 +451,7 @@ export function RoomSurvey({
           </p>
         </div>
         <div className="ml-auto flex items-center gap-2.5">
-          {!state.accepted && !(verifyMode && verifyCheck.result) && (
+          {!state.savedProfile && !(verifyMode && verifyCheck.result) && (
             <span
               className="nf-badge !text-[11px]"
               data-tone={!verifyMode && state.draftSaveFailed ? 'warning' : undefined}

@@ -120,6 +120,36 @@ describe('keeping a finished survey refinable', () => {
     expect(release).not.toHaveBeenCalled()
   })
 
+  it('keeps the survey as soon as the filter is saved, also when the page closes then', async () => {
+    const draft = finishedDraft()
+    const { providers, release } = providersFor(draft)
+    const engine = createMockSurveyEngine({ initialDraft: draft, providers })
+    engine.resumeSurvey()
+    await settle()
+    const saving = engine.saveProfile()
+    engine.dispose()
+    await saving
+
+    expect(loadRefineRecord(PROFILE_ID)?.draft.id).toBe(draft.id)
+    expect(window.localStorage.getItem(DRAFT_STORAGE_KEY)).toBeNull()
+    expect(release).not.toHaveBeenCalled()
+  })
+
+  it('keeps the recordings of the saved room when a later change is discarded', async () => {
+    const draft = finishedDraft()
+    const { providers, release } = providersFor(draft)
+    const engine = createMockSurveyEngine({ initialDraft: draft, providers })
+    engine.resumeSurvey()
+    await settle()
+    await engine.saveProfile()
+    engine.setCorrection({ amount: 0.5 })
+    engine.exitSurvey(false)
+
+    expect(window.localStorage.getItem(DRAFT_STORAGE_KEY)).toBeNull()
+    expect(loadRefineRecord(PROFILE_ID)?.draft.id).toBe(draft.id)
+    expect(release).not.toHaveBeenCalled()
+  })
+
   it('leaves the named targets to the profile, which may change them later', async () => {
     const target = buildRoomTarget('studioFlat')
     const draft = {

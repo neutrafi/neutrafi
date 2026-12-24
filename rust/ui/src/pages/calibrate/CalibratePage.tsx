@@ -12,6 +12,7 @@ import { verifyPath } from '@/onboarding/navigation'
 import { verifyBlockReason } from '@/pages/calibrate/verify/verifyReadiness'
 import {
   clearSavedDraft,
+  isKeptForRefine,
   loadRefineRecord,
   findRoomProfile,
   loadRoomProfile,
@@ -219,7 +220,7 @@ export function CalibratePage({
             onNavigate={navigate}
             onDiscardDraft={async () => {
               const id = savedDraftId()
-              if (id) await deleteSurvey(id)
+              if (id && !isKeptForRefine(id)) await deleteSurvey(id)
               clearSavedDraft()
               setRevision((value) => value + 1)
             }}

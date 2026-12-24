@@ -115,7 +115,9 @@ export function footerNote(state: SurveyState): string {
     case STEP_INDEX.listen:
       return 'Play some music you know well.'
     case STEP_INDEX.apply:
-      return filterApplied(state) ? 'Room correction is on.' : draftNote(state)
+      return state.savedProfile || filterApplied(state)
+        ? 'Room correction is on.'
+        : draftNote(state)
     default:
       return draftNote(state)
   }

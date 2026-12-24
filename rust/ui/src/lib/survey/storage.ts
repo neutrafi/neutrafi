@@ -88,6 +88,11 @@ export function saveRefineRecord(profileId: string, record: RefineRecord): Refin
   return previous
 }
 
+/** True when a saved room uses the recordings of this survey, so nothing may free them. */
+export function isKeptForRefine(surveyId: string): boolean {
+  return Object.values(readRefineRecords()).some((record) => record?.draft?.id === surveyId)
+}
+
 /** Forget the refine record of `profileId`; returns it so its captures can be freed. */
 export function removeRefineRecord(profileId: string): RefineRecord | null {
   const records = readRefineRecords()

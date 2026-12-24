@@ -1,8 +1,8 @@
 import { normalizeMeasureError } from '@/lib/measureApi'
 import type { SurveyAction } from './reducer'
 import type { SurveyProviders } from './engineTypes'
+import { sweepStopped } from './engineTasks'
 import { isDemoSurvey } from './selectors'
-import { saveRoomProfile } from './storage'
 import type { SavedRoomProfile, SeatResponse, SurveyBusy, SurveyState } from './types'
 
 type Busy = Exclude<SurveyBusy, null>
@@ -15,6 +15,10 @@ interface ApplyTaskDeps {
   providers: SurveyProviders | undefined
   getState: () => SurveyState
   commit: (action: SurveyAction) => void
+  /** Stores a saved room and keeps its survey. */
+  settleSaved: (profile: SavedRoomProfile) => void
+  /** Returns a check whether the person stopped or left after this call. */
+  watchStop: () => () => boolean
   simulateVerify: () => Promise<void>
   runProvider: Run
   /** Like `runProvider`, with progress that moves while a sweep plays. */
@@ -23,7 +27,8 @@ interface ApplyTaskDeps {
 
 /** Measure the filter in use, save the new one, then check that at the same seat. */
 export function createApplyTasks(deps: ApplyTaskDeps) {
-  const { providers, getState, commit, simulateVerify, runProvider, runMeasured } = deps
+  const { providers, getState, commit, settleSaved, watchStop, simulateVerify } = deps
+  const { runProvider, runMeasured } = deps
   /** The seat through the filter that the last save replaced, for its check. */
   let previous: SeatResponse | null = null
   /** Brings the sound back to its route when nothing is saved after all. */
@@ -40,15 +45,18 @@ export function createApplyTasks(deps: ApplyTaskDeps) {
   const measurePrevious = async (startAudio?: StartAudio) => {
     previous = null
     undoMove = null
+    const stopped = watchStop()
     let done = false
     await runMeasured(
       'verify',
       async () => {
         await startAudio?.()
+        if (stopped()) throw sweepStopped()
         if (isDemoSurvey(getState())) return null
         const { draft, refine } = getState()
         // The check after the save says why the sound could not move.
         await playOnMeasured().catch(() => undefined)
+        if (stopped()) throw sweepStopped()
         try {
           return (await providers?.measurePrevious?.(draft, refine?.profileId)) ?? null
         } catch (error: unknown) {
@@ -64,12 +72,12 @@ export function createApplyTasks(deps: ApplyTaskDeps) {
       },
     )
     // Left while the sweep played: nothing may be saved any more.
-    return done && getState().status === 'active'
+    return done && !stopped()
   }
   const persistSaved = (saved?: SavedRoomProfile) => {
     commit({ type: 'saveProfile', saved })
     const { savedProfile } = getState()
-    if (savedProfile) saveRoomProfile(savedProfile)
+    if (savedProfile) settleSaved(savedProfile)
   }
   const saveProfile = async () => {
     if (!providers?.save) {
@@ -91,11 +99,14 @@ export function createApplyTasks(deps: ApplyTaskDeps) {
       return
     }
     if (!providers?.verify) return simulateVerify()
+    const stopped = watchStop()
     await runMeasured(
       'verify',
       async () => {
         await startAudio?.()
+        if (stopped()) throw sweepStopped()
         await playOnMeasured()
+        if (stopped()) throw sweepStopped()
         return providers.verify!(getState().draft, getState().design, previous)
       },
       (result) => commit({ type: 'verificationMeasured', verification: result.verification }),
@@ -105,10 +116,13 @@ export function createApplyTasks(deps: ApplyTaskDeps) {
     saveProfile,
     verify,
     async saveAndVerify(startAudio?: StartAudio) {
+      const stopped = watchStop()
       const measured = await measurePrevious(startAudio)
       if (measured) await saveProfile()
-      if (measured && getState().savedProfile) await verify()
-      else if (undoMove) {
+      if (measured && getState().savedProfile) {
+        // Left during the save: the filter is on, and nothing may play any more.
+        if (!stopped()) await verify()
+      } else if (undoMove) {
         const undo = undoMove
         undoMove = null
         commit({ type: 'soundMoved', move: null })

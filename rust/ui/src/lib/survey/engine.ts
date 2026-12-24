@@ -1,13 +1,22 @@
 import { saveRoomTargetAs } from '@/lib/roomTargets'
 import { lowerTestLevel, micGainKind, readingClipped, testLevelDbfs } from '@/lib/levelPrompts'
 import { measureErrorCopy, micFileErrorCopy, normalizeMeasureError } from '@/lib/measureApi'
-import type { AnalysisResult, SurveyBusy, SurveyCapture, SurveyEngine, SurveyState } from './types'
+import type {
+  AnalysisResult,
+  SavedRoomProfile,
+  SurveyBusy,
+  SurveyCapture,
+  SurveyDraft,
+  SurveyEngine,
+  SurveyState,
+} from './types'
 import { STEP_INDEX } from './flow'
 import { createApplyTasks } from './engineApply'
 import { createCaptureTask } from './engineCapture'
 import {
   DRAFT_STORAGE_KEY,
   clearSavedDraft,
+  isKeptForRefine,
   loadSavedDraft,
   saveRefineRecord,
   saveRoomProfile,
@@ -61,20 +70,22 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
     const before = stops
     return () => stops !== before
   }
+  /** The person left, so nothing that still ends may write the draft again. */
+  let left = false
   const emit = () => {
     for (const listener of listeners) listener(state)
   }
-  /** True once a refine record owns this survey's captures; nothing may release them. */
-  let keptForRefine = false
+  /** The survey as the saved room holds it: the recordings of these spots stay. */
+  let recorded = options.refine ? options.initialDraft : null
   /** The last draft save failed; the badge follows the last save, good or not. */
   let draftSaveFailed = false
   /** The stored draft is another survey's while this one is a refine, a check or the demo. */
   const ownsStoredDraft = () => !state.refine && !state.verify && !state.demo
   const persistDraft = () => {
-    if (!persist) return
-    // A refine, or a survey kept for refining, is never a draft to resume: the
+    if (!persist || left) return
+    // A refine, or a survey whose filter is saved, is never a draft to resume: the
     // hub's Discard would free the captures its refine record still needs.
-    if (!ownsStoredDraft() || state.accepted) return
+    if (!ownsStoredDraft() || state.savedProfile) return
     if (state.status === 'active') draftSaveFailed = !writeJson(DRAFT_STORAGE_KEY, state.draft)
   }
   const commit = (action: SurveyAction) => {
@@ -92,6 +103,13 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
       clearInterval(levelTimer)
       levelTimer = null
     }
+  }
+  /** Ends what plays, and what would play next. */
+  const stopAll = () => {
+    clearTimer()
+    if (state.busy === 'capture' || state.busy === 'level' || state.busy === 'verify') {
+      void stopSweep()
+    } else stops += 1
   }
   /** Advance a simulated run: `ticks` progress steps, then its done action. */
   const run = (busy: SimulatedBusy) =>
@@ -212,10 +230,39 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
         })
         .finally(() => resolve())
     })
+  /** Free the recordings of a survey, unless a saved room uses them. */
+  const releaseSurvey = (draft: SurveyDraft) => {
+    if (!isKeptForRefine(draft.id)) void providers?.release?.(draft).catch(() => undefined)
+  }
+  /** The filter is saved and on: its survey is kept for Refine and is no draft any more. */
+  const settleSaved = (profile: SavedRoomProfile) => {
+    saveRoomProfile(profile)
+    // A survey without recordings (the demo) has nothing to refine.
+    if (profile.profileId && captures.size > 0) {
+      const previous = saveRefineRecord(profile.profileId, {
+        // The profile keeps the named targets now and may change them later.
+        draft: { ...state.draft, savedTargets: undefined, customTargetName: undefined },
+        seatAnchor: state.seatAnchor ?? null,
+      })
+      if (previous) releaseSurvey(previous.draft)
+      recorded = state.draft
+    }
+    if (ownsStoredDraft()) clearSavedDraft()
+  }
+  const acceptVerification = () => {
+    stopAll()
+    commit({ type: 'acceptVerification' })
+    if (state.savedProfile) saveRoomProfile(state.savedProfile)
+    releaseSurvey(state.draft)
+    captures.clear()
+    if (ownsStoredDraft()) clearSavedDraft()
+  }
   const applyTasks = createApplyTasks({
     providers,
     getState: () => state,
     commit,
+    settleSaved,
+    watchStop,
     simulateVerify: () => run('verify'),
     runProvider,
     runMeasured,
@@ -291,6 +338,7 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
     getState: () => state,
     subscribe(listener) {
       listeners.add(listener)
+      left = false
       return () => listeners.delete(listener)
     },
     startSurvey() {
@@ -414,10 +462,9 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
       )
     },
     exitSurvey(keepDraft) {
-      clearTimer()
-      if (state.busy === 'capture' || state.busy === 'level' || state.busy === 'verify') {
-        void stopSweep()
-      }
+      stopAll()
+      // A save under way cannot be taken back: it settles the draft and the recordings itself.
+      if (state.busy === 'save') return
       if (state.verify) {
         // A check never owns the saved draft, refine record or recordings.
         captures.clear()
@@ -436,7 +483,7 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
           })
         } else {
           // Discard frees only the spots this refine added; the record's own stay.
-          releaseAddedSpots(state.draft.id, [...captures.values()], options.initialDraft)
+          releaseAddedSpots(state.draft.id, [...captures.values()], recorded)
         }
         captures.clear()
         commit({ type: 'exit', keepDraft })
@@ -444,9 +491,7 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
       }
       // "Keep draft & exit" is a pause: keep the desktop IRs alive so the
       // survey can resume in this session. Discarding frees them immediately.
-      if (!keepDraft && !keptForRefine) {
-        void providers?.release?.(state.draft).catch(() => undefined)
-      }
+      if (!keepDraft) releaseSurvey(state.draft)
       captures.clear()
       commit({ type: 'exit', keepDraft })
       if (!keepDraft && ownsStoredDraft()) clearSavedDraft()
@@ -502,7 +547,7 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
         return
       }
       for (const channel of requiredChannels(state)) captures.delete(captureKey(id, channel))
-      releaseSpot(state.draft.id, id, state.refine && options.initialDraft)
+      releaseSpot(state.draft.id, id, recorded)
       commit({ type: 'skipPoint', id })
       void updateConvergence()
     },
@@ -548,28 +593,7 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
     setVerificationOutcome(outcome) {
       commit({ type: 'setVerificationOutcome', outcome })
     },
-    acceptVerification() {
-      commit({ type: 'acceptVerification' })
-      const profile = state.savedProfile
-      if (profile) saveRoomProfile(profile)
-      // Keep the survey and its captures so Refine can add spots to this
-      // profile later. A survey without recordings (the demo) has nothing to refine.
-      if (profile?.profileId && captures.size > 0) {
-        const previous = saveRefineRecord(profile.profileId, {
-          // The profile keeps the named targets now and may change them later.
-          draft: { ...state.draft, savedTargets: undefined, customTargetName: undefined },
-          seatAnchor: state.seatAnchor ?? null,
-        })
-        keptForRefine = true
-        if (previous && previous.draft.id !== state.draft.id) {
-          void providers?.release?.(previous.draft).catch(() => undefined)
-        }
-      } else {
-        void providers?.release?.(state.draft).catch(() => undefined)
-      }
-      captures.clear()
-      if (ownsStoredDraft()) clearSavedDraft()
-    },
+    acceptVerification,
     finish() {
       commit({ type: 'finishSurvey' })
     },
@@ -592,10 +616,9 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
       commit({ type: 'dismissError' })
     },
     dispose() {
-      clearTimer()
-      if (state.busy === 'capture' || state.busy === 'level' || state.busy === 'verify') {
-        void stopSweep()
-      }
+      stopAll()
+      if (state.savedProfile && !state.accepted) acceptVerification()
+      left = true
       listeners.clear()
     },
   }

@@ -155,6 +155,18 @@ describe('Apply', () => {
   it('saves nothing when the survey is left while live audio starts', async () => {
     const { engine, steps } = applying()
     await engine.saveAndVerify(async () => engine.exitSurvey(false))
-    expect(steps).not.toContain('save')
+    expect(steps).toEqual([])
+  })
+
+  it('checks nothing when the page closes during the save', async () => {
+    const { engine, steps } = applying({
+      save: async () => {
+        engine.dispose()
+        return saved
+      },
+    })
+    await engine.saveAndVerify()
+    expect(steps).toEqual(['previous'])
+    expect(engine.getState().savedProfile?.profileId).toBe('room-den')
   })
 })

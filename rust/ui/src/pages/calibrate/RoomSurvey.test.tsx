@@ -105,7 +105,10 @@ describe('RoomSurvey keyboard and focus', () => {
     expect(onExit).toHaveBeenCalledWith(false)
   })
 
-  it('leaves a saved filter without asking what to keep', async () => {
+  it.each([
+    ['', null],
+    [' while it is checked', 'verify' as const],
+  ])('leaves a saved filter%s without asking what to keep', async (_, busy) => {
     const user = userEvent.setup()
     const { engine } = renderSurvey()
     const finish = vi.spyOn(engine, 'finish').mockImplementation(() => {})
@@ -113,6 +116,7 @@ describe('RoomSurvey keyboard and focus', () => {
       ...engine.getState(),
       stepIndex: STEP_INDEX.apply,
       savedProfile: { name: 'Studio room' } as SavedRoomProfile,
+      busy,
     })
     await user.click(screen.getByRole('button', { name: 'Exit measurement' }))
     expect(finish).toHaveBeenCalledOnce()
