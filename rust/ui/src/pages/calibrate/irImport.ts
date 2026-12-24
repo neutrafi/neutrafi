@@ -100,6 +100,10 @@ export async function parseIrFile(file: File): Promise<IrParseResult> {
           sampleRate = view.getUint32(body + 4, true)
           byteRate = view.getUint32(body + 8, true)
           bits = view.getUint16(body + 14, true)
+          // Files above 16 bits often name their format in the extension.
+          if (audioFormat === 0xfffe && size >= 26 && body + 26 <= view.byteLength) {
+            audioFormat = view.getUint16(body + 24, true)
+          }
         } else if (id === 'data') {
           dataOffset = body
           dataSize = Math.min(size, view.byteLength - body)

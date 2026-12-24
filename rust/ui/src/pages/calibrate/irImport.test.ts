@@ -70,6 +70,29 @@ describe('parseIrFile', () => {
     expect(result.summary.peakDbfs).toBeCloseTo(-6.02, 1)
   })
 
+  it('reads a 32-bit float WAV that names its format in the extension', async () => {
+    // The app exports its own impulse WAV this way.
+    const plain = await wavFile({
+      channels: 1,
+      sampleRate: 48000,
+      samples: [0.5, -0.25],
+      bits: 32,
+      format: 3,
+    }).arrayBuffer()
+    const extended = new Uint8Array(plain.byteLength + 24)
+    extended.set(new Uint8Array(plain, 0, 36))
+    extended.set(new Uint8Array(plain, 36), 60)
+    const view = new DataView(extended.buffer)
+    view.setUint32(4, extended.byteLength - 8, true)
+    view.setUint32(16, 40, true)
+    view.setUint16(20, 0xfffe, true)
+    view.setUint16(36, 22, true)
+    view.setUint16(44, 3, true)
+    const result = await parseIrFile(new File([extended], 'impulse.wav', { type: 'audio/wav' }))
+    expect(result).toMatchObject({ ok: true, summary: { format: 'wav', bitDepth: 32 } })
+    expect(result.ok && result.summary.peakDbfs).toBeCloseTo(-6.02, 1)
+  })
+
   it('rejects more than two channels', async () => {
     const result = await parseIrFile(
       wavFile({ channels: 4, sampleRate: 48000, samples: [0, 0, 0, 0] }),
