@@ -189,11 +189,17 @@ fn session_running(state: &AppState) -> bool {
 /// Starts the macOS tap session around the live chain.
 #[cfg(target_os = "macos")]
 fn start_session(
-    _app: &AppHandle,
+    app: &AppHandle,
     runtime: crate::correction_commands::CorrectionRuntime,
 ) -> Result<LiveSession, String> {
-    nf_audio_macos::MacAudioSession::start(Box::new(LiveEqProcessor::new(runtime)))
-        .map_err(|error| format!("{error}"))
+    let session = nf_audio_macos::MacAudioSession::start(Box::new(LiveEqProcessor::new(runtime)))
+        .map_err(|error| format!("{error}"))?;
+    // The engine plays on the output in use now, which can be another one than
+    // before macOS asked the user for the permission.
+    if let Some(output) = default_output() {
+        crate::correction_commands::output_starts(app, &output);
+    }
+    Ok(session)
 }
 
 /// Starts the Linux session with the restore file, the device's volume and
@@ -454,6 +460,12 @@ async fn start_live(
         .map_err(|_| CommandError::internal("live audio lock poisoned"))? = Some(session);
     *retry_after() = None;
     tray::audio_changed(app);
+    // The device watcher leaves an output change during a start alone.
+    #[cfg(target_os = "macos")]
+    {
+        let app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || follow_output(&app));
+    }
     status_after_start(state.inner())
 }
 
