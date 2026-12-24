@@ -16,6 +16,7 @@ mod import;
 mod mic_edges;
 mod persist_files;
 mod restore;
+mod rew_grid;
 mod save_errors;
 mod saving;
 mod spectrum;

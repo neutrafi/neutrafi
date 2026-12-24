@@ -195,15 +195,11 @@ pub(super) fn analyze_rew_text(
             db: point.spl_db,
         })
         .collect();
-    let frequencies: Vec<f64> = points.iter().map(|point| point.hz).collect();
-    let raw: Vec<f64> = points.iter().map(|point| point.db).collect();
-    let smoothed = fractional_octave_smoothing(&frequencies, &raw, 6.0)
-        .map_err(|error| RoomCommandError::new("room.import.analysis", error.to_string()))?;
-    let mut magnitude: Vec<RoomPoint> = frequencies
-        .into_iter()
-        .zip(smoothed)
-        .map(|(hz, db)| RoomPoint { hz, db })
-        .collect();
+    // Fewer points are not a response; the design refuses them as they are.
+    let mut magnitude = match points.len() {
+        0..8 => points,
+        _ => smoothed_file(&points)?,
+    };
     normalize_curve(&mut magnitude)?;
     let modes = detect_modes(&magnitude);
     Ok(RoomAnalysis {

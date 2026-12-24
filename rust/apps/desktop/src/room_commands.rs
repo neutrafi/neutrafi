@@ -40,12 +40,11 @@ use nf_profile::{
     RoomRef as ProfileRoomRef, Safety, TargetRef, PROFILE_KIND, SCHEMA_VERSION,
 };
 use nf_room::{
-    add_white_noise, analyze, design_filter, deviation_metrics, fractional_octave_smoothing,
-    import_wav_channels, parse_rew_text, rt60_bands, FilterCaps, MagnitudeSpectrum, MicCalibration,
-    RoomChannel, RoomDevice, RoomFilter, RoomFilterBand, RoomFilterKind, RoomMeasurement,
-    RoomMicRef, RoomPositionIndex, RoomProfile, RoomSidecar, RoomTarget, RoomTargetPoint,
-    RoomVerification, ShoeboxDimensions, ShoeboxRoom, Vec3, ROOM_PROFILE_KIND,
-    ROOM_PROFILE_SCHEMA_VERSION,
+    add_white_noise, analyze, design_filter, deviation_metrics, import_wav_channels,
+    parse_rew_text, rt60_bands, FilterCaps, MagnitudeSpectrum, MicCalibration, RoomChannel,
+    RoomDevice, RoomFilter, RoomFilterBand, RoomFilterKind, RoomMeasurement, RoomMicRef,
+    RoomPositionIndex, RoomProfile, RoomSidecar, RoomTarget, RoomTargetPoint, RoomVerification,
+    ShoeboxDimensions, ShoeboxRoom, Vec3, ROOM_PROFILE_KIND, ROOM_PROFILE_SCHEMA_VERSION,
 };
 use nf_target::curve_file::{parse_curve_text, CurveFileError, CustomCurve};
 use nf_target::room::{fit_adaptive_slope, RoomTarget as RoomTargetSpec, RoomTargetPreset};
@@ -188,6 +187,7 @@ use spectrum::detect_modes;
 #[cfg(test)]
 use spectrum::interpolate_curve;
 use spectrum::normalize_curve;
+use spectrum::smoothed_file;
 use spectrum::smoothed_spectrum;
 pub use target::__cmd__room_target_catalog;
 pub use target::__cmd__room_target_curve;

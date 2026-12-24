@@ -19,7 +19,7 @@ pub use direct::{detect_direct, frequency_dependent_window, window_direct_sound,
 pub use snr::{band_snr, estimate_snr_db, BandSnr, BAND_SNR_MIN_DB};
 pub use spectrum::{
     fractional_octave_smoothing, log_frequencies, magnitude_spectrum, reference_level_db,
-    MagnitudeSpectrum,
+    smoothed_file_curve, MagnitudeSpectrum,
 };
 
 /// Combined analysis for the bench and UI preview.

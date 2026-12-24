@@ -132,30 +132,13 @@ impl MagnitudeSpectrum {
         if grid.is_empty() || self.bins_db.len() < 2 || !(1.0..=48.0).contains(&fraction) {
             return None;
         }
-        let power: Vec<f64> = self
-            .bins_db
-            .iter()
-            .map(|db| 10.0_f64.powf(db / 10.0))
-            .collect();
-        // Running integral of the power, linear between bins.
-        let mut area = vec![0.0; power.len()];
-        for bin in 1..power.len() {
-            area[bin] = area[bin - 1] + (power[bin - 1] + power[bin]) / 2.0;
-        }
+        let bins = (0..self.bins_db.len()).map(|bin| bin as f64).collect();
+        let power = PowerCurve::new(bins, &self.bins_db);
         let position = |hz: f64| hz / f64::from(self.sample_rate) * self.fft_size as f64;
-        let integral = |x: f64| {
-            let bin = (x as usize).min(power.len() - 2);
-            let t = x - bin as f64;
-            area[bin] + t * power[bin] + t * t / 2.0 * (power[bin + 1] - power[bin])
-        };
-        let half = 2.0_f64.powf(0.5 / fraction);
-        let edge = 2.0_f64.powf(BAND_EDGE_TAPER_OCTAVES);
-        let low = SWEEP_BAND_HZ.0 * edge;
-        let high = SWEEP_BAND_HZ.1.min(f64::from(self.sample_rate) * 0.5) / edge;
+        let (low, high) = full_band(f64::from(self.sample_rate) * 0.5);
         let level = |hz: f64| {
-            let from = position((hz / half).clamp(low, high / half));
-            let to = position((hz * half).clamp(low * half, high));
-            10.0 * ((integral(to) - integral(from)) / (to - from)).log10()
+            let (from, to) = window(hz, fraction, low, high);
+            power.mean_db(position(from), position(to))
         };
         let reference = reference_level_db(|hz| self.at(hz).map(|_| level(hz)))?;
         Some(
@@ -203,6 +186,106 @@ impl MagnitudeSpectrum {
         let spacing = f64::from(self.sample_rate) / self.fft_size as f64;
         Some((index as f64 + offset) * spacing)
     }
+}
+
+/// The part of the sweep's band that it plays at full level, up to `highest_hz`.
+fn full_band(highest_hz: f64) -> (f64, f64) {
+    let edge = 2.0_f64.powf(BAND_EDGE_TAPER_OCTAVES);
+    (
+        SWEEP_BAND_HZ.0 * edge,
+        SWEEP_BAND_HZ.1.min(highest_hz) / edge,
+    )
+}
+
+/// The smoothing window of `1/fraction` octave at `hz`, moved in at both ends to
+/// stay between `low` and `high`.
+fn window(hz: f64, fraction: f64, low: f64, high: f64) -> (f64, f64) {
+    let half = 2.0_f64.powf(0.5 / fraction);
+    (
+        (hz / half).clamp(low, high / half),
+        (hz * half).clamp(low * half, high),
+    )
+}
+
+/// The power of a curve, a line from each point to the next, and its running
+/// integral.
+struct PowerCurve {
+    at: Vec<f64>,
+    power: Vec<f64>,
+    area: Vec<f64>,
+}
+
+impl PowerCurve {
+    /// Needs at least two points, in rising order of `at`.
+    fn new(at: Vec<f64>, db: &[f64]) -> Self {
+        let power: Vec<f64> = db.iter().map(|db| 10.0_f64.powf(db / 10.0)).collect();
+        let mut area = vec![0.0; power.len()];
+        for next in 1..power.len() {
+            let width = at[next] - at[next - 1];
+            area[next] = area[next - 1] + width * (power[next - 1] + power[next]) / 2.0;
+        }
+        Self { at, power, area }
+    }
+
+    fn integral(&self, to: f64) -> f64 {
+        let next = self.at.partition_point(|at| *at <= to);
+        let next = next.clamp(1, self.at.len() - 1);
+        let last = next - 1;
+        let slope = (self.power[next] - self.power[last]) / (self.at[next] - self.at[last]);
+        let past = to - self.at[last];
+        self.area[last] + past * self.power[last] + past * past / 2.0 * slope
+    }
+
+    fn mean_db(&self, from: f64, to: f64) -> f64 {
+        10.0 * ((self.integral(to) - self.integral(from)) / (to - from)).log10()
+    }
+}
+
+/// [`MagnitudeSpectrum::smoothed_log_curve`] for a curve from a file, whose
+/// `(frequency_hz, db)` points can have any spacing.
+///
+/// The curve ends where the file does. `None` when the file is narrower than the
+/// smoothing or has nothing between 500 Hz and 2 kHz.
+pub fn smoothed_file_curve(
+    curve: &[(f64, f64)],
+    min_hz: f64,
+    max_hz: f64,
+    points: usize,
+    fraction: f64,
+) -> Option<Vec<(f64, f64)>> {
+    let (first, last) = (curve.first()?.0, curve.last()?.0);
+    let (from, to) = (min_hz.max(first), max_hz.min(last));
+    let (low, high) = full_band(f64::INFINITY);
+    let (low, high) = (low.max(first), high.min(last));
+    if !(1.0..=48.0).contains(&fraction) || high <= low * 2.0_f64.powf(1.0 / fraction) {
+        return None;
+    }
+    // Points further apart than the smoothing would leave straight lines of
+    // power between them, which are not what a chart shows.
+    let mut close = vec![curve[0]];
+    for pair in curve.windows(2) {
+        let ((hz, db), (next_hz, next_db)) = (pair[0], pair[1]);
+        let steps = ((next_hz / hz).log2() * 48.0).ceil().max(1.0);
+        close.extend((1..=steps as usize).map(|step| {
+            let part = step as f64 / steps;
+            (hz * (next_hz / hz).powf(part), db + (next_db - db) * part)
+        }));
+    }
+    let (at, db): (Vec<f64>, Vec<f64>) = close.into_iter().unzip();
+    let power = PowerCurve::new(at, &db);
+    let level = |hz: f64| {
+        let (from, to) = window(hz, fraction, low, high);
+        power.mean_db(from, to)
+    };
+    let inside = |hz: &f64| (first..=last).contains(hz);
+    let reference = reference_level_db(|hz| Some(hz).filter(inside).map(&level))?;
+    Some(
+        (log_frequencies(from, to, points).into_iter())
+            // `exp(ln(20))` is just below 20.
+            .map(|hz| hz.clamp(from, to))
+            .map(|hz| (hz, level(hz) - reference))
+            .collect(),
+    )
 }
 
 /// Compute a magnitude spectrum from an impulse response.

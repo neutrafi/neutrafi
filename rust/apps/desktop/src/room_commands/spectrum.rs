@@ -19,6 +19,25 @@ pub(super) fn smoothed_spectrum(
     Ok(points)
 }
 
+/// The same curve from the points of a file. They can be thousands of points
+/// with one spacing in Hz, which would leave the design few to go by in the bass.
+pub(super) fn smoothed_file(points: &[RoomPoint]) -> Result<Vec<RoomPoint>, RoomCommandError> {
+    let points: Vec<(f64, f64)> = points.iter().map(|point| (point.hz, point.db)).collect();
+    let curve = nf_room::smoothed_file_curve(&points, 20.0, 20_000.0, MAGNITUDE_POINTS, 6.0)
+        .ok_or_else(no_reference)?;
+    Ok(curve
+        .into_iter()
+        .map(|(hz, db)| RoomPoint { hz, db })
+        .collect())
+}
+
+fn no_reference() -> RoomCommandError {
+    RoomCommandError::new(
+        "room.import.analysis",
+        "response does not cover the 1000 Hz reference",
+    )
+}
+
 pub(super) fn interpolate_curve(points: &[RoomPoint], hz: f64) -> Option<f64> {
     if points.len() < 2 || !hz.is_finite() || hz <= 0.0 {
         return None;
@@ -53,12 +72,7 @@ pub(super) fn interpolate_curve(points: &[RoomPoint], hz: f64) -> Option<f64> {
 pub(super) fn normalize_curve(points: &mut [RoomPoint]) -> Result<(), RoomCommandError> {
     let reference = interpolate_curve(points, 1_000.0)
         .and_then(|_| nf_room::reference_level_db(|hz| interpolate_curve(points, hz)))
-        .ok_or_else(|| {
-            RoomCommandError::new(
-                "room.import.analysis",
-                "response does not cover the 1000 Hz reference",
-            )
-        })?;
+        .ok_or_else(no_reference)?;
     // Doing it twice changes nothing, not even by rounding.
     if reference.abs() > 1e-9 {
         for point in points.iter_mut() {
