@@ -4,7 +4,7 @@
 //! (`index.html?view=osd`) renders from `volume://changed`.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::OnceLock;
 use std::time::Duration;
 use tauri::{
@@ -83,25 +83,40 @@ pub fn install(app: &App) -> tauri::Result<()> {
     std::thread::Builder::new()
         .name("neutrafi-osd".into())
         .spawn(move || {
-            while receiver.recv().is_ok() {
-                show(&handle);
-                loop {
-                    match receiver.recv_timeout(HIDE_AFTER) {
-                        Ok(()) => continue,
-                        Err(RecvTimeoutError::Timeout) => break,
-                        Err(RecvTimeoutError::Disconnected) => return,
-                    }
-                }
-                let _ = handle.emit(FADE_EVENT, ());
-                match receiver.recv_timeout(FADE_AFTER) {
-                    Ok(()) => continue,
-                    Err(RecvTimeoutError::Timeout) => {}
-                    Err(RecvTimeoutError::Disconnected) => return,
-                }
-                hide(&handle);
-            }
+            follow_pokes(
+                &receiver,
+                (HIDE_AFTER, FADE_AFTER),
+                || show(&handle),
+                || {
+                    let _ = handle.emit(FADE_EVENT, ());
+                },
+                || hide(&handle),
+            );
         })?;
     Ok(())
+}
+
+/// Show the display at a poke, and fade and hide it once no other poke came for
+/// the first of the two times. The fade takes the second one, and a poke during
+/// it shows the display again.
+fn follow_pokes(
+    pokes: &Receiver<()>,
+    (hide_after, fade_after): (Duration, Duration),
+    show: impl Fn(),
+    fade: impl Fn(),
+    hide: impl Fn(),
+) {
+    while pokes.recv().is_ok() {
+        loop {
+            show();
+            while pokes.recv_timeout(hide_after).is_ok() {}
+            fade();
+            if pokes.recv_timeout(fade_after).is_err() {
+                break;
+            }
+        }
+        hide();
+    }
 }
 
 /// Turn the volume display on or off. A volume change does not show it while off.
@@ -211,7 +226,34 @@ fn hide(app: &AppHandle) {
 
 #[cfg(test)]
 mod tests {
-    use super::origin;
+    use super::{follow_pokes, mpsc, origin, Duration};
+
+    #[test]
+    fn a_change_during_the_fade_shows_the_display_and_hides_it_again() {
+        let (poke, pokes) = mpsc::channel();
+        let (seen, steps) = mpsc::channel();
+        poke.send(()).unwrap();
+        std::thread::spawn(move || {
+            let step = |name| seen.send(name).unwrap();
+            let second = std::cell::Cell::new(Some(()));
+            follow_pokes(
+                &pokes,
+                (Duration::ZERO, Duration::ZERO),
+                || step("show"),
+                || {
+                    step("fade");
+                    if second.take().is_some() {
+                        poke.send(()).unwrap();
+                    }
+                },
+                || step("hide"),
+            );
+        });
+        for expected in ["show", "fade", "show", "fade", "hide"] {
+            let step = steps.recv_timeout(Duration::from_secs(5));
+            assert_eq!(step, Ok(expected));
+        }
+    }
 
     #[test]
     fn sits_bottom_centre_above_the_gap() {
