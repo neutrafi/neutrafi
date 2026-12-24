@@ -4,6 +4,10 @@ on:
   push:
     paths:
       - "rust/crates/nf-plugin/**"
+      - "rust/crates/nf-correction/**"
+      - "rust/crates/nf-eq/**"
+      - "rust/crates/nf-profile/**"
+      - "rust/crates/nf-target/**"
       - "rust/plugin-wrapper/**"
       - "rust/xtask/**"
       - "rust/bundler.toml"
@@ -12,6 +16,10 @@ on:
   pull_request:
     paths:
       - "rust/crates/nf-plugin/**"
+      - "rust/crates/nf-correction/**"
+      - "rust/crates/nf-eq/**"
+      - "rust/crates/nf-profile/**"
+      - "rust/crates/nf-target/**"
       - "rust/plugin-wrapper/**"
       - "rust/xtask/**"
       - "rust/bundler.toml"
