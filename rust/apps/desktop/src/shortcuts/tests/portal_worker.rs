@@ -82,9 +82,12 @@ enum Answer {
     Refused,
     /// The service fails, as while the part of the desktop behind it starts.
     Broken,
+    /// The desktop still asks the user.
+    Asking,
 }
 
 struct Portal {
+    connection: Connection,
     binds: Arc<AtomicU32>,
 }
 
@@ -95,6 +98,7 @@ impl Portal {
         let calls = MessageStream::from(&connection);
         connection.request_name(NAME).await.unwrap();
         let portal = Self {
+            connection: connection.clone(),
             binds: Arc::default(),
         };
         let binds = portal.binds.clone();
@@ -125,6 +129,11 @@ impl Portal {
             }
         });
         portal
+    }
+
+    /// Ends the portal as a crash does: its name goes and nobody is told.
+    async fn quit(self) {
+        self.connection.close().await.unwrap();
     }
 }
 
@@ -177,6 +186,7 @@ async fn answer_bind(connection: &Connection, call: &Message, answer: Answer) {
             let header = call.header();
             return connection.reply_error(&header, error, &"no").await.unwrap();
         }
+        Answer::Asking => None,
         Answer::Refused => Some((1, HashMap::new())),
         Answer::Bound => {
             let rows: Vec<(String, HashMap<&str, Variant<'_>>)> = shortcuts
@@ -290,5 +300,29 @@ fn a_refused_bind_never_asks_the_user_again() {
         worker.hears(&["registered", REFUSED]).await;
         sleep(Duration::from_millis(600)).await;
         assert_eq!(portal.binds.load(Ordering::SeqCst), 1);
+        portal.quit().await;
+        let portal = Portal::start(&bus, &[]).await;
+        sleep(Duration::from_millis(600)).await;
+        assert_eq!(portal.binds.load(Ordering::SeqCst), 0, "after a restart");
+    });
+}
+
+#[test]
+fn a_portal_that_restarts_gets_the_shortcuts_again() {
+    let Some(bus) = Bus::start() else { return };
+    tauri::async_runtime::block_on(async {
+        let portal = Portal::start(&bus, &[]).await;
+        let mut worker = Worker::start(&bus).await;
+        worker.hears(&["registered", "bound to F13"]).await;
+        portal.quit().await;
+        let portal = Portal::start(&bus, &[Answer::Asking]).await;
+        // The new portal does not know the app, and it goes too while it asks.
+        worker.hears(&["registered"]).await;
+        while portal.binds.load(Ordering::SeqCst) == 0 {
+            sleep(Duration::from_millis(20)).await;
+        }
+        portal.quit().await;
+        let _portal = Portal::start(&bus, &[]).await;
+        worker.hears(&[BROKEN, "registered", "bound to F13"]).await;
     });
 }

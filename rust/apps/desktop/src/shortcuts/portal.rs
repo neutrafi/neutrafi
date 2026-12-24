@@ -5,7 +5,10 @@ use ashpd::desktop::global_shortcuts::{BindShortcutsOptions, GlobalShortcuts, Ne
 use ashpd::desktop::{CreateSessionOptions, Session};
 use futures_channel::mpsc::UnboundedReceiver;
 use futures_util::future::{select, Either};
+use futures_util::stream::{self, BoxStream};
 use futures_util::StreamExt;
+use std::future::{pending, ready};
+use std::pin::pin;
 use std::time::Duration;
 
 /// Pause before the portal is asked again after it failed. It doubles up to
@@ -21,22 +24,44 @@ pub(super) fn next_retry(last: Option<Duration>) -> Duration {
 pub(super) enum Next {
     Changed(BTreeMap<String, Desired>),
     Retry,
+    PortalGone,
     Ended,
 }
 
-/// Wait for a change of the shortcuts, or for `retry` when the portal failed.
+/// An item each time the portal ends, as in an update or a crash. The next one
+/// knows neither the app nor its session.
+async fn portal_ends(portal: &GlobalShortcuts) -> BoxStream<'static, ()> {
+    match portal.receive_owner_changed().await {
+        Ok(owners) => owners
+            .filter(|owner| ready(owner.is_none()))
+            .map(|_| ())
+            .chain(stream::pending())
+            .boxed(),
+        Err(error) => {
+            tracing::warn!("could not watch the shortcuts portal: {error}");
+            stream::pending().boxed()
+        }
+    }
+}
+
+/// Wait for a change of the shortcuts, for the end of the portal, or for
+/// `retry` when the portal failed.
 pub(super) async fn next(
     receiver: &mut UnboundedReceiver<BTreeMap<String, Desired>>,
     retry: Option<Duration>,
+    ends: &mut BoxStream<'static, ()>,
 ) -> Next {
-    let changed = receiver.next();
-    let Some(pause) = retry else {
-        return changed.await.map_or(Next::Ended, Next::Changed);
-    };
-    let pause = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(pause));
-    match select(changed, pause).await {
+    let pause = pin!(async {
+        let Some(pause) = retry else {
+            return pending().await;
+        };
+        let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(pause)).await;
+    });
+    let failed = select(pause, ends.next());
+    match select(receiver.next(), failed).await {
         Either::Left((desired, _)) => desired.map_or(Next::Ended, Next::Changed),
-        Either::Right(_) => Next::Retry,
+        Either::Right((Either::Left(_), _)) => Next::Retry,
+        Either::Right((Either::Right(_), _)) => Next::PortalGone,
     }
 }
 
@@ -93,7 +118,7 @@ impl Host for Desktop {
 }
 
 /// Keep the shortcuts bound through the portal. At login the portal can start
-/// after Neutrafi, so a failure is tried again.
+/// after Neutrafi, and later it can restart, so a failure is tried again.
 pub(super) async fn run(
     host: impl Host,
     mut receiver: UnboundedReceiver<BTreeMap<String, Desired>>,
@@ -104,9 +129,10 @@ pub(super) async fn run(
     let mut bound: BTreeMap<String, String> = BTreeMap::new();
     let mut registered = false;
     let mut retry = None;
+    let mut ends = stream::pending().boxed();
 
     loop {
-        match next(&mut receiver, retry).await {
+        match next(&mut receiver, retry, &mut ends).await {
             Next::Changed(desired) => {
                 wanted = desired
                     .into_iter()
@@ -114,12 +140,24 @@ pub(super) async fn run(
                     .collect();
             }
             Next::Retry => {}
+            Next::PortalGone => {
+                registered = false;
+                session = None;
+                // Nothing is bound after a refusal, and that stays so.
+                if !std::mem::take(&mut bound).is_empty() {
+                    retry = Some(host.pause(None));
+                }
+                continue;
+            }
             Next::Ended => return,
         }
         let portal = match opened.take() {
             Some(portal) => opened.insert(portal),
             None => match host.open().await {
-                Ok(portal) => opened.insert(portal),
+                Ok(portal) => {
+                    ends = portal_ends(&portal).await;
+                    opened.insert(portal)
+                }
                 Err(error) => {
                     tracing::warn!("global shortcuts portal unavailable: {error}");
                     host.supported(false);
@@ -160,7 +198,15 @@ pub(super) async fn run(
             }
         };
         host.supported(true);
-        match bind(portal, current, &wanted).await {
+        let answer = match select(pin!(bind(portal, current, &wanted)), ends.next()).await {
+            Either::Left((answer, _)) => answer,
+            // The portal ended before the user answered it.
+            Either::Right(_) => {
+                registered = false;
+                Err(ashpd::Error::NoResponse)
+            }
+        };
+        match answer {
             Ok(mut reported) => {
                 for key in wanted.keys() {
                     host.bound(key, reported.remove(key));
