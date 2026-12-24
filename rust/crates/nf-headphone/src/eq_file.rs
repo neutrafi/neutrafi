@@ -180,7 +180,11 @@ pub fn import_eq_text(text: &str, source: &str) -> Result<EqImport, ImportError>
         let correction = import_text(text, model_name, source, &sha256);
         (eq, Vec::new(), points.len(), Vec::new(), correction)
     } else {
-        let mut report = nf_apo::parse_report(&prepare_apo_text(text, format))?;
+        let mut report = if format == EqFileFormat::Rew {
+            nf_apo::parse_report(&without_rew_header(text))?
+        } else {
+            nf_apo::parse_report(text)?
+        };
         // Our own flat exports hold no filters. A file whose lines were all
         // skipped is not one of them.
         let flat = report.eq.is_flat() && report.skipped.is_empty();
@@ -231,26 +235,19 @@ pub fn import_eq_text(text: &str, source: &str) -> Result<EqImport, ImportError>
     })
 }
 
-/// Line-preserving rewrite before the APO parser, comments included, because
-/// our own export has some that mean something. REW's header is dropped and
-/// AutoEQ's `LSC`/`HSC` shelves map to the engine's shelves, as the headphone
-/// import does.
-fn prepare_apo_text(text: &str, format: EqFileFormat) -> String {
-    let mut in_rew_header = format == EqFileFormat::Rew;
+/// A REW export with its header blanked, so line numbers stay those of the file.
+fn without_rew_header(text: &str) -> String {
+    let mut in_header = true;
     let mut output = String::with_capacity(text.len());
-    for raw in text.lines() {
-        let line = strip_comment(raw).trim();
-        let is_filter = line.split_once(':').is_some_and(|(command, _)| {
-            let command = command.trim().to_ascii_lowercase();
-            command == "filter" || command.starts_with("filter ")
-        });
-        in_rew_header &= !is_filter;
-        if !in_rew_header {
-            output.push_str(&if is_filter {
-                crate::rewrite_filter_aliases(line)
-            } else {
-                raw.to_string()
+    for line in text.lines() {
+        in_header &= !strip_comment(line)
+            .split_once(':')
+            .is_some_and(|(command, _)| {
+                let command = command.trim().to_ascii_lowercase();
+                command == "filter" || command.starts_with("filter ")
             });
+        if !in_header {
+            output.push_str(line);
         }
         output.push('\n');
     }

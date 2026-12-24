@@ -7,7 +7,7 @@
 //! Convolution, VST, Device, Stage, Delay, Copy, LoudnessCorrection) are
 //! collected as [`SkippedLine`]s instead of failing the file. Malformed lines,
 //! unknown commands, If/Else blocks (skipping them would merge both branches),
-//! custom IIR, Modal, LSC/HSC and slope shelves stay errors.
+//! custom IIR, Modal and slope shelves stay errors.
 
 use nf_eq::{
     graphic_gains_for_curve, Channel, EqError, FilterKind, GlobalEq, ParametricBand,
@@ -357,14 +357,14 @@ fn parse_filter(
     let kind_token = tokens[1];
     let kind = match kind_token.to_ascii_uppercase().as_str() {
         "PK" | "PEQ" => FilterKind::Peaking,
-        "LS" => FilterKind::LowShelf,
-        "HS" => FilterKind::HighShelf,
+        "LS" | "LSC" => FilterKind::LowShelf,
+        "HS" | "HSC" => FilterKind::HighShelf,
         "LP" | "LPQ" => FilterKind::LowPass,
         "HP" | "HPQ" => FilterKind::HighPass,
         "NO" | "NOTCH" => FilterKind::Notch,
         "BP" | "BPQ" => FilterKind::BandPass,
         "AP" | "APQ" => FilterKind::AllPass,
-        "MODAL" | "IIR" | "LSC" | "HSC" => {
+        "MODAL" | "IIR" => {
             return Err(ApoError::line(
                 line_number,
                 format!("filter type `{kind_token}` is not supported in this build"),

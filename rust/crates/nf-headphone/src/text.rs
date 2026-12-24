@@ -50,24 +50,6 @@ pub(crate) fn parse_finite(token: &str, line: usize, what: &str) -> Result<f64, 
     Ok(value)
 }
 
-pub(crate) fn rewrite_filter_aliases(line: &str) -> String {
-    let mut output = String::with_capacity(line.len());
-    for (index, token) in line.split_whitespace().enumerate() {
-        if index > 0 {
-            output.push(' ');
-        }
-        let replacement = if token.eq_ignore_ascii_case("LSC") {
-            "LS"
-        } else if token.eq_ignore_ascii_case("HSC") {
-            "HS"
-        } else {
-            token
-        };
-        output.push_str(replacement);
-    }
-    output
-}
-
 pub(crate) fn strip_comment(line: &str) -> &str {
     match line.find('#') {
         Some(index) => &line[..index],

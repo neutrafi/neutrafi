@@ -117,8 +117,9 @@ fn unsupported_and_block_filter_types_are_errors() {
         "filter type `MODAL` is not supported in this build"
     );
 
-    let (_, message) = line_error(parse_report(&filter("LSC Fc 100 Hz")));
-    assert_eq!(message, "filter type `LSC` is not supported in this build");
+    // A shelf given by its slope is not the shelf the engine runs.
+    let (_, message) = line_error(parse_report(&filter("LSC 12 dB Fc 100 Hz Gain 3 dB")));
+    assert_eq!(message, "unexpected filter parameter `12`");
 
     let (_, message) = line_error(parse_report(&filter("XYZ Fc 100 Hz")));
     assert_eq!(message, "unknown filter type `XYZ`");
@@ -339,4 +340,16 @@ fn filter_state_must_be_on_or_off() {
     let (line, message) = line_error(parse_report("Filter 1: MAYBE PK Fc 1000 Hz Gain 1 dB\n"));
     assert_eq!(line, 1);
     assert_eq!(message, "expected ON or OFF, got `maybe`");
+}
+
+const SHELVES: &str = "Preamp: -3 dB\nFilter 1: ON LS Fc 105 Hz Gain 4 dB Q 0.7\n\
+                       Filter 2: ON HS Fc 9000 Hz Gain -2 dB Q 0.7\n";
+
+#[test]
+fn both_names_of_a_shelf_are_read() {
+    let aliases = SHELVES.replace("LS", "LSC").replace("HS", "hsc");
+    assert_eq!(
+        parse(&aliases).expect("LSC and HSC"),
+        parse(SHELVES).expect("LS and HS")
+    );
 }

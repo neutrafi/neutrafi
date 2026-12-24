@@ -205,7 +205,7 @@ Filter: ON AP Fc 1000 Hz Q 0.7
 Channel: L | R | L R | all
 ```
 
-`Filter` types are `PK` (peaking), `LS` and `HS` (shelves), `LP` and `HP` (passes), `NO` (notch), `BP` (band-pass) and `AP` (all-pass).
+`Filter` types are `PK` (peaking), `LS` and `HS` (shelves, also read as `LSC` and `HSC`), `LP` and `HP` (passes), `NO` (notch), `BP` (band-pass) and `AP` (all-pass).
 
 `GraphicEQ` accepts arbitrary points. Neutrafi sets its ten graphic bands so that together they play the curve's level at the ten band frequencies, within ±12 dB. Below the first point and above the last one, the level of that point holds. Between the ten frequencies the sound can differ from the curve, so the import is an approximation of Equalizer APO's arbitrary-band engine. A `GraphicEQ` line with exactly the ten band frequencies sets the ten faders instead. Two `GraphicEQ` lines add up.
 

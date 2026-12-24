@@ -60,6 +60,36 @@ fn a_loud_file_never_boosts_past_the_cap() {
 }
 
 #[test]
+fn an_autoeq_file_with_shelves_is_a_check_device() {
+    let text = "Preamp: -4 dB\nFilter 1: ON LSC Fc 105 Hz Gain 4 dB Q 0.7\n\
+                Filter 2: ON HSC Fc 10000 Hz Gain -2 dB Q 0.7\n";
+    let mut eq = GlobalEq::default();
+    eq.parametric.bands = vec![
+        ParametricBand {
+            kind: FilterKind::LowShelf,
+            frequency_hz: 105.0,
+            gain_db: 4.0,
+            q: 0.7,
+            ..ParametricBand::default()
+        },
+        ParametricBand {
+            kind: FilterKind::HighShelf,
+            frequency_hz: 10_000.0,
+            gain_db: -2.0,
+            q: 0.7,
+            ..ParametricBand::default()
+        },
+    ];
+    use nf_headphone::eq_file::{export_eq, EqExportFormat};
+    let ours = export_eq(&eq, EqExportFormat::AutoEq).expect("export");
+    for text in [text, ours.as_str()] {
+        let compiled = compile(&file(text), 48_000).expect("both shelves");
+        let source = compiled.source.expect("source");
+        assert_eq!(source.parametric.bands, eq.parametric.bands, "{text}");
+    }
+}
+
+#[test]
 pub(super) fn every_built_in_compiles_with_a_bounded_match_at_common_rates() {
     for rate in [44_100, 48_000, 96_000] {
         for device in &BUILT_IN_DEVICES {

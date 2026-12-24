@@ -1,4 +1,4 @@
-use super::{rewrite_filter_aliases, strip_comment, ImportError};
+use super::{strip_comment, ImportError};
 use nf_profile::{
     CorrectionGainCap, HeadphoneCorrection, HeadphoneCorrectionKind, MAX_CORRECTION_BANDS,
     MAX_CORRECTION_PREAMP_DB, MIN_CORRECTION_PREAMP_DB,
@@ -10,12 +10,7 @@ pub(crate) fn parse_parametric(
     source: &str,
     sha256: &str,
 ) -> Result<HeadphoneCorrection, ImportError> {
-    let mut normalized = String::with_capacity(text.len());
-    for raw in text.lines() {
-        normalized.push_str(&rewrite_filter_aliases(strip_comment(raw).trim()));
-        normalized.push('\n');
-    }
-    let report = nf_apo::parse_report(&normalized)?;
+    let report = nf_apo::parse_report(text)?;
     if let Some(skip) = report.skipped.first() {
         return Err(ImportError::line(
             skip.line,

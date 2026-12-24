@@ -7,8 +7,7 @@
 //! Supported inputs:
 //!
 //! * AutoEQ-style `ParametricEQ.txt`: a `Preamp:` line plus
-//!   `Filter N: ON PK|LSC|HSC Fc … Hz Gain … dB Q …` lines. `LSC`/`HSC` map to
-//!   the engine's `LS`/`HS` vocabulary; parsing is delegated to `nf-apo`.
+//!   `Filter N: ON PK|LSC|HSC Fc … Hz Gain … dB Q …` lines, parsed by `nf-apo`.
 //! * AutoEQ-style `GraphicEQ.txt`: `GraphicEQ: f g; f g; …`, optionally with a
 //!   `Preamp:` line. Points are kept as a response table, so the imported curve
 //!   is stored exactly; ten graphic bands approximate it when it plays.
@@ -192,6 +191,5 @@ use graphic::{parse_graphic, parse_response_table, table_points};
 use parametric::{parametric_correction, parse_parametric};
 use points::{interpolate_points, push_point, push_point_allow_raw, validate_points};
 use text::{
-    looks_like_csv_row, parse_finite, parse_preamp, rewrite_filter_aliases, split_fields,
-    strip_comment, validate_preamp,
+    looks_like_csv_row, parse_finite, parse_preamp, split_fields, strip_comment, validate_preamp,
 };
