@@ -14,38 +14,34 @@ import {
 } from './appStateTypes'
 
 /**
- * The saved pairing as options for `connect`, or null when there is none; an
- * unavailable secure store reads as nothing saved.
+ * The saved pairing as options for `connect`, or null when there is none. Throws
+ * when the store cannot be read, which happens around a locked phone.
  */
 export async function readStoredPairing(
   mode: RemoteSession['mode'],
 ): Promise<(PairOptions & { token: string }) | null> {
-  try {
-    const [token, session, host, port, pin, demo] = await Promise.all([
-      SecureStore.getItemAsync(TOKEN_KEY),
-      SecureStore.getItemAsync(SESSION_KEY),
-      SecureStore.getItemAsync(HOST_KEY),
-      SecureStore.getItemAsync(PORT_KEY),
-      SecureStore.getItemAsync(PIN_KEY),
-      SecureStore.getItemAsync(DEMO_KEY),
-    ])
-    for (const value of [token, session]) registerSecret(value)
-    if (!token) return null
-    const sessionToken = session ?? undefined
-    // The demo desktop has no address and no certificate.
-    if (mode === 'mock' || demo === '1' || (!host && !pin)) {
-      return { demo: true, token, sessionToken }
-    }
-    if (!host || !pin) return null
-    return {
-      token,
-      sessionToken,
-      host,
-      port: Number(port) > 0 ? Number(port) : undefined,
-      fingerprint: pin,
-    }
-  } catch {
-    return null
+  const [token, session, host, port, pin, demo] = await Promise.all([
+    SecureStore.getItemAsync(TOKEN_KEY),
+    SecureStore.getItemAsync(SESSION_KEY),
+    SecureStore.getItemAsync(HOST_KEY),
+    SecureStore.getItemAsync(PORT_KEY),
+    SecureStore.getItemAsync(PIN_KEY),
+    SecureStore.getItemAsync(DEMO_KEY),
+  ])
+  for (const value of [token, session]) registerSecret(value)
+  if (!token) return null
+  const sessionToken = session ?? undefined
+  // The demo desktop has no address and no certificate.
+  if (mode === 'mock' || demo === '1' || (!host && !pin)) {
+    return { demo: true, token, sessionToken }
+  }
+  if (!host || !pin) return null
+  return {
+    token,
+    sessionToken,
+    host,
+    port: Number(port) > 0 ? Number(port) : undefined,
+    fingerprint: pin,
   }
 }
 

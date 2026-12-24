@@ -291,14 +291,14 @@ export function AppStateProvider({
   const reconnectAttempt = useCallback(async (): Promise<ReconnectResult> => {
     if (!pairedRef.current) return 'stopped'
     const generation = pairingGenerationRef.current
-    const stored = await readStoredPairing(session.mode)
-    if (generation !== pairingGenerationRef.current || !pairedRef.current) return 'stopped'
-    if (!stored) {
-      await clearPairing(null)
-      return 'missing'
-    }
-    let options: PairOptions = stored
     try {
+      const stored = await readStoredPairing(session.mode)
+      if (generation !== pairingGenerationRef.current || !pairedRef.current) return 'stopped'
+      if (!stored) {
+        await clearPairing(null)
+        return 'missing'
+      }
+      let options: PairOptions = stored
       let info: SessionInfo
       try {
         info = await session.connect(options)
