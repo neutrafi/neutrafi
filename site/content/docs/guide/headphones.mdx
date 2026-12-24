@@ -56,7 +56,7 @@ Have a headphone correction file you obtained yourself. Neutrafi fetches and upl
 </Steps>
 
 <Callout type="warn" title="Import limits">
-The import rejects duplicate or non-monotonic frequencies, NaN or non-finite values, and values outside the Correction caps. It never extrapolates outside the file's frequency range.
+The import rejects duplicate or non-monotonic frequencies, NaN or non-finite values, and values outside the Correction caps. The first or last point also sets a band within 4 % of its frequency. Beyond that, the import never extrapolates outside the file's frequency range.
 </Callout>
 
 ## Online search

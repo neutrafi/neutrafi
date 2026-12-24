@@ -15,6 +15,11 @@ pub struct ResponsePoint {
     pub db: f32,
 }
 
+/// How far the first or last point of a curve may lie from a band and still
+/// count for it, as a share of the band's frequency. Files label the lowest
+/// band 31.25, 31.5 or 32 Hz, and ours is at 31 Hz.
+pub const BAND_EDGE_TOLERANCE: f32 = 0.04;
+
 /// How an imported headphone correction is represented.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -144,6 +149,21 @@ impl HeadphoneCorrection {
             ..Default::default()
         };
         Some(eq)
+    }
+
+    /// The level of the curve for a band at `band_hz`. An end of the curve
+    /// within [`BAND_EDGE_TOLERANCE`] of the band counts for it; a band further
+    /// outside gets `None`. Everything that turns a curve into bands uses this.
+    pub fn band_response_db(&self, band_hz: f32) -> Option<f32> {
+        self.point_response_db(band_hz).or_else(|| {
+            let [first, .., last] = self.points.as_slice() else {
+                return None;
+            };
+            [first, last]
+                .into_iter()
+                .find(|end| (end.hz - band_hz).abs() <= band_hz * BAND_EDGE_TOLERANCE)
+                .map(|end| end.db)
+        })
     }
 
     /// Log-frequency interpolation inside the imported range. Returns `None`

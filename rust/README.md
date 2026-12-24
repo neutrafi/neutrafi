@@ -181,9 +181,10 @@ the user supplies:
 
 The import stores the file name and exact SHA-256, rejects duplicate or
 non-monotonic frequencies, NaN/non-finite values and values outside the
-correction caps with line-numbered errors, and never extrapolates outside the
-file's frequency range. `rust/fixtures/headphones/` contains only synthetic
-Neutrafi-authored test files; no AutoEQ results are copied.
+correction caps with line-numbered errors. The first or last point also sets a
+band within 4 % of its frequency; beyond that nothing is extrapolated.
+`rust/fixtures/headphones/` contains only synthetic Neutrafi-authored test
+files; no AutoEQ results are copied.
 
 ## Room-correction offline bench (R0)
 

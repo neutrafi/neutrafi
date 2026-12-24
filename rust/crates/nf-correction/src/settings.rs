@@ -248,7 +248,7 @@ impl CorrectionSettings {
 
 /// Ten bands that together play the imported curve at their centres.
 fn sample_graphic_bands(headphone: &nf_profile::HeadphoneCorrection) -> Vec<ParametricBand> {
-    let curve = GRAPHIC_FREQUENCIES_HZ.map(|hz| headphone.point_response_db(hz).unwrap_or(0.0));
+    let curve = GRAPHIC_FREQUENCIES_HZ.map(|hz| headphone.band_response_db(hz).unwrap_or(0.0));
     GRAPHIC_FREQUENCIES_HZ
         .into_iter()
         .zip(graphic_gains_for_curve(

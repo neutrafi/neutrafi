@@ -357,3 +357,39 @@ fn a_single_point_import_has_no_range_and_samples_as_flat() {
     assert_eq!(document.bands.len(), GRAPHIC_BAND_COUNT);
     assert!(document.bands.iter().all(|band| band.gain_db == 0.0));
 }
+
+/// What a headphone table plays at `hz`, and the gains the plug-in gets.
+fn played(points: &[(f32, f32)], hz: f32) -> f32 {
+    let mut correction = headphone(HeadphoneCorrectionKind::Graphic);
+    correction.points = points
+        .iter()
+        .map(|&(hz, db)| ResponsePoint { hz, db })
+        .collect();
+    let mut profile = fixture();
+    profile.correction = Correction::Headphone(correction);
+    let document = CorrectionSettings::from_profile(&profile).expect("sampled");
+    let (_, plugin_db) = CorrectionSettings::from_profile_split(&profile).expect("split");
+    for (gain, band) in plugin_db.iter().zip(&document.bands) {
+        assert_eq!(*gain, band.gain_db, "{} Hz", band.frequency_hz);
+    }
+    let bank = CorrectionBank::from_settings(48_000, &document).expect("bank");
+    bank.channel_filter_response_db(0, hz)
+}
+
+#[test]
+fn a_curve_that_ends_beside_a_band_still_sets_that_band() {
+    // The usual labels of the lowest band, and the last point just short of 16 kHz.
+    for (low, high) in [(31.25, 15_900.0), (31.5, 15_500.0), (32.0, 15_400.0)] {
+        let curve = [(low, 6.0), (125.0, 6.0), (1_000.0, 0.0), (high, -4.0)];
+        for (hz, wanted) in [(31.0, 6.0), (16_000.0, -4.0)] {
+            let db = played(&curve, hz);
+            assert!((db - wanted).abs() < 0.05, "{low} to {high}: {db} at {hz}");
+        }
+    }
+    // Further away the file says nothing about the band, so it stays flat.
+    let curve = [(33.0, 6.0), (125.0, 6.0), (1_000.0, 0.0), (15_000.0, -4.0)];
+    for hz in [31.0, 16_000.0] {
+        let db = played(&curve, hz);
+        assert!(db.abs() < 0.05, "{db} at {hz}");
+    }
+}
