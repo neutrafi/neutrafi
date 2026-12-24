@@ -186,3 +186,27 @@ fn mute_is_off_when_nothing_can_apply_it() {
     assert_eq!(mute(&own_mute, false), Mute::Available { muted: true });
     assert_eq!(mute(&FakeBackend::default(), false), Mute::Unavailable);
 }
+
+#[test]
+fn a_menu_click_gets_the_lock_while_the_menu_is_built() {
+    let last = Mutex::new(None);
+    let build = |bypassed: bool, result: fn() -> tauri::Result<()>| {
+        let mut built = false;
+        let state = TrayState {
+            bypassed,
+            ..TrayState::default()
+        };
+        let shown = show_new(&last, state, |_| {
+            built = true;
+            // A click on the main thread takes this lock, and the menu waits for that thread.
+            assert!(last.try_lock().is_ok(), "locked while the menu is built");
+            result()
+        });
+        (built, shown.is_ok())
+    };
+    assert_eq!(build(false, || Ok(())), (true, true));
+    assert_eq!(build(false, || Ok(())), (false, true), "nothing new");
+    let failed = || Err(tauri::Error::FailedToReceiveMessage);
+    assert_eq!(build(true, failed), (true, false));
+    assert_eq!(build(true, || Ok(())), (true, true), "tried again");
+}

@@ -187,11 +187,19 @@ pub fn refresh(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let state = gather(&app).await;
-        let tray = app.state::<Tray>();
-        if tray.generation.load(Ordering::SeqCst) != generation {
-            return;
-        }
-        if let Err(error) = apply(&app, &tray, state) {
+        let main_app = app.clone();
+        // One piece of work on the main thread, so no other rebuild and no menu
+        // click comes between the check, the new menu and the kept state.
+        let posted = app.run_on_main_thread(move || {
+            let tray = main_app.state::<Tray>();
+            if tray.generation.load(Ordering::SeqCst) != generation {
+                return;
+            }
+            if let Err(error) = apply(&main_app, &tray, state) {
+                tracing::warn!("Neutrafi tray refresh failed: {error}");
+            }
+        });
+        if let Err(error) = posted {
             tracing::warn!("Neutrafi tray refresh failed: {error}");
         }
     });

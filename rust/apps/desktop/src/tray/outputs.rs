@@ -1,6 +1,6 @@
 use super::{
     build_menu, clip, device_commands, menu_entries, saved_targets, tray_image, AppHandle,
-    AppState, Choice, Deserialize, Manager, Mute, Ordering, ProfileStore, Tray, TrayState,
+    AppState, Choice, Deserialize, Manager, Mute, Mutex, Ordering, ProfileStore, Tray, TrayState,
     MENU_BAR_DARK,
 };
 
@@ -175,29 +175,40 @@ pub(super) fn apply_outputs(state: &mut TrayState, view: OutputsView) {
     }
 }
 
+/// Bring the icon and the menu to `state`. Call it on the main thread only, as
+/// `refresh` does.
 pub(super) fn apply(app: &AppHandle, tray: &Tray, state: TrayState) -> tauri::Result<()> {
     // The icon also changes with the menu bar alone, so it is checked first.
     let key = (
         state.status().glyph(),
         MENU_BAR_DARK.load(Ordering::Relaxed),
     );
-    let mut shown = tray.shown.lock().unwrap_or_else(|p| p.into_inner());
-    if *shown != Some(key) {
-        if let Some(image) = tray_image(tray.app_icon.as_ref(), key.0, key.1) {
-            tray.icon.set_icon(Some(image))?;
+    show_new(&tray.shown, key, |key| {
+        match tray_image(tray.app_icon.as_ref(), key.0, key.1) {
+            Some(image) => tray.icon.set_icon(Some(image)),
+            None => Ok(()),
         }
-        *shown = Some(key);
-    }
-    drop(shown);
+    })?;
+    show_new(&tray.last, state, |state| {
+        let menu = build_menu(app, &menu_entries(state))?;
+        tray.icon.set_menu(Some(menu))?;
+        tray.icon.set_tooltip(Some(state.tooltip()))
+    })
+}
 
-    let mut last = tray.last.lock().unwrap_or_else(|p| p.into_inner());
-    if last.as_ref() == Some(&state) {
+/// Run `show` unless `shown` holds `wanted` already, and keep `wanted` after it.
+/// The lock is free meanwhile: Tauri's menu and icon calls wait for the main
+/// thread, and a menu click takes the lock there.
+fn show_new<T: PartialEq>(
+    shown: &Mutex<Option<T>>,
+    wanted: T,
+    show: impl FnOnce(&T) -> tauri::Result<()>,
+) -> tauri::Result<()> {
+    if shown.lock().unwrap_or_else(|p| p.into_inner()).as_ref() == Some(&wanted) {
         return Ok(());
     }
-    let menu = build_menu(app, &menu_entries(&state))?;
-    tray.icon.set_menu(Some(menu))?;
-    tray.icon.set_tooltip(Some(state.tooltip()))?;
-    *last = Some(state);
+    show(&wanted)?;
+    *shown.lock().unwrap_or_else(|p| p.into_inner()) = Some(wanted);
     Ok(())
 }
 
