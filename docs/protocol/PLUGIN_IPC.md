@@ -26,11 +26,11 @@ files, measurement data, plugin state, or commands that enable processing.
   refuses connections was left by a crashed process and is unlinked; one that
   accepts belongs to a running instance, and the new server refuses to start
   rather than take it over. It never replaces a non-socket file. Windows grants
-  access only to the current process user SID (explicit DACL `D:P(A;;GA;;;<SID>)`)
-  and requires the first pipe instance, refusing to attach to an existing
+  access only to the current process user SID, which is also named as the owner
+  (security descriptor `O:<SID>D:P(A;;GA;;;<SID>)`), and requires the first pipe instance, refusing to attach to an existing
   endpoint. A pipe disappears with its server process, so Windows has no stale
-  endpoint to clean up. The client also checks the pipe server process user SID
-  before trusting it.
+  endpoint to clean up. The client also checks that the current user owns the
+  pipe before it trusts it.
 * **No credentials.** Filesystem permissions or the Windows pipe DACL are the
   authentication boundary. The endpoint is reachable only by the same user.
 * **No silent bypass.** `disable_systemwide_correction` turns the desktop's

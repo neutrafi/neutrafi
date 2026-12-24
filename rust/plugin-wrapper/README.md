@@ -7,7 +7,7 @@ This directory contains only the `clap-wrapper` build. The plugin itself is
 cd ..
 export CARGO_HOME=/tmp/nf-cargo
 cargo xtask bundle nf-plugin --release
-../scripts/build-plugin.sh
+scripts/build-plugin.sh
 ```
 
 `CMakeLists.txt`:
@@ -17,7 +17,7 @@ cargo xtask bundle nf-plugin --release
   `AudioUnitSDK-1.1.0` (Apache-2.0) through its documented
   `CLAP_WRAPPER_DOWNLOAD_DEPENDENCIES` path;
 - builds the VST3 wrapper with the stable TUID
-  `4f70656e566f6c756d654d6f6e436f72`;
+  `5c5a931807ae36c78b2c9f1a2a7fa12e`;
 - builds an **effect** AUv2 (`aufx`, subtype `mcor`, manufacturer `Ntrf`), not
   the instrument type clap-wrapper's top-level default uses;
 - embeds the `.clap` in each bundle's `Contents/PlugIns`, so the wrappers are
