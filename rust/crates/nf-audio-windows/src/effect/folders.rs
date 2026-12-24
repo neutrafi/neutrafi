@@ -31,14 +31,8 @@ const BACKUP_ACCESS: &str = access!("(A;OICI;0x120089;;;BU)");
 /// make is moved aside, and named in the returned warnings.
 pub fn prepare<H: Files>(host: &mut H, paths: &EffectPaths) -> Result<Vec<String>> {
     let mut warnings = Vec::new();
-    if let Some(root) = paths.data_dir.parent() {
-        // Holds nothing but the data folder, so another account's folder is taken over.
-        if host.folder_kind(root)? == FolderKind::Link {
-            warnings.push(move_aside(host, root)?);
-        }
-        create(host, root, ROOT_ACCESS)?;
-    }
     for (folder, access) in [
+        (paths.root_dir().to_path_buf(), ROOT_ACCESS),
         (paths.data_dir.clone(), DATA_ACCESS),
         (paths.live_dir(), LIVE_ACCESS),
         (paths.state_dir(), REPORT_ACCESS),

@@ -1,6 +1,7 @@
 //! `status`: what the effect did to each output. Needs no administrator rights
 //! and changes nothing.
 
+use super::folders::is_safe;
 use crate::backup::BackupFile;
 use crate::error::Result;
 use crate::host::{Host, Registry};
@@ -32,17 +33,22 @@ pub struct OutputStatus {
 
 pub fn status<H: Host>(host: &H, paths: &EffectPaths) -> Result<StatusReport> {
     let mut outputs = Vec::new();
-    let mut warnings = Vec::new();
+    let mut warnings: Vec<String> = distrust(host, paths).into_iter().collect();
+    let trusted = warnings.is_empty();
     for output in host.render_outputs()? {
         let Some(guid) = ids::render_guid(&output.id) else {
             continue;
         };
         let live = host.read_values(&ids::fx_key(guid))?;
         // Whether the effect is set up does not depend on the backup, so a bad one is no failure.
-        let backup = read_backup(host, &paths.backup_file(guid)).unwrap_or_else(|error| {
-            warnings.push(error.to_string());
+        let backup = if trusted {
+            read_backup(host, &paths.backup_file(guid)).unwrap_or_else(|error| {
+                warnings.push(error.to_string());
+                None
+            })
+        } else {
             None
-        });
+        };
         let live = live.unwrap_or_default();
         // A backup from before a driver update is not this output's original any more.
         let backup = backup.filter(|backup| !replaced_since(&backup.values, &live));
@@ -66,6 +72,22 @@ pub fn enhancements_off<R: Registry>(host: &R, endpoint_id: &str) -> Result<bool
     };
     let values = host.read_values(&key)?.unwrap_or_default();
     Ok(plan::enhancements_off(&values))
+}
+
+/// Why the backups may not be ours, if so: `remove` does not use them either. An ordinary user
+/// may look at these two folders, but not at the data folder between them.
+fn distrust<H: Host>(host: &H, paths: &EffectPaths) -> Option<String> {
+    let folders = [paths.root_dir().to_path_buf(), paths.backup_dir()];
+    folders
+        .iter()
+        .find_map(|folder| match is_safe(host, folder) {
+            Ok(true) => None,
+            Ok(false) => Some(format!(
+                "{} was not made by an administrator; its backups are not used",
+                folder.display()
+            )),
+            Err(error) => Some(error.to_string()),
+        })
 }
 
 /// The backup at `path`, or `None` when the output has none.

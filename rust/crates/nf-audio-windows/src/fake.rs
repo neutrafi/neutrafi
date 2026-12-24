@@ -358,6 +358,8 @@ impl Files for FakeHost {
     }
 
     fn folder_kind(&self, path: &Path) -> Result<FolderKind> {
+        // Its own access decides here, not that of the folder around it.
+        self.check_read_access(&path.join("owner"), "check folder")?;
         Ok(match self.planted.get(path) {
             Some(kind) => *kind,
             None if self.dirs.contains(path) => FolderKind::Trusted,
@@ -377,7 +379,7 @@ impl Files for FakeHost {
             .into_iter()
             .map(|(path, text)| (moved(&path), text))
             .collect();
-        self.planted.remove(from);
+        self.planted.retain(|path, _| !path.starts_with(from));
         Ok(())
     }
 

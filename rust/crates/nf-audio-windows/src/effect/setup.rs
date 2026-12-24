@@ -41,9 +41,15 @@ pub fn setup<H: Host>(
     if !host.exists(&dll)? {
         return Err(EffectError::MissingDll { path: dll });
     }
+    // Nothing to undo yet, and no log: the folder it would be in can be somebody else's.
+    let warnings = prepare(host, paths).map_err(|cause| EffectError::Failed {
+        step: "create the data folder".to_string(),
+        cause: cause.to_string(),
+        rollback_errors: Vec::new(),
+    })?;
     let mut journal = Journal::default();
     let log = Log::new(&paths.log_file());
-    match run(host, paths, &targets, &mut journal, &log) {
+    match run(host, paths, &targets, warnings, &mut journal, &log) {
         Ok(report) => {
             journal.commit();
             Ok(report)
@@ -85,11 +91,11 @@ fn run<H: Host>(
     host: &mut H,
     paths: &EffectPaths,
     targets: &[Output],
+    mut warnings: Vec<String>,
     journal: &mut Journal,
     log: &Log,
 ) -> Result<SetupReport> {
-    journal.step("create the data folder");
-    let mut warnings = prepare(host, paths)?;
+    journal.step("write the log");
     log.line(
         host,
         &format!("setup {} for {} output(s)", paths.version, targets.len()),

@@ -336,6 +336,23 @@ fn removal_leaves_a_folder_alone_that_appears_after_its_check() {
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
 }
 
+#[test]
+fn status_takes_no_backup_from_a_folder_it_does_not_trust() {
+    let root = paths().data_dir.parent().expect("root").to_path_buf();
+    for (folder, kind) in [
+        (root, FolderKind::Link),
+        (paths().backup_dir(), FolderKind::Foreign),
+    ] {
+        let mut host = machine();
+        setup(&mut host, &paths(), None).expect("setup");
+        host.planted.insert(folder, kind);
+        host.elevated = false;
+        let report = status(&host, &paths()).expect("status");
+        assert!(report.outputs.iter().all(|output| !output.backup));
+        assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    }
+}
+
 /// A driver update writes its own effect values over ours in the same key.
 fn update_driver(host: &mut nf_audio_windows::fake::FakeHost) -> Vec<RegValue> {
     let values = vec![

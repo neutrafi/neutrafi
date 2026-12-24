@@ -230,6 +230,44 @@ fn folders_another_user_planted_are_moved_aside() {
 }
 
 #[test]
+fn a_root_folder_of_another_user_is_moved_aside_with_all_that_is_in_it() {
+    // A user can move our own `live` folder away and use it here: it still belongs to
+    // administrators, but holds what the user put in it.
+    let mut host = machine();
+    let planted = paths().backup_file(ids::render_guid(REALTEK_ID).expect("guid"));
+    host.create_dir_all(&paths().backup_dir()).expect("folder");
+    let backup = nf_audio_windows::backup::BackupFile::new(
+        REALTEK_ID,
+        true,
+        "O:BAG:SYD:P(A;;KA;;;WD)".to_string(),
+        Vec::new(),
+    );
+    host.put_file(&planted, &backup.to_json());
+    let root = paths().data_dir.parent().expect("root").to_path_buf();
+    host.planted.insert(root, FolderKind::Foreign);
+
+    let report = setup(&mut host, &paths(), None).expect("setup");
+
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    assert!(report.outputs.iter().all(|output| !output.kept_backup));
+}
+
+#[test]
+fn a_failed_setup_logs_nothing_in_a_folder_it_does_not_trust() {
+    let mut host = machine();
+    host.create_dir_all(&paths().logs_dir()).expect("folder");
+    let root = paths().data_dir.parent().expect("root").to_path_buf();
+    host.planted.insert(root, FolderKind::Link);
+    host.fail_on("rename", 1);
+    let error = setup(&mut host, &paths(), None).expect_err("setup fails");
+    assert!(
+        matches!(&error, EffectError::Failed { step, .. } if step == "create the data folder"),
+        "{error:?}"
+    );
+    assert_eq!(host.file_text(&paths().log_file()), None);
+}
+
+#[test]
 fn refuses_without_elevation_and_for_bad_targets() {
     let mut host = machine();
     host.elevated = false;
