@@ -67,7 +67,7 @@ impl RemoteServer {
     }
 
     pub(crate) fn survey_active(&self) -> bool {
-        self.inner.survey_connections.load(Ordering::SeqCst) > 0
+        self.joined_phones() > 0
     }
 
     /// The pairing window closed without a new phone.

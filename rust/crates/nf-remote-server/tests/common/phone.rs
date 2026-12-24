@@ -101,6 +101,84 @@ pub async fn pair_phone(
     (socket, device_id, session_token, pairing_token)
 }
 
+/// A paired phone signs in on a new socket, as after a lost connection.
+pub async fn sign_in(
+    server: &RemoteServer,
+    pairing_token: &str,
+    capabilities: Vec<nf_remote_proto::Capability>,
+) -> Socket {
+    let mut socket = connect(server, &server.pin()).await.expect("connect");
+    let mut hello = test_hello();
+    hello.capabilities = capabilities;
+    send(&mut socket, "h-1", MessageBody::Hello(hello)).await;
+    receive_type(&mut socket, "hello_ack").await;
+    send(
+        &mut socket,
+        "a-1",
+        MessageBody::Auth(nf_remote_proto::Auth {
+            method: nf_remote_proto::AuthMethod::PairingToken,
+            token: Some(pairing_token.to_string()),
+            code: None,
+            device_name: None,
+        }),
+    )
+    .await;
+    receive_type(&mut socket, "auth_ok").await;
+    socket
+}
+
+pub async fn join_survey(socket: &mut Socket) {
+    send(
+        socket,
+        "j-1",
+        MessageBody::SurveyJoin(nf_remote_proto::SurveyJoin {
+            survey_id: Some("srv_test".to_string()),
+            role: SurveyRole::PhoneMic,
+        }),
+    )
+    .await;
+    receive_ack(socket, "survey_join").await;
+}
+
+/// Answer the desktop's next `mic_stream_request` with an ack.
+pub async fn accept_stream(socket: &mut Socket) {
+    let request = receive_type(socket, "mic_stream_request").await;
+    send(
+        socket,
+        "c-ack",
+        MessageBody::Ack(nf_remote_proto::Ack {
+            reply_to: request.id,
+            request_type: "mic_stream_request".to_string(),
+            ok: true,
+        }),
+    )
+    .await;
+}
+
+pub fn capture_request(point_id: &str) -> CaptureRequest {
+    CaptureRequest {
+        survey_id: "srv_test".to_string(),
+        point_id: point_id.to_string(),
+        duration_ms: 1000,
+        sample_rate_hz: CAPTURE_SAMPLE_RATE_HZ,
+        channels: 1,
+        encoding: SampleEncoding::F32le,
+        max_chunk_bytes: 65_536,
+        output_route: None,
+    }
+}
+
+/// Wait up to 3 s until `done` holds.
+pub async fn wait_until(what: &str, done: impl Fn() -> bool) {
+    for _ in 0..300 {
+        if done() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("never happened: {what}");
+}
+
 /// Wait up to `limit` until the server closes `socket`.
 pub async fn wait_for_close(socket: &mut Socket, limit: Duration) {
     let closed = tokio::time::timeout(limit, async {

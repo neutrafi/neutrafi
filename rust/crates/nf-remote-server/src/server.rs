@@ -52,14 +52,17 @@ pub(crate) struct Inner {
     advertisement_error: Mutex<Option<String>>,
     advertised_host: String,
     state_tx: broadcast::Sender<State>,
-    stream_tx: broadcast::Sender<PhoneCommand>,
+    /// Each command with the one connection it is for, or `None` for all.
+    stream_tx: broadcast::Sender<(Option<u64>, PhoneCommand)>,
     /// The latest remote view (protocol v1.3), if the desktop shows one.
     remote_view_tx: watch::Sender<Option<RemoteView>>,
     /// The latest live position (protocol v1.3), while tracking runs.
     position_tx: watch::Sender<Option<PositionUpdate>>,
     seq: AtomicU64,
     message_seq: AtomicU64,
-    survey_connections: AtomicU64,
+    connection_seq: AtomicU64,
+    phones: Mutex<JoinedPhones>,
+    bypass_holder: Mutex<BypassHolder>,
     /// The last remote action that ran, and when.
     last_action: Mutex<Option<(RemoteAction, Instant)>>,
     next_stream_no: AtomicU32,
@@ -105,6 +108,7 @@ mod commands;
 mod connection;
 mod error;
 mod inbound;
+mod joined;
 mod lifecycle;
 mod phone;
 mod send;
@@ -112,6 +116,7 @@ mod session;
 mod state;
 mod survey;
 mod util;
+use joined::{BypassHolder, JoinedPhones};
 use session::{ConnectionState, HandleOutcome, JoinedSurvey, OpenStream, PhoneCommand};
 
 use util::{

@@ -6,7 +6,6 @@ use nf_remote_proto::{
     CaptureReady, CaptureUpload, ErrorCode, MessageBody, SurveyJoin, SurveyRole, SurveyStatus,
 };
 use serde_json::json;
-use std::sync::atomic::Ordering;
 use std::time::Instant;
 use tokio::net::TcpStream;
 use tokio_rustls::server::TlsStream;
@@ -69,7 +68,6 @@ impl RemoteServer {
             }
         };
 
-        let was_joined = connection.joined.is_some();
         connection.joined = Some(JoinedSurvey {
             status: session.status.clone(),
             max_chunk_bytes: session
@@ -83,9 +81,7 @@ impl RemoteServer {
                 .map(|request| request.duration_ms)
                 .unwrap_or(0),
         });
-        if !was_joined {
-            self.inner.survey_connections.fetch_add(1, Ordering::SeqCst);
-        }
+        self.add_joined(connection.no);
         // Show the current remote view, if any, at the next send slot.
         connection.view_pending = true;
         if self.send_ack(websocket, &id, "survey_join").await.is_err() {
@@ -146,10 +142,11 @@ impl RemoteServer {
                 .await;
             return HandleOutcome::Continue;
         }
-        let result = self
-            .inner
-            .backend
-            .capture_ready(&ready.survey_id, &ready.point_id);
+        let result = self.check_capturing(connection).and_then(|()| {
+            self.inner
+                .backend
+                .capture_ready(&ready.survey_id, &ready.point_id)
+        });
         match result {
             Ok(()) => {
                 if self
@@ -219,6 +216,20 @@ impl RemoteServer {
         }
         let max_chunk_bytes = joined.max_chunk_bytes as usize;
         let duration_ms = joined.duration_ms;
+        if let Err(error) = self.check_capturing(connection) {
+            connection.upload = None;
+            let _ = self
+                .send_error(
+                    websocket,
+                    Some(&id),
+                    error.code,
+                    &error.message,
+                    error.retryable,
+                    error.details,
+                )
+                .await;
+            return HandleOutcome::Continue;
+        }
 
         let Ok(decoded) = base64::engine::general_purpose::STANDARD.decode(&upload.pcm_base64)
         else {

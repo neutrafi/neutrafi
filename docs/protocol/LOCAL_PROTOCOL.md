@@ -360,6 +360,10 @@ Phone                                          Desktop
    clears the stored token and pin and returns to pairing. A network failure
    never clears the stored pairing. The badge reads Connecting only while an
    attempt is running, otherwise Offline.
+9. A phone has one connection. When it signs in again, the desktop closes its
+   older ones with `1000` at once, without the wait of step 7. What the new
+   connection did already goes on: its place in the survey, its mic stream and
+   a bypass that it holds.
 
 `hello_ack` deliberately does not reveal whether a guessed pairing token
 exists beyond the `auth` result.
@@ -566,7 +570,8 @@ answers `unknown_message` without corrupting the point.
 | `pointId` | string | yes | Matches `capture_request.pointId`. |
 | `capturedAtMs` | integer | no | Phone clock timestamp, display/diagnostics only. The desktop never uses it to locate the sweep. |
 
-A `capture_ready` for a point that is not current is `capture_rejected`. The
+A `capture_ready` for a point that is not current, or from a phone that was not
+asked for it, is `capture_rejected`, and so is its `capture_upload`. The
 message is idempotent while playback/upload is in flight.
 
 #### `capture_upload`
@@ -749,9 +754,11 @@ required in v1.
 The desktop sends `capture_request` only when it asks for a recording, one at
 a time, and never after a join or a `capture_result` on its own. `pointId`
 names the request, not just the spot: measuring the same spot again, or
-another speaker at it, comes with a new `pointId`. Every joined phone receives
-it, with or without `remote_actions`. A phone records it after a tap, or at
-once while the desktop's current `remote_view` is `measure` or `apply`: the
+another speaker at it, comes with a new `pointId`. Only the phone that joined
+the survey last receives it, with or without `remote_actions`: that phone is
+the microphone, and another joined phone can still send `remote_action`. When
+the microphone leaves, the phone that joined before it takes over from the next
+request. The phone records after a tap, or at once while the desktop's current `remote_view` is `measure` or `apply`: the
 desktop sends any pending `remote_view` before the `capture_request`, so the
 view the phone holds is the one the request belongs to.
 
@@ -844,8 +851,9 @@ Since v1.3; only when `mic_stream` is in the session's capabilities.
 | `frameSamples` | integer | yes | 480–4800 samples per binary frame (10–100 ms). |
 | `maxSeconds` | integer | yes | 1–900. The phone stops by itself after this. |
 
-The phone answers with `ack`, then sends binary frames. It answers `error
-permission_denied` when the mic permission is off.
+Only the phone that joined the survey last receives it. It answers with `ack`,
+then sends binary frames. It answers `error permission_denied` when the mic
+permission is off.
 
 #### `mic_stream_stop`
 
@@ -1265,3 +1273,4 @@ remote support.
 | 1.6 | 2026-12-19 | Additive: capability `phone_log` and client message `phone_log`, carrying the phone's redacted event log (at most 131072 bytes). The desktop redacts it again and saves it as `phone.log.<day>` in its log folder (§7.1, §7.2). No wire-major change; older peers answer `unknown_message` and the phone never sends it. |
 | 1.7 | 2026-12-22 | Additive: optional `state.processing`, whether audio runs through the desktop, and optional `state.effectState` and `state.effectMessage`, the state of the Windows live correction and its text (§7.1). `state.survey` also names the live survey a phone may join before it joins, and a `state` follows every desktop-side change of the main switch, a bypass, the profile and the audio (§7.2). No wire-major change; older peers ignore the fields. |
 | 1.8 | 2026-12-22 | The main switch is named Neutrafi: `state.correctionEnabled` is now `state.neutrafiEnabled` and `set_correction` is now `set_neutrafi`. Nothing used the old names outside this repository, so there is no alias. New: required `state.plays`, the words for what is in the sound now (§7.1, §7.2). |
+| 1.8 | 2026-12-24 | Behaviour only, no field change: a phone that signs in again replaces its older connection (§6), `capture_request` and `mic_stream_request` go to the phone that joined last (§7.2), and a double tap runs a `remote_action` once (§7.1). |

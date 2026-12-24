@@ -1,4 +1,4 @@
-use super::{percent_encode, Inner, RemoteServer, ServerError};
+use super::{percent_encode, Inner, JoinedPhones, RemoteServer, ServerError};
 use crate::advertise::{Advertisement, AdvertisementConfig};
 use crate::backend::RemoteBackend;
 use crate::config;
@@ -138,7 +138,9 @@ impl RemoteServer {
             position_tx: watch::channel(None).0,
             seq: AtomicU64::new(0),
             message_seq: AtomicU64::new(0),
-            survey_connections: AtomicU64::new(0),
+            connection_seq: AtomicU64::new(0),
+            phones: Mutex::new(JoinedPhones::default()),
+            bypass_holder: Mutex::new(None),
             last_action: Mutex::new(None),
             next_stream_no: AtomicU32::new(0),
             shutdown: AtomicBool::new(false),

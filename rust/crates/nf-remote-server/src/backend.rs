@@ -114,8 +114,9 @@ pub trait RemoteBackend: Send + Sync + 'static {
     /// The phone says it is held still or moving (`motion` capability).
     fn motion_state(&self, _survey_id: &str, _still: bool) {}
 
-    /// The last phone joined to `survey_id` disconnected, so a capture the
-    /// desktop asked it for will not arrive.
+    /// The phone asked for a capture, or the last phone joined to `survey_id`,
+    /// disconnected, so a capture the desktop waits for will not arrive. Keep
+    /// it short: no other phone can join or leave meanwhile.
     fn phone_left(&self, _survey_id: &str) {}
 
     /// Something shown in the desktop's Remote status changed: a pairing

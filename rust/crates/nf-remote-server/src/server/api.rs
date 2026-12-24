@@ -21,7 +21,7 @@ impl RemoteServer {
         let _ = self.inner.state_tx.send(state);
     }
 
-    /// Ask the phone measuring `survey_id` to stream its mic (protocol v1.3).
+    /// Ask the phone that joined last to stream its mic (protocol v1.3).
     /// Returns the stream number. The backend later hears `mic_stream_started`
     /// or `mic_stream_ended` (for example `unsupported` when the phone did not
     /// offer `mic_stream`, or `no_answer`).
@@ -32,11 +32,11 @@ impl RemoteServer {
         frame_samples: u32,
         max_seconds: u32,
     ) -> Result<u32, ServerError> {
-        if self.inner.survey_connections.load(Ordering::SeqCst) == 0 {
+        let Some(phone) = self.microphone() else {
             return Err(ServerError::MicStream(
                 "no phone has joined a survey".to_string(),
             ));
-        }
+        };
         let mut current_stream_no = self.inner.next_stream_no.load(Ordering::SeqCst);
         let stream_no = loop {
             let next = current_stream_no % 65_535 + 1;
@@ -65,13 +65,14 @@ impl RemoteServer {
         request
             .validate()
             .map_err(|error| ServerError::MicStream(error.to_string()))?;
-        let _ = self.inner.stream_tx.send(PhoneCommand::Start {
+        let start = PhoneCommand::Start {
             survey_id: survey_id.to_string(),
             stream_no,
             purpose,
             frame_samples,
             max_seconds,
-        });
+        };
+        let _ = self.inner.stream_tx.send((Some(phone), start));
         Ok(stream_no)
     }
 
@@ -97,10 +98,11 @@ impl RemoteServer {
         {
             self.clear_position();
         }
-        let _ = self.inner.stream_tx.send(PhoneCommand::EndSurvey {
+        let end = PhoneCommand::EndSurvey {
             survey_id: survey_id.to_string(),
             reason,
-        });
+        };
+        let _ = self.inner.stream_tx.send((None, end));
         if self.joined_phones() == 0 {
             self.update_advertisement(self.inner.pairing.is_armed(), false);
         }
@@ -109,45 +111,46 @@ impl RemoteServer {
     /// Stop a mic stream the desktop asked for. The backend hears
     /// `mic_stream_ended` with reason `stopped`.
     pub fn stop_mic_stream(&self, survey_id: &str, stream_no: u32) {
-        let _ = self.inner.stream_tx.send(PhoneCommand::Stop {
+        let stop = PhoneCommand::Stop {
             survey_id: survey_id.to_string(),
             stream_no,
-        });
+        };
+        let _ = self.inner.stream_tx.send((None, stop));
     }
 
-    /// Phone connections joined to a survey right now.
-    pub fn joined_phones(&self) -> u64 {
-        self.inner.survey_connections.load(Ordering::SeqCst)
-    }
-
-    /// Ask the phone joined to `request.survey_id` to record one capture.
+    /// Ask the phone that joined last to record one capture. Its upload is
+    /// the only one that counts until the next request.
     ///
     /// The desktop leads the survey: a phone never gets a `capture_request`
-    /// it did not ask for. Every phone, with or without `remote_actions`,
-    /// receives it, so an older phone can still tap to record.
+    /// it did not ask for. A phone gets it with or without `remote_actions`,
+    /// so an older phone can still tap to record.
     pub fn request_capture(&self, request: CaptureRequest) -> Result<(), ServerError> {
         Message::new("s-check", MessageBody::CaptureRequest(request.clone()))
             .validate()
             .map_err(|error| ServerError::Capture(error.to_string()))?;
-        if self.joined_phones() == 0 {
+        let Some(phone) = self.ask_for_capture() else {
             return Err(ServerError::Capture(
                 "no phone has joined the survey".to_string(),
             ));
-        }
+        };
         self.inner
             .stream_tx
-            .send(PhoneCommand::Capture(request))
+            .send((Some(phone), PhoneCommand::Capture(request)))
             .map(|_| ())
             .map_err(|_| ServerError::Capture("no phone is connected".to_string()))
     }
 
-    /// Tell the joined phone the desktop no longer wants `point_id`
+    /// Tell the phone that records that the desktop no longer wants `point_id`
     /// (`error` with `capture_rejected`, §7.2).
     pub fn cancel_capture(&self, survey_id: &str, point_id: &str) {
-        let _ = self.inner.stream_tx.send(PhoneCommand::CancelCapture {
+        let Some(phone) = self.capturing() else {
+            return;
+        };
+        let cancel = PhoneCommand::CancelCapture {
             survey_id: survey_id.to_string(),
             point_id: point_id.to_string(),
-        });
+        };
+        let _ = self.inner.stream_tx.send((Some(phone), cancel));
     }
 
     /// Show `view` on the phone joined to its survey (protocol v1.3). Only

@@ -4,6 +4,7 @@ use crate::rate::{SlidingWindow, TokenBucket};
 use nf_remote_proto::{Capability, CaptureRequest, StreamPurpose, SurveyEndReason, SurveyStatus};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use tokio::sync::Notify;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HandleOutcome {
@@ -11,8 +12,8 @@ pub(crate) enum HandleOutcome {
     Close,
 }
 
-/// Desktop-side commands for the phone, broadcast to every connection; only
-/// the connection joined to the survey acts on them.
+/// Desktop-side commands for the phones; only a connection joined to the
+/// survey acts on them.
 #[derive(Debug, Clone)]
 pub(crate) enum PhoneCommand {
     /// Record one capture (`capture_request`).
@@ -70,6 +71,10 @@ pub(crate) struct PendingUpload {
 }
 
 pub(crate) struct ConnectionState {
+    /// Tells this connection from every other one of this server.
+    pub(crate) no: u64,
+    /// Woken when the same phone signs in on a newer connection.
+    pub(crate) replaced: Arc<Notify>,
     pub(crate) hello_seen: bool,
     device_id: Option<String>,
     /// Held from a successful `auth` until this connection state is dropped.
@@ -84,8 +89,6 @@ pub(crate) struct ConnectionState {
     pub(crate) view_pending: bool,
     /// A live position is waiting for the next send slot.
     pub(crate) position_pending: bool,
-    /// This connection started the desktop's bypass; closing releases it.
-    pub(crate) bypass_held: bool,
     pub(crate) upload: Option<PendingUpload>,
     pub(crate) control: TokenBucket,
     pub(crate) capture: TokenBucket,
@@ -93,8 +96,10 @@ pub(crate) struct ConnectionState {
 }
 
 impl ConnectionState {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(no: u64) -> Self {
         Self {
+            no,
+            replaced: Arc::default(),
             hello_seen: false,
             device_id: None,
             live: None,
@@ -104,7 +109,6 @@ impl ConnectionState {
             last_stream: None,
             view_pending: false,
             position_pending: false,
-            bypass_held: false,
             upload: None,
             control: TokenBucket::new(20.0, 40.0),
             capture: TokenBucket::new(CAPTURE_CHUNKS_PER_SEC, CAPTURE_CHUNKS_PER_SEC),
@@ -120,9 +124,10 @@ impl ConnectionState {
         self.device_id.as_deref()
     }
 
+    /// Sign in as `device_id`. Its older connections close.
     pub(crate) fn authenticate(&mut self, device_id: &str, registry: &Arc<LiveConnections>) {
         self.device_id = Some(device_id.to_string());
-        self.live = Some(LiveGuard::new(registry, device_id));
+        self.live = Some(LiveGuard::new(registry, device_id, &self.replaced));
     }
 
     pub(crate) fn joined_status(&self) -> Option<SurveyStatus> {

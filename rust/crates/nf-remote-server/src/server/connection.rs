@@ -98,6 +98,31 @@ impl RemoteServer {
         mut websocket: WebSocketStream<TlsStream<TcpStream>>,
         peer: SocketAddr,
     ) {
+        let no = self.inner.connection_seq.fetch_add(1, Ordering::SeqCst) + 1;
+        let mut connection = ConnectionState::new(no);
+        let replaced = Arc::clone(&connection.replaced);
+        // Also ends a send that waits for a phone that is gone.
+        let signed_in_again = tokio::select! {
+            biased;
+            () = replaced.notified() => true,
+            () = self.serve(&mut websocket, &mut connection, peer) => false,
+        };
+        self.leave_joined_survey(&mut connection, "disconnected");
+        self.drop_bypass(&connection);
+        drop(connection);
+        if signed_in_again {
+            let frame = close_frame(1000, "signed in on a newer connection");
+            self.close_socket(&mut websocket, Some(frame)).await;
+        }
+    }
+
+    /// Handle one connection until it ends.
+    async fn serve(
+        &self,
+        websocket: &mut WebSocketStream<TlsStream<TcpStream>>,
+        connection: &mut ConnectionState,
+        peer: SocketAddr,
+    ) {
         let mut state_rx = self.inner.state_tx.subscribe();
         let mut stream_rx = self.inner.stream_tx.subscribe();
         let mut view_rx = self.inner.remote_view_tx.subscribe();
@@ -114,18 +139,17 @@ impl RemoteServer {
         // Positions pace at 100 ms, so at most 10 live dots a second.
         let mut position_check = tokio::time::interval(Duration::from_millis(100));
         position_check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        let mut connection = ConnectionState::new();
         let opened = Instant::now();
         let mut last_heard = Instant::now();
 
         loop {
             if self.inner.shutdown.load(Ordering::SeqCst) {
-                self.close_socket(&mut websocket, None).await;
+                self.close_socket(websocket, None).await;
                 break;
             }
             tokio::select! {
                 _ = self.inner.shutdown_notify.notified() => {
-                    self.close_socket(&mut websocket, None).await;
+                    self.close_socket(websocket, None).await;
                     break;
                 }
                 incoming = websocket.next() => {
@@ -133,33 +157,33 @@ impl RemoteServer {
                     last_heard = Instant::now();
                     match incoming {
                         Ok(WsMessage::Text(text)) => {
-                            match self.handle_text(&mut websocket, &mut connection, peer, text.as_str()).await {
+                            match self.handle_text(websocket, connection, peer, text.as_str()).await {
                                 HandleOutcome::Continue => {}
                                 HandleOutcome::Close => break,
                             }
                         }
                         Ok(WsMessage::Ping(payload)) => {
-                            if self.send_frame(&mut websocket, WsMessage::Pong(payload)).await.is_err() {
+                            if self.send_frame(websocket, WsMessage::Pong(payload)).await.is_err() {
                                 break;
                             }
                         }
                         Ok(WsMessage::Close(_)) => break,
                         Ok(WsMessage::Binary(bytes)) => {
-                            if let Some(problem) = self.handle_binary(&mut connection, &bytes) {
-                                let _ = self.send_error(&mut websocket, None, ErrorCode::InvalidArgument, problem, false, None).await;
+                            if let Some(problem) = self.handle_binary(connection, &bytes) {
+                                let _ = self.send_error(websocket, None, ErrorCode::InvalidArgument, problem, false, None).await;
                             }
                         }
                         Ok(_) => {}
                         Err(WsError::Capacity(_)) => {
                             let _ = self.send_error(
-                                &mut websocket,
+                                websocket,
                                 None,
                                 ErrorCode::MessageTooLarge,
                                 "That message is larger than the 256 KiB limit.",
                                 false,
                                 None,
                             ).await;
-                            self.close_socket(&mut websocket, Some(close_frame(1009, "message too large"))).await;
+                            self.close_socket(websocket, Some(close_frame(1009, "message too large"))).await;
                             break;
                         }
                         Err(_) => break,
@@ -168,19 +192,20 @@ impl RemoteServer {
                 changed = state_rx.recv() => {
                     if let Ok(mut state) = changed {
                         if connection.authenticated() {
-                            state.survey = self.survey_for(&connection);
+                            state.survey = self.survey_for(connection);
                             if state.updated_at.is_none() {
                                 state.updated_at = Some(format_unix_ms(now_unix_ms()));
                             }
-                            if self.send_message(&mut websocket, MessageBody::State(state)).await.is_err() {
+                            if self.send_message(websocket, MessageBody::State(state)).await.is_err() {
                                 break;
                             }
                         }
                     }
                 }
                 command = stream_rx.recv() => {
-                    if let Ok(command) = command {
-                        if self.handle_phone_command(&mut websocket, &mut connection, &view_rx, command).await.is_err() {
+                    let for_this = |to: Option<u64>| to.is_none_or(|no| no == connection.no);
+                    if let Some((_, command)) = command.ok().filter(|(to, _)| for_this(*to)) {
+                        if self.handle_phone_command(websocket, connection, &view_rx, command).await.is_err() {
                             break;
                         }
                     }
@@ -210,10 +235,10 @@ impl RemoteServer {
                     {
                         break;
                     }
-                    if self.device_revoked(&connection) {
+                    if self.device_revoked(connection) {
                         let _ = self
                             .send_error(
-                                &mut websocket,
+                                websocket,
                                 None,
                                 ErrorCode::PairingInvalid,
                                 "This phone was removed from the desktop. Pair it again.",
@@ -221,20 +246,20 @@ impl RemoteServer {
                                 None,
                             )
                             .await;
-                        self.close_socket(&mut websocket, Some(close_frame(1000, "device forgotten")))
+                        self.close_socket(websocket, Some(close_frame(1000, "device forgotten")))
                             .await;
                         break;
                     }
-                    if self.check_stream_timeout(&mut websocket, &mut connection).await.is_err() {
+                    if self.check_stream_timeout(websocket, connection).await.is_err() {
                         break;
                     }
                     // The 250 ms tick also paces remote views to at most 4 per second.
-                    if self.send_pending_view(&mut websocket, &mut connection, &view_rx).await.is_err() {
+                    if self.send_pending_view(websocket, connection, &view_rx).await.is_err() {
                         break;
                     }
                 }
                 _ = position_check.tick() => {
-                    if self.send_pending_position(&mut websocket, &mut connection, &position_rx).await.is_err() {
+                    if self.send_pending_position(websocket, connection, &position_rx).await.is_err() {
                         break;
                     }
                 }
@@ -242,52 +267,11 @@ impl RemoteServer {
                     if last_heard.elapsed() >= idle_timeout {
                         break;
                     }
-                    if self.send_frame(&mut websocket, WsMessage::Ping(Vec::new().into())).await.is_err() {
+                    if self.send_frame(websocket, WsMessage::Ping(Vec::new().into())).await.is_err() {
                         break;
                     }
                 }
             }
-        }
-
-        self.leave_joined_survey(&mut connection, "disconnected");
-        // However the phone went (closed, forgotten, lost), its hold ends with it.
-        if connection.bypass_held {
-            let _ = self.inner.backend.bypass_release();
-        }
-    }
-
-    /// End what the connection held in the survey: its open mic stream, its
-    /// joined count and the desktop's wait for a capture.
-    pub(crate) fn leave_joined_survey(
-        &self,
-        connection: &mut ConnectionState,
-        stream_reason: &str,
-    ) {
-        if let Some(stream) = connection.stream.take() {
-            self.inner
-                .backend
-                .mic_stream_ended(&stream.survey_id, stream.stream_no, stream_reason);
-        }
-        if let Some(joined) = connection.joined.take() {
-            let mut previous = self.inner.survey_connections.load(Ordering::SeqCst);
-            loop {
-                let next = previous.saturating_sub(1);
-                match self.inner.survey_connections.compare_exchange(
-                    previous,
-                    next,
-                    Ordering::SeqCst,
-                    Ordering::SeqCst,
-                ) {
-                    Ok(_) => break,
-                    Err(actual) => previous = actual,
-                }
-            }
-            if previous <= 1 {
-                self.update_advertisement(self.inner.pairing.is_armed(), false);
-                // The last joined phone left: a capture it was asked for cannot arrive.
-                self.inner.backend.phone_left(&joined.status.survey_id);
-            }
-            self.inner.backend.status_changed();
         }
     }
 }

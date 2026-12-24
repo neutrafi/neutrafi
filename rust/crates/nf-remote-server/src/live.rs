@@ -9,6 +9,7 @@
 use std::collections::HashMap;
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex, MutexGuard};
+use tokio::sync::Notify;
 
 /// Open sockets one address may have. A phone uses one, and a few more while
 /// it reconnects.
@@ -66,7 +67,8 @@ impl Drop for SocketGuard {
 /// Authenticated connections right now, keyed by paired device id.
 #[derive(Default)]
 pub(crate) struct LiveConnections {
-    counts: Mutex<HashMap<String, usize>>,
+    /// For each device, what wakes each of its connections to close.
+    open: Mutex<HashMap<String, Vec<Arc<Notify>>>>,
     on_change: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
@@ -98,7 +100,7 @@ impl LiveSnapshot {
 impl LiveConnections {
     pub(crate) fn new(on_change: Option<Arc<dyn Fn() + Send + Sync>>) -> Self {
         Self {
-            counts: Mutex::new(HashMap::new()),
+            open: Mutex::new(HashMap::new()),
             on_change,
         }
     }
@@ -109,45 +111,47 @@ impl LiveConnections {
         }
     }
 
-    fn counts(&self) -> MutexGuard<'_, HashMap<String, usize>> {
-        // A panic while holding the lock must not leak counts forever.
-        self.counts
+    fn open(&self) -> MutexGuard<'_, HashMap<String, Vec<Arc<Notify>>>> {
+        // A panic while holding the lock must not leak connections forever.
+        self.open
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    fn connect(&self, device_id: &str) {
+    /// Count a connection. A phone uses one, so its older ones are dead or
+    /// forgotten: they are told to close.
+    fn connect(&self, device_id: &str, replaced: &Arc<Notify>) {
         {
-            *self.counts().entry(device_id.to_string()).or_insert(0) += 1;
+            let mut open = self.open();
+            let connections = open.entry(device_id.to_string()).or_default();
+            for older in connections.iter() {
+                older.notify_one();
+            }
+            connections.push(Arc::clone(replaced));
         }
         self.notify();
     }
 
-    fn disconnect(&self, device_id: &str) {
-        let changed = {
-            let mut counts = self.counts();
-            match counts.get_mut(device_id) {
-                Some(count) => {
-                    *count = count.saturating_sub(1);
-                    if *count == 0 {
-                        counts.remove(device_id);
-                    }
-                    true
-                }
-                None => false,
+    fn disconnect(&self, device_id: &str, replaced: &Arc<Notify>) {
+        {
+            let mut open = self.open();
+            let Some(connections) = open.get_mut(device_id) else {
+                return;
+            };
+            connections.retain(|other| !Arc::ptr_eq(other, replaced));
+            if connections.is_empty() {
+                open.remove(device_id);
             }
-        };
-        if changed {
-            self.notify();
         }
+        self.notify();
     }
 
     pub(crate) fn snapshot(&self) -> LiveSnapshot {
-        let counts = self.counts();
-        let mut device_ids: Vec<String> = counts.keys().cloned().collect();
+        let open = self.open();
+        let mut device_ids: Vec<String> = open.keys().cloned().collect();
         device_ids.sort();
         LiveSnapshot {
-            connections: counts.values().sum(),
+            connections: open.values().map(Vec::len).sum(),
             device_ids,
         }
     }
@@ -158,21 +162,28 @@ impl LiveConnections {
 pub(crate) struct LiveGuard {
     registry: Arc<LiveConnections>,
     device_id: String,
+    replaced: Arc<Notify>,
 }
 
 impl LiveGuard {
-    pub(crate) fn new(registry: &Arc<LiveConnections>, device_id: &str) -> Self {
-        registry.connect(device_id);
+    /// `replaced` is woken when the device signs in on another connection.
+    pub(crate) fn new(
+        registry: &Arc<LiveConnections>,
+        device_id: &str,
+        replaced: &Arc<Notify>,
+    ) -> Self {
+        registry.connect(device_id, replaced);
         Self {
             registry: registry.clone(),
             device_id: device_id.to_string(),
+            replaced: replaced.clone(),
         }
     }
 }
 
 impl Drop for LiveGuard {
     fn drop(&mut self) {
-        self.registry.disconnect(&self.device_id);
+        self.registry.disconnect(&self.device_id, &self.replaced);
     }
 }
 
@@ -185,9 +196,9 @@ mod tests {
         let registry = Arc::new(LiveConnections::default());
         assert_eq!(registry.snapshot(), LiveSnapshot::default());
 
-        let first = LiveGuard::new(&registry, "dev_b");
-        let second = LiveGuard::new(&registry, "dev_a");
-        let third = LiveGuard::new(&registry, "dev_a");
+        let first = LiveGuard::new(&registry, "dev_b", &Arc::default());
+        let second = LiveGuard::new(&registry, "dev_a", &Arc::default());
+        let third = LiveGuard::new(&registry, "dev_a", &Arc::default());
         let snapshot = registry.snapshot();
         assert_eq!(snapshot.connections, 3);
         assert_eq!(
@@ -217,7 +228,7 @@ mod tests {
     #[test]
     fn disconnect_without_connect_never_underflows() {
         let registry = LiveConnections::default();
-        registry.disconnect("ghost");
+        registry.disconnect("ghost", &Arc::default());
         assert_eq!(registry.snapshot(), LiveSnapshot::default());
     }
 }
