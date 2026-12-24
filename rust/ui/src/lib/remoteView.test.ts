@@ -330,6 +330,15 @@ describe('runRemoteAction', () => {
     expect(act(gone, 'remove_spot', { pointId: id }).taken).toBe(false)
   })
 
+  it('neither starts nor skips a spot while one is measured', () => {
+    const measuring = stateAt(STEP_INDEX.measure)
+    expect(act(measuring, 'start_capture').taken).toBe(true)
+    expect(act(measuring, 'skip').taken).toBe(true)
+    const busy = { ...measuring, busy: 'capture' as const }
+    expect(act(busy, 'start_capture').taken).toBe(false)
+    expect(act(busy, 'skip').taken).toBe(false)
+  })
+
   it('clamps fine-tune and validates target ids and add-ons', () => {
     const state = stateAt(STEP_INDEX.target)
     const { engine } = act(state, 'fine_tune', { bassDb: 20, trebleDb: -1 })

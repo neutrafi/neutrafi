@@ -28,6 +28,8 @@ export function createCaptureTask(
   const { providers, captures, getState, commit } = deps
   const { clearTimer, simulateCapture, updateConvergence, loadDevices, watchStop } = deps
   return (pointId?: string, onlyChannel?: SurveyChannel): Promise<void> => {
+    // A second tap would fail as busy and end the display of the sweep that plays.
+    if (getState().busy) return Promise.resolve()
     const point = pointId
       ? (getState().draft.points.find((candidate) => candidate.id === pointId) ?? null)
       : suggestedPoint(getState())

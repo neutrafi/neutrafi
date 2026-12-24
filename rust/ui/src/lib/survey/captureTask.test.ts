@@ -23,6 +23,19 @@ async function measuring() {
 }
 
 describe('measuring a spot', () => {
+  it('starts one sweep for a double tap', async () => {
+    const engine = await measuring()
+    const capture = vi
+      .spyOn(measurementClient, 'capture')
+      .mockImplementation(async (request) => doneFor(request))
+    await Promise.all([engine.capturePoint(), engine.capturePoint()])
+    expect(capture.mock.calls.map(([request]) => request.capture?.channel)).toEqual([
+      'left',
+      'right',
+    ])
+    expect(engine.getState()).toMatchObject({ busy: null, error: null })
+  })
+
   it('stops between its two speakers too', async () => {
     const engine = await measuring()
     const capture = vi.spyOn(measurementClient, 'capture').mockImplementation(async (request) => {

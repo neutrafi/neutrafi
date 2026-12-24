@@ -602,12 +602,12 @@ export function runRemoteAction(
       engine.setArea(value.area)
       return true
     case 'start_capture':
-      if (state.stepIndex !== STEP_INDEX.measure) return false
+      if (state.stepIndex !== STEP_INDEX.measure || state.busy !== null) return false
       void engine.capturePoint()
       return true
     case 'skip': {
       const next = suggestedPoint(state)
-      if (state.stepIndex !== STEP_INDEX.measure || !next) return false
+      if (state.stepIndex !== STEP_INDEX.measure || state.busy !== null || !next) return false
       engine.skipPoint(next.id)
       return true
     }
