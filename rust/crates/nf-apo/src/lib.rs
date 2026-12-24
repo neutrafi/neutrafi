@@ -39,6 +39,8 @@ impl ApoError {
 const GRAPHIC_SECTION: &str = "# Graphic bands";
 const PARAMETRIC_SECTION: &str = "# Parametric bands";
 
+const GRAPHIC_POINT_SHAPE: &str = "GraphicEQ points must be `<frequency> <gain>`";
+
 /// Most GraphicEQ points one line may carry (AutoEQ / Wavelet files use 127).
 pub const MAX_GRAPHIC_POINTS: usize = 1_024;
 
@@ -577,13 +579,13 @@ fn parse_graphic_points(rest: &str, line_number: usize) -> Result<Vec<(f32, f32)
         }
         let tokens: Vec<&str> = point.split_whitespace().collect();
         if tokens.len() < 2 {
-            return Err(ApoError::line(
-                line_number,
-                "GraphicEQ points must be `<frequency> <gain>`",
-            ));
+            return Err(ApoError::line(line_number, GRAPHIC_POINT_SHAPE));
         }
         let (frequency, used) = parse_value_with_units(&tokens, line_number)?;
-        let (gain, _) = parse_value_with_units(&tokens[used..], line_number)?;
+        let (gain, gain_used) = parse_value_with_units(&tokens[used..], line_number)?;
+        if used + gain_used < tokens.len() {
+            return Err(ApoError::line(line_number, GRAPHIC_POINT_SHAPE));
+        }
         if frequency <= 0.0 {
             return Err(ApoError::line(
                 line_number,

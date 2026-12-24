@@ -215,6 +215,14 @@ fn graphic_eq_points_are_checked_and_sorted() {
     let (_, message) = line_error(parse_report("GraphicEQ: 1000\n"));
     assert_eq!(message, "GraphicEQ points must be `<frequency> <gain>`");
 
+    // A missing semicolon must not lose the point after it.
+    for text in ["100 3 200 4; 1000 0", "100 Hz 3 dB 4; 1000 0"] {
+        let (line, message) = line_error(parse_report(&format!("GraphicEQ: {text}\n")));
+        assert_eq!(line, 1);
+        assert_eq!(message, "GraphicEQ points must be `<frequency> <gain>`");
+    }
+    assert!(parse("GraphicEQ: 100 Hz 3 dB; 1kHz 0dB\n").is_ok());
+
     let too_many: String = (0..=nf_apo::MAX_GRAPHIC_POINTS)
         .map(|index| format!("{} 0; ", 20 + index))
         .collect();
