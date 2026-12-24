@@ -131,7 +131,7 @@ export interface ExportResult {
   /** The report zip that was written. */
   path: string
   overall: string
-  /** Log files left out to keep the zip under GitHub's 25 MB limit, oldest first. */
+  /** Log files left out: not readable, or the oldest to keep the zip under GitHub's 25 MB limit. */
   leftOut: string[]
 }
 

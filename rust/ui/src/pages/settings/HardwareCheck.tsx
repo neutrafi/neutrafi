@@ -573,7 +573,8 @@ export function HardwareCheck() {
             </p>
             {exported.leftOut.length > 0 && (
               <p className="text-[var(--nf-color-text-secondary)]">
-                Older logs were left out to keep the zip under 25 MB: {exported.leftOut.join(', ')}.
+                Logs left out of the zip: {exported.leftOut.join(', ')}. The file system.txt in it
+                says why.
               </p>
             )}
           </div>

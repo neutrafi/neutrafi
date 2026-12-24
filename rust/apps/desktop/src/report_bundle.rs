@@ -83,14 +83,21 @@ pub fn redact_text(redactor: &Redactor, text: &str) -> String {
         .collect()
 }
 
-fn system_text(parts: &BundleParts<'_>, left_out: &[String]) -> String {
+fn system_text(parts: &BundleParts<'_>, unread: &[String], left_out: &[String]) -> String {
     let mut out = format!(
         "Neutrafi report bundle\nApp: Neutrafi {}\nOS: {}\nArchitecture: {}\nGenerated: {}\n",
         parts.app, parts.os, parts.arch, parts.generated_at
     );
-    if left_out.is_empty() {
+    if unread.is_empty() && left_out.is_empty() {
         out.push_str("Logs left out: none\n");
-    } else {
+    }
+    if !unread.is_empty() {
+        out.push_str(&format!(
+            "Logs left out because they could not be read: {}\n",
+            unread.join(", ")
+        ));
+    }
+    if !left_out.is_empty() {
         out.push_str(&format!(
             "Logs left out to keep the zip under 25 MB (the newest logs are kept): {}\n",
             left_out.join(", ")
@@ -116,7 +123,7 @@ fn build_zip(entries: &[(String, Vec<u8>)]) -> io::Result<Vec<u8>> {
 
 /// Write the bundle to `dest`. `max_bytes` caps the zip; the newest logs are
 /// kept and the oldest dropped first. Crash reports and the report are never
-/// dropped.
+/// dropped for their size. A file that cannot be read is left out.
 pub fn write_bundle(
     dest: &Path,
     parts: &BundleParts<'_>,
@@ -125,8 +132,16 @@ pub fn write_bundle(
     max_bytes: u64,
 ) -> io::Result<BundleOutcome> {
     let mut logs: Vec<(String, Vec<u8>, bool)> = Vec::new();
+    let mut unread: Vec<String> = Vec::new();
     for file in collect_logs(log_dir) {
-        let bytes = fs::read(&file.path)?;
+        let bytes = match fs::read(&file.path) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                tracing::warn!("Could not add {} to the report: {error}", file.name);
+                unread.push(file.name);
+                continue;
+            }
+        };
         let text = String::from_utf8_lossy(&bytes);
         logs.push((
             file.name,
@@ -143,7 +158,7 @@ pub fn write_bundle(
             ("report.json".to_string(), report_json.clone().into_bytes()),
             (
                 "system.txt".to_string(),
-                redact_text(redactor, &system_text(parts, &left_out)).into_bytes(),
+                redact_text(redactor, &system_text(parts, &unread, &left_out)).into_bytes(),
             ),
         ];
         entries.extend(
@@ -153,8 +168,9 @@ pub fn write_bundle(
         let zipped = build_zip(&entries)?;
         if zipped.len() as u64 <= max_bytes {
             fs::write(dest, &zipped)?;
+            unread.append(&mut left_out);
             return Ok(BundleOutcome {
-                left_out,
+                left_out: unread,
                 bytes: zipped.len() as u64,
             });
         }
@@ -372,6 +388,41 @@ mod tests {
         );
         let _ = fs::remove_file(&newest_zip);
         let _ = fs::remove_dir_all(&newest_only);
+        let _ = fs::remove_dir_all(&logs);
+        let _ = fs::remove_dir_all(&out);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_log_that_cannot_be_read_is_left_out_and_named() {
+        use std::os::unix::fs::PermissionsExt;
+        let logs = temp_dir("unread");
+        write_aged(&logs, "neutrafi.log.2026-12-18", b"locked\n", 24);
+        write_aged(&logs, "neutrafi.log.2026-12-19", b"ok\n", 1);
+        let locked = logs.join("neutrafi.log.2026-12-18");
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).expect("lock the log");
+        let out = temp_dir("unread-out");
+        let zip = out.join("report.zip");
+        let redactor = Redactor::new(None, None);
+        let outcome =
+            write_bundle(&zip, &parts(), &logs, &redactor, MAX_BUNDLE_BYTES).expect("bundle");
+
+        assert_eq!(outcome.left_out, vec!["neutrafi.log.2026-12-18"]);
+        assert_eq!(
+            entry_names(&zip),
+            vec![
+                "neutrafi.log.2026-12-19",
+                "report.json",
+                "report.md",
+                "system.txt"
+            ]
+        );
+        let system = read_entry(&zip, "system.txt");
+        assert!(
+            system.contains("could not be read: neutrafi.log.2026-12-18\n"),
+            "{system}"
+        );
+        assert!(!system.contains("25 MB"), "{system}");
         let _ = fs::remove_dir_all(&logs);
         let _ = fs::remove_dir_all(&out);
     }

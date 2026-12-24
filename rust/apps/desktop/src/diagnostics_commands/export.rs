@@ -42,7 +42,7 @@ pub struct ExportResult {
     /// The zip file that was written.
     pub path: String,
     pub overall: String,
-    /// Log files left out to keep the zip under GitHub's attachment limit.
+    /// Log files left out: not readable, or too much for GitHub's attachment limit.
     pub left_out: Vec<String>,
 }
 
@@ -79,14 +79,25 @@ pub(crate) fn current_report(
 /// Write the report bundle (`Neutrafi-report-<stamp>.zip`) to the chosen path:
 /// the report, logs, crash reports and system details. Nothing is uploaded.
 #[tauri::command]
-pub fn diagnostics_export_report(
+pub async fn diagnostics_export_report(
     app: AppHandle,
     path: String,
     checks: Vec<CheckInput>,
 ) -> Result<ExportResult, CommandError> {
+    tauri::async_runtime::spawn_blocking(move || export_report(&app, &path, &checks))
+        .await
+        .map_err(|error| CommandError::internal(format!("report export failed: {error}")))?
+}
+
+/// Reads, redacts and packs every log, so never call it on the main thread.
+fn export_report(
+    app: &AppHandle,
+    path: &str,
+    checks: &[CheckInput],
+) -> Result<ExportResult, CommandError> {
     let redactor = Redactor::from_environment();
-    let dest = resolve_bundle_path(&path, home_dir().as_deref().and_then(Path::to_str))?;
-    let report = current_report(&app, &checks, &redactor);
+    let dest = resolve_bundle_path(path, home_dir().as_deref().and_then(Path::to_str))?;
+    let report = current_report(app, checks, &redactor);
     let markdown = render_markdown(&report);
     let json = serde_json::to_string_pretty(&report)
         .map_err(|error| CommandError::internal(error.to_string()))?;
