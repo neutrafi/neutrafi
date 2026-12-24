@@ -1,4 +1,5 @@
 use super::*;
+use crate::device_commands::volume::save_explained_later;
 
 #[test]
 fn missing_device_settings_load_as_defaults() {
@@ -103,5 +104,26 @@ fn a_damaged_settings_file_loads_defaults_and_is_kept_aside() {
         settings.save(&apps).expect("save apps");
         let kept = fs::read(apps.with_extension("json.bad")).expect("apps kept");
         assert_eq!(kept, damaged);
+    }
+}
+
+#[test]
+fn a_start_of_audio_does_not_wait_for_the_settings_lock() {
+    let temp = TempDir::new();
+    let path = temp.path.join("state.json");
+    let (sender, returned) = std::sync::mpsc::channel();
+    let group_change = settings_guard();
+    let saved = path.clone();
+    std::thread::spawn(move || {
+        save_explained_later(saved);
+        let _ = sender.send(());
+    });
+    let returned = returned.recv_timeout(Duration::from_secs(5));
+    drop(group_change);
+    returned.expect("a group that starts system audio holds the lock itself");
+    let asked = std::time::Instant::now();
+    while !DeviceSettings::load(&path).is_ok_and(|settings| settings.system_audio_explained) {
+        assert!(asked.elapsed() < Duration::from_secs(20), "never saved");
+        std::thread::sleep(Duration::from_millis(10));
     }
 }

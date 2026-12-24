@@ -53,12 +53,32 @@ pub(crate) fn system_audio_explained(app: &AppHandle) -> bool {
 }
 
 pub(crate) fn save_system_audio_explained(app: &AppHandle) -> Result<(), CommandError> {
-    let path = device_settings_path(app)?;
+    save_explained(&device_settings_path(app)?)
+}
+
+/// As [`save_system_audio_explained`], for a start of audio.
+pub(crate) fn save_system_audio_explained_later(app: &AppHandle) {
+    if let Ok(path) = device_settings_path(app) {
+        save_explained_later(path);
+    }
+}
+
+fn save_explained(path: &Path) -> Result<(), CommandError> {
     let _guard = settings_guard();
-    let mut settings = DeviceSettings::load(&path)?;
+    let mut settings = DeviceSettings::load(path)?;
     settings.system_audio_explained = true;
-    settings.save(&path)?;
+    settings.save(path)?;
     Ok(())
+}
+
+/// On another thread: a group that hands back to system audio starts it with the
+/// settings locked.
+pub(super) fn save_explained_later(path: PathBuf) {
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Err(error) = save_explained(&path) {
+            tracing::warn!("could not save that audio ran: {}", error.message);
+        }
+    });
 }
 
 /// The login item value Neutrafi last applied and the program it starts.

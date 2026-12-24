@@ -505,9 +505,7 @@ pub(crate) async fn start_audio(
         tray::audio_changed(&app);
     } else if !crate::device_commands::system_audio_explained(&app) {
         // Audio runs, so there is nothing left that macOS could ask.
-        if let Err(error) = crate::device_commands::save_system_audio_explained(&app) {
-            tracing::warn!("could not save that audio ran: {}", error.message);
-        }
+        crate::device_commands::save_system_audio_explained_later(&app);
     }
     started
 }
