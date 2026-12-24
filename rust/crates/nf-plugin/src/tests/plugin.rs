@@ -223,7 +223,11 @@ impl ActivateContext<MonitorCorrection> for FakeActivate {
 
 /// Activate the plug-in as a host does before playback or a bounce, and
 /// return the latency it reported.
-fn activate(plugin: &mut MonitorCorrection, sample_rate: f32) -> Option<u32> {
+fn activate(
+    plugin: &mut MonitorCorrection,
+    sample_rate: f32,
+    process_mode: ProcessMode,
+) -> Option<u32> {
     let mut context = FakeActivate {
         latency: Cell::new(None),
     };
@@ -233,7 +237,7 @@ fn activate(plugin: &mut MonitorCorrection, sample_rate: f32) -> Option<u32> {
             sample_rate,
             min_buffer_size: None,
             max_buffer_size: 512,
-            process_mode: ProcessMode::Offline,
+            process_mode,
         },
         &mut context,
     ));
@@ -254,7 +258,8 @@ fn the_first_block_after_activation_is_already_corrected() {
     );
 
     for sample_rate in [48_000.0, 96_000.0] {
-        assert_eq!(activate(&mut plugin, sample_rate), Some(0));
+        let latency = activate(&mut plugin, sample_rate, ProcessMode::Offline);
+        assert_eq!(latency, Some(0));
         let mut left = vec![0.5_f32; 64];
         let mut right = left.clone();
         process_stereo(&mut plugin, &mut left, &mut right);
@@ -265,4 +270,60 @@ fn the_first_block_after_activation_is_already_corrected() {
         );
         assert_eq!(plugin.processor.sample_rate(), sample_rate as u32);
     }
+}
+
+/// Turn the target to Preference as host automation does.
+fn automate_preference(plugin: &MonitorCorrection) {
+    let target = &plugin.params.target_mode;
+    let preference = target.preview_normalized(crate::target::TargetMode::Preference);
+    // SAFETY: the parameter lives in `plugin`. The host wrapper does the same,
+    // and there is no wrapper here.
+    unsafe { target.as_ptr()._internal_set_normalized_value(preference) };
+}
+
+#[test]
+fn an_offline_bounce_plays_an_automated_target_from_the_next_block() {
+    let mut plugin = MonitorCorrection::default();
+    activate(&mut plugin, 48_000.0, ProcessMode::Offline);
+    let (mut left, mut right) = ([0.25_f32; 512], [0.25_f32; 512]);
+    process_stereo(&mut plugin, &mut left, &mut right);
+    let before = plugin.processor.banks_build_id();
+
+    automate_preference(&plugin);
+    process_stereo(&mut plugin, &mut left, &mut right);
+    assert_ne!(
+        plugin.processor.banks_build_id(),
+        before,
+        "the block after the change still plays the old target"
+    );
+    // The bass shelf of the target needs headroom; the flat sound needs none.
+    let playing = *plugin.consumer.read();
+    assert!(playing.applied_headroom_db() < -3.0);
+    assert_eq!(playing.build_id(), plugin.processor.banks_build_id());
+}
+
+#[test]
+fn playback_never_waits_for_an_automated_target() {
+    use crate::test_alloc::assert_no_alloc;
+
+    let mut plugin = MonitorCorrection::default();
+    activate(&mut plugin, 48_000.0, ProcessMode::Realtime);
+    automate_preference(&plugin);
+    let (mut left, mut right) = ([0.25_f32; 512], [0.25_f32; 512]);
+    let mut buffer = Buffer::default();
+    // SAFETY: both slices live for the whole test and have equal length.
+    unsafe {
+        buffer.set_slices(512, |slices| {
+            slices.push(&mut left);
+            slices.push(&mut right);
+        });
+    }
+    let mut aux = AuxiliaryBuffers {
+        inputs: &mut [],
+        outputs: &mut [],
+    };
+    let mut context = FakeProcess::new();
+    // Asking the worker allocates, so this also shows that nobody asked.
+    let status = assert_no_alloc(|| plugin.process(&mut buffer, &mut aux, &mut context));
+    assert_eq!(status, ProcessStatus::Normal);
 }

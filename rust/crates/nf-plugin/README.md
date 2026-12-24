@@ -55,7 +55,10 @@ Preference bass and tilt (plus treble for Custom), strength (dry/wet), latency
 mode, output trim (a small knob with an editable numeric readout), headroom and
 the headroom/clip meter. The target controls are normal host parameters
 (`target`, `tbass`, `ttilt`, `ttreb`); the profile worker notices host automation
-within 300 ms and rebuilds the bank.
+within 300 ms and rebuilds the bank. An offline render runs faster than that, so
+there `process()` asks the worker itself and waits for the new bank: the block
+after the change already plays it. The host must announce the offline render
+through the CLAP render extension.
 
 Appearance lives in plugin state, not in host automation:
 `#[persist = "editor-appearance"]` stores the accent preset (the seven Liquid

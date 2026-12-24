@@ -51,13 +51,14 @@ use profile::{
     WorkerRequest,
 };
 use snapshot::EditorSnapshot;
+use target::TargetSettings;
 
 pub use profile::{
     ProfileLoadError, ProfileMode, ProfileRuntimeState, ProfileSelection, ProfileStatus,
 };
 
-/// How long an activation waits for the first correction.
-const FIRST_LOAD_TIMEOUT: Duration = Duration::from_secs(1);
+/// How long an activation or an offline render waits for the profile worker.
+const LOAD_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// The nice-plug plugin instance.
 ///
@@ -65,7 +66,8 @@ const FIRST_LOAD_TIMEOUT: Duration = Duration::from_secs(1);
 /// locking, logging or I/O. Profile files are read and converted to a
 /// [`BankSet`] (dedicated `nf-correction` bank plus the plugin's EQ bank) by
 /// a background worker thread; the audio thread adopts a published set with a
-/// fixed-size copy and clears only the changed fixed-size state arrays.
+/// fixed-size copy and clears only the changed fixed-size state arrays. The one
+/// exception is [`Self::follow_target_offline`], where nothing plays.
 pub struct MonitorCorrection {
     params: Arc<PluginParams>,
     processor: MonitorProcessor,
@@ -84,6 +86,8 @@ pub struct MonitorCorrection {
     /// Receiver half of the command channel, moved into the worker on start.
     profile_commands: Option<ProfileCommandReceiver>,
     sample_rate: u32,
+    /// While the host renders offline: the target the worker built last.
+    offline_target: Option<TargetSettings>,
     /// Last latency reported to the host, so process() only calls
     /// set_latency_samples when the active bank changes it.
     reported_latency_samples: u32,
@@ -120,6 +124,7 @@ impl Default for MonitorCorrection {
             profile_control,
             profile_commands: Some(profile_commands),
             sample_rate,
+            offline_target: None,
             reported_latency_samples: 0,
             egui_state,
             repaint_notifier: RepaintNotifier::new(),
@@ -157,6 +162,19 @@ impl MonitorCorrection {
             self.processor.set_banks(published);
         }
         self.current_latency_samples()
+    }
+
+    /// Play an automated target from this block on while the host renders
+    /// offline. Such a render runs faster than the worker's poll, which would
+    /// find the change seconds late. No sound card waits for this block, so it
+    /// may wait for the worker, and only when the target changed.
+    fn follow_target_offline(&mut self) {
+        let target = self.params.target_settings();
+        if self.offline_target.is_some_and(|built| built != target) {
+            self.offline_target = Some(target);
+            self.profile_control.reload();
+            self.profile_control.wait_until_loaded(LOAD_TIMEOUT);
+        }
     }
 
     fn profile_request(&self) -> WorkerRequest {
@@ -265,11 +283,14 @@ impl Plugin for MonitorCorrection {
     ) -> bool {
         self.sample_rate =
             (buffer_config.sample_rate.round() as u32).clamp(MIN_SAMPLE_RATE, MAX_SAMPLE_RATE);
+        // nice-plug activates again when the host changes the process mode.
+        self.offline_target = (buffer_config.process_mode == ProcessMode::Offline)
+            .then(|| self.params.target_settings());
         self.refresh_profile();
         // The first block must already sound right and the latency must be known
         // before it: a bounce starts at once and a host may ask only here. A
         // load takes milliseconds; a stuck disk must not hang the host.
-        if !self.profile_control.wait_until_loaded(FIRST_LOAD_TIMEOUT) {
+        if !self.profile_control.wait_until_loaded(LOAD_TIMEOUT) {
             nice_plug::nice_warn!(
                 "Neutrafi Monitor Correction: the profile is still loading; \
                  it fades in when it is ready"
@@ -305,6 +326,7 @@ impl Plugin for MonitorCorrection {
     ) -> ProcessStatus {
         let settings = self.params.monitor_settings();
 
+        self.follow_target_offline();
         let latency_samples = self.adopt_published_banks();
         if latency_samples != self.reported_latency_samples {
             context.set_latency_samples(latency_samples);
