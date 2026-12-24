@@ -28,59 +28,31 @@ function firstSentence(text: string): string {
 }
 
 /**
- * Reads the Unreleased section from ../CHANGELOG.md at build time.
- * Throws when the section or one of the three headings is missing.
+ * Reads the newest section with entries from ../CHANGELOG.md at build time:
+ * Unreleased, or the last version just after a release. Throws when none has any.
  */
-function getUnreleased(): Record<Section, string[]> {
-  const changelogPath = join(process.cwd(), '..', 'CHANGELOG.md');
-  const source = readFileSync(changelogPath, 'utf8');
-  const lines = source.split(/\r?\n/);
+function getNewest(): Record<Section, string[]> {
+  const source = readFileSync(join(process.cwd(), '..', 'CHANGELOG.md'), 'utf8');
 
-  const start = lines.findIndex((line) => /^##\s+\[Unreleased\]/.test(line));
-  if (start === -1) {
-    throw new Error('CHANGELOG.md: missing "## [Unreleased]" section');
+  for (const version of source.split(/^##\s+/m).slice(1)) {
+    const sections: Record<Section, string[]> = { Added: [], Changed: [], Fixed: [] };
+    let current: Section | null = null;
+
+    for (const line of version.split(/\r?\n/)) {
+      const heading = line.match(/^###\s+(.*?)\s*$/);
+      if (heading) {
+        current = heading[1] in sections ? (heading[1] as Section) : null;
+      } else if (current && /^-\s+/.test(line)) {
+        sections[current].push(line.replace(/^-\s+/, ''));
+      }
+    }
+    if (Object.values(sections).some((entries) => entries.length > 0)) return sections;
   }
-
-  let end = lines.length;
-  for (let i = start + 1; i < lines.length; i++) {
-    if (/^##\s+/.test(lines[i])) {
-      end = i;
-      break;
-    }
-  }
-  const sectionLines = lines.slice(start + 1, end);
-
-  const sections: Record<Section, string[]> = { Added: [], Changed: [], Fixed: [] };
-  let current: Section | null = null;
-  let seen: Record<Section, boolean> = { Added: false, Changed: false, Fixed: false };
-
-  for (const line of sectionLines) {
-    const heading = line.match(/^###\s+(Added|Changed|Fixed)\s*$/);
-    if (heading) {
-      current = heading[1] as Section;
-      seen[current] = true;
-      continue;
-    }
-    if (/^###\s+/.test(line)) {
-      current = null;
-      continue;
-    }
-    if (current && /^-\s+/.test(line)) {
-      sections[current].push(line.replace(/^-\s+/, ''));
-    }
-  }
-
-  for (const name of ['Added', 'Changed', 'Fixed'] as const) {
-    if (!seen[name]) {
-      throw new Error(`CHANGELOG.md: missing "### ${name}" heading in Unreleased`);
-    }
-  }
-
-  return sections;
+  throw new Error('CHANGELOG.md: no section has an entry under Added, Changed or Fixed');
 }
 
 export function getChangelogEntries(): ChangelogEntry[] {
-  const sections = getUnreleased();
+  const sections = getNewest();
 
   const pick = (section: Section, kind: ChangelogKind, limit: number): ChangelogEntry[] =>
     sections[section]
