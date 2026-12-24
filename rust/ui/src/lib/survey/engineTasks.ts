@@ -1,3 +1,4 @@
+import { ApiError } from '@/lib/api'
 import { measureErrorCopy } from '@/lib/measureApi'
 import type { SurveyAction } from './reducer'
 import { normalizePermission } from './reducer'
@@ -8,6 +9,10 @@ import type { SurveyProviders } from './engineTypes'
 /** Message of a rejected provider call. */
 export const providerError = (error: unknown) =>
   error instanceof Error ? error.message : String(error)
+
+/** The error of a sweep that a Stop ended before it played. */
+export const sweepStopped = () =>
+  new ApiError({ code: 'measure.cancelled', message: 'The measurement was cancelled.' })
 
 /** Key under which one spot's channel capture is kept in memory. */
 export const captureKey = (pointId: string, channel: SurveyChannel) => `${pointId}:${channel}`

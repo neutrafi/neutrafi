@@ -1,6 +1,6 @@
 import { ApiError } from '@/lib/api'
 import { measureErrorCopy, measureErrorDetail, normalizeMeasureError } from '@/lib/measureApi'
-import { captureKey, type CaptureTaskDeps } from './engineTasks'
+import { captureKey, sweepStopped, type CaptureTaskDeps } from './engineTasks'
 import { STEP_INDEX } from './flow'
 import {
   channelLabel,
@@ -22,10 +22,11 @@ export function createCaptureTask(
     simulateCapture: () => Promise<void>
     updateConvergence: () => Promise<void>
     loadDevices: () => Promise<void>
+    watchStop: () => () => boolean
   },
 ) {
   const { providers, captures, getState, commit } = deps
-  const { clearTimer, simulateCapture, updateConvergence, loadDevices } = deps
+  const { clearTimer, simulateCapture, updateConvergence, loadDevices, watchStop } = deps
   return (pointId?: string, onlyChannel?: SurveyChannel): Promise<void> => {
     const point = pointId
       ? (getState().draft.points.find((candidate) => candidate.id === pointId) ?? null)
@@ -41,11 +42,14 @@ export function createCaptureTask(
     )
     if (pending.length === 0) return Promise.resolve()
     clearTimer()
+    const stopped = watchStop()
     commit({ type: 'beginCapture' })
     commit({ type: 'liveLevel', levelDb: null })
     return (async () => {
       let last: CaptureSummary | undefined
       for (let index = 0; index < pending.length; index += 1) {
+        // Between two sweeps nothing plays that a Stop could end.
+        if (stopped()) throw sweepStopped()
         const channel = pending[index]
         const base = (index / pending.length) * 100
         const outcome = await providers.capture!(

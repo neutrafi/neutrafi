@@ -8,7 +8,7 @@ import * as api from './api'
 import { newSound } from './outputView'
 import * as outputsApi from './outputsApi'
 import * as soundsApi from './soundsApi'
-import { createSurveyEngine, roomRedesign, verifyPosition } from './roomApi'
+import { cancelSurveyCapture, createSurveyEngine, roomRedesign, verifyPosition } from './roomApi'
 import { measurePreviousFilter } from './roomApiSurvey'
 import * as roomApiRoom from './roomApiRoom'
 
@@ -102,6 +102,26 @@ describe('the seat check', () => {
   it('uses the average when the room keeps no curve of the seat', async () => {
     expect((await check(4)).rmsBeforeDb).toBe(3)
     expect((await check(4, 'another-spot')).rmsBeforeDb).toBe(3)
+  })
+})
+
+describe('a Stop between the two sweeps of the seat', () => {
+  it('plays no second sweep and gives the first one back', async () => {
+    const draft = createDraft()
+    const release = vi.spyOn(api, 'call')
+    const capture = vi.spyOn(measurementClient, 'capture').mockImplementation(async (request) => {
+      await cancelSurveyCapture(draft)
+      return doneFor(request)
+    })
+    const design = adaptDesign(await roomRedesign('room-test', target), draft)
+    await expect(verifyPosition(draft, design)).rejects.toMatchObject({
+      code: 'measure.cancelled',
+    })
+    expect(capture).toHaveBeenCalledTimes(1)
+    expect(release).toHaveBeenCalledWith('capture_release_handles', {
+      surveyId: draft.id,
+      handles: [`${draft.id}/p0-verify/left`],
+    })
   })
 })
 

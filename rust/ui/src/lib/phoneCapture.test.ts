@@ -108,6 +108,21 @@ describe('capture routing', () => {
     expect(release).toHaveBeenCalledWith(draft.id, [`${draft.id}/${seat.id}/left`])
   })
 
+  it('stops between the two sweeps of the first spot', async () => {
+    await joinedPhone()
+    const heard = api.remoteSurveyCapture
+    const draft = draftFor('phone')
+    const phone = vi.spyOn(api, 'remoteSurveyCapture').mockImplementation(async (request) => {
+      const done = await heard(request)
+      await cancelSurveyCapture(draft)
+      return done
+    })
+    await expect(capturePosition(draft, draft.points[0], 'left')).rejects.toMatchObject({
+      code: 'measure.cancelled',
+    })
+    expect(phone).toHaveBeenCalledTimes(1)
+  })
+
   it('sends a phone-mic verification to the phone with the correction kept on', async () => {
     await joinedPhone()
     const phone = vi.spyOn(api, 'remoteSurveyCapture')

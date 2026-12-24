@@ -33,6 +33,7 @@ import type {
 import { curveDeviation, measuredOutput, timingInUse } from './survey'
 import { FLAT_PROFILE_ID } from './profiles'
 import { outputSounds } from './soundsApi'
+import { sweepStopped } from './survey/engineTasks'
 import { releaseRecordings } from './survey/refineDiscard'
 import { currentMicFile, micFileOfSpot } from './survey/surveyMic'
 import { isMeasuredTwice, phoneTakesDisagree } from './takeCheck'
@@ -149,6 +150,17 @@ function captureFailure(done: MeasureDone): MeasureWarning | null {
   return null
 }
 
+/** Counts each Stop, which can fall between two sweeps where the desktop has nothing to end. */
+let stops = 0
+
+/** Returns a check that throws once a Stop came after this call. */
+function watchStop(): () => void {
+  const before = stops
+  return () => {
+    if (stops !== before) throw sweepStopped()
+  }
+}
+
 /** The phone records one sweep; progress follows the desktop's. */
 async function phoneSweep(
   request: Parameters<typeof api.remoteSurveyCapture>[0],
@@ -169,9 +181,11 @@ async function phoneCapture(
   onProgress?: (progress: number) => void,
 ): Promise<MeasureDone> {
   if (!twice) return phoneSweep(request, onProgress)
+  const goOn = watchStop()
   const first = await phoneSweep(request, (progress) => onProgress?.(progress / 2))
   if (!first.capture || captureFailure(first)) return first
   try {
+    goOn()
     const second = await phoneSweep(request, (progress) => onProgress?.(0.5 + progress / 2))
     const warning = second.capture && phoneTakesDisagree(first.capture, second.capture)
     return warning ? { ...second, warnings: [...(second.warnings ?? []), warning] } : second
@@ -316,6 +330,7 @@ export async function capturePosition(
 
 /** Stop the capture or the level check in flight, on whichever mic records it. */
 export async function cancelSurveyCapture(draft: SurveyDraft): Promise<void> {
+  stops += 1
   // This computer plays the test sound of a phone's level check too.
   const played = measurementClient.cancel()
   if (draft.setup.micSource === 'phone') await api.remoteSurveyCaptureCancel()
@@ -339,6 +354,7 @@ function rowState(pass: boolean, marginal: boolean): 'pass' | 'marginal' | 'fail
 async function sweepSeat(
   draft: SurveyDraft,
   name: 'verify' | 'previous',
+  goOn: () => void,
   onProgress?: (progress: number) => void,
 ) {
   const other = otherChannels(draft, await getOutputsState())
@@ -359,6 +375,7 @@ async function sweepSeat(
   let clipped = 0
   try {
     for (const [index, channel] of channels.entries()) {
+      goOn()
       const { capture } = await capturePosition(
         draft,
         point,
@@ -399,6 +416,7 @@ export async function measurePreviousFilter(
   draft: SurveyDraft,
   refinedId?: string,
 ): Promise<SeatResponse | null> {
+  const goOn = watchStop()
   const output = measuredOutput(draft)
   const { playing, sounds } = await outputSounds()
   const used = sounds[output ?? playing ?? '']?.correction ?? null
@@ -406,7 +424,7 @@ export async function measurePreviousFilter(
   if (!id) return null
   if (id !== used) await api.profileActivate(id, output)
   try {
-    const { analysis } = await sweepSeat(draft, 'previous')
+    const { analysis } = await sweepSeat(draft, 'previous', goOn)
     return {
       average: analysis.magnitude,
       left: analysis.channels?.left?.magnitude ?? null,
@@ -435,7 +453,7 @@ export async function verifyPosition(
     })
   }
   const seat = draft.points[0]
-  const { analysis, clipped } = await sweepSeat(draft, 'verify', onProgress)
+  const { analysis, clipped } = await sweepSeat(draft, 'verify', watchStop(), onProgress)
   const target =
     design.room.target.length > 0
       ? design.room.target

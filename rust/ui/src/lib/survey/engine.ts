@@ -50,6 +50,17 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
   let levelTimer: ReturnType<typeof setInterval> | null = null
   /** Captured IRs stay in memory: never persisted and never rendered raw. */
   const captures = new Map<string, SurveyCapture>()
+  /** Counts each Stop, which can fall between two sweeps where the desktop has nothing to end. */
+  let stops = 0
+  const stopSweep = async () => {
+    stops += 1
+    await providers?.cancelCapture?.(state.draft).catch(() => undefined)
+  }
+  /** Returns a check whether a Stop came after this call. */
+  const watchStop = () => {
+    const before = stops
+    return () => stops !== before
+  }
   const emit = () => {
     for (const listener of listeners) listener(state)
   }
@@ -271,6 +282,7 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
     simulateCapture: () => run('capture'),
     updateConvergence,
     loadDevices: loadDevicesTask,
+    watchStop,
   })
   const deviceSwaps = createDeviceSwaps({ getState: () => state, commit })
   return {
@@ -349,10 +361,7 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
     },
     async cancelCapture() {
       if (state.busy !== 'capture' && state.busy !== 'level' && state.busy !== 'verify') return
-      if (providers?.cancelCapture) {
-        await providers.cancelCapture(state.draft).catch(() => undefined)
-        return
-      }
+      if (providers?.cancelCapture) return stopSweep()
       clearTimer()
       commit({ type: 'pause' })
     },
@@ -405,7 +414,7 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
     exitSurvey(keepDraft) {
       clearTimer()
       if (state.busy === 'capture' || state.busy === 'level' || state.busy === 'verify') {
-        void providers?.cancelCapture?.(state.draft).catch(() => undefined)
+        void stopSweep()
       }
       if (state.verify) {
         // A check never owns the saved draft, refine record or recordings.
@@ -583,7 +592,7 @@ export function createSurveyEngineCore(options: SurveyEngineOptions = {}): Surve
     dispose() {
       clearTimer()
       if (state.busy === 'capture' || state.busy === 'level' || state.busy === 'verify') {
-        void providers?.cancelCapture?.(state.draft).catch(() => undefined)
+        void stopSweep()
       }
       listeners.clear()
     },
