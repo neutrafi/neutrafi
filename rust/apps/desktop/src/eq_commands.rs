@@ -92,17 +92,35 @@ fn change_eq(
     change: impl FnOnce(&mut CorrectionControl, &str),
 ) -> Result<UiState, CommandError> {
     let state = app.state::<AppState>();
-    let (ui_state, snapshot) = {
+    let (ui_state, snapshot, renamed) = {
         let mut control = state
             .correction
             .lock()
             .map_err(|_| CommandError::internal("correction state lock poisoned"))?;
         let output = output.unwrap_or_else(|| control.output().unwrap_or_default().to_string());
-        change(&mut control, &output);
-        (state_of(&control, Some(output))?, control.snapshot())
+        let renamed = names_another_sound(&mut control, |control| change(control, &output));
+        (
+            state_of(&control, Some(output))?,
+            control.snapshot(),
+            renamed,
+        )
     };
     let _ = app.emit(CORRECTION_EVENT, &snapshot);
+    if renamed {
+        crate::tray::sync(app, &snapshot);
+    }
     Ok(ui_state)
+}
+
+/// Make `change`. Returns whether the status names another sound after it. Only
+/// then does the tray read everything again, not at each step of a drag.
+fn names_another_sound(
+    control: &mut CorrectionControl,
+    change: impl FnOnce(&mut CorrectionControl),
+) -> bool {
+    let before = control.snapshot().plays;
+    change(control);
+    control.snapshot().plays != before
 }
 
 #[tauri::command]

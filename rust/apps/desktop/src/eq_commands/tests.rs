@@ -29,6 +29,24 @@ fn offload_returns_the_task_value_and_maps_its_error() {
 }
 
 #[test]
+fn the_tray_follows_an_eq_that_begins_or_ends_and_no_drag() {
+    let mut control = CorrectionControl::default();
+    control.switch(true).expect("on");
+    let band = |gain_db| {
+        let mut eq = GlobalEq::default();
+        eq.parametric.bands = vec![ParametricBand {
+            gain_db,
+            ..ParametricBand::default()
+        }];
+        eq
+    };
+    let mut set = |eq| names_another_sound(&mut control, |control| control.set_eq(eq));
+    assert!(set(band(3.0)), "Nothing to change becomes EQ only");
+    assert!(!set(band(3.5)), "a drag");
+    assert!(set(GlobalEq::default()), "a reset");
+}
+
+#[test]
 fn ui_state_refuses_settings_outside_the_documented_limits() {
     let bad_preamp = GlobalEq {
         preamp_db: f32::NAN,
