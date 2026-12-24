@@ -17,6 +17,7 @@ export function PrivacyPanel() {
       (next) => {
         setBytes(next)
         setUsageFailed(false)
+        setError(null)
       },
       (e: unknown) => {
         setUsageFailed(true)

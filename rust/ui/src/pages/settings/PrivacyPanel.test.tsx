@@ -19,6 +19,7 @@ describe('PrivacyPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Retry' }))
     await waitFor(() => expect(screen.getByTestId('privacy-usage')).toHaveTextContent(' MB'))
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('says the stored measurement files are impulse responses, not raw sweeps', () => {
