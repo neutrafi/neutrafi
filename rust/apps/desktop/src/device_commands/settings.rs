@@ -118,13 +118,8 @@ pub(crate) fn load_json<T: Default + DeserializeOwned>(path: &Path) -> Result<T,
 }
 
 fn save_json(settings: &impl Serialize, path: &Path) -> Result<(), SettingsError> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
     let text = serde_json::to_string_pretty(settings)?;
-    let temporary = path.with_extension("json.tmp");
-    fs::write(&temporary, format!("{text}\n"))?;
-    fs::rename(&temporary, path)?;
+    crate::config::write_atomic(path, &format!("{text}\n"))?;
     Ok(())
 }
 

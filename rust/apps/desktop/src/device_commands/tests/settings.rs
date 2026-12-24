@@ -107,6 +107,19 @@ fn a_damaged_settings_file_loads_defaults_and_is_kept_aside() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn a_save_keeps_the_permissions_of_the_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let temp = TempDir::new();
+    let path = temp.path.join("state.json");
+    DeviceSettings::default().save(&path).expect("first save");
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).expect("private");
+    DeviceSettings::default().save(&path).expect("second save");
+    let mode = fs::metadata(&path).expect("metadata").permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+}
+
 #[test]
 fn a_start_of_audio_does_not_wait_for_the_settings_lock() {
     let temp = TempDir::new();
