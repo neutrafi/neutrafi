@@ -556,6 +556,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Check: the sound no longer gets louder for a moment when an emulation starts or stops.
 - The Headphones page says that ten bands play a `GraphicEQ` file or table.
 - A headphone curve that starts at 31.25, 31.5 or 32 Hz now sets the 31 Hz band.
+- A headphone table with a `raw` column is a measurement, and Neutrafi now makes the correction from it. It played the measurement itself, so a headphone with too much bass got even more. Import such a file again to correct an existing Profile.
 - Gain tables with decimal commas import with every row.
 - Apply APO, the check file and the command line read `LSC` and `HSC` shelves.
 - A `GraphicEQ` line with a missing semicolon is refused, not read with a lost point.

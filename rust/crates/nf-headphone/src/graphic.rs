@@ -1,8 +1,14 @@
 use super::{
     interpolate_points, parse_finite, parse_preamp, push_point, push_point_allow_raw, split_fields,
-    strip_comment, validate_points, validate_preamp, ImportError,
+    strip_comment, validate_point_count, validate_points, validate_preamp, ImportError,
 };
-use nf_profile::{HeadphoneCorrection, HeadphoneCorrectionKind, ResponsePoint};
+use nf_profile::{
+    HeadphoneCorrection, HeadphoneCorrectionKind, ResponsePoint, MIN_HEADPHONE_CORRECTION_GAIN_DB,
+};
+
+/// Most boost a correction made from a measurement asks for. Headphones fall
+/// away steeply at both ends, and boosting all of that back only distorts.
+const MAX_MEASURED_BOOST_DB: f64 = 6.0;
 
 pub(crate) fn parse_graphic(
     text: &str,
@@ -91,8 +97,8 @@ pub(crate) fn parse_response_table(
     source: &str,
     sha256: &str,
 ) -> Result<HeadphoneCorrection, ImportError> {
-    let (points, point_lines) = table_points(text)?;
-    validate_points(&points, &point_lines)?;
+    let Table { points, lines, .. } = read_table(text)?;
+    validate_points(&points, &lines)?;
 
     Ok(HeadphoneCorrection {
         model_name: model_name.to_string(),
@@ -105,9 +111,16 @@ pub(crate) fn parse_response_table(
     })
 }
 
-/// The rows of a two-column table (a `raw` table normalised to 0 dB at 1 kHz)
-/// and their line numbers, before the correction caps are applied.
-pub(crate) fn table_points(text: &str) -> Result<(Vec<ResponsePoint>, Vec<usize>), ImportError> {
+/// A two-column table, before the correction caps are applied.
+pub(crate) struct Table {
+    /// The gains to play. For a `raw` table, the correction made from it.
+    pub(crate) points: Vec<ResponsePoint>,
+    pub(crate) lines: Vec<usize>,
+    /// The file was a `raw` table: the measured response of a headphone.
+    pub(crate) measured: bool,
+}
+
+pub(crate) fn read_table(text: &str) -> Result<Table, ImportError> {
     let mut points: Vec<ResponsePoint> = Vec::new();
     let mut point_lines: Vec<usize> = Vec::new();
     let mut raw_mode = false;
@@ -150,8 +163,7 @@ pub(crate) fn table_points(text: &str) -> Result<(Vec<ResponsePoint>, Vec<usize>
         }
         let frequency = parse_finite(&fields[0], line_number, "frequency")?;
         let gain = parse_finite(&fields[1], line_number, "gain")?;
-        // In raw mode the value is an absolute level; cap-check after
-        // normalising to 0 dB at 1 kHz.
+        // A raw value is an absolute level. The caps are for the gains.
         push_point_allow_raw(&mut points, &mut point_lines, line_number, frequency, gain)?;
     }
 
@@ -161,12 +173,40 @@ pub(crate) fn table_points(text: &str) -> Result<(Vec<ResponsePoint>, Vec<usize>
         ));
     }
     if raw_mode {
-        let reference = interpolate_points(&points, 1_000.0).ok_or_else(|| {
-            ImportError::line(1, "raw response must cover 1 kHz to be normalised")
-        })?;
-        for point in &mut points {
-            point.db -= reference as f32;
-        }
+        correct_measurement(&mut points)?;
+        validate_points(&points, &point_lines)?;
     }
-    Ok((points, point_lines))
+    Ok(Table {
+        points,
+        lines: point_lines,
+        measured: raw_mode,
+    })
+}
+
+/// Turn the measured response of a headphone into its correction: the
+/// difference to [`nf_target::headphone_reference_db`], 0 dB at 1 kHz.
+fn correct_measurement(points: &mut [ResponsePoint]) -> Result<(), ImportError> {
+    validate_point_count(points)?;
+    let frequencies: Vec<f64> = points.iter().map(|point| f64::from(point.hz)).collect();
+    let excess: Vec<f64> = points
+        .iter()
+        .map(|point| f64::from(point.db) - nf_target::headphone_reference_db(point.hz.into()))
+        .collect();
+    // Half an octave: ten bands play this, and a narrow notch at the centre of
+    // one must not boost all of it.
+    let excess = nf_room::fractional_octave_smoothing(&frequencies, &excess, 2.0)
+        .map_err(|error| ImportError::Message(error.to_string()))?;
+    for (point, excess) in points.iter_mut().zip(excess) {
+        point.db = excess as f32;
+    }
+    let level = interpolate_points(points, 1_000.0)
+        .ok_or_else(|| ImportError::line(1, "a raw response must cover 1 kHz"))?;
+    for point in points {
+        let gain = level - f64::from(point.db);
+        point.db = gain.clamp(
+            f64::from(MIN_HEADPHONE_CORRECTION_GAIN_DB),
+            MAX_MEASURED_BOOST_DB,
+        ) as f32;
+    }
+    Ok(())
 }

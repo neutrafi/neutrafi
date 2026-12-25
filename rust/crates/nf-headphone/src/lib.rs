@@ -12,8 +12,10 @@
 //!   `Preamp:` line. Points are kept as a response table, so the imported curve
 //!   is stored exactly; ten graphic bands approximate it when it plays.
 //! * Two-column CSV/text: `frequency,gain` or `frequency,raw`. Headerless files
-//!   are treated as gain tables. A `raw` table is normalised to 0 dB at 1 kHz,
-//!   which must lie inside the imported range (no extrapolation).
+//!   are treated as gain tables. A `raw` table is the measured response of a
+//!   headphone. The correction made from it is the difference to
+//!   [`nf_target::headphone_reference_db`], 0 dB at 1 kHz, which must lie
+//!   inside the measured range (no extrapolation).
 //!
 //! All parse failures are line-numbered where a line exists: non-finite
 //! numbers, duplicate/non-monotonic frequencies, unsupported commands, values
@@ -188,9 +190,11 @@ mod points;
 #[cfg(test)]
 mod tests;
 mod text;
-use graphic::{parse_graphic, parse_response_table, table_points};
+use graphic::{parse_graphic, parse_response_table, read_table, Table};
 use parametric::{parametric_correction, parse_parametric};
-use points::{interpolate_points, push_point, push_point_allow_raw, validate_points};
+use points::{
+    interpolate_points, push_point, push_point_allow_raw, validate_point_count, validate_points,
+};
 use text::{
     looks_like_csv_row, parse_finite, parse_preamp, split_fields, strip_comment, validate_preamp,
 };

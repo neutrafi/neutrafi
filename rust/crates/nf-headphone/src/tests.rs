@@ -86,19 +86,93 @@ fn imports_graphic_points_without_fitting() {
     assert!(correction.to_global_eq().is_none());
 }
 
+/// A `raw` table every 1/12 octave: the reference moved to 90 dB, plus `error`.
+fn measurement(error: impl Fn(f64) -> f64) -> String {
+    let mut text = "frequency,raw\n".to_string();
+    for step in 0..=119 {
+        let hz = 20.0 * 2.0_f64.powf(f64::from(step) / 12.0);
+        let level = 90.0 + nf_target::headphone_reference_db(hz) + error(hz);
+        writeln!(text, "{hz:.3},{level:.3}").unwrap();
+    }
+    text
+}
+
+fn import_measurement(error: impl Fn(f64) -> f64) -> HeadphoneCorrection {
+    import_text(&measurement(error), "Test", "file", &"a".repeat(64)).expect("import")
+}
+
 #[test]
-fn imports_raw_csv_normalised_to_one_khz() {
+fn imports_a_raw_csv_as_the_correction_of_the_measurement() {
     let correction =
         import_text(RAW_CSV, "Raw test", "synthetic-raw.csv", PARAMETRIC_SHA).expect("import");
     assert_eq!(correction.kind, HeadphoneCorrectionKind::Response);
     assert!(correction.bands.is_empty());
     assert_eq!(correction.points.len(), 11);
     assert!((correction.point_response_db(1_000.0).unwrap()).abs() < 1e-6);
-    let low = correction.point_response_db(20.0).unwrap();
-    assert!((low + 1.5).abs() < 1e-4, "low {low}");
-    let high = correction.point_response_db(20_000.0).unwrap();
-    assert!((high + 7.0).abs() < 1e-4, "high {high}");
+    // The fixture falls towards the treble without the resonance of the ear,
+    // so the correction lifts 4 kHz.
+    assert!(correction.point_response_db(4_000.0).unwrap() > 3.0);
     assert!((correction.preamp_db).abs() < 1e-6);
+}
+
+#[test]
+fn a_headphone_that_measures_like_the_reference_needs_no_correction() {
+    for point in import_measurement(|_| 0.0).points {
+        assert!(point.db.abs() < 0.01, "{} Hz: {} dB", point.hz, point.db);
+    }
+}
+
+#[test]
+fn a_measured_excess_is_cut_and_a_lack_is_boosted() {
+    let correction = import_measurement(|hz| match hz {
+        ..=150.0 => 8.0,
+        5_000.0.. => -4.0,
+        _ => 0.0,
+    });
+    let bass = correction.point_response_db(50.0).unwrap();
+    assert!((bass + 8.0).abs() < 0.01, "bass {bass}");
+    let treble = correction.point_response_db(10_000.0).unwrap();
+    assert!((treble - 4.0).abs() < 0.01, "treble {treble}");
+}
+
+#[test]
+fn a_steep_end_of_a_measurement_is_limited_not_refused() {
+    let correction = import_measurement(|hz| match hz {
+        ..=30.0 => -40.0,
+        12_000.0.. => 40.0,
+        _ => 0.0,
+    });
+    assert_eq!(correction.points.first().unwrap().db, 6.0);
+    assert_eq!(correction.points.last().unwrap().db, -20.0);
+}
+
+#[test]
+fn a_narrow_notch_in_a_measurement_is_not_boosted() {
+    let correction = import_measurement(|hz| {
+        if (7_800.0..8_300.0).contains(&hz) {
+            -25.0
+        } else {
+            0.0
+        }
+    });
+    let gain = correction.point_response_db(8_000.0).unwrap();
+    assert!((0.0..1.5).contains(&gain), "{gain} dB");
+}
+
+#[test]
+fn raw_tables_that_cannot_be_corrected_are_refused() {
+    let refused = |text: &str| {
+        import_text(text, "Test", "file", &"a".repeat(64))
+            .unwrap_err()
+            .to_string()
+    };
+    assert!(refused("frequency,raw\n1000,90\n").contains("between 2 and"));
+    assert!(refused("frequency,raw\n500,90\n1000,1e300\n2000,90\n").contains("finite"));
+    let mut long = "frequency,raw\n".to_string();
+    for row in 0..200_000 {
+        writeln!(long, "{},90", 20.0 + f64::from(row) / 10.0).unwrap();
+    }
+    assert!(refused(&long).contains("between 2 and"));
 }
 
 #[test]

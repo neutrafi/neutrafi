@@ -34,6 +34,9 @@
 //! The magnitude is configurable through [`TargetShape`] for future rig-specific
 //! baselines; the default values are listed above.
 //!
+//! [`headphone_reference_db`] is another curve: what a headphone should measure
+//! at an ear simulator. It has a full ear response instead of the placeholder.
+//!
 //! The sliders are validated in the ranges used by the UI:
 //! bass −6…+12 dB, tilt −12…+6 dB at 20 kHz, treble −6…+6 dB.
 
@@ -47,7 +50,9 @@ mod tests;
 
 pub use params::{TargetParams, TargetPreset, TargetShape};
 use response::{clamp_finite, validate_range};
-pub use response::{response_db, response_db_with_shape, sample, sample_with_shape};
+pub use response::{
+    headphone_reference_db, response_db, response_db_with_shape, sample, sample_with_shape,
+};
 
 /// Bass shelving frequency.
 pub const BASS_SHELF_HZ: f64 = 105.0;

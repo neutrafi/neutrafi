@@ -33,6 +33,35 @@ pub fn response_db_with_shape(
     value - reference
 }
 
+/// What a headphone should measure at an ear simulator, in dB relative to 1 kHz.
+///
+/// The ear's own response to sound from all directions, with +6 dB of bass and
+/// a tilt of -3 dB at 20 kHz. Not a room target and not the Preference Target:
+/// only the difference to a measured headphone uses it.
+pub fn headphone_reference_db(frequency_hz: f64) -> f64 {
+    let taste = TargetParams {
+        bass_db: 6.0,
+        tilt_db_at_20k: -3.0,
+        treble_db: 0.0,
+    };
+    if !frequency_hz.is_finite() {
+        return 0.0;
+    }
+    let frequency = frequency_hz.clamp(MIN_FREQ_HZ, MAX_FREQ_HZ);
+    response_db_with_shape(&taste, &TargetShape { ear_gain_db: 0.0 }, frequency)
+        + ear_response_db(frequency)
+        - ear_response_db(REFERENCE_HZ)
+}
+
+/// Neutrafi's own filters for the resonances of the ear. From 30 Hz to 16 kHz
+/// they stay within 0.7 dB of the diffuse-field response in ISO 11904-1.
+fn ear_response_db(frequency: f64) -> f64 {
+    high_shelf_db(frequency, 300.0, 1.5, 0.5)
+        + peaking_db(frequency, 2_800.0, 13.0, 1.0)
+        + peaking_db(frequency, 9_000.0, 8.5, 0.8)
+        + high_shelf_db(frequency, 8_000.0, -6.0, 0.707)
+}
+
 /// Evaluate the curve at the supplied frequencies.
 pub fn sample(params: &TargetParams, points: &[f64]) -> Vec<f64> {
     sample_with_shape(params, &TargetShape::default(), points)

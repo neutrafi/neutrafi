@@ -8,14 +8,15 @@
 //!   Its header is metadata and is ignored; `Filter N: ON None` slots are empty.
 //! * AutoEQ ParametricEQ: only `Preamp` and numbered `Filter N:` lines.
 //! * GraphicEQ (AutoEQ, Wavelet): only `GraphicEQ` and `Preamp` lines.
-//! * Two-column CSV: `frequency,gain` (or `frequency,raw`) rows.
+//! * Two-column CSV: `frequency,gain` rows, or a headphone measurement with
+//!   `frequency,raw` rows, which becomes the correction made from it.
 //!
 //! JSON (for example eqMac) and INI-style (for example Peace `.peace`) presets
 //! are recognised and refused as not supported yet: their layouts are not
 //! publicly documented, and guessing would import the wrong sound.
 
 use crate::{
-    import_text, parametric_correction, sha256_hex, strip_comment, table_points, ImportError,
+    import_text, parametric_correction, read_table, sha256_hex, strip_comment, ImportError, Table,
 };
 use nf_apo::{format_number, SkippedLine};
 use nf_eq::{Channel, EqEngine, FilterKind, GlobalEq, MAX_PARAMETRIC_BANDS};
@@ -173,8 +174,14 @@ pub fn import_eq_text(text: &str, source: &str) -> Result<EqImport, ImportError>
     };
 
     let mut graphic_filters = 0;
+    let mut format_label = format.label();
     let (eq, filter_lines, point_count, skipped, correction) = if format == EqFileFormat::Csv {
-        let (points, _) = table_points(text)?;
+        let Table {
+            points, measured, ..
+        } = read_table(text)?;
+        if measured {
+            format_label = "Headphone measurement";
+        }
         let curve: Vec<(f32, f32)> = points.iter().map(|point| (point.hz, point.db)).collect();
         let mut eq = flat_eq();
         eq.graphic.bands_db = nf_apo::graphic_bands_from_points(&curve);
@@ -233,7 +240,7 @@ pub fn import_eq_text(text: &str, source: &str) -> Result<EqImport, ImportError>
     };
     Ok(EqImport {
         format,
-        format_label: format.label().to_string(),
+        format_label: format_label.to_string(),
         sha256,
         over_budget: filter_lines.len() > MAX_PARAMETRIC_BANDS,
         filter_count: filter_lines.len() + graphic_filters,
@@ -516,6 +523,16 @@ mod tests {
     }
 
     #[test]
+    fn a_measured_headphone_becomes_the_eq_that_corrects_it() {
+        let raw = "frequency,raw\n20,100\n100,100\n300,90\n1000,90\n20000,90\n";
+        let import = import_eq_text(raw, "Bass.csv").expect("raw");
+        assert_eq!(import.format_label, "Headphone measurement");
+        assert!(import.eq.graphic.bands_db[0] < -3.0, "{:?}", import.eq);
+        let correction = import.correction.expect("correction");
+        assert!(correction.point_response_db(40.0).unwrap() < -5.0);
+    }
+
+    #[test]
     fn graphic_and_csv_files_map_onto_the_graphic_bands() {
         let graphic = import_eq_text(GRAPHIC, "AirPods.txt").expect("graphic");
         assert_eq!(graphic.point_count, 11);
@@ -528,6 +545,7 @@ mod tests {
 
         let csv = import_eq_text(GAIN_CSV, "Car.csv").expect("csv");
         assert_eq!(csv.format, EqFileFormat::Csv);
+        assert_eq!(csv.format_label, "Frequency / gain table");
         assert!(csv.point_count >= 2);
         assert!(csv.eq.graphic.bands_db.iter().any(|gain| gain.abs() > 0.1));
         assert_eq!(

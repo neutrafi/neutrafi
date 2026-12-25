@@ -71,9 +71,21 @@ Neutrafi reads these files:
 
 - AutoEQ-style `ParametricEQ.txt` with `Preamp:` and `Filter N: ON PK|LSC|HSC` lines. `LSC` and `HSC` map to the engine's `LS` and `HS` vocabulary.
 - AutoEQ-style `GraphicEQ.txt`.
-- Two-column `frequency,gain` or `frequency,raw` CSV or text files. Raw tables are normalised to 0 dB at 1 kHz and must cover 1 kHz.
+- Two-column `frequency,gain` CSV or text files. Neutrafi uses the gains as they are.
+- Two-column `frequency,raw` CSV or text files. They hold a measurement, and Neutrafi makes the correction from it.
 
 `GraphicEQ` files and tables are curves. Neutrafi keeps every point, and ten bands play the curve: 31, 62, 125, 250, 500, 1k, 2k, 4k, 8k and 16k Hz. It is exact at these frequencies. Between them the sound can differ from the curve in the preview. A `ParametricEQ` file plays its own filters.
+
+### Raw measurements
+
+A `raw` table says how the headphone sounds, not how to correct it. Neutrafi compares it with a reference curve and corrects the difference:
+
+- The reference is the ear's own response to sound from all directions, close to ISO 11904-1, with +6 dB of bass and a tilt of −3 dB at 20 kHz. It is made of Neutrafi's own filters and contains no published Harman or AutoEQ points.
+- The difference is averaged over half an octave, so a narrow notch in the measurement does not become a wide boost.
+- The correction is 0 dB at 1 kHz, so the table must cover 1 kHz. It boosts by up to +6 dB and cuts by up to −20 dB.
+- Use a measurement from an ear simulator of the 711 type (IEC 60318-4). One from another kind of rig, or from a plain microphone, gives a wrong correction.
+
+The result is a preference, not lab-accurate. To adjust it, change the Target.
 
 ### Import rules
 

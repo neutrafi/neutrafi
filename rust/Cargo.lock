@@ -3160,6 +3160,8 @@ dependencies = [
  "nf-apo",
  "nf-eq",
  "nf-profile",
+ "nf-room",
+ "nf-target",
  "nf-test-support",
  "proptest",
  "serde",

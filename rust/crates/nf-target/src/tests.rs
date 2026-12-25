@@ -120,6 +120,32 @@ fn ear_gain_magnitude_is_configurable() {
 }
 
 #[test]
+fn headphone_reference_has_the_resonances_of_the_ear() {
+    assert!(headphone_reference_db(REFERENCE_HZ).abs() < 1e-9);
+    // The ear alone: the reference without its bass and tilt.
+    let taste = params(6.0, -3.0, 0.0);
+    let ear = |hz| {
+        headphone_reference_db(hz)
+            - response_db_with_shape(&taste, &TargetShape { ear_gain_db: 0.0 }, hz)
+    };
+    for (hz, expected) in [
+        (100.0, -3.6),
+        (500.0, -2.1),
+        (2_000.0, 6.9),
+        (3_000.0, 11.8),
+        (8_000.0, 5.0),
+        (16_000.0, -3.0),
+    ] {
+        assert!((ear(hz) - expected).abs() < 0.2, "{hz} Hz: {}", ear(hz));
+    }
+    assert_eq!(headphone_reference_db(f64::NAN), 0.0);
+    assert_eq!(
+        headphone_reference_db(24_000.0),
+        headphone_reference_db(20_000.0)
+    );
+}
+
+#[test]
 fn sample_preserves_length_and_order() {
     let points = [20.0, 100.0, 1_000.0, 20_000.0];
     let values = sample(&TargetParams::default(), &points);

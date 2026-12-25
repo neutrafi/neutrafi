@@ -176,8 +176,9 @@ the user supplies:
 - AutoEQ-style `ParametricEQ.txt` (`Preamp:` plus `Filter N: ON PK|LSC|HSC …`);
   `LSC`/`HSC` map to the engine's `LS`/`HS` vocabulary.
 - AutoEQ-style `GraphicEQ.txt`, kept as a response table that ten bands play.
-- Two-column `frequency,gain` or `frequency,raw` CSV/text. Raw tables are
-  normalised to 0 dB at 1 kHz and must cover 1 kHz.
+- Two-column `frequency,gain` or `frequency,raw` CSV/text. A raw table is a
+  measurement: the correction is its difference to
+  `nf_target::headphone_reference_db`. It must cover 1 kHz.
 
 The import stores the file name and exact SHA-256, rejects duplicate or
 non-monotonic frequencies, NaN/non-finite values and values outside the

@@ -59,16 +59,21 @@ pub(crate) fn push_point_allow_raw(
     Ok(())
 }
 
-pub(crate) fn validate_points(
-    points: &[ResponsePoint],
-    lines: &[usize],
-) -> Result<(), ImportError> {
+pub(crate) fn validate_point_count(points: &[ResponsePoint]) -> Result<(), ImportError> {
     if points.len() < 2 || points.len() > MAX_CORRECTION_POINTS {
         return Err(ImportError::Message(format!(
             "response table needs between 2 and {MAX_CORRECTION_POINTS} points (got {})",
             points.len()
         )));
     }
+    Ok(())
+}
+
+pub(crate) fn validate_points(
+    points: &[ResponsePoint],
+    lines: &[usize],
+) -> Result<(), ImportError> {
+    validate_point_count(points)?;
     for (index, point) in points.iter().enumerate() {
         if !CorrectionGainCap::Headphone.contains(point.db) {
             let line = lines.get(index).copied().unwrap_or(1);

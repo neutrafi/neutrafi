@@ -329,7 +329,10 @@ export function HeadphonesRoute({
               What Neutrafi accepts
             </h2>
             <ul className="mt-3 space-y-2 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
-              <li>AutoEQ ParametricEQ or GraphicEQ files, or a text file of frequency and gain.</li>
+              <li>
+                AutoEQ ParametricEQ or GraphicEQ files, a text file of frequency and gain, or a
+                measurement of the headphone with a raw column.
+              </li>
               <li>Boost is limited to +20 dB and cut to −20 dB.</li>
               <li>A bad line is reported with its line number.</li>
             </ul>
@@ -346,7 +349,10 @@ export function HeadphonesRoute({
                   GraphicEQ files and tables are curves. Neutrafi keeps every point, and ten bands
                   play the curve, exact at their own frequencies.
                 </li>
-                <li>A gain table is used as it is. A raw table is moved to 0 dB at 1 kHz.</li>
+                <li>
+                  A gain table is used as it is. A raw table is a measurement: Neutrafi makes the
+                  correction from it, with up to +6 dB of boost.
+                </li>
                 <li>Duplicate or out-of-order frequencies are rejected.</li>
               </ul>
               <p className="mt-3 border-t border-[var(--nf-color-border-subtle)] pt-3 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">

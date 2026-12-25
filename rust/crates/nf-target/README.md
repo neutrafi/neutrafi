@@ -6,8 +6,10 @@ tilt, treble shelf and a fixed ear-gain bell). The crate contains no published
 Harman, AutoEq or other third-party curve data.
 
 Main entry points: `TargetParams` (the user-facing settings), `TargetPreset`,
-`TargetShape`, `response_db` and `sample`. The `curve_file` and `room` modules
-hold the target file format and the room-target helpers.
+`TargetShape`, `response_db` and `sample`. `headphone_reference_db` is what a
+headphone should measure at an ear simulator; `nf-headphone` uses it to turn a
+measurement into a correction. The `curve_file` and `room` modules hold the
+target file format and the room-target helpers.
 
 ## Where it sits
 
