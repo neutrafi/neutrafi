@@ -119,7 +119,8 @@ fn redesign_previews_another_target_without_writing() {
         redesign_blocking(&temp.path, &result.profile, room_target.clone()).expect("redesign");
     let elapsed = started.elapsed();
     println!("redesign took {elapsed:?}");
-    assert!(elapsed < std::time::Duration::from_secs(1), "{elapsed:?}");
+    // It takes about 0.1 s. A busy computer or a coverage build needs far more.
+    assert!(elapsed < std::time::Duration::from_secs(10), "{elapsed:?}");
     assert_eq!(design.room_target.as_ref(), Some(&room_target));
     for point in &design.target {
         assert!((point.db - room_target.response_db(point.hz)).abs() < 1e-9);
