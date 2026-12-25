@@ -262,6 +262,13 @@ impl EditorState {
     /// nothing may wait here: the host keeps sending frames while the dialog is
     /// open, and baseview panics when a frame arrives inside another one.
     pub(super) fn load_file_dialog(&self) {
+        #[cfg(windows)]
+        if !keep_library_loaded() {
+            nice_plug::nice_warn!(
+                "Neutrafi Monitor Correction: Windows did not keep the plug-in \
+                 loaded; close the file dialog before you remove the plug-in"
+            );
+        }
         let dialog = rfd::AsyncFileDialog::new()
             .add_filter("Correction JSON", &["json"])
             .set_title("Load correction file")
@@ -323,4 +330,26 @@ impl EditorState {
         self.set_action_notice(None);
         self.reload_worker();
     }
+}
+
+/// Keeps this library in the host until the host ends. `rfd` cannot close an open
+/// dialog, and its threads go on in this code after the last instance is gone:
+/// Windows would unload it under them and crash the host. Linux and macOS keep a
+/// library whose threads still run.
+#[cfg(windows)]
+pub(super) fn keep_library_loaded() -> bool {
+    use windows_sys::Win32::System::LibraryLoader::{
+        GetModuleHandleExW, GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_PIN,
+    };
+    let mut module = std::ptr::null_mut();
+    // SAFETY: with FROM_ADDRESS the name is any address inside the library, and
+    // `module` is valid for the write.
+    let kept = unsafe {
+        GetModuleHandleExW(
+            GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+            keep_library_loaded as *const u16,
+            &mut module,
+        )
+    };
+    kept != 0
 }

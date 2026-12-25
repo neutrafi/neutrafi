@@ -138,3 +138,9 @@ fn style_follows_the_light_or_dark_theme_with_the_editor_type_scale() {
         assert_eq!(style.spacing.item_spacing, Vec2::new(8.0, 5.0));
     }
 }
+
+#[cfg(windows)]
+#[test]
+fn windows_keeps_the_library_of_an_open_dialog() {
+    assert!(crate::editor::state::keep_library_loaded());
+}

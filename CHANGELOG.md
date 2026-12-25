@@ -604,4 +604,5 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The hardware check report no longer names other apps that were playing, or holds the certificate pin of Remote.
 - The log keeps the errors of the last step of quit.
 - `neutrafi effect status --json` prints a failure as JSON.
+- On Windows, the plugin stays loaded once its Load file dialog has opened, so a DAW that unloads it under the open dialog no longer crashes.
 - Export report no longer blocks the windows, and names a log it could not read instead of failing.
