@@ -294,7 +294,7 @@ pub fn smoothed_file_curve(
         power.mean_db(from, to)
     };
     let inside = |hz: &f64| (first..=last).contains(hz);
-    let reference = reference_level_db(|hz| Some(hz).filter(inside).map(&level))?;
+    let reference = reference_level_db(|hz| Some(hz).filter(inside).map(level))?;
     Some(
         (log_frequencies(from, to, points).into_iter())
             // `exp(ln(20))` is just below 20.
