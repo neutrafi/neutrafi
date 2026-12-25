@@ -120,6 +120,17 @@ impl Gate {
         let _no_start = self.starting.blocking_lock();
         stop()
     }
+
+    /// `resume` runs after the last sound only, and under the lock: the `stop` of
+    /// a sound that begins meanwhile comes after it.
+    fn sound_ends(&self, ran_before: bool, needed: bool, resume: impl FnOnce()) -> bool {
+        let mut sounds = self.sounds();
+        let start = sounds.end(ran_before, needed);
+        if sounds.playing == 0 {
+            resume();
+        }
+        start
+    }
 }
 
 /// The sounds a measurement plays: sweeps, level checks and locating clicks,
@@ -180,9 +191,10 @@ pub(crate) fn test_sound_begins<T>(stop: impl FnOnce() -> T) -> T {
 }
 
 /// Whether live audio must start now: it ran before the sound, or a start was
-/// refused meanwhile and the sound still needs Neutrafi.
-pub(crate) fn test_sound_ended(ran_before: bool, needed: bool) -> bool {
-    GATE.sounds().end(ran_before, needed)
+/// refused meanwhile and the sound still needs Neutrafi. `resume` undoes what the
+/// sounds changed, once none plays.
+pub(crate) fn test_sound_ended(ran_before: bool, needed: bool, resume: impl FnOnce()) -> bool {
+    GATE.sound_ends(ran_before, needed, resume)
 }
 
 /// Whether a measurement plays now.
@@ -237,15 +249,32 @@ mod tests {
         assert!(sounds.end(false, true));
     }
 
-    #[test]
-    fn a_start_under_way_does_not_outlive_the_start_of_a_sound() {
-        let gate = Gate {
+    fn silent() -> Gate {
+        Gate {
             starting: AsyncMutex::const_new(()),
             sounds: Mutex::new(TestSounds {
                 playing: 0,
                 asked: None,
             }),
-        };
+        }
+    }
+
+    #[test]
+    fn correction_comes_back_after_the_last_of_two_sounds() {
+        let gate = silent();
+        let corrected = std::cell::Cell::new(true);
+        for _ in 0..2 {
+            gate.sound_begins(|| corrected.set(false));
+        }
+        gate.sound_ends(true, true, || corrected.set(true));
+        assert!(!corrected.get(), "the second sound still plays");
+        gate.sound_ends(true, true, || corrected.set(true));
+        assert!(corrected.get());
+    }
+
+    #[test]
+    fn a_start_under_way_does_not_outlive_the_start_of_a_sound() {
+        let gate = silent();
         let session = Mutex::new(None);
         std::thread::scope(|threads| {
             let start = gate.starting.blocking_lock();

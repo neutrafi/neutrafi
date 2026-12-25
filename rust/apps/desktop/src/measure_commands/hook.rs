@@ -82,12 +82,9 @@ impl LiveTapHook for DesktopLiveTapHook {
             set_extras(&state.correction, None, volume);
             return;
         }
-        // Also after a stop meanwhile: the next session must process sound.
-        #[cfg(target_os = "windows")]
-        crate::windows_audio::set_measurement_suspended(false);
         let stopped = self.stopped.swap(false, Ordering::AcqRel);
         let needed = crate::audio_commands::needs_audio(&self.app);
-        if crate::audio_start::test_sound_ended(stopped, needed) {
+        if crate::audio_start::test_sound_ended(stopped, needed, resume_live) {
             crate::audio_commands::start_after_a_sound(&self.app);
             crate::tray::audio_changed(&self.app);
         }
@@ -103,6 +100,13 @@ pub(super) fn set_extras(correction: &Mutex<CorrectionControl>, eq: Option<Globa
         control.set_audition(eq);
         control.set_night_volume(volume);
     }
+}
+
+/// Lets the Windows effects process sound again, also after a stop meanwhile: the
+/// next session must do so too. Elsewhere live audio starts again instead.
+fn resume_live() {
+    #[cfg(target_os = "windows")]
+    crate::windows_audio::set_measurement_suspended(false);
 }
 
 impl DesktopLiveTapHook {
@@ -132,7 +136,7 @@ impl DesktopLiveTapHook {
         let moved = change_rate(backend.as_ref(), &output, rate);
         let state = self.app.state::<AppState>();
         let needed = crate::audio_commands::needs_audio(&self.app);
-        if crate::audio_start::test_sound_ended(stopped, needed) {
+        if crate::audio_start::test_sound_ended(stopped, needed, resume_live) {
             crate::audio_commands::start_after_a_sound(&self.app);
         }
         drop(self.take_muted());
