@@ -1,5 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@5/schema.json",
   "entry": ["src/**/__tests__/**/*.test.{ts,tsx}", "modules/neutrafi-pinned-ws/index.ts"],
-  "ignoreDependencies": ["expo-system-ui"]
+  "ignoreDependencies": ["expo-system-ui"],
+  "ignoreBinaries": ["swiftc"]
 }
